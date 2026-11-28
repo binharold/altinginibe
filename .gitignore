@@ -1,13 +1,49 @@
+# --- Dependencies / build output ---
+node_modules/
+.next/
+out/
+build/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# --- Cairo / Starknet Foundry ---
+contracts/target/
+target/
+.snfoundry_cache/
+**/.snfoundry_cache/
+snfoundry_trace/
+coverage.lcov
+
+# --- Secrets: never commit keys, seeds or env files ---
 .env
 .env.*
+!.env.example
 *.pem
 *.key
+*.keystore
+keystore*.json
+*keystore*.json
+*account*.json
+starknet_accounts*
 credentials*.json
-.claude/settings.local.json
-node_modules/
+secrets/
+.altinginibe-secrets/
+
+# --- starknet-devnet state dumps ---
+devnet-dump*
+*.devnet.json
+devnet_state*
+dump.json
+
+# --- OS / editor / local tooling ---
 .DS_Store
+.idea/
+.vscode/
+*.swp
+.claude/settings.local.json
 __pycache__/
 venv/
 .venv/
-build/
-dist/
+*.log
