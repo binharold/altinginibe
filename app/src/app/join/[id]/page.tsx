@@ -1,23 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import type { InviteLookupResult } from "@/lib/circleService";
-import { formatLocalDate, formatUsdcAmount } from "@/lib/dates";
-import { circleService } from "@/lib/mock";
+import { formatLocalDateWithZone, formatUsdcAmount } from "@/lib/dates";
+import { circleService, extractInviteCodeFromHash } from "@/lib/mock";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
 
 export default function JoinCirclePage() {
   const params = useParams<{ id: string }>();
-  const searchParams = useSearchParams();
   const router = useRouter();
   const t = useTranslations("join");
   const tCommon = useTranslations("common");
 
   const vaultParam = params?.id ? decodeURIComponent(params.id) : "";
-  const inviteCode = searchParams.get("code");
 
   const [lookup, setLookup] = useState<InviteLookupResult | null>(null);
   const [email, setEmail] = useState("");
@@ -26,7 +24,9 @@ export default function JoinCirclePage() {
   useEffect(() => {
     let active = true;
     async function verifyAndLoad() {
-      // Verify factory.is_circle(vaultAddress) before rendering circle details.
+      // Off-chain invite token is read from URL fragment (#t=...) so it is never sent to servers (A-05).
+      const inviteCode = extractInviteCodeFromHash(window.location.hash);
+      // Verify factory.is_circle(vaultAddress) and invite token before rendering circle details.
       const result = await circleService.getCircleByInvite(
         vaultParam,
         inviteCode
@@ -39,7 +39,7 @@ export default function JoinCirclePage() {
     return () => {
       active = false;
     };
-  }, [vaultParam, inviteCode]);
+  }, [vaultParam]);
 
   if (!lookup) {
     return (
@@ -90,9 +90,14 @@ export default function JoinCirclePage() {
   const amountUsdc = formatUsdcAmount(circle.contribution);
   const periodLabel =
     circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
-  const firstDeadline = circle.deadlines[0] ?? 0;
-  const firstDeadlineFormatted =
-    firstDeadline > 0 ? formatLocalDate(firstDeadline) : null;
+  const startOrFirstDeadline =
+    circle.startedAt > 0
+      ? circle.startedAt
+      : (circle.deadlines[0] ?? circle.plannedStartAt ?? 0);
+  const startDateFormatted =
+    startOrFirstDeadline > 0
+      ? formatLocalDateWithZone(startOrFirstDeadline)
+      : null;
 
   async function handleJoin(method: "email" | "passkey") {
     if (joining) return;
@@ -124,6 +129,8 @@ export default function JoinCirclePage() {
         </h1>
         <p className="mt-1 text-sm text-slate-600">{t("invitedSubtitle")}</p>
 
+        {/* Pre-sign-in view intentionally shows ONLY circle name, member count, amount, period, and start date (A-05).
+            No member names, no payout order, and no vault deposit address. */}
         <dl className="mt-4 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
           <div className="flex justify-between">
             <dt className="text-slate-500">
@@ -142,45 +149,18 @@ export default function JoinCirclePage() {
           </div>
           <div className="flex justify-between text-xs text-slate-500">
             <dt>
-              {firstDeadlineFormatted
-                ? t("summaryStart", { date: firstDeadlineFormatted })
+              {startDateFormatted
+                ? t("summaryStart", { date: startDateFormatted })
                 : t("summaryStartPending")}
             </dt>
             <dd className="font-medium text-teal-700">{tCommon("feeValue")}</dd>
           </div>
         </dl>
 
-        <div className="mt-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            {t("payoutOrderPreviewTitle")}
-          </h2>
-          <ol className="mt-2 space-y-1 text-xs text-slate-700">
-            {circle.payoutOrder.slice(0, 5).map((addr, idx) => {
-              const member = members.find(
-                (m) => m.address.toLowerCase() === addr.toLowerCase()
-              );
-              const roundDeadline = circle.deadlines[idx];
-              return (
-                <li
-                  key={addr}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="font-semibold text-teal-700">
-                      #{idx + 1}
-                    </span>
-                    <span>{member?.displayName ?? addr.slice(0, 10)}</span>
-                  </span>
-                  {roundDeadline && (
-                    <span className="text-slate-500">
-                      {formatLocalDate(roundDeadline)}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </div>
+        <p className="mt-3 text-xs text-slate-500">{t("privacyNote")}</p>
+        <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+          {t("noDirectTransferWarning")}
+        </p>
 
         <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
           <div>

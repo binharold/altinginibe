@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { getWalletConfig } from "@/lib/wallet";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const t = useTranslations("nav");
+  const walletConfig = getWalletConfig();
 
   const isMinimalRoute = pathname === "/blocked";
 
@@ -44,10 +46,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
             <span>{t("brand")}</span>
           </Link>
-          <span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 ring-1 ring-teal-200">
-            {t("mockWalletBadge")}
-          </span>
+          {walletConfig.isMockMode && (
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
+              {t("mockWalletBadge")}
+            </span>
+          )}
         </div>
+        {walletConfig.isMockMode && (
+          <div
+            role="status"
+            className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-medium text-amber-900"
+          >
+            {t("simulatedBanner")}
+          </div>
+        )}
       </header>
 
       <main className="flex-1 px-4 pb-24 pt-5">{children}</main>

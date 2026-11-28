@@ -18,6 +18,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const tCommon = useTranslations("common");
 
   const [details, setDetails] = useState<CircleDetails | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [origin, setOrigin] = useState<string | undefined>(undefined);
   const [webShareAvailable, setWebShareAvailable] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -27,10 +28,21 @@ export function InviteView({ circleId }: { circleId?: string }) {
     async function load() {
       const targetId = circleId || DEFAULT_CIRCLE_ID;
       const found = await circleService.getCircle(targetId);
+      if (!active) return;
+
+      setOrigin(window.location.origin);
+      setWebShareAvailable(canUseWebShare());
+
+      if (!found && circleId) {
+        // Unknown explicit circle ID shows not-found instead of falling back to default circle (A-12).
+        setNotFound(true);
+        setDetails(null);
+        return;
+      }
+
       const resolved = found ?? (await circleService.getDefaultCircle());
       if (active) {
-        setOrigin(window.location.origin);
-        setWebShareAvailable(canUseWebShare());
+        setNotFound(false);
         setDetails(resolved);
       }
     }
@@ -39,6 +51,23 @@ export function InviteView({ circleId }: { circleId?: string }) {
       active = false;
     };
   }, [circleId]);
+
+  if (notFound) {
+    return (
+      <section className="rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+        <h1 className="text-lg font-semibold text-slate-900">
+          {t("notFoundTitle")}
+        </h1>
+        <p className="mt-2 text-sm text-slate-600">{t("notFoundBody")}</p>
+        <Link
+          href="/"
+          className="mt-4 inline-block rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          {t("backToHomeButton")}
+        </Link>
+      </section>
+    );
+  }
 
   if (!details) {
     return (
@@ -54,7 +83,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
     circle.inviteCode,
     origin
   );
-  const joinPath = `/join/${encodeURIComponent(circle.vaultAddress)}?code=${encodeURIComponent(circle.inviteCode)}`;
+  const joinPath = `/join/${encodeURIComponent(circle.vaultAddress)}#t=${encodeURIComponent(circle.inviteCode)}`;
   const amountUsdc = formatUsdcAmount(circle.contribution);
   const periodLabel =
     circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
@@ -68,8 +97,16 @@ export function InviteView({ circleId }: { circleId?: string }) {
     url: inviteUrl,
   });
 
+  const telegramText = t("telegramShareMessage", {
+    circleName: circle.name,
+    amount: amountUsdc,
+    token: circle.tokenSymbol,
+    period: periodLabel,
+    count: circle.size,
+  });
+
   const whatsappHref = buildWhatsAppShareUrl(shareText);
-  const telegramHref = buildTelegramShareUrl(inviteUrl, shareText);
+  const telegramHref = buildTelegramShareUrl(inviteUrl, telegramText);
   const smsHref = buildSmsShareUrl(shareText);
 
   async function handleCopy() {
@@ -87,7 +124,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
     try {
       await navigator.share({
         title: circle.name,
-        text: shareText,
+        text: telegramText,
         url: inviteUrl,
       });
     } catch {

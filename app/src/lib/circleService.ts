@@ -70,13 +70,20 @@ export interface CircleService {
     orderVersion: number
   ): Promise<CircleDetails>;
   startCircle(circleId: string): Promise<CircleDetails>;
+  cancelCircle(circleId: string): Promise<CircleDetails>;
 
-  // Active phase
+  // Active / Completed phase
   payContribution(
     circleId: string,
     round: number,
     memberAddress: Address
   ): Promise<PayContributionResult>;
+  payArrears(
+    circleId: string,
+    round: number,
+    memberAddress: Address
+  ): Promise<PayContributionResult>;
+  settleRound(circleId: string, round: number): Promise<CircleDetails>;
   releasePayout(circleId: string, round: number): Promise<CircleDetails>;
   leaveCircle(
     circleId: string,

@@ -4,7 +4,12 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatLocalDateTime } from "@/lib/dates";
 import { canStartCircle, circleService } from "@/lib/mock";
+import { generateDeadlinesFromStart } from "@/lib/schedule";
 import type { Address, CircleDetails } from "@/lib/types";
+
+function getCurrentUnixSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
 
 interface FormingConfirmationPanelProps {
   details: CircleDetails;
@@ -53,6 +58,25 @@ export function FormingConfirmationPanel({
     } finally {
       setBusy(false);
     }
+  }
+
+  const hasProposedOrder =
+    circle.payoutOrder.length === approvedMembers.length &&
+    approvedMembers.length >= 2;
+
+  async function handleProposeOrder() {
+    const order = approvedMembers.map((m) => m.address);
+    const baseStart = circle.plannedStartAt || getCurrentUnixSeconds();
+    const deadlines = generateDeadlinesFromStart(
+      baseStart,
+      circle.periodKind,
+      order.length,
+      circle.homeTimezone,
+      circle.localTime
+    );
+    await runAction(() =>
+      circleService.setPayoutOrder(circle.id, order, deadlines)
+    );
   }
 
   return (
@@ -110,8 +134,24 @@ export function FormingConfirmationPanel({
         </div>
       )}
 
+      {!hasProposedOrder && (
+        <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <p>{t("orderInvalidatedNotice")}</p>
+          {isOrganizer && approvedMembers.length >= 2 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleProposeOrder}
+              className="rounded-lg bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              {t("proposeOrderButton")}
+            </button>
+          )}
+        </div>
+      )}
+
       <ul className="divide-y divide-slate-100">
-        {circle.payoutOrder.map((addr, idx) => {
+        {(hasProposedOrder ? circle.payoutOrder : approvedMembers.map((m) => m.address)).map((addr, idx) => {
           const member = approvedMembers.find(
             (m) => m.address.toLowerCase() === addr.toLowerCase()
           );
@@ -168,7 +208,7 @@ export function FormingConfirmationPanel({
         })}
       </ul>
 
-      {actingMember && !hasConfirmedCurrent && (
+      {hasProposedOrder && actingMember && !hasConfirmedCurrent && (
         <button
           type="button"
           disabled={busy}

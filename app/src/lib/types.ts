@@ -83,6 +83,8 @@ export interface RoundState {
   deadline: number;
   /** True once all required payers have paid or the round has been settled. */
   settled: boolean;
+  /** True when this round's recipient exited before their slot opened. */
+  forfeited?: boolean;
   /** Recorded payout owed to the recipient in 6-decimal integer base units. */
   payoutOwed: string;
   /** True after release_payout(r) transfers payoutOwed to the recipient. */
@@ -125,4 +127,6 @@ export interface CreateCircleInput {
   plannedStartAt: number;
   /** Ordered list of at least 2 member display names (fixed payout order). */
   memberNames: string[];
+  /** 0-based index of the organizer inside memberNames (defaults to 0). */
+  organizerSlotIndex?: number;
 }

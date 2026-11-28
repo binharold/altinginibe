@@ -1,56 +1,21 @@
-import { NextResponse } from "next/server";
-
-function getPaymasterApiKey(): string | null {
-  const key = process.env.PAYMASTER_API_KEY?.trim();
-  return key && key.length > 0 ? key : null;
-}
+import {
+  handlePaymasterGet,
+  handlePaymasterPost,
+} from "@/lib/paymasterHandler";
 
 /**
  * Server-only paymaster status endpoint.
- * Reads PAYMASTER_API_KEY exclusively on the server and never exposes it to clients.
+ * Returns only `{ sponsored: boolean }` without leaking env var names or secrets (A-16).
  */
 export async function GET() {
-  const apiKey = getPaymasterApiKey();
-  if (!apiKey) {
-    return NextResponse.json(
-      {
-        configured: false,
-        error: "PAYMASTER_API_KEY is not configured; use local mock wallet.",
-      },
-      { status: 501 }
-    );
-  }
-
-  return NextResponse.json(
-    {
-      configured: true,
-      mode: "placeholder",
-    },
-    { status: 200 }
-  );
+  return handlePaymasterGet();
 }
 
 /**
- * Server-only paymaster proxy placeholder for Phase 0.
- * Returns 501 when PAYMASTER_API_KEY is unset (or while Phase 0 uses mock wallet).
- * In later phases, this route will attach PAYMASTER_API_KEY as a server header
- * (e.g. `x-paymaster-api-key`) and forward requests to PAYMASTER_URL.
+ * Server-only paymaster proxy route (A-03).
+ * Delegates to handlePaymasterPost which enforces body size, rate limits,
+ * JSON-RPC method allowlist, factory/is_circle/selector allowlist, and secret redaction.
  */
-export async function POST() {
-  const apiKey = getPaymasterApiKey();
-  if (!apiKey) {
-    return NextResponse.json(
-      {
-        error: "PAYMASTER_API_KEY is not configured; falling back to local mock wallet.",
-      },
-      { status: 501 }
-    );
-  }
-
-  return NextResponse.json(
-    {
-      error: "Paymaster proxy forwarding is not implemented in Phase 0.",
-    },
-    { status: 501 }
-  );
+export async function POST(request: Request) {
+  return handlePaymasterPost(request);
 }

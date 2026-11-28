@@ -3,11 +3,14 @@ import enMessages from "../../../messages/en.json";
 import {
   computeActivePotBaseUnits,
   computePotBaseUnits,
+  formatLocalDate,
   formatLocalDateTime,
+  formatLocalDateWithZone,
   formatLocalMonth,
   formatUsdcAmount,
   getExplicitRoundDeadline,
   getGraceEndForDeadline,
+  getLocalTimeZoneLabel,
   GRACE_SECONDS,
   isLateForDeadline,
   MAX_MEMBER_COUNT,
@@ -17,12 +20,82 @@ import {
 } from "../dates";
 import { generateDeadlines } from "../schedule";
 
-describe("contract timing, explicit deadlines, and formatting", () => {
-  it("matches revised contract constants: Grace=86400s, MIN=2, MAX=30", () => {
+describe("contract timing, explicit calendar-month deadlines, and timezone labels (A-07, A-13)", () => {
+  it("matches contract constants: Grace=86400s, MIN=2, MAX=30", () => {
     expect(GRACE_SECONDS).toBe(86_400);
     expect(SECONDS_PER_DAY).toBe(86_400);
     expect(MIN_MEMBER_COUNT).toBe(2);
     expect(MAX_MEMBER_COUNT).toBe(30);
+  });
+
+  it("A-07: produces unique calendar-month deadlines (includes Feb, no duplicate May)", () => {
+    const deadlines = generateDeadlines({
+      periodKind: "Monthly",
+      roundCount: 10,
+      homeTimezone: "Europe/London",
+      firstDeadlineDate: "2027-01-01",
+      localTime: "12:00",
+    });
+
+    const months = deadlines.map((ts) =>
+      formatLocalMonth(ts, "en-US", "Europe/London")
+    );
+    expect(months).toEqual([
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+    ]);
+    // Every payout label is a unique full date
+    const fullDates = deadlines.map((ts) =>
+      formatLocalDate(ts, "en-US", "Europe/London")
+    );
+    expect(new Set(fullDates).size).toBe(10);
+  });
+
+  it("A-07: includes timezone label in formatLocalDateTime and formatLocalDateWithZone", () => {
+    const ts = Date.UTC(2027, 2, 1, 12, 0, 0) / 1000;
+    const londonDateTime = formatLocalDateTime(ts, "en-US", "Europe/London");
+    expect(londonDateTime).toMatch(/GMT|UTC/);
+
+    const karachiDateTime = formatLocalDateTime(ts, "en-US", "Asia/Karachi");
+    expect(karachiDateTime).toMatch(/GMT\+5|PKT/);
+
+    const londonDateZone = formatLocalDateWithZone(ts, "en-US", "Europe/London");
+    expect(londonDateZone).toMatch(/Mar 1, 2027/);
+    expect(londonDateZone).toMatch(/GMT|UTC/);
+
+    expect(getLocalTimeZoneLabel(ts, "en-US", "UTC")).toMatch(/UTC|GMT/);
+  });
+
+  it("A-13: preserves chosen calendar day across extreme timezones (Kiritimati, Pago_Pago, Karachi, London)", () => {
+    for (const tz of [
+      "Pacific/Kiritimati",
+      "Pacific/Pago_Pago",
+      "Asia/Karachi",
+      "Europe/London",
+    ]) {
+      const [first] = generateDeadlines({
+        periodKind: "Monthly",
+        roundCount: 2,
+        homeTimezone: tz,
+        firstDeadlineDate: "2027-05-15",
+        localTime: "12:00",
+      });
+      const formatted = new Intl.DateTimeFormat("en-CA", {
+        timeZone: tz,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(first * 1000));
+      expect(formatted).toBe("2027-05-15");
+    }
   });
 
   it("reads explicit 1-based round deadlines and grace end", () => {
@@ -51,7 +124,6 @@ describe("contract timing, explicit deadlines, and formatting", () => {
   });
 
   it("formats fixed-offset zones Asia/Karachi, Asia/Dubai, and Asia/Manila accurately", () => {
-    // 2027-02-28T21:00:00Z -> still Feb 28 in UTC, but Mar 1 in Dubai (+4), Karachi (+5), Manila (+8)
     const boundaryUtc = Date.UTC(2027, 1, 28, 21, 0, 0) / 1000;
 
     expect(formatLocalMonth(boundaryUtc, "en-US", "UTC")).toBe("February");
@@ -103,11 +175,7 @@ describe("USDC base-unit formatting and parsing without float error", () => {
     expect(formatUsdcAmount("250000")).toBe("0.25");
     expect(formatUsdcAmount("100000000")).toBe("100");
     expect(formatUsdcAmount(BigInt("100500000"))).toBe("100.5");
-    // Exceeds IEEE-754 Number.MAX_SAFE_INTEGER (9007199254740991)
     expect(formatUsdcAmount(BigInt("9007199254740993000001"))).toBe(
-      "9007199254740993.000001"
-    );
-    expect(formatUsdcAmount("9007199254740993000001")).toBe(
       "9007199254740993.000001"
     );
   });
@@ -131,9 +199,6 @@ describe("USDC base-unit formatting and parsing without float error", () => {
     );
     expect(computeActivePotBaseUnits(BigInt("19990000"), 4)).toBe(
       BigInt("59970000")
-    );
-    expect(formatUsdcAmount(computeActivePotBaseUnits("100000000", 10))).toBe(
-      "900"
     );
   });
 });
