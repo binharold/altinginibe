@@ -21,7 +21,7 @@ contract; only the organizer's account controls it, and the circle's rules run i
 
 1. **No custody.** No admin key, backup key or sweep function. Only the organizer's account controls the vault; the rules execute in the contract.
 2. **Flat software fee**, never a percentage of the pot or anything that scales with pooled money. The MVP is free.
-3. **Payout order is fixed by the group up front.** No lottery, no draw, the platform never chooses.
+3. **Payout order is fixed by the group up front.** The organizer proposes the order and dates; every approved member confirms them on-chain before the circle can start. No lottery, no draw, no bidding; the platform never chooses.
 4. **Invite-only.** No public listing, search, discovery, stranger matching or advertising of individual circles.
 5. **No bidding** for early payout.
 6. **No yield or interest** (no Vesu, Endur or any lending/staking integration). No credits or points convertible to money.
@@ -47,7 +47,7 @@ flowchart LR
   end
 
   subgraph Starknet["Starknet (devnet -> Sepolia; never mainnet)"]
-    F["CircleFactory<br/>no owner, no upgrade"]
+    F["CircleFactory<br/>no owner, no upgrade<br/>token fixed at deploy"]
     V1["CircleVault #1"]
     V2["CircleVault #n"]
     T["USDC (mock USDC on testnet)"]
@@ -65,14 +65,16 @@ flowchart LR
 Text summary:
 
 - **Contracts (`/contracts`)**: Cairo 2.x, Scarb, Starknet Foundry (snforge, sncast), OpenZeppelin Cairo.
-  - `CircleFactory` deploys one `CircleVault` per circle. It has no owner and no upgrade path.
-  - `CircleVault` holds the contributions of one circle and runs its rules: membership, payout order, rounds, late flags, payout, exit.
+  - `CircleFactory` deploys one `CircleVault` per circle. It has no owner and no upgrade path. The token (USDC, mock USDC on testnets) is fixed when the factory is deployed; `is_circle(vault)` proves a vault came from this factory.
+  - `CircleVault` holds the contributions of one circle and runs its rules: membership, order confirmation, deadlines, independent rounds, late flags, payout release, exit.
   - No admin, pause, upgrade or sweep. Bugs cannot be patched after deploy, so contracts must be small and heavily tested.
 - **App (`/app`)**: Next.js PWA, Tailwind, i18n (EN only for now, structure ready for more locales).
   - Login and gasless transactions via Starkzap SDK with an AVNU or Cartridge paymaster. Keys are read from env vars; with no key the app falls back to a local test wallet (devnet).
-  - Times stored on-chain as UTC unix seconds; the app renders them in the user's local timezone.
+  - Times stored on-chain as UTC unix seconds. The app computes the deadline schedule in the circle's home timezone and renders dates in each user's local timezone.
+  - Trust boundary: neither we, our backend nor any API key can sign for a user's account; the paymaster only sponsors calls the user signed (signer mode chosen after research; see DECISIONS.md D11).
 - **Edge**: Next.js middleware reads the IP country header from the host (e.g. Vercel) and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`).
-- **Off-chain store**: invite codes and display names only. It never holds money or keys.
+- **Off-chain store**: invite codes, display names and the circle's home timezone only. It never holds money or keys.
+- **Keeper (Phase 3+)**: an app-run job may call the permissionless `settle_round` / `release_payout`; it has no special rights, anyone can do the same.
 - **Networks**: starknet-devnet first (end-to-end), then Sepolia. Never mainnet.
 - **On/off-ramps**: out of the app's custody path; members use licensed exchanges / on-ramps. See `docs/RAMPS.md`.
 
@@ -85,29 +87,31 @@ This plan only summarizes it.
 ### 3.1 Organizer: create a circle
 
 1. Organizer opens the app, logs in with email or passkey (no seed phrase, no gas).
-2. Sets: number of members, USDC per period, and period (weekly = 7 days or monthly = 30 days). Grace is fixed by the contract; there is no start-date or grace parameter.
-3. App calls `CircleFactory.create_circle(token, member_count, contribution, period_kind)`; a new `CircleVault` is deployed with the caller as organizer. State: **Forming**. The organizer is not a member unless they also request and get approved.
+2. Sets: member capacity (2 to 30), USDC per period, period (weekly or monthly) and the circle's home timezone. Grace is fixed by the contract (24 h).
+3. App calls `CircleFactory.create_circle(member_capacity, contribution, period_kind)` (the token is fixed per factory); a new `CircleVault` is deployed with the caller as organizer. The app reads the vault address from the `CircleCreated` event. State: **Forming**. The organizer is not a member unless they also request and get approved.
 4. App creates an invite link (off-chain invite code) and opens the share sheet: WhatsApp, Telegram or SMS.
 
 ### 3.2 Member: join by invite
 
-1. Member opens the invite link. Country gate runs first; blocked countries see a "not available in your country" page.
+1. Member opens the invite link. Country gate runs first; blocked countries see a "not available in your country" page. The app checks `factory.is_circle(vault)` before showing the circle.
 2. Member logs in with email or passkey; a Starknet account is created for them behind the scenes.
 3. The invite secret is checked off-chain; the app then calls `request_join` on the vault.
-4. Organizer sees the request and calls `approve_member`.
+4. Organizer sees the request and calls `approve_member` (or `reject_request`). While Forming the organizer can also `remove_member`.
 5. There is no other way to find or join a circle (no listing, no search).
 
-### 3.3 Start and payout order
+### 3.3 Order, dates and start (the group decides)
 
-1. While **Forming**, the organizer calls `set_payout_order` with the order the group agreed (e.g. in their chat).
-2. Organizer calls `start` once the roster is full and the order is valid. The vault becomes **Active**, round 1 opens at that block timestamp, and the order is immutable from now on.
-3. Before start the organizer may cancel; the vault becomes **Cancelled**. Nothing has been collected yet.
+1. While **Forming**, the organizer proposes the order the group agreed (e.g. in their chat) together with the deadline dates: `set_payout_order(order, deadlines)`. The app computes the deadlines from calendar weeks or months in the circle's home timezone; the contract checks they are strictly increasing and evenly spaced (weekly 7 days +/- 1 h, monthly 28 days - 1 h to 31 days + 1 h).
+2. Each proposal bumps `order_version` and clears all confirmations. Approving, removing or a member leaving also bumps it.
+3. **Every approved member** sees the order and dates in the app and calls `confirm_order(order_version)` on-chain.
+4. The organizer calls `start` only when all approved members (2 to capacity) have confirmed the current version and the first deadline is between 1 day and one period away. The vault becomes **Active**; `size` = approved members = number of rounds. Order and dates are immutable from now on.
+5. Before start the organizer may cancel; the vault becomes **Cancelled**. Nothing has been collected yet.
 
 ### 3.4 Each period: contribute and payout
 
-1. Each member approves the token and calls `contribute(round)`; the vault pulls the exact amount via `transferFrom`.
-2. Wrong amount or a second payment for the same round is rejected.
-3. When the last contribution of the round lands, the pot is **pushed automatically** to that round's recipient.
+1. Each member signs one call bundle: approve exactly one contribution (never unlimited) and `contribute(round)`; the vault pulls the exact amount via `transfer_from`. The round's recipient does not pay their own round.
+2. Wrong amount, a second payment for the same round, or a payment outside the round's window is rejected. Rounds are independent: round r opens at the previous deadline and closes 24 h after its own deadline, so the next round can be paid while the previous one is still in grace.
+3. When the last required contribution lands, the round closes and records `payout_owed[r]`. The same bundle calls the permissionless `release_payout(r)`, which sends the pot once to that round's recipient. Closing and paying are separate so a failing transfer cannot freeze the whole circle.
 4. Pot = contribution × number of payers. No division, so no rounding.
 5. The home screen shows, for example:
    `Our circle · 10 members · 100 USDC/month · your payout: March`
@@ -116,27 +120,29 @@ This plan only summarizes it.
 
 ### 3.5 Late payment
 
-1. A payment after the round deadline but within the fixed grace window is accepted and flagged **late** (visible to the group).
-2. If the round is not full by deadline + grace, contributions close and **anyone** can call `settle_round`; it pays the recipient what was collected (even zero) and moves to the next round.
+1. A payment after the round deadline but within the fixed 24 h grace window is accepted and flagged **late** (visible to the group; informational only, no penalty).
+2. If the round is not full by deadline + grace, contributions close and **anyone** can call `settle_round(r)` (rounds settle strictly in order); it records what was collected (even zero) as `payout_owed[r]`, and `release_payout(r)` sends it to the recipient. A keeper may do this later (Phase 3+).
 3. Arrears for a settled round are paid with `pay_arrears`, which transfers directly to that round's original recipient.
 4. The app reminds members before the deadline (in their local timezone).
 
 ### 3.6 Exit
 
 - **Before start**: a member can leave freely; nothing has been paid.
-- **After start**: a member may leave only while their own payout slot is still in the future; they keep earlier obligations and forfeit their payout slot. Exact rules are in [docs/CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting). The guiding principle: no one can take more than they are owed, and no one, including us, can sweep the vault.
+- **After start**: a member may leave only while their own payout slot is still in the future; the exit takes effect from the next round, they forfeit their payout slot, get no refund and keep earlier debts. Exact rules are in [docs/CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting). The guiding principle: no one can take more than they are owed, and no one, including us, can sweep the vault.
 
 ## 4. Data model
 
 | Data | Where | Why |
 |---|---|---|
-| Circle config: organizer, token, member count, contribution, period kind (immutable); `started_at` set by `start()` | On-chain (vault) | Rules must be enforced by the contract; see [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#abi-and-storage) |
+| Circle config: organizer, factory, token (fixed per factory), `member_capacity` (2..30), contribution, period kind (immutable); `started_at` and `size` (approved members at start = number of rounds) set by `start()` | On-chain (vault) | Rules must be enforced by the contract; see [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md) |
+| Factory registry: `is_circle(vault)` (lookup only, no enumeration) | On-chain (factory) | Invite links can be verified; red line 4 |
 | Organizer address | On-chain (vault) | Only the organizer controls the vault |
 | Members list, join requests, approvals | On-chain (vault) | Needed for contribution and payout checks |
-| Payout order | On-chain (vault), immutable after start | Red line 3 |
-| Per-round paid flags, settled flag, exit round; late flags in `Contributed` events | On-chain (vault) | Who-paid visibility, payout logic |
+| Payout order, `deadlines`, `order_version` and per-member confirmations | On-chain (vault), immutable after start | Red line 3: the group confirms order and dates |
+| Per-round state: paid flags, total, payers, settled flag, `payout_owed`; member exit round; late flags in `Contributed` events | On-chain (vault) | Who-paid visibility, payout logic, F-01/F-02 fixes |
 | Lifecycle state (Forming / Active / Completed / Cancelled) | On-chain (vault) | |
 | Invite codes / secrets | Off-chain store | Kept off-chain so they are not public on-chain |
+| Circle home timezone | Off-chain (app metadata) | Deadlines are computed and labelled in it |
 | Display names, phone/email for login | Off-chain (app store / Starkzap provider) | Personal data stays off-chain |
 | Country gate decision | Edge, not stored | Red line 7 |
 | Money | Only in each vault and in members' own accounts | Red line 1: never in our accounts |
@@ -149,10 +155,10 @@ STRK20 privacy is planned for the next version to hide balances and membership f
 | RFP requirement | Product answer | Where |
 |---|---|---|
 | Account only the organizer controls, holding digital dollars | One `CircleVault` per circle; organizer is the only controller; USDC (mock USDC on testnet) | contracts |
-| Rules on-chain: schedule, payout order, late rules, exit rules, automatic payout | `contribute`, `set_payout_order`, `start`, late flag, `settle_round`, exit rules, auto push on full round | contracts, CONTRACT_INTERFACE.md |
+| Rules on-chain: schedule, payout order, late rules, exit rules, automatic payout | `set_payout_order(order, deadlines)`, `confirm_order`, `start`, `contribute`, late flag, `settle_round`, `release_payout` (bundled with the last payment), exit rules | contracts, CONTRACT_INTERFACE.md |
 | We never hold funds: no admin keys, backup access or sweep | No owner, no upgrade, no sweep in factory or vault | contracts |
 | Flat software fee only | MVP free; any future fee is flat, never % of pot | DECISIONS.md |
-| Group sets payout order at start; platform never picks | Organizer enters the group's order; immutable after `start`; no random draw anywhere | contracts, app |
+| Group sets payout order at start; platform never picks | Organizer proposes the group's order and dates; every member confirms on-chain; immutable after `start`; no random draw anywhere | contracts, app |
 | Invite-only, no listing/search/matching/advertising | Invite links via WhatsApp/Telegram/SMS; no discovery UI or API | app |
 | No bidding circles | No auction or discount-for-early-payout feature | contracts, app |
 | No yield; no money-convertible credits | No DeFi integrations; no points system | contracts, app |
@@ -172,12 +178,15 @@ The classic ROSCA risk: a member receives the pot early and then stops paying.
 offline tandas and susus today. The app makes the risk visible (who paid, who is late) inside the group,
 and the organizer chooses who to approve and agrees the order with the group.
 
-**Next version: options that are not debt and not interest** (to be checked with lawyers before building):
+**Next version: options that are not debt and not interest** (each needs legal review before building).
+The full list with trade-offs is in [docs/reviews/F0-contracts-review.md](reviews/F0-contracts-review.md#if-the-recipient-runs-away-next-version-options-not-debt-not-interest). In short:
 
-- **Recipient-last ordering for new members**: the group can place members without a history in the group at the end of the order, so they pay in before they receive.
-- **Optional refundable deposit held in the vault**: a fixed deposit per member, kept in the vault (never by us), returned at the end; used to cover a missed contribution under the contract rules. No interest is earned on it.
-- **Reputation only inside the group**: completed circles and on-time history visible to that group (or groups the member chooses to show it to); not a public score, not tradable, not convertible to money.
-- **Organizer vouching**: the organizer explicitly vouches for a member at approval; visible to the group.
+- **Refundable commitment deposit** held in the vault (never by us), returned at the end; covers that member's missed contributions. The member's own money, no interest.
+- **Payout holdback (self-escrow)**: the vault keeps back the recipient's own future contributions and pays them each round. A group option, close to the locked savings mode.
+- **Order by group trust**: newer or unvouched members default to later slots; the group still decides and confirms the order.
+- **Vouching without liability**: a visible social signal, never a guarantee (that would be credit).
+- **Non-transferable completion record**, shown only with the member's consent; never tradeable or convertible to money.
+- **Smaller and shorter circles by default**, and **visible arrears inside the group** (no penalty fees).
 
 Rejected options: credit lines, loans, insurance products, interest, collateral with yield, public credit scores.
 
@@ -188,7 +197,7 @@ Rejected options: credit lines, loans, insurance products, interest, collateral 
 | **0. Setup** | Repo rules (AGENTS.md, CLAUDE.md, GEMINI.md), `.gitignore`, `scripts/setup.sh`, `scripts/verify.sh`, GitHub Actions CI (staged at `scripts/ci/github-ci.yml` until the token has `workflow` scope); docs (PLAN, DECISIONS, STATUS, MORNING); Scarb / Starknet Foundry / starknet-devnet install and `/contracts` skeleton; `docs/CONTRACT_INTERFACE.md`; `/app` PWA skeleton with mock data; RAMPS.md and LEGAL_QUESTIONS.md | `scripts/verify.sh` passes locally and in CI |
 | **1. Contracts + review** | `CircleFactory`, `CircleVault`, mock USDC; full snforge test suite; independent review by a different account than the author | Tests cover: late payment, never paying, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal, reentrancy, rounding, closing the last round. Review findings resolved |
 | **2. App + Starkzap** | Real contract calls; Starkzap email/passkey login; AVNU or Cartridge paymaster behind env vars; local test wallet fallback; country gate middleware | Lint, build and app tests pass; works with fallback wallet without any API key |
-| **3. Devnet e2e** | Full circle lifecycle on starknet-devnet: create, invite, join, approve, order, start, contribute, late, settle, exit, complete | Automated e2e script passes in `verify.sh` |
+| **3. Devnet e2e** | Full circle lifecycle on starknet-devnet: create, invite, join, approve, order + confirm, start, contribute, release, late, settle, exit, complete; optional keeper | Automated e2e script passes in `verify.sh e2e` (a Phase 0 smoke test already runs there) |
 | **4. Sepolia + PWA polish** | Deploy to Sepolia with a deployer account (keys only in `~/.altinginibe-secrets`, chmod 600); e2e on Sepolia; PWA install, offline shell, timezone checks, accessibility; Vercel preview | Addresses in STATUS.md; Sepolia e2e passes |
 | **5. Grant application** | Starknet Foundation Seed Grant draft: problem, RFP mapping, demo, roadmap (date-locked mode, STRK20 privacy, non-debt recipient protections), budget | Draft ready for the owner to review and submit personally |
 

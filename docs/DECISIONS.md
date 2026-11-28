@@ -6,19 +6,19 @@ Workers append here when they make a choice under uncertainty.
 - 2026-11-28 | product | Match the StarkWare idea page "Savings circle vaults the organizer holds, not you" exactly; the 7 red lines in PLAN.md are fixed (source of truth for scope).
 - 2026-11-28 | custody | No admin, owner, backup, pause, upgrade or sweep key in any contract; only the organizer's account controls a vault (red line 1).
 - 2026-11-28 | fees | MVP is free; any future fee is a flat software fee, never a % of the pot (red line 2).
-- 2026-11-28 | order | Payout order is set by the organizer from the group's agreement before start and is immutable after `start`; no lottery or random draw (red line 3).
+- 2026-11-28 | order | Payout order is set by the organizer from the group's agreement before start and is immutable after `start`; no lottery or random draw (red line 3). (superseded 2026-11-29 by D3)
 - 2026-11-28 | access | Invite-only via links shared on WhatsApp, Telegram or SMS; no public listing, search or matching (red line 4).
 - 2026-11-28 | product | No bidding / auction for early payout (red line 5).
 - 2026-11-28 | product | No yield, interest or DeFi integrations (Vesu, Endur, etc.); no points or credits convertible to money (red line 6).
 - 2026-11-28 | compliance | Country blocking at the app edge via the host's IP country header and `BLOCKED_COUNTRIES` env var, default `IN,GH,ZA` (red line 7; contracts stay country-agnostic).
 - 2026-11-28 | contracts | Cairo 2.x + Scarb + Starknet Foundry + OpenZeppelin Cairo; versions verified from current docs by the contracts worker.
-- 2026-11-28 | contracts | `CircleFactory.create_circle(token, member_count, contribution, period_kind)` deploys one `CircleVault` per circle with the caller as organizer; factory has no owner and no upgrade. Details: [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-28 | contracts | `CircleFactory.create_circle(token, member_count, contribution, period_kind)` deploys one `CircleVault` per circle with the caller as organizer; factory has no owner and no upgrade. Details: [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md). (superseded 2026-11-29 by D6)
 - 2026-11-28 | contracts | Vault lifecycle: Forming -> Active -> Completed, or Forming -> Cancelled before start.
-- 2026-11-28 | contracts | Joining is `request_join` then organizer `approve_member`; invite secret is checked off-chain so it is never public on-chain.
-- 2026-11-28 | contracts | Organizer calls `set_payout_order` then `start` while Forming; the order cannot change after start.
-- 2026-11-28 | contracts | `contribute(round)` pulls the exact contribution via `transferFrom`; double payment and wrong amount are rejected; payments after the deadline are accepted and flagged late until the fixed grace window closes (see [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting)).
-- 2026-11-28 | contracts | Pot is pushed to the round recipient when the last contribution lands; otherwise anyone may call `settle_round` after deadline + grace to pay out what was collected; later `pay_arrears` transfers go directly to that round's original recipient.
-- 2026-11-28 | contracts | Exit is free before start; after start a member may exit only while their own slot is still in the future (rules in [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting)).
+- 2026-11-28 | contracts | Joining is `request_join` then organizer `approve_member`; invite secret is checked off-chain so it is never public on-chain. (superseded 2026-11-29 by D7)
+- 2026-11-28 | contracts | Organizer calls `set_payout_order` then `start` while Forming; the order cannot change after start. (superseded 2026-11-29 by D3)
+- 2026-11-28 | contracts | `contribute(round)` pulls the exact contribution via `transferFrom`; double payment and wrong amount are rejected; payments after the deadline are accepted and flagged late until the fixed grace window closes (see [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting)). (superseded 2026-11-29 by D2)
+- 2026-11-28 | contracts | Pot is pushed to the round recipient when the last contribution lands; otherwise anyone may call `settle_round` after deadline + grace to pay out what was collected; later `pay_arrears` transfers go directly to that round's original recipient. (superseded 2026-11-29 by D1)
+- 2026-11-28 | contracts | Exit is free before start; after start a member may exit only while their own slot is still in the future (rules in [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting)). (superseded 2026-11-29 by D8)
 - 2026-11-28 | contracts | ReentrancyGuard plus checks-effects-interactions on every token transfer; pot = contribution x payers, so no division and no rounding.
 - 2026-11-28 | contracts | docs/CONTRACT_INTERFACE.md is the single source of truth for functions, events and errors; other docs link to it instead of copying.
 - 2026-11-28 | security | Any change touching contracts is reviewed by a different account than its author (no admin key means bugs are permanent).
@@ -28,12 +28,12 @@ Workers append here when they make a choice under uncertainty.
 - 2026-11-28 | data | Invite codes, display names and contact info stay off-chain; money and circle rules stay on-chain.
 - 2026-11-28 | networks | starknet-devnet end-to-end first, then Sepolia; never mainnet; mock USDC on testnets.
 - 2026-11-28 | secrets | Testnet keys only under `~/.altinginibe-secrets/` with chmod 600; never commit keys, seeds or .env files.
-- 2026-11-28 | risk | "Recipient runs away" is handled by social trust in the MVP; next version explores non-debt, non-interest options (recipient-last for new members, refundable deposit in the vault, in-group reputation, organizer vouching).
+- 2026-11-28 | risk | "Recipient runs away" is handled by social trust in the MVP; next version explores non-debt, non-interest options (recipient-last for new members, refundable deposit in the vault, in-group reputation, organizer vouching). (superseded 2026-11-29 by 2026-11-29 risk line)
 - 2026-11-28 | privacy | STRK20 privacy and date-locked savings mode are next-version features, not MVP.
 - 2026-11-28 | brand | Five brand-name proposals in PLAN.md are unverified; trademark and domain checks pending before any public use.
 - 2026-11-28 | docs | Product, code and docs in English; owner-facing reports and docs/MORNING.md in simple Turkish.
 - 2026-11-28 | docs | The RFP page's market figures and partner user counts are not repeated in our docs (they are third-party claims we have not verified).
-- 2026-11-28 | contracts | Periods are fixed: weekly = 7 days, monthly = 30 days; grace is a fixed 86400 s; start time is the block timestamp of `start()` (no start-time or grace parameter at creation).
+- 2026-11-28 | contracts | Periods are fixed: weekly = 7 days, monthly = 30 days; grace is a fixed 86400 s; start time is the block timestamp of `start()` (no start-time or grace parameter at creation). (superseded 2026-11-29 by D4)
 - 2026-11-28 | contracts | Phase 0 vault write methods revert with `NOT_IMPLEMENTED`; the lifecycle is implemented in Phase 1 against CONTRACT_INTERFACE.md.
 - 2026-11-28 | contracts | The organizer is not a member by default; to take part they request and get approved like everyone else. MVP fees are zero.
 - 2026-11-28 | tooling | Pin Scarb/Cairo 2.22.0, Starknet Foundry (snforge, sncast) 0.65.0, starknet-devnet 0.12.0 and Universal Sierra Compiler 2.11.0 in `contracts/.tool-versions`; installed user-local (starkup / upstream release archives).
@@ -52,9 +52,36 @@ Workers append here when they make a choice under uncertainty.
 - 2026-11-28 | app | Next.js `cacheComponents` is disabled so `next-intl` server helpers and dynamic invite/join routes build without extra Suspense boundaries.
 - 2026-11-28 | app | Hand-written `public/sw.js` and `manifest.webmanifest` with SVG icons instead of a PWA plugin (fast, dependency-light build).
 - 2026-11-28 | app | Mock `CircleService` uses `sessionStorage` in the browser and an in-memory seed on the server until real contract calls land.
-- 2026-11-28 | wallet | Wallet/paymaster configuration comes from env vars with automatic fallback to the local mock wallet when Starkzap or paymaster keys are unset; the paymaster key is being moved server-side (final env names in round 3).
+- 2026-11-28 | wallet | Wallet/paymaster configuration comes from env vars with automatic fallback to the local mock wallet when Starkzap or paymaster keys are unset; the paymaster key is being moved server-side (final env names in round 3). (superseded 2026-11-29 by 2026-11-29 wallet env names)
 - 2026-11-28 | ramps | Production targets Circle's native USDC on Starknet (address in RAMPS.md); devnet/Sepolia use mock USDC; never mix in bridged `USDC.e`.
 - 2026-11-28 | ramps | Fiat on/off-ramps stay external and non-custodial (hosted widget or deep-link handoff), driven by a configurable per-country routing table.
 - 2026-11-28 | ramps | MVP ramp UX is USDC-only (no ETH/STRK gas purchase prompt) because the paymaster sponsors gas.
 - 2026-11-28 | ramps | Treat QA, KW, SA, OM and PK as bring-your-own-USDC (or counsel-gated) until local ramp rails and legality are verified.
 - 2026-11-28 | legal | The IN, GH, ZA blocklist section in LEGAL_QUESTIONS.md is a configurable placeholder pending counsel; no legal conclusions are asserted.
+
+## 2026-11-29: decisions after contract review round 2 ([docs/reviews/F0-contracts-review.md](reviews/F0-contracts-review.md))
+
+The interface below is the target for round 3; [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md) is being revised to match and the vault lifecycle is not implemented yet.
+
+- 2026-11-29 | contracts | D1: Closing a round (automatically on the last required payment, or permissionless `settle_round` after close) only records `payout_owed[r]`; permissionless `release_payout(r)` transfers it once to `recipient(r)`; the client bundles `release_payout` after the last `contribute` (review F-01: a failing transfer must not deadlock the circle). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D2: Rounds are independent (per-round total, payers, settled, `payout_owed`); `contribute(r)` is allowed iff `opens_at(r) <= now < closes_at(r)` and r is not settled; rounds settle strictly in order; `opens_at(1) = started_at`, `opens_at(r) = deadline(r-1)`, `closes_at = deadline + 86400` grace; the late flag is informational only (review F-02, F-13). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D3: The group sets the order: the organizer proposes `set_payout_order(order, deadlines)` while Forming (bumps `order_version`, clears confirmations); every approved member calls `confirm_order(order_version)`; `start()` requires all confirmed; any approve, remove, leave or new order bumps the version (red line 3, review F-03). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D4: The schedule is explicit deadlines computed client-side in the circle's home timezone and validated on-chain: strictly increasing; spacing Weekly 7 d +/- 1 h, Monthly 28 d - 1 h .. 31 d + 1 h; at start the first deadline is >= 1 day and <= max spacing away (review F-08). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D5: `MAX_MEMBERS = 30` (vault constructor); `member_count` becomes `member_capacity`; `start` is allowed with 2 <= approved <= capacity; `size` = approved at start = number of rounds (review F-05, F-10). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D6: Token is fixed per factory: `CircleFactory` constructor `(vault_class_hash, token)`; `create_circle(member_capacity, contribution, period_kind)`; factory `is_circle(vault)`; vault `factory()` view; no enumerating views (red line 4, review F-06, F-07). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D7: The organizer may `reject_request` / `remove_member` while Forming; the invite secret stays off-chain (organizer-signed invites are a later option) (review F-10, F-15). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D8: The recipient is exempt from paying their own round; exit after start only while the member's own slot is in the future, effective next round, slot forfeited, no refunds, debts remain (review F-09, F-16, F-24). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D9: Event fields `member` and `round` are `#[key]`; `OrderSet` emits `order_version` + `order_hash`, not the full list (review F-05, F-11). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | D10: Rounds are `u16` everywhere; time math in `u64`; snake_case `IERC20` calls; the client approves exactly one contribution, never unlimited (review F-14, F-18, F-19). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | custody | D11: Trust boundary: neither the operator, its backend nor any API key may be able to sign for user accounts; the paymaster only sponsors calls the user signed; the signer mode is chosen after research (red line 1, review F-04). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | ops | D12: An app-run keeper may call `settle_round` / `release_payout` with no special rights; Phase 3+ (review F-12). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | wallet | Final env names: `NEXT_PUBLIC_STARKZAP_APP_ID` (public); `PAYMASTER_API_KEY` and `PAYMASTER_URL` (server-only, read only in `app/src/app/api/paymaster/route.ts`, never `NEXT_PUBLIC_`); the route returns HTTP 501 when the key is unset.
+- 2026-11-29 | risk | "Recipient runs away" stays social trust in the MVP; next-version options (none debt, none interest) are listed in [docs/reviews/F0-contracts-review.md](reviews/F0-contracts-review.md#if-the-recipient-runs-away-next-version-options-not-debt-not-interest) and summarized in PLAN.md section 6.
+- 2026-11-29 | app | Mock data keeps `startedAt = 0` for Forming circles with a UI-only `plannedStartAt`, matching the contract invariant until `start()`.
+- 2026-11-29 | app | The home summary line is rendered from the i18n template `home.summaryLine`; invite sharing uses pure WhatsApp/Telegram/SMS URL builders plus the Web Share API when available.
+- 2026-11-29 | app | UI copy must not contain red-line words ("interest", "yield", "lottery", "bidding"), even negated; an i18n test enforces it.
+- 2026-11-29 | app | Money is handled as 6-decimal base units with `BigInt`/string arithmetic only (no floating point).
+- 2026-11-29 | app | App date math still uses the round-2 model (fixed 30-day monthly, `started_at + r * period`); it is aligned with D2/D4 in round 3.
+- 2026-11-29 | tooling | `scripts/devnet-smoke.sh` runs a throwaway `starknet-devnet` (seed 42, one predeployed account, port 0 on 127.0.0.1, chain id TESTNET) with logs and the account file in a private temp dir removed on exit.
+- 2026-11-29 | tooling | `verify.sh e2e` is opt-in and runs `scripts/devnet-smoke.sh`; it prints SKIP and exits 0 when `starknet-devnet` is missing; `verify.sh all` (and CI) stays fast without devnet.
+- 2026-11-29 | docs | Worker notes in `docs/notes/` (devnet, app-qa) were folded into DECISIONS/STATUS/MORNING and deleted; research notes had already been folded in round 2.

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Run every project check. Exits non-zero if any check fails.
 #
-# Usage: scripts/verify.sh [all|contracts|app]   (default: all)
+# Usage: scripts/verify.sh [all|contracts|app|e2e]   (default: all)
+#
+#   all        contracts + app (fast, no devnet; used by CI)
+#   e2e        opt-in: scripts/devnet-smoke.sh on a temporary local starknet-devnet;
+#              prints SKIP and exits 0 when starknet-devnet is not installed
 #
 # Parts that do not exist yet (no contracts/Scarb.toml, no app/package.json)
 # are reported as SKIP so this script works before every branch is merged.
@@ -11,9 +15,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${1:-all}"
 
 case "$TARGET" in
-  all | contracts | app) ;;
+  all | contracts | app | e2e) ;;
   *)
-    echo "usage: $0 [all|contracts|app]" >&2
+    echo "usage: $0 [all|contracts|app|e2e]" >&2
     exit 2
     ;;
 esac
@@ -110,7 +114,17 @@ verify_app() {
   done
 }
 
+# ---------------------------------------------------------------- e2e (opt-in)
+verify_e2e() {
+  if ! command -v starknet-devnet >/dev/null 2>&1; then
+    skip "e2e: starknet-devnet not installed (run scripts/setup.sh, or see https://starknet-io.github.io/starknet-devnet/docs/running/install)"
+    return
+  fi
+  run "e2e: scripts/devnet-smoke.sh" "$ROOT" bash scripts/devnet-smoke.sh
+}
+
 START=$(date +%s)
+if [ "$TARGET" = e2e ]; then verify_e2e; fi
 if [ "$TARGET" = all ] || [ "$TARGET" = contracts ]; then verify_contracts; fi
 if [ "$TARGET" = all ] || [ "$TARGET" = app ]; then verify_app; fi
 END=$(date +%s)

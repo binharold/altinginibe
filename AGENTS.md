@@ -23,7 +23,8 @@ events and errors. Contracts and app must follow it; change the doc first.
    no sweep/rescue function. The vault is governed only by the circle rules in the contract
    and the organizer's account.
 2. **Flat software fee** (MVP: free). Never a percentage of the pot.
-3. **Payout order is fixed by the group up front.** No lottery, no randomness.
+3. **Payout order is fixed by the group up front.** The organizer proposes order and dates;
+   every member confirms on-chain before start. No lottery, no randomness.
 4. **Invite-only.** No public listing, search or matching of circles or members.
 5. **No bidding / auction** for early payout.
 6. **No yield or interest** (no Vesu, Endur or similar). No points or credit convertible to money.
@@ -32,10 +33,12 @@ events and errors. Contracts and app must follow it; change the doc first.
 
 ## MVP scope
 
-Organizer creates a circle (member count, USDC per round, weekly/monthly period, payout order) →
+Organizer creates a circle (member capacity, USDC per round, weekly/monthly period) →
 shares invite link (WhatsApp/Telegram/SMS) → members sign in with email or passkey (no seed
-phrase, no gas via paymaster) → each round members contribute; when the round is full the pot goes
-automatically to the next member → home screen shows circle summary and who has paid. Simple
+phrase, no gas via paymaster) → organizer proposes payout order and dates, every member confirms
+on-chain, then start → each round members contribute; the last payment closes the round and the
+same bundle releases the pot to that round's recipient → home screen shows circle summary and who
+has paid. Simple
 late-payment and exit rules. Correct time zones. Testnet uses a mock USDC token.
 Later: date-locked savings mode, STRK20 privacy.
 
@@ -47,7 +50,9 @@ Later: date-locked savings mode, STRK20 privacy.
   payout, exit, double payment, wrong amount, out-of-order withdrawal, reentrancy, rounding,
   final-round close.
 - "What if the recipient runs?" — MVP relies on social trust. Future options must not be
-  debt- or interest-like.
+  debt- or interest-like (see `docs/reviews/F0-contracts-review.md`).
+- Trust boundary: neither we, our backend nor any API key may sign for user accounts. Paymaster
+  keys are server-only env vars (`PAYMASTER_API_KEY`, `PAYMASTER_URL`), never `NEXT_PUBLIC_`.
 
 ## Hard bans
 
@@ -79,4 +84,5 @@ scripts/setup.sh            # install toolchain + app deps (idempotent, no sudo)
 scripts/verify.sh           # all checks: contracts + app
 scripts/verify.sh contracts # only contracts (scarb fmt --check, build, snforge test)
 scripts/verify.sh app       # only app (lint, typecheck, test, build)
+scripts/verify.sh e2e       # opt-in: devnet smoke test (SKIP if starknet-devnet is missing)
 ```
