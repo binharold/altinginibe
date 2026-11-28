@@ -13,9 +13,10 @@ export interface WalletSession {
 export interface WalletConfig {
   network: string;
   rpcUrl: string | null;
+  /** Public client-safe Starkzap auth ID (e.g. Privy App ID / Cartridge public client ID). */
   starkzapAppId: string | null;
-  paymasterApiKey: string | null;
-  paymasterUrl: string | null;
+  /** Same-origin server proxy route; PAYMASTER_API_KEY is never exposed to the browser. */
+  paymasterProxyPath: string;
   usingMockFallback: boolean;
 }
 
@@ -33,14 +34,12 @@ const DEFAULT_MOCK_SESSION: WalletSession = {
 let activeSession: WalletSession = { ...DEFAULT_MOCK_SESSION };
 
 /**
- * Reads public client-side Starkzap / paymaster configuration from NEXT_PUBLIC_* env vars only.
- * Never read or expose private keys here.
+ * Reads public client-side Starkzap configuration from NEXT_PUBLIC_* env vars only.
+ * Secret credentials such as PAYMASTER_API_KEY are read exclusively on the server
+ * in /api/paymaster and are never exposed to the browser.
  */
 export function getWalletConfig(): WalletConfig {
   const starkzapAppId = process.env.NEXT_PUBLIC_STARKZAP_APP_ID?.trim() || null;
-  const paymasterApiKey =
-    process.env.NEXT_PUBLIC_PAYMASTER_API_KEY?.trim() || null;
-  const paymasterUrl = process.env.NEXT_PUBLIC_PAYMASTER_URL?.trim() || null;
   const rpcUrl = process.env.NEXT_PUBLIC_STARKNET_RPC_URL?.trim() || null;
   const network = process.env.NEXT_PUBLIC_STARKNET_NETWORK?.trim() || "sepolia";
 
@@ -48,9 +47,8 @@ export function getWalletConfig(): WalletConfig {
     network,
     rpcUrl,
     starkzapAppId,
-    paymasterApiKey,
-    paymasterUrl,
-    usingMockFallback: !starkzapAppId || !paymasterApiKey,
+    paymasterProxyPath: "/api/paymaster",
+    usingMockFallback: !starkzapAppId,
   };
 }
 
@@ -60,7 +58,7 @@ export function getCurrentUser(): WalletSession {
 
 /**
  * TODO(Starkzap): Replace mock email sign-in with Starkzap SDK email onboarding
- * and AVNU/Cartridge paymaster session sponsorship when API keys are configured.
+ * and server-proxied AVNU/Cartridge paymaster sponsorship (/api/paymaster).
  */
 export async function signInWithEmail(
   email: string,
@@ -83,7 +81,7 @@ export async function signInWithEmail(
 
 /**
  * TODO(Starkzap): Replace mock passkey sign-in with Starkzap SDK WebAuthn passkey
- * smart account creation and AVNU/Cartridge paymaster gasless execution.
+ * smart account creation and server-proxied paymaster gasless execution.
  */
 export async function signInWithPasskey(
   displayName?: string
