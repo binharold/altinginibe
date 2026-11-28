@@ -2,15 +2,25 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import { MIN_MEMBER_COUNT, parseUsdcAmount } from "@/lib/dates";
+import { useMemo, useState } from "react";
+import {
+  formatLocalDateTime,
+  MAX_MEMBER_COUNT,
+  MIN_MEMBER_COUNT,
+  parseUsdcAmount,
+} from "@/lib/dates";
 import { circleService } from "@/lib/mock";
+import {
+  COMMON_TIMEZONES,
+  generateDeadlines,
+  getDeviceTimeZone,
+} from "@/lib/schedule";
 import type { PeriodKind } from "@/lib/types";
 import { getCurrentUser } from "@/lib/wallet";
 
-function defaultStartDateIso(): string {
-  const nextWeek = new Date(Date.now() + 7 * 86_400 * 1000);
-  return nextWeek.toISOString().slice(0, 10);
+function defaultFirstDeadlineIso(): string {
+  const nextMonth = new Date(Date.now() + 30 * 86_400 * 1000);
+  return nextMonth.toISOString().slice(0, 10);
 }
 
 export default function CreateCirclePage() {
@@ -19,34 +29,46 @@ export default function CreateCirclePage() {
   const tCommon = useTranslations("common");
 
   const user = getCurrentUser();
+  const deviceTimezone = useMemo(() => getDeviceTimeZone(), []);
+  const timezoneOptions = useMemo(() => {
+    const list = [deviceTimezone, ...COMMON_TIMEZONES];
+    return Array.from(new Set(list));
+  }, [deviceTimezone]);
 
   const [name, setName] = useState("");
+  const [memberCapacity, setMemberCapacity] = useState(10);
   const [contributionUsdc, setContributionUsdc] = useState("100");
   const [periodKind, setPeriodKind] = useState<PeriodKind>("Monthly");
-  const [startDate, setStartDate] = useState(defaultStartDateIso);
+  const [homeTimezone, setHomeTimezone] = useState(deviceTimezone);
+  const [firstDeadlineDate, setFirstDeadlineDate] = useState(
+    defaultFirstDeadlineIso
+  );
+  const [localTime, setLocalTime] = useState("12:00");
   const [members, setMembers] = useState<string[]>([
     user.displayName,
-    "",
-    "",
-    "",
+    "Marisol",
+    "Bilal",
+    "Grace",
   ]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  function handleMemberCountChange(nextCount: number) {
-    if (!Number.isFinite(nextCount)) return;
-    const clamped = Math.max(MIN_MEMBER_COUNT, Math.min(24, Math.trunc(nextCount)));
-    setMembers((prev) => {
-      if (clamped === prev.length) return prev;
-      if (clamped > prev.length) {
-        return [...prev, ...Array<string>(clamped - prev.length).fill("")];
-      }
-      return prev.slice(0, clamped);
-    });
+  function handleCapacityChange(nextCapacity: number) {
+    if (!Number.isFinite(nextCapacity)) return;
+    const clamped = Math.max(
+      MIN_MEMBER_COUNT,
+      Math.min(MAX_MEMBER_COUNT, Math.trunc(nextCapacity))
+    );
+    setMemberCapacity(clamped);
+    setMembers((prev) =>
+      prev.length > clamped ? prev.slice(0, clamped) : prev
+    );
   }
 
   function updateMemberName(index: number, value: string) {
-    setMembers((prev) => prev.map((item, idx) => (idx === index ? value : item)));
+    setMembers((prev) =>
+      prev.map((item, idx) => (idx === index ? value : item))
+    );
   }
 
   function moveMember(index: number, direction: -1 | 1) {
@@ -62,7 +84,7 @@ export default function CreateCirclePage() {
   }
 
   function addMemberRow() {
-    if (members.length >= 24) return;
+    if (members.length >= memberCapacity) return;
     setMembers((prev) => [...prev, ""]);
   }
 
@@ -70,6 +92,24 @@ export default function CreateCirclePage() {
     if (members.length <= MIN_MEMBER_COUNT) return;
     setMembers((prev) => prev.filter((_, idx) => idx !== index));
   }
+
+  const previewDeadlines = useMemo(() => {
+    const roundCount = Math.max(
+      MIN_MEMBER_COUNT,
+      Math.min(MAX_MEMBER_COUNT, members.length)
+    );
+    try {
+      return generateDeadlines({
+        periodKind,
+        roundCount,
+        homeTimezone,
+        firstDeadlineDate,
+        localTime,
+      });
+    } catch {
+      return [];
+    }
+  }, [periodKind, members.length, homeTimezone, firstDeadlineDate, localTime]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,27 +129,29 @@ export default function CreateCirclePage() {
 
     if (
       name.trim().length === 0 ||
+      memberCapacity < MIN_MEMBER_COUNT ||
+      memberCapacity > MAX_MEMBER_COUNT ||
       contributionBaseUnits <= BigInt(0) ||
-      cleanedNames.length < MIN_MEMBER_COUNT
+      cleanedNames.length < MIN_MEMBER_COUNT ||
+      cleanedNames.length > memberCapacity ||
+      previewDeadlines.length < MIN_MEMBER_COUNT
     ) {
       setError(t("validationError"));
       return;
     }
-
-    const startTimestamp = Math.floor(
-      new Date(`${startDate}T12:00:00Z`).getTime() / 1000
-    );
 
     setSubmitting(true);
     try {
       const created = await circleService.createCircle(
         {
           name,
+          memberCapacity,
           contributionUsdc,
           periodKind,
-          plannedStartAt: Number.isFinite(startTimestamp)
-            ? startTimestamp
-            : Math.floor(Date.now() / 1000),
+          homeTimezone,
+          firstDeadlineDate,
+          localTime,
+          plannedStartAt: Math.floor(Date.now() / 1000),
           memberNames: cleanedNames,
         },
         user.address
@@ -153,19 +195,19 @@ export default function CreateCirclePage() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label
-              htmlFor="member-count"
+              htmlFor="member-capacity"
               className="block text-xs font-semibold text-slate-700"
             >
-              {t("memberCountLabel")}
+              {t("capacityLabel")}
             </label>
             <input
-              id="member-count"
+              id="member-capacity"
               type="number"
               min={MIN_MEMBER_COUNT}
-              max={24}
+              max={MAX_MEMBER_COUNT}
               step={1}
-              value={members.length}
-              onChange={(e) => handleMemberCountChange(Number(e.target.value))}
+              value={memberCapacity}
+              onChange={(e) => handleCapacityChange(Number(e.target.value))}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
             />
           </div>
@@ -215,16 +257,56 @@ export default function CreateCirclePage() {
 
           <div>
             <label
-              htmlFor="start-date"
+              htmlFor="home-timezone"
               className="block text-xs font-semibold text-slate-700"
             >
-              {t("startDateLabel")}
+              {t("homeTimezoneLabel")}
+            </label>
+            <select
+              id="home-timezone"
+              value={homeTimezone}
+              onChange={(e) => setHomeTimezone(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+            >
+              {timezoneOptions.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label
+              htmlFor="first-deadline-date"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              {t("firstDeadlineLabel")}
             </label>
             <input
-              id="start-date"
+              id="first-deadline-date"
               type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              value={firstDeadlineDate}
+              onChange={(e) => setFirstDeadlineDate(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              required
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="local-time"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              {t("localTimeLabel")}
+            </label>
+            <input
+              id="local-time"
+              type="time"
+              value={localTime}
+              onChange={(e) => setLocalTime(e.target.value)}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
               required
             />
@@ -242,7 +324,8 @@ export default function CreateCirclePage() {
             <button
               type="button"
               onClick={addMemberRow}
-              className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+              disabled={members.length >= memberCapacity}
+              className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-40"
             >
               {t("addMember")}
             </button>
@@ -298,6 +381,33 @@ export default function CreateCirclePage() {
             ))}
           </ul>
         </div>
+
+        {previewDeadlines.length > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <h3 className="text-xs font-semibold text-slate-800">
+              {t("schedulePreviewTitle")}
+            </h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {t("schedulePreviewSubtitle", { timezone: homeTimezone })}
+            </p>
+            <ol className="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs text-slate-700">
+              {previewDeadlines.map((ts, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5"
+                >
+                  <span className="truncate font-medium text-slate-800">
+                    {t("scheduleRoundLabel", { round: idx + 1 })}
+                    {members[idx]?.trim() ? ` · ${members[idx].trim()}` : ""}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] text-slate-600">
+                    {formatLocalDateTime(ts, "en-US", homeTimezone)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
 
         <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
           <div className="flex items-center justify-between font-semibold text-slate-900">

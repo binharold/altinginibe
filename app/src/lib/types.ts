@@ -1,46 +1,72 @@
 export type Address = string;
 
-/** Matches contract ABI enum PeriodKind: Weekly (0) = 604800s, Monthly (1) = 2592000s. */
+/** Matches contract ABI enum PeriodKind: Weekly (0), Monthly (1). */
 export type PeriodKind = "Weekly" | "Monthly";
 
 /** Matches contract ABI enum Phase: Forming (0), Active (1), Completed (2), Cancelled (3). */
 export type Phase = "Forming" | "Active" | "Completed" | "Cancelled";
 
+export type MembershipStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "removed"
+  | "left";
+
 export interface Circle {
   id: string;
+  /** On-chain CircleVault contract address, verified against factory.is_circle(). */
+  vaultAddress: Address;
+  /** Off-chain invite code carried alongside vaultAddress in invite links. */
+  inviteCode: string;
   name: string;
   organizer: Address;
-  /** ERC-20 token contract address (6-decimal mock USDC on testnet). */
+  /** ERC-20 token contract address fixed by the factory (6-decimal mock USDC on testnet). */
   token: Address;
   tokenSymbol: "USDC";
-  /** Integer member capacity >= 2 (matches contract member_count: u16). */
-  memberCount: number;
+  /** Maximum capacity chosen at create_circle (2..MAX_MEMBERS). */
+  memberCapacity: number;
+  /** Active circle size = number of approved members = number of rounds (2..memberCapacity). */
+  size: number;
   /** Token amount in 6-decimal integer base units (no floats, e.g. "100000000" = 100 USDC). */
   contribution: string;
   periodKind: PeriodKind;
+  /** IANA timezone used to compute the explicit deadline schedule. */
+  homeTimezone: string;
+  /** Local wall-clock time (HH:MM) in homeTimezone used for deadlines. */
+  localTime: string;
   /** Unix timestamp in seconds (UTC) when start() ran; 0 before start. */
   startedAt: number;
-  /** Optional planned start timestamp (UTC seconds) shown while phase is Forming. */
+  /** Planned start timestamp (UTC seconds) shown while phase is Forming. */
   plannedStartAt?: number;
-  /** Contract grace window in seconds (86400s). */
+  /** Contract grace window in seconds (86400s = 24h). */
   graceSeconds: number;
   phase: Phase;
-  /** 1-based current slot; 0 before start and on completion. */
+  /** 1-based current round; 0 before start and on completion. */
   currentRound: number;
-  /** Fixed payout order: index (r - 1) is the recipient for 1-based slot r. */
+  /** Incremented on every set_payout_order(order, deadlines); every approved member must confirm. */
+  orderVersion: number;
+  /** Fixed payout order: index (r - 1) is the recipient for 1-based round r. */
   payoutOrder: Address[];
+  /** Explicit per-round UTC deadline timestamps (seconds); index (r - 1) is round r's deadline. */
+  deadlines: number[];
 }
 
 export interface Member {
   address: Address;
   displayName: string;
-  approved: boolean;
-  /** First exempt 1-based round after leaving (0 means active / no exit). */
+  status: MembershipStatus;
+  /** Highest order_version confirmed by this member (0 = not yet confirmed). */
+  confirmedOrderVersion: number;
+  /**
+   * 0 if active. If > 0, member exited after start (only allowed while their own slot is in the future);
+   * their future slot is forfeited, no refunds are issued, and prior unpaid debts remain.
+   */
   exitEffectiveRound: number;
 }
 
 export interface Contribution {
-  /** 1-based slot number. */
+  /** 1-based round number. */
   round: number;
   member: Address;
   paid: boolean;
@@ -49,17 +75,52 @@ export interface Contribution {
   paidAt?: number;
 }
 
+export interface RoundState {
+  /** 1-based round number. */
+  round: number;
+  recipient: Address;
+  /** Explicit UTC deadline timestamp (seconds) for this round. */
+  deadline: number;
+  /** True once all required payers have paid or the round has been settled. */
+  settled: boolean;
+  /** Recorded payout owed to the recipient in 6-decimal integer base units. */
+  payoutOwed: string;
+  /** True after release_payout(r) transfers payoutOwed to the recipient. */
+  payoutReleased: boolean;
+  /** Number of members expected to pay in this round (recipient does not pay). */
+  expectedPayers: number;
+  /** Number of expected payers who have paid this round. */
+  paidCount: number;
+}
+
+export interface MemberArrears {
+  member: Address;
+  /** Unpaid 1-based rounds (strictly before or at currentRound) where the member owes. */
+  unpaidRounds: number[];
+  /** Exact total owed in 6-decimal integer base units. */
+  totalOwedBaseUnits: string;
+}
+
 export interface CircleDetails {
   circle: Circle;
   members: Member[];
   contributions: Contribution[];
+  rounds: RoundState[];
 }
 
 export interface CreateCircleInput {
   name: string;
+  /** Maximum member capacity (2..30). */
+  memberCapacity: number;
   /** Human-readable USDC amount per period (e.g. "100"), parsed strictly without floats. */
   contributionUsdc: string;
   periodKind: PeriodKind;
+  /** Circle home IANA timezone (default: organizer's device timezone). */
+  homeTimezone: string;
+  /** First round deadline civil date (YYYY-MM-DD) in homeTimezone. */
+  firstDeadlineDate: string;
+  /** Local wall-clock time (HH:MM) in homeTimezone. */
+  localTime: string;
   /** Planned start timestamp in Unix seconds (UTC) before start() freezes startedAt. */
   plannedStartAt: number;
   /** Ordered list of at least 2 member display names (fixed payout order). */
