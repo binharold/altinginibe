@@ -1,0 +1,13 @@
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+.claude/settings.local.json
+node_modules/
+.DS_Store
+__pycache__/
+venv/
+.venv/
+build/
+dist/
