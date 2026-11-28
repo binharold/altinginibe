@@ -85,8 +85,8 @@ This plan only summarizes it.
 ### 3.1 Organizer: create a circle
 
 1. Organizer opens the app, logs in with email or passkey (no seed phrase, no gas).
-2. Sets: number of members, USDC per period, period (weekly or monthly), start date, grace period.
-3. App calls `CircleFactory.create_circle(...)`; a new `CircleVault` is deployed with the organizer as controller. State: **Forming**.
+2. Sets: number of members, USDC per period, and period (weekly = 7 days or monthly = 30 days). Grace is fixed by the contract; there is no start-date or grace parameter.
+3. App calls `CircleFactory.create_circle(token, member_count, contribution, period_kind)`; a new `CircleVault` is deployed with the caller as organizer. State: **Forming**. The organizer is not a member unless they also request and get approved.
 4. App creates an invite link (off-chain invite code) and opens the share sheet: WhatsApp, Telegram or SMS.
 
 ### 3.2 Member: join by invite
@@ -100,7 +100,7 @@ This plan only summarizes it.
 ### 3.3 Start and payout order
 
 1. While **Forming**, the organizer calls `set_payout_order` with the order the group agreed (e.g. in their chat).
-2. Organizer calls `start`. The vault becomes **Active**; the order is immutable from now on.
+2. Organizer calls `start` once the roster is full and the order is valid. The vault becomes **Active**, round 1 opens at that block timestamp, and the order is immutable from now on.
 3. Before start the organizer may cancel; the vault becomes **Cancelled**. Nothing has been collected yet.
 
 ### 3.4 Each period: contribute and payout
@@ -116,25 +116,25 @@ This plan only summarizes it.
 
 ### 3.5 Late payment
 
-1. A payment after the round deadline is accepted but flagged **late** (visible to the group).
-2. If the round is not full by deadline + grace period, **anyone** can call `settle_round`; it pays the recipient what was collected and moves to the next round.
-3. Arrears paid later for that round are forwarded to that round's recipient.
+1. A payment after the round deadline but within the fixed grace window is accepted and flagged **late** (visible to the group).
+2. If the round is not full by deadline + grace, contributions close and **anyone** can call `settle_round`; it pays the recipient what was collected (even zero) and moves to the next round.
+3. Arrears for a settled round are paid with `pay_arrears`, which transfers directly to that round's original recipient.
 4. The app reminds members before the deadline (in their local timezone).
 
 ### 3.6 Exit
 
 - **Before start**: a member can leave freely; nothing has been paid.
-- **After start**: rules are defined in [docs/CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md). The guiding principle: no one can take more than they are owed, and no one, including us, can sweep the vault.
+- **After start**: a member may leave only while their own payout slot is still in the future; they keep earlier obligations and forfeit their payout slot. Exact rules are in [docs/CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting). The guiding principle: no one can take more than they are owed, and no one, including us, can sweep the vault.
 
 ## 4. Data model
 
 | Data | Where | Why |
 |---|---|---|
-| Circle parameters: token, contribution, period kind, max members, start time, grace period | On-chain (vault) | Rules must be enforced by the contract |
+| Circle config: organizer, token, member count, contribution, period kind (immutable); `started_at` set by `start()` | On-chain (vault) | Rules must be enforced by the contract; see [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#abi-and-storage) |
 | Organizer address | On-chain (vault) | Only the organizer controls the vault |
 | Members list, join requests, approvals | On-chain (vault) | Needed for contribution and payout checks |
 | Payout order | On-chain (vault), immutable after start | Red line 3 |
-| Per-round contributions, late flags, settled flag | On-chain (vault) | Who-paid visibility, payout logic |
+| Per-round paid flags, settled flag, exit round; late flags in `Contributed` events | On-chain (vault) | Who-paid visibility, payout logic |
 | Lifecycle state (Forming / Active / Completed / Cancelled) | On-chain (vault) | |
 | Invite codes / secrets | Off-chain store | Kept off-chain so they are not public on-chain |
 | Display names, phone/email for login | Off-chain (app store / Starkzap provider) | Personal data stays off-chain |
@@ -185,7 +185,7 @@ Rejected options: credit lines, loans, insurance products, interest, collateral 
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **0. Setup** | Repo rules (AGENTS.md, CLAUDE.md, GEMINI.md), `.gitignore`, `scripts/setup.sh`, `scripts/verify.sh`, GitHub Actions CI; docs (PLAN, DECISIONS, STATUS, MORNING); Scarb / Starknet Foundry / starknet-devnet install and `/contracts` skeleton; `docs/CONTRACT_INTERFACE.md`; `/app` PWA skeleton with mock data; RAMPS.md and LEGAL_QUESTIONS.md | `scripts/verify.sh` passes locally and in CI |
+| **0. Setup** | Repo rules (AGENTS.md, CLAUDE.md, GEMINI.md), `.gitignore`, `scripts/setup.sh`, `scripts/verify.sh`, GitHub Actions CI (staged at `scripts/ci/github-ci.yml` until the token has `workflow` scope); docs (PLAN, DECISIONS, STATUS, MORNING); Scarb / Starknet Foundry / starknet-devnet install and `/contracts` skeleton; `docs/CONTRACT_INTERFACE.md`; `/app` PWA skeleton with mock data; RAMPS.md and LEGAL_QUESTIONS.md | `scripts/verify.sh` passes locally and in CI |
 | **1. Contracts + review** | `CircleFactory`, `CircleVault`, mock USDC; full snforge test suite; independent review by a different account than the author | Tests cover: late payment, never paying, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal, reentrancy, rounding, closing the last round. Review findings resolved |
 | **2. App + Starkzap** | Real contract calls; Starkzap email/passkey login; AVNU or Cartridge paymaster behind env vars; local test wallet fallback; country gate middleware | Lint, build and app tests pass; works with fallback wallet without any API key |
 | **3. Devnet e2e** | Full circle lifecycle on starknet-devnet: create, invite, join, approve, order, start, contribute, late, settle, exit, complete | Automated e2e script passes in `verify.sh` |

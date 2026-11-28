@@ -12,7 +12,7 @@ Goal: a working MVP and a Starknet Foundation Seed Grant application.
 | `contracts/` | Cairo 2.x, Scarb, Starknet Foundry (snforge/sncast), OpenZeppelin Cairo. One factory + one vault contract per circle. |
 | `app/`       | Next.js + Tailwind + i18n mobile-first PWA (npm; scripts `lint`, `typecheck`, `test`, `build`). |
 | `docs/`      | Plan, decisions, status, interface spec, ramps, legal questions.              |
-| `scripts/`   | `setup.sh` (install deps), `verify.sh` (run every check).                    |
+| `scripts/`   | `setup.sh` (install deps), `verify.sh` (run every check), `ci/github-ci.yml` (CI workflow staged until it can live in `.github/workflows/`). |
 
 `docs/CONTRACT_INTERFACE.md` is the **single source of truth** for contract functions,
 events and errors. Contracts and app must follow it; change the doc first.
