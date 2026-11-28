@@ -2,28 +2,52 @@
 
 Last updated: 2026-11-29. Update this file when a workstream finishes.
 
-## Phase 0: Setup — done on integration branch `ai-panel/eae63fec-3-1` (not merged to `main`)
+## Phase 0: Setup — integrated on branch `ai-panel/eae63fec-4-1` (not merged to `main`)
 
-Round 3 integration merged, in order and without conflicts: `ai-panel/eae63fec-2-1` (round-2 integration), `-2-2` (contract review), `-2-3` (devnet smoke test), `-2-4` (RAMPS/LEGAL fact-check), `-2-5` (app QA). `.github/` stays out; CI remains staged at `scripts/ci/github-ci.yml`.
+Round 4 integration (F0-INT3) merged all round-3 branches in this order. No merge produced a conflict.
 
-| Workstream | Scope | Result | Branch |
+| Branch | Content | Merge | Notes |
 |---|---|---|---|
-| A. Tooling / CI | AGENTS.md, CLAUDE.md, GEMINI.md, .gitignore, scripts/setup.sh, scripts/verify.sh, CI workflow | Done. Scripts pass `bash -n` and shellcheck 0.11.0. CI workflow staged at `scripts/ci/github-ci.yml` (token lacks `workflow` scope); has not run on GitHub yet. | `ai-panel/f0-a-tooling` (local only; copied into integration without `.github/`) |
-| B. Docs | docs/PLAN.md, docs/DECISIONS.md, docs/STATUS.md, docs/MORNING.md | Done. Reconciled with CONTRACT_INTERFACE.md during integration; worker notes folded into DECISIONS.md and MORNING.md. | `ai-panel/f0-b-docs` |
-| C. Contracts | Toolchain install; /contracts skeleton; docs/CONTRACT_INTERFACE.md | Done (skeleton). Factory, vault constructor, read methods and mock USDC work; vault write methods revert `NOT_IMPLEMENTED` by design. 3 snforge tests pass. Independent review round 2: **done** ([F0-contracts-review.md](reviews/F0-contracts-review.md)); interface revision per DECISIONS D1–D12 in progress (round 3). | `ai-panel/f0-c-contracts`, review `ai-panel/eae63fec-2-2` |
-| D. App | /app Next.js + Tailwind + next-intl (EN) PWA; mock create, invite, join and home screens; country gate | Done. QA round 2 merged: paymaster key moved server-only (`/api/paymaster`, 501 without key), types aligned with the round-2 interface, Web Share, red-line copy test. Lint, typecheck, 26 Vitest tests (5 files) and production build pass. Mock wallet/data only. | `ai-panel/f0-d-app`, QA `ai-panel/eae63fec-2-5` (local only) |
-| E. Ramps / legal | docs/RAMPS.md, docs/LEGAL_QUESTIONS.md | Done. Fact-checked in round 2; sourced claims dated; live checks needing login/KYC marked UNVERIFIED. | `ai-panel/f0-e-research` (local only), fact-check `ai-panel/eae63fec-2-4` |
-| Devnet smoke | `scripts/devnet-smoke.sh` on a throwaway starknet-devnet; opt-in `scripts/verify.sh e2e` | Done. 8 steps pass (build, devnet, declare, deploy, create two vaults, config checks, mint, `NOT_IMPLEMENTED` revert). | `ai-panel/eae63fec-2-3` |
+| `ai-panel/eae63fec-3-1` | Round-2 integration + opt-in `verify.sh e2e` | fast-forward | base of this branch |
+| `ai-panel/eae63fec-3-2` | Contract decisions D1–D12 applied to the spec, CONTRACT_INTERFACE.md, vault skeleton + tests, devnet smoke update, review response | merge commit, clean | independent contract review: **in progress** |
+| `ai-panel/eae63fec-3-3` | App security / red-line review (`docs/reviews/F0-app-review.md`) | merge commit, clean | findings A-01..A-07 being fixed in round 4 |
+| `ai-panel/eae63fec-3-5` | App aligned with the new decisions (tip `a27c5ad`, local branch only; not on origin) | merge commit, clean | app/ is owned by the round-4 app worker; not edited here |
+| `ai-panel/eae63fec-3-4` | Research: AUTH_PAYMASTER, STARKNET_FACTS, notes, LEGAL_QUESTIONS update | merge commit, clean | based on round-2 docs, so no add/add conflict; RAMPS.md unchanged by 3-4 |
 
-Phase 0 exit criteria: `scripts/verify.sh` passes locally (met on the integration branch) and in CI on main (pending: CI not yet enabled, see MORNING.md).
+| Workstream | State |
+|---|---|
+| A. Tooling / CI | Done. CI staged at `scripts/ci/github-ci.yml` (token lacks `workflow` scope); not run on GitHub yet. |
+| B. Docs | Done. DECISIONS.md has D1–D12, round-3 refinements and research decisions (signer, paymaster, USDC controls, network limits). |
+| C. Contracts | Skeleton done: factory, vault constructor, views, events ABI and mock USDC run; all lifecycle writes revert by design until Phase 1. 12 snforge tests pass. |
+| D. App | Mock PWA aligned with D1–D12 (Forming confirmation panel, explicit schedule, call builder). 36 Vitest tests (8 files), lint, typecheck and build pass. Mock wallet and data only. |
+| E. Ramps / legal | Done. RAMPS.md (sourced, UNVERIFIED marked) + issuer-control note; LEGAL_QUESTIONS.md with round-3 questions (account custody, exit forfeiture, keeper, gas sponsorship). |
+| Devnet smoke | `verify.sh e2e`: 8/8 steps pass on a throwaway starknet-devnet. |
 
-Toolchain (user-local, `~/.local/bin`, upgraded overnight): Scarb/Cairo 2.22.0, snforge/sncast 0.65.0, universal-sierra-compiler 2.11.0, starknet-devnet 0.12.0, Node v26.13.1.
+Phase 0 exit criteria: `scripts/verify.sh` passes locally (met) and in CI on main (pending: CI not enabled, see MORNING.md).
+
+Toolchain (user-local, `~/.local/bin`): Scarb/Cairo 2.22.0, snforge/sncast 0.65.0, universal-sierra-compiler 2.11.0, starknet-devnet 0.12.0, Node v26.13.1, shellcheck 0.11.0.
+
+## Open findings
+
+| Item | Source | State |
+|---|---|---|
+| Independent review of the 3-2 contract/spec changes | AGENTS.md security rule | **in progress** (different account than the author) |
+| A-01 mock wallet can run silently in production | [F0-app-review.md](reviews/F0-app-review.md) | being fixed in round 4 (app only) |
+| A-02 `MOCK_USDC_ADDRESS` = mainnet bridged `USDC.e` (`0x053c9125…ecf368a8`, confirmed in RAMPS.md) | F0-app-review.md | being fixed in round 4 (app only) |
+| A-03 paymaster proxy needs a strict allowlist before forwarding | F0-app-review.md | being fixed in round 4 (app only); blocker for the forwarding phase |
+| A-04 join flow vs request/approve | F0-app-review.md | being fixed in round 4 (app only) |
+| A-05 invite secret / privacy before approval | F0-app-review.md | being fixed in round 4 (app only) |
+| A-06 country gate fail-open / spoofable off Vercel | F0-app-review.md | being fixed in round 4 (app only) |
+| A-07 monthly payout label (duplicate month names) | F0-app-review.md | being fixed in round 4 (app only) |
+| A-08, A-09 and lower | F0-app-review.md | open, app backlog |
+| Email login vs non-custodial signer | DECISIONS.md signer line | open: passkey first; email option pending counsel |
+| Circle USDC blocklist/pause and `SafeDispatcher` hardening | research/STARKNET_FACTS.md | open, Phase 1 contract author + reviewer |
 
 ## Later phases
 
 | Phase | Status |
 |---|---|
-| 1. Contracts + independent review | interface review round 2 done; interface revision (D1–D12) in round 3; lifecycle not implemented |
+| 1. Contracts + independent review | spec revised per D1–D12 (3-2); independent review of 3-2 in progress; lifecycle not implemented |
 | 2. App + Starkzap | not started |
 | 3. Devnet e2e | Phase 0 smoke test only (`verify.sh e2e`) |
 | 4. Sepolia + PWA polish | not started |
@@ -41,9 +65,9 @@ Created locally with sncast; **unfunded** (faucet needs GitHub sign-in), **no de
 | Sepolia | Mock USDC | _pending (account unfunded)_ |
 | Mainnet | — | never (forbidden) |
 
-## Contract review: open findings (being applied in round 3)
+## Contract review round 2: findings (applied to the spec in round 3, branch 3-2)
 
-Review: [docs/reviews/F0-contracts-review.md](reviews/F0-contracts-review.md) — blocker 1, high 3, medium 7, low 9, info 4. Manager decisions D1–D12 in [DECISIONS.md](DECISIONS.md) map them onto the interface; none is implemented in code yet.
+Review: [docs/reviews/F0-contracts-review.md](reviews/F0-contracts-review.md) — blocker 1, high 3, medium 7, low 9, info 4. Manager decisions D1–D12 in [DECISIONS.md](DECISIONS.md) map them onto the interface. 3-2 applied them to CONTRACT_INTERFACE.md, the views/events ABI and the tests ([F0-review-response.md](reviews/F0-review-response.md)); lifecycle logic comes in Phase 1. "being applied in round 3" below now means: in the spec, awaiting independent review and Phase 1 code.
 
 | Finding | Severity | Decision | State |
 |---|---|---|---|
@@ -69,18 +93,16 @@ Review: [docs/reviews/F0-contracts-review.md](reviews/F0-contracts-review.md) �
 
 ## Test results
 
-| Date | Command | Result |
+| Date | Command (branch `ai-panel/eae63fec-4-1`) | Result |
 |---|---|---|
-| 2026-11-29 | `bash scripts/setup.sh` (round 3 branch, fresh `npm ci`) | exit 0 (4 s) |
-| 2026-11-29 | `bash scripts/verify.sh all` (run 1, 16 s) | RESULT: OK |
-| 2026-11-29 | `bash scripts/verify.sh all` (run 2, 7 s) | RESULT: OK |
-| 2026-11-29 | `bash scripts/verify.sh e2e` (3 s) | RESULT: OK, devnet smoke 8/8 PASS |
-| 2026-11-29 | `verify.sh e2e` with no starknet-devnet on PATH | SKIP + install hint, exit 0 |
+| 2026-11-29 | `bash scripts/setup.sh` (fresh `npm ci`) | exit 0 (4 s) |
+| 2026-11-29 | `bash scripts/verify.sh all` (run 1, 13 s) | RESULT: OK — snforge 12 passed; Vitest 8 files / 36 tests passed |
+| 2026-11-29 | `bash scripts/verify.sh all` (run 2, 6 s) | RESULT: OK (identical) |
+| 2026-11-29 | `bash scripts/verify.sh e2e` (2 s) | RESULT: OK, devnet smoke 8/8 PASS |
 | 2026-11-29 | `shellcheck scripts/*.sh` (0.11.0) | no findings |
-| 2026-11-28 | `bash scripts/setup.sh` | exit 0 |
-| 2026-11-28 | `bash scripts/verify.sh all` (run 1, 15 s) | RESULT: OK |
-| 2026-11-28 | `bash scripts/verify.sh all` (run 2, 5 s) | RESULT: OK |
-| 2026-11-28 | `shellcheck scripts/*.sh` | no findings |
+| 2026-11-29 | secret scan, tree + full history (all branches) | clean (see below) |
+
+Earlier runs (round-3 integration `ai-panel/eae63fec-3-1`): setup exit 0; verify all OK twice (snforge 3, Vitest 26); e2e 8/8; shellcheck clean.
 
 Verify summary 2026-11-29 (both runs identical apart from duration):
 
@@ -95,7 +117,14 @@ PASS  app: npm run build
 RESULT: OK
 ```
 
-snforge: 3 passed, 0 failed. Vitest: 5 files, 26 tests passed.
+snforge: 12 passed, 0 failed. Vitest: 8 files, 36 tests passed.
+
+## Secret scan (2026-11-29, branch `ai-panel/eae63fec-4-1`)
+
+- `git ls-files` and every file name in `git log --all`: only `app/.env.example`; no `.env`, account, keystore, `.pem` or `.key` file was ever committed.
+- `git log -p --all` for private-key PEM headers, `private_key = 0x…`, mnemonics and literal API keys: no key material (only code reading env vars and docs text).
+- The private keys in `~/.altinginibe-secrets/sepolia-accounts.json` and `devnet-accounts.json` were compared, without printing, against the full history and the tree: 0 occurrences.
+- `~/.altinginibe-secrets` is 700; both json files are 600.
 
 ## Secret scan (2026-11-29, branch `ai-panel/eae63fec-3-1`)
 

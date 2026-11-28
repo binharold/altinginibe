@@ -71,7 +71,7 @@ Text summary:
 - **App (`/app`)**: Next.js PWA, Tailwind, i18n (EN only for now, structure ready for more locales).
   - Login and gasless transactions via Starkzap SDK with an AVNU or Cartridge paymaster. Keys are read from env vars; with no key the app falls back to a local test wallet (devnet).
   - Times stored on-chain as UTC unix seconds. The app computes the deadline schedule in the circle's home timezone and renders dates in each user's local timezone.
-  - Trust boundary: neither we, our backend nor any API key can sign for a user's account; the paymaster only sponsors calls the user signed (signer mode chosen after research; see DECISIONS.md D11).
+  - Trust boundary: neither we, our backend nor any API key can sign for a user's account; the paymaster only sponsors calls the user signed (signer: Cartridge Controller passkey first; email login stays open until a non-custodial option is cleared, see DECISIONS.md D11 and the 2026-11-29 signer line).
 - **Edge**: Next.js middleware reads the IP country header from the host (e.g. Vercel) and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`).
 - **Off-chain store**: invite codes, display names and the circle's home timezone only. It never holds money or keys.
 - **Keeper (Phase 3+)**: an app-run job may call the permissionless `settle_round` / `release_payout`; it has no special rights, anyone can do the same.

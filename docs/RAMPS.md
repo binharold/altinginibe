@@ -20,6 +20,8 @@ Starknet currently has two distinct USDC token contracts on Mainnet:
 - **Testnet / Devnet (MVP):** Per project rules, testnet deployments use a mock USDC test token rather than real USDC. Circle also provides official Sepolia native USDC (address below) for integration testing if needed.
 - **Mainnet (Production):** Circle vaults MUST target **Native USDC** only so users do not get fragmented liquidity or incompatible bridge receipts. The UI must warn users not to send `USDC.e` directly to a vault expecting native USDC.
 
+**Issuer controls (see [research/STARKNET_FACTS.md](research/STARKNET_FACTS.md#12-admin--control-functions-confirmed-in-on-chain-abi), checked `2026-11-29`):** Circle native USDC on Starknet Mainnet and Sepolia shares class hash `0x78a357382d29a07ab7e32c5ce3ffae20021abee67c353b8885737b1d643eac9`, has `6` decimals, and its on-chain ABI includes `blocklist`, `pause` and `upgrade` functions. Source: [Circle USDC Addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses), [circlefin/stablecoin-starknet](https://github.com/circlefin/stablecoin-starknet).
+
 ### 1.2 Official Starknet USDC & CCTP Contract Addresses
 
 All Circle addresses below were verified character-by-character against `developers.circle.com` on `2026-11-28`. The StarkGate bridged `USDC.e` address was verified against `starknet-io/starknet-addresses` (note: Circle's `usdc-contract-addresses` page lists only native USDC, not `USDC.e`).
