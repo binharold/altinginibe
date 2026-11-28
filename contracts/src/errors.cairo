@@ -11,3 +11,7 @@ pub const TOO_EARLY: felt252 = 'TOO_EARLY';
 pub const EXIT_LOCKED: felt252 = 'EXIT_LOCKED';
 pub const BAD_AMOUNT: felt252 = 'BAD_AMOUNT';
 pub const TOKEN_FAILED: felt252 = 'TOKEN_FAILED';
+pub const BAD_SCHEDULE: felt252 = 'BAD_SCHEDULE';
+pub const STALE_VERSION: felt252 = 'STALE_VERSION';
+pub const UNCONFIRMED: felt252 = 'UNCONFIRMED';
+pub const NOTHING_OWED: felt252 = 'NOTHING_OWED';

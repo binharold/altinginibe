@@ -1,103 +1,196 @@
 # Savings circle contract interface
 
-This document defines the factory and per-circle vault ABI and intended behavior. In Phase 0 the factory, constructors, read methods and test token work. All nine vault write methods revert with `NOT_IMPLEMENTED` before changing state or calling a token. The lifecycle and payment rules below are the implementation contract for the next phase.
+The Phase 0 factory deploys and registers individual vaults. Constructors, views and the six-decimal MockUSDC are executable. **All 13 lifecycle writes revert with `NOT_IMPLEMENTED` before validation, state changes, events or token calls.** The lifecycle rules below specify Phase 1.
 
-Each vault serves one invite-only circle. Its organizer configures membership before start. There is no admin, owner, upgrade, pause, rescue, or sweep path. **Without an admin, deployed contract bugs are irreversible.** There are no fees in the MVP, percentage charges, bidding, lotteries or yield integrations.
+## Trust boundary
 
-## ABI and storage
+The organizer's account creates the circle and alone configures it during Forming. Each approved member signs consent to the same order and deadlines. Once started, the schedule determines every payee. The factory and vault expose no owner, admin, backup signer, upgrade, pause, withdrawal, rescue or sweep. Deployed bugs can be irreversible. The operator, backend and API credentials must never sign for a user's account. A paymaster only sponsors user-signed calls. Signer mode is **TO VERIFY** in account-provider research.
 
-Addresses are Starknet `ContractAddress`. Amounts use integer base units of the six-decimal token. The ABI values of `PeriodKind` are Weekly (0) and Monthly (1). `Phase` is Forming (0), Active (1), Completed (2), or Cancelled (3).
+The MVP is free. Any future software fee is fixed. Membership is by invitation, with no public directory, matching, bidding, lottery, interest, yield or redeemable points. On-chain events and state are public. The invite secret stays off-chain. The organizer checks the requester's address against the private invite before approval. The client only surfaces requests matched to an issued invite. SRC-6 organizer-signed invites binding vault, member and expiry are a later option.
 
-| Factory call | Access and preconditions | Result and effects |
+Clients read the vault address from the factory's `CircleCreated` receipt event. The app pins the network, factory address and published vault class hash, checks the deployed vault class, factory registry and configured token before accepting an invite. Publish deployment addresses, class hashes and verified source in STATUS at release. Never show the vault as a deposit address. Direct transfers bypass accounting and cannot be recovered. The Phase 0 classes are for development only.
+
+## Cairo ABI
+
+Both constructors execute once during deployment. Factory storage holds immutable vault class and token, a u64 salt counter starting at zero and a vault-address-to-bool registry. Any caller can use the three factory views without a phase or application error. There is no enumeration function.
+
+```cairo
+// CircleFactory
+fn constructor(ref self: ContractState, vault_class_hash: ClassHash, token: ContractAddress);
+// CircleVault
+fn constructor(ref self: ContractState, config: Config);
+```
+
+The factory constructor rejects zero class hash or token with `INVALID_CONFIG`. Any account can call `create_circle`. It serializes the caller as organizer and the factory's token into Config, deploys with a factory-bound salt and registers the address only upon success. Native deployment errors propagate and roll back the salt. The vault constructor stores its immediate deployer as factory, checks nonzero organizer and token, inclusive capacity 2–30 and positive contribution (`INVALID_CONFIG`), and enters Forming with an empty roster. A direct deployment is absent from the registry. The test token exposes public test minting in integer base units.
+
+
+```cairo
+use starknet::{ClassHash, ContractAddress};
+
+pub enum PeriodKind {
+    #[default]
+    Weekly,
+    Monthly,
+}
+
+pub enum Phase {
+    #[default]
+    Forming,
+    Active,
+    Completed,
+    Cancelled,
+}
+
+pub struct Config {
+    pub organizer: ContractAddress,
+    pub token: ContractAddress,
+    pub member_capacity: u16,
+    pub contribution: u128,
+    pub period_kind: PeriodKind,
+}
+
+pub const MAX_MEMBERS: u16 = 30;
+pub const GRACE_SECONDS: u64 = 86400;
+
+pub struct RoundInfo {
+    pub opens_at: u64,
+    pub deadline: u64,
+    pub closes_at: u64,
+    pub recipient: ContractAddress,
+    pub required_payers: u16,
+    pub payers: u16,
+    pub total: u256,
+    pub settled: bool,
+    pub forfeited: bool,
+    pub payout_owed: u256,
+}
+
+pub trait ICircleFactory<T> {
+    fn vault_class_hash(self: @T) -> ClassHash;
+    fn token(self: @T) -> ContractAddress;
+    fn is_circle(self: @T, vault: ContractAddress) -> bool;
+    fn create_circle(
+        ref self: T, member_capacity: u16, contribution: u128, period_kind: PeriodKind,
+    ) -> ContractAddress;
+}
+
+pub trait ICircleVault<T> {
+    fn config(self: @T) -> Config;
+    fn organizer(self: @T) -> ContractAddress;
+    fn factory(self: @T) -> ContractAddress;
+    fn token(self: @T) -> ContractAddress;
+    fn phase(self: @T) -> Phase;
+    fn size(self: @T) -> u16;
+    fn approved_count(self: @T) -> u16;
+    fn current_round(self: @T) -> u16;
+    fn started_at(self: @T) -> u64;
+    fn grace_seconds(self: @T) -> u64;
+    fn members(self: @T) -> Array<ContractAddress>;
+    fn order_version(self: @T) -> u32;
+    fn is_pending(self: @T, member: ContractAddress) -> bool;
+    fn is_member(self: @T, member: ContractAddress) -> bool;
+    fn is_confirmed(self: @T, member: ContractAddress) -> bool;
+    fn slot_of(self: @T, member: ContractAddress) -> u16;
+    fn exit_round(self: @T, member: ContractAddress) -> u16;
+    fn required_payers(self: @T, round: u16) -> u16;
+    fn payout_owed(self: @T, round: u16) -> u256;
+    fn round_info(self: @T, round: u16) -> RoundInfo;
+    fn has_paid(self: @T, round: u16, member: ContractAddress) -> bool;
+    fn owes(self: @T, round: u16, member: ContractAddress) -> bool;
+    fn request_join(ref self: T);
+    fn approve_member(ref self: T, member: ContractAddress);
+    fn reject_request(ref self: T, member: ContractAddress);
+    fn remove_member(ref self: T, member: ContractAddress);
+    fn set_payout_order(ref self: T, order: Span<ContractAddress>, deadlines: Span<u64>);
+    fn confirm_order(ref self: T, order_version: u32);
+    fn start(ref self: T);
+    fn leave(ref self: T);
+    fn cancel(ref self: T);
+    fn contribute(ref self: T, round: u16);
+    fn settle_round(ref self: T, round: u16);
+    fn release_payout(ref self: T, round: u16);
+    fn pay_arrears(ref self: T, round: u16);
+}
+```
+
+Amounts are six-decimal base units. Enum tags follow declaration order from zero. Dates are UNIX seconds. All vault views allow any caller in any phase. Views taking a round reject `round == 0 || round > size()` with `WRONG_ROUND` before indexing or arithmetic. Other views have no application errors.
+
+## State and views
+
+* Config, deployer and grace never change. `approved_count` counts the approved roster. The address array from `members` is bounded by capacity. Pending requests give no rights. The organizer follows the same request and approval process to participate.
+* Before start, size, start time, cursor and exit rounds are zero. Member flags default false. Approvals/removals maintain the roster, address flags and count. After start the roster and size freeze, so `is_member` continues to include exited members. `exit_round(m)` is the first exempt round, or zero.
+* Store a u32 order version, each member's confirmed version, round-to-recipient, member-to-slot and round-to-deadline. Zero is an unset slot or version. A roster invalidation clears the proposed slots/deadlines and reverse lookup (bounded by 30). A subsequent valid proposal sets all three. A version bump logically clears confirmations. `is_confirmed` means a nonzero current version matching the member's recorded version. Clients can verify the displayed proposal against its on-chain OrderSet hash before signing.
+* Store per-round required count, number of collected contributions, collected total, settled flag, forfeited flag and outstanding payout. Store paid flags by (round, member). `round_info` combines these values with the fixed recipient and schedule. `current_round` is the first unsettled round or zero before start/after completion. It never restricts which open rounds can accept contributions. The embedded OZ guard has independent lock storage.
+
+## Lifecycle calls and reverts
+
+These are the Phase 1 access rules. A phase mismatch raises `WRONG_PHASE`; each organizer-only call also checks `ORGANIZER_ONLY`. All round arguments first receive the range check above. ABI decoding failures, native token reverts and OZ guard reentry errors propagate. Money-moving calls can additionally raise `TOKEN_FAILED` or `BAD_AMOUNT` as defined below.
+
+| Call | Phase and caller | Preconditions, changes and other errors |
 |---|---|---|
-| `constructor(vault_class: ClassHash)` | Deployment, nonzero hash. Deployer must select the published vault class. | Writes immutable vault class hash. Deployment salts start at zero. |
-| `vault_class_hash() -> ClassHash` | Anyone | Reads configured class. |
-| `create_circle(token: address, member_count: u16, contribution: u128, period_kind: PeriodKind) -> address` | Any nonzero caller. Vault validates config. | Uses caller as organizer. Increments the factory's u64 salt and deploys the configured class with deploy_syscall, constructor config and factory-bound salt. Returns the new address and emits CircleCreated. Deployment failure rolls back the increment. |
+| request_join | Forming, applicant | Require nonzero address with neither pending request nor membership (`BAD_MEMBER`). Mark pending. |
+| approve_member | Forming, organizer | Require pending applicant (`BAD_MEMBER`) and space (`FULL`). Clear request, add to roster, bump version and invalidate order. |
+| reject_request | Forming, organizer | Clear a pending request or revert `BAD_MEMBER`. Roster and consent stay valid. |
+| remove_member | Forming, organizer | Remove approved member or revert `BAD_MEMBER`. Bump version and invalidate order. |
+| set_payout_order | Forming, organizer | Require one permutation of the approved roster of at least two (`BAD_ORDER`), validate deadlines (`BAD_SCHEDULE`), bump version, replace schedule and emit its hash. |
+| confirm_order | Forming, approved caller | Require membership (`BAD_MEMBER`), valid proposed order (`BAD_ORDER`) and matching version (`STALE_VERSION`). Record consent. Reconfirming the same version is idempotent. |
+| start | Forming, organizer | Require a valid permutation with 2 ≤ approved_count ≤ capacity (`BAD_ORDER`), every member confirmed (`UNCONFIRMED`) and valid first deadline relative to inclusion time (`BAD_SCHEDULE`). Freeze size = approved_count, order and dates. Record start time, initialize each required count, enter Active with cursor 1. |
+| leave | Forming or Active, caller | In Forming clear caller's pending request or approved membership (`BAD_MEMBER` if neither). Only an approved departure bumps the version and invalidates order. In Active require member (`BAD_MEMBER`) and eligible future slot (`EXIT_LOCKED` below). Record exit, update future counts and forfeit own slot. |
+| cancel | Forming, organizer | Enter terminal Cancelled. |
+| contribute | Active, eligible caller | Require opened (`TOO_EARLY` before opening), unsettled, payable round before close (`WRONG_ROUND` otherwise), eligible payer (`BAD_MEMBER`), unpaid (`ALREADY_PAID`). Collect exactly one contribution, mark paid, increase round payers and total, then close ready rounds in order. |
+| settle_round | Active, anyone | Require cursor round (`WRONG_ROUND`) and now ≥ closes_at for a partial payable round (`TOO_EARLY`). Close with actual collections, including zero. Advance as below. |
+| release_payout | Active or Completed, anyone | Require settled payable round (`WRONG_ROUND`) and outstanding positive amount (`NOTHING_OWED`). Zero it and transfer that amount to its fixed recipient. A failed call rolls back and can be retried. |
+| pay_arrears | Active or Completed, eligible caller | Require settled payable round (`WRONG_ROUND`), historical eligibility (`BAD_MEMBER`) and unpaid (`ALREADY_PAID`). Mark paid and transfer exactly one contribution directly to its original recipient. Keep round total, collected payer count and payout_owed unchanged. |
 
-| Vault call | Access and preconditions | Result and effects |
-|---|---|---|
-| `constructor(config: Config)` | Deployment. Nonzero organizer and token, at least two members, positive contribution. | Writes immutable config and enters Forming. Token compatibility is a client selection requirement. The constructor checks its address only. |
-| `config() -> Config` | Anyone | Reads organizer, token, member_count, contribution and period_kind, in constructor order and types as above. |
-| `phase() -> Phase` | Anyone | Reads lifecycle state. |
-| `current_round() -> u16` | Anyone | Reads 1-based current slot. Zero before start and on completion. |
-| `started_at() -> u64` | Anyone | Reads start timestamp in UNIX seconds, zero before start. |
-| `recipient(round: u16) -> address` | Anyone | Reads the stored order entry, zero when unset. While Forming, entries can become stale when membership changes. A forfeited slot retains its original address. |
-| `paid(round: u16, member: address) -> bool` | Anyone | True after a successful contribution or arrears payment for this pair. Defaults to false. |
-| `request_join()` | Forming, caller has neither requested nor been approved. | Records pending request. A request confers no membership or access to funds. |
-| `approve_member(member: address)` | Organizer, Forming, pending applicant, capacity available. Organizer checks the invite secret off-chain. | Clears request, adds approved member, increments count, invalidates previous order. Organizer must also request and be approved to participate. |
-| `set_payout_order(order: Span<address>)` | Organizer, Forming, full membership. Order must contain every approved address exactly once. | Replaces the full slot-to-address and reverse mapping, marks order valid. |
-| `start()` | Organizer, Forming, full membership and valid order. | Freezes order, records block timestamp, sets Active, opens slot 1 with all approved payers. |
-| `leave()` | Pending or approved caller in Forming, or eligible Active member as specified below. | Before start removes own request or membership for free. Removing an approved member decrements count and invalidates order. After start records the effective exit round and forfeits the future payout. |
-| `cancel()` | Organizer, Forming. | Enters terminal Cancelled. Contributions cannot occur before start. |
-| `contribute(round: u16)` | Active, current payable slot, window open, caller owes this round and has not paid. Caller has sufficient allowance and balance. | Pulls exactly the configured contribution from caller, records payment and late flag in event. Last required contribution also pushes the full pot to the fixed recipient in this transaction. |
-| `settle_round(round: u16)` | Anyone, Active, current slot. For a payable round, grace must have expired. For a forfeited slot, anyone may skip immediately. | For a payable round, closes with the amount actually collected, including zero. For a forfeited slot, emits RoundSkipped and moves on. Processes one slot per call. |
-| `pay_arrears(round: u16)` | Active or Completed. Earlier settled payable round, eligible unpaid caller, sufficient allowance and balance. | Marks paid and transfers exactly one contribution directly from caller to the original recipient, including after the final close. No new pot or orphaned balance. |
+## Schedule, payment and exit predicates
 
-The vault stores Config (organizer address, token address, u16 capacity, u128 amount and period enum), phase, started_at and current_round. Pending and approved flags are keyed by member. approved_count tracks roster size. order_valid records whether the full order matches the current roster. recipients maps round to member, and slot maps member to round. exit_effective_round stores the first exempt round as u32 (zero means no exit). paid maps (round, member) to bool. round_total (u256), round_payers and required_payers (u16) describe the current pot. settled marks closed payable rounds. The embedded OpenZeppelin ReentrancyGuard has separate lock storage.
+1. The client computes explicit calendar deadlines in the circle's home IANA timezone and displays the date with that zone. Both arrays have length approved_count. Deadlines strictly increase. Weekly spacing is in [7 days − 1 hour, 7 days + 1 hour], monthly in [28 days − 1 hour, 31 days + 1 hour], inclusive. At start require the first deadline ≥ now and its difference from now in [86400, maximum spacing for the kind]. Use checked u64 time math, reject any deadline above u64::MAX − 86400 with `BAD_SCHEDULE`. OrderSet commits to Cairo `poseidon_hash_span` of the concatenated Serde encodings of order and deadlines (length, addresses, length, timestamps). Every approval, removal, approved Forming departure or new order increments the version without wraparound.
+2. For valid r, opens_at(1) = started_at, opens_at(r > 1) = deadline(r − 1), closes_at(r) = deadline(r) + 86400. Contribute iff Active, opens_at(r) ≤ now < closes_at(r), unsettled and owes(r,caller). On time iff now ≤ deadline(r); late iff deadline(r) < now < closes_at(r). The late flag is informational. Inclusion timestamp determines the result. At the deadline both neighboring rounds can accept contributions. At close the old round accepts settlement only until settled, then arrears.
+3. For an exit, let k be the greatest round whose scheduled opening is ≤ now. In Active, require no previous exit and own slot strictly greater than k and still unsettled. Exit is effective at k + 1. Using the latest scheduled opening prevents a lagging cursor from retroactively forfeiting a round already collecting funds. Preserve debts and collections for rounds ≤ k. Mark the member's slot forfeited, keep its original date/recipient and accept no contributions or arrears for it. There are no refunds. Before confirmation the client shows the exact amount already paid that will not be refunded and the lost payout slot. A member who already received their pot cannot leave. Default relies on social trust and voluntary arrears.
+4. Let active(r) be the frozen roster filtered by exit_round(m) == 0 or r < exit_round(m). For forfeited r, eligible(r) is empty. Otherwise eligible(r) = active(r) excluding recipient(r). required_payers(r) is its cardinality including members who have already paid. owes(r,m) iff m is eligible(r) and has_paid(r,m) is false, independent of the current time or settlement status. Recompute affected future counts on exit. A member never owes arrears to themselves.
+5. Close strictly in sequence. When a successful contribution fills the head round, record settled and payout_owed = total. Settlement itself makes **zero token calls**. A later round filled during an earlier round's grace waits fully funded until it reaches the head. Whenever the head advances, close consecutive fully funded opened rounds and skip consecutive forfeited rounds in the same transaction, bounded by size. A skip records settled and zero owed and emits RoundSkipped, with no transfer. Also drain ready heads on an Active exit; never close an unopened payable round early. Anyone may settle an opened, fully funded head, including a round with zero required payers. A partial head needs now ≥ closes_at. Last close/skip enters Completed, clears cursor and emits Completed once.
+6. A permissionless app keeper may submit separate settle_round and release_payout transactions, including release retries after completion. Time alone cannot submit a transaction. Keep release in an independent transaction so a reverting recipient cannot undo contribution or settlement. A blocked recipient can delay their own payout indefinitely. There is no redirection.
 
-## Lifecycle and accounting
+## Token accounting
 
-Forming → Active → Completed. Forming → Cancelled is the only cancellation transition. Completion freezes configuration and permits outstanding arrears. No one can pull a payout or change a recipient after start.
+Use OZ snake_case IERC20Dispatcher selectors. Clients approve exactly one contribution immediately before contribute or pay_arrears in the member's multicall. For each call, hold the reentrancy lock across all external reads and writes, including the initial balance snapshots. Protect all lifecycle mutations against callbacks. Apply accounting effects before external transfers and roll back effects, events and funds together on failure. Read both balances with balance_of before and after the transfer and require the following deltas separately for each address.
 
-* For slot r, opening time is started_at + (r − 1) × period and deadline is started_at + r × period. WEEKLY is 604800 seconds (7 days), MONTHLY is 2592000 seconds (30 days). Fixed periods make deadlines deterministic. Use u64 timestamp arithmetic. Clients show these instants in the viewer's local timezone, including daylight-saving transitions.
-* A contribution is on time through the deadline inclusive and late strictly after it. Grace lasts 86400 seconds. At deadline + grace, contributions close and permissionless settlement becomes available. Early completion advances the cursor but the next payable slot still waits for its scheduled opening. A missed settlement can be submitted later. Time passing alone does not submit a transaction.
-* Each active payer, including the recipient, owes one contribution. In Active, an approved member may leave once, only while their own slot is strictly in the future. Exit takes effect at current_round + 1. Their current and earlier obligations survive. The original future slot is forfeited, has no payers, and can be skipped without transferring funds. Other slots keep their original dates and recipients. There are no refunds of amounts already paid to others. A recipient who defaults remains liable for arrears under these rules. Recovery relies on social trust and voluntary payment.
-* Closing a payable slot records settled, resets the accumulator and payer count, and advances to the next slot with its eligible payer count. Closing or skipping the last slot sets Completed and current_round to zero. Zero collections close without a token call. Arrears never change the current accumulator. The expected pot is contribution × actual payers, computed in u256, with no division or rounding.
-* Use an exact-transfer six-decimal ERC-20. No caller-supplied amount exists. All payment paths require the OZ reentrancy lock across external calls and checks-effects-interactions. Record payment, close and advance if needed before invoking the token. Check transferFrom/transfer return values and balance deltas for the entire operation, including recipient receipt. Reverts undo accounting, events and transfers atomically. For arrears owed by the recipient to themselves, still require a successful, sufficiently funded and approved self-transfer with zero net balance change. Ordinary transfers directly to the vault bypass circle accounting and cannot be rescued.
+| Operation | Token call | Source delta | Destination delta |
+|---|---|---|---|
+| Collection | transfer_from(member, vault, c) | member −c | vault +c |
+| Release | transfer(recipient, p) | vault −p | recipient +p |
+| Arrears | transfer_from(member, recipient, c) | member −c | recipient +c |
+
+A false return raises TOKEN_FAILED. A different delta raises BAD_AMOUNT. c is the configured u128 widened to u256, p is the stored payout_owed. Source and destination are distinct. No division or rounding occurs. A settled total is the sum actually collected before settlement. Untracked transfers cannot increase it.
 
 ## Events
 
-Factory CircleCreated indexes organizer and vault. Vault events below carry unindexed payload fields in ABI order. The guard component contributes no application events.
+The first key is the event selector. Additional keys and data follow the order shown. Address fields use ContractAddress. All rounds and effective_round use u16.
 
-| Event | Fields | When emitted |
+| Event | Additional keys | Data |
 |---|---|---|
-| CircleCreated | organizer: address, vault: address | Factory deploys a vault |
-| JoinRequested | member: address | Request recorded |
-| MemberApproved | member: address | Organizer approves |
-| OrderSet | order: Span&lt;address&gt; | Full permutation stored |
-| Started | started_at: u64 | First round opens |
-| MemberLeft | member: address, effective_round: u32 | Leave recorded, zero before start |
-| Cancelled | — | Organizer cancels |
-| Contributed | round: u16, member: address, amount: u128, late: bool | Exact contribution received |
-| RoundSettled | round: u16, recipient: address, amount: u256 | Full or partial pot settled, including empty pot |
-| ArrearsPaid | round: u16, member: address, recipient: address, amount: u128 | Late transfer completed |
-| RoundSkipped | round: u16 | Forfeited slot advanced |
-| Completed | — | Final slot closes or is skipped |
-
-## Reverts
-
-| Constant | Condition |
-|---|---|
-| NOT_IMPLEMENTED | Phase 0 vault write entrypoint |
-| INVALID_CONFIG | Zero vault class hash, zero organizer or token, capacity below two, or zero contribution |
-| WRONG_PHASE | Lifecycle does not allow the call |
-| ORGANIZER_ONLY | Caller lacks organizer authority for this configuration call |
-| BAD_MEMBER | Invalid or repeated membership action, or caller owes no contribution in this round |
-| FULL | Approving would exceed capacity |
-| BAD_ORDER | Roster incomplete, permutation invalid, or order invalidated before start |
-| WRONG_ROUND | Wrong slot, forfeited payment, closed contribution window, or arrears attempted for an unsettled slot |
-| ALREADY_PAID | Round and member pair already paid |
-| TOO_EARLY | Before opening or before permissionless partial settlement time |
-| EXIT_LOCKED | Active caller already exited or their slot is current or past |
-| BAD_AMOUNT | Token balance change differs from required transfer |
-| TOKEN_FAILED | Token returns false |
-
-Token reverts, the OZ guard's reentry rejection, ABI decode errors and native deployment failures propagate. The contract defines no withdrawal selector.
+| CircleCreated (factory) | organizer, vault | — |
+| JoinRequested / RequestRejected / MemberApproved / MemberRemoved | member | — |
+| OrderSet | — | order_version: u32, order_hash: felt252 |
+| OrderConfirmed | member | order_version: u32 |
+| Started | — | started_at: u64 |
+| MemberLeft | member | effective_round: u16 (zero in Forming) |
+| Cancelled / Completed | — | — |
+| Contributed | round, member | amount: u128, late: bool |
+| RoundSettled / PayoutReleased | round | recipient: ContractAddress, amount: u256 |
+| ArrearsPaid | round, member | recipient: ContractAddress, amount: u128 |
+| RoundSkipped | round | — |
 
 ## Verification checklist
 
-Checked items are executable Phase 0 tests. Unchecked items must pass against the implemented lifecycle before accepting funds.
-
-- [x] Factory deploys two separate vaults with fixed class hash and correct caller configuration.
-- [x] Constructor getters, zero round, empty recipient and unpaid default.
-- [x] Public test mint, six decimals, supply and raw balance.
-- [ ] Invitation approval, roster changes, permutation checks, start/cancel authorization and immutable order.
-- [ ] Deadline boundaries, grace payment, permissionless partial or empty settlement and post-close arrears.
-- [ ] Recipient stops contributing after payout. Check reduced pots, no seizure and eventual arrears.
-- [ ] Exit before start, future-slot forfeiture, preserved debts and rejected exit after receiving.
-- [ ] Double payment in an open round and repeated arrears after completion.
-- [ ] Wrong round, insufficient allowance, incorrect token delta and atomic rollback.
-- [ ] Attempted out-of-order withdrawal and early settlement leave state and balances unchanged.
-- [ ] Malicious token callback during collection, settlement or arrears cannot reenter or collect twice.
-- [ ] One base unit and maximum u128 contribution times u16 payer count yield exact u256 pots.
-- [ ] Final settlement or skip enters Completed exactly once. Arrears still reach the original recipient.
+- [x] Invalid constructor branches, capacities 2 and 30, immutable factory configuration, two distinct organizers, indexed CircleCreated receipt and registry excluding direct deployments.
+- [x] Forming defaults, bounded round views, all 13 write selectors reject without visible state changes or events. Mock mint, balance, supply and six decimals.
+- [x] Local devnet deployment, registry lookup, configuration, mint and rejected contribution.
+- [ ] Test organizer authority, pending rejection/removal, invitations, duplicates, full roster, partial-capacity start, every version invalidation, stale/missing consent and cancellation.
+- [ ] Exercise invalid dates, DST, month length, each inclusive spacing limit, start boundaries and overflow. Measure order/start gas at capacity 30.
+- [ ] Test each opening, deadline, deadline+1, close−1 and close. Pay the next round during grace, including when it fills first. Delay settlement across several openings.
+- [ ] Test empty, partial and full collections, blocked release with later rounds progressing, retry, repeated release, early or out-of-order settlement and fixed recipient.
+- [ ] Test two exits over overlapping windows, never-paid member, default after receiving, retained debts, forbidden post-slot exit, consecutive forfeitures, no refunds, self-exemption and post-completion arrears.
+- [ ] Test duplicate payments, insufficient funds/allowance, false returns, wrong deltas and reentry on every token path. Assert atomic rollback of balances, events and state.
+- [ ] Exercise one base unit, max u128 × max eligible payers, final close/skip and a single completion event. On devnet run a full three-member schedule and partial settlement with arrears.
+- [ ] Independent review of executable lifecycle before deployment. **TO VERIFY** for real USDC: deployed class, selectors, blacklist/pause and actual transfer behavior. **TO VERIFY** for the target protocol: calldata/event limits and ability to catch failed inner calls. Correct settlement does not depend on catching one.

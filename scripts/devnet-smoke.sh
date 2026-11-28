@@ -5,7 +5,8 @@ export NO_PROXY="127.0.0.1,${NO_PROXY:-}"
 export no_proxy="127.0.0.1,${no_proxy:-}"
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
-tmp=$(mktemp -d /tmp/altinginibe-devnet.XXXXXXXX)
+mkdir -p "$HOME/.altinginibe-secrets"
+tmp=$(mktemp -d "$HOME/.altinginibe-secrets/devnet.XXXXXXXX")
 pid=''
 step='Build contracts'
 cleanup() {
@@ -68,15 +69,15 @@ factory_class=$(declare_class CircleFactory)
 pass
 
 step='Deploy factory and MockUSDC'
-factory=$(cast deploy --class-hash "$factory_class" --constructor-calldata "$vault_class" | field contract_address)
 token=$(cast deploy --class-hash "$token_class" | field contract_address)
+factory=$(cast deploy --class-hash "$factory_class" --constructor-calldata "$vault_class" "$token" | field contract_address)
 pass
 
 step='Create two distinct vaults'
 create_circle() {
     local tx
     tx=$(cast invoke --contract-address "$factory" --function create_circle \
-        --calldata "$token" 3 1250000 1 | field transaction_hash) || return 1
+        --calldata 3 1250000 1 | field transaction_hash) || return 1
     rpc starknet_getTransactionReceipt "[\"$tx\"]" |
         jq -er --arg f "$factory" --arg o "$organizer" '
             def norm: ascii_downcase | sub("^0x0*"; "0x");
@@ -105,6 +106,10 @@ if actual != expected:
     sys.exit(f"expected {expected}, got {actual}")
 PY
 }
+assert_call "$factory" is_circle 1 --calldata "$first"
+assert_call "$factory" is_circle 1 --calldata "$second"
+assert_call "$factory" is_circle 0 --calldata "$token"
+assert_call "$first" factory "$factory"
 assert_call "$first" config "$organizer $token 3 1250000 1"
 assert_call "$first" phase 0
 assert_call "$first" current_round 0
