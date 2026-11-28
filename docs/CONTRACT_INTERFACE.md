@@ -194,3 +194,17 @@ The first key is the event selector. Additional keys and data follow the order s
 - [ ] Test duplicate payments, insufficient funds/allowance, false returns, wrong deltas and reentry on every token path. Assert atomic rollback of balances, events and state.
 - [ ] Exercise one base unit, max u128 × max eligible payers, final close/skip and a single completion event. On devnet run a full three-member schedule and partial settlement with arrears.
 - [ ] Independent review of executable lifecycle before deployment. **TO VERIFY** for real USDC: deployed class, selectors, blacklist/pause and actual transfer behavior. **TO VERIFY** for the target protocol: calldata/event limits and ability to catch failed inner calls. Correct settlement does not depend on catching one.
+
+## Accepted review findings (Phase 1 MUST)
+
+From the independent round-3 review [reviews/F0-contract-review-r3.md](reviews/F0-contract-review-r3.md). The signatures, events and errors above are **not** changed yet; Phase 1 must apply these findings to this document first, then implement them, and both steps need an independent reviewer.
+
+- **C-01 (high): a member who never paid can still collect a full pot.** Accounting rule, quoted from the review:
+  > "at settlement of round r, or at the start of `release_payout(r)`, for each earlier settled payable round j < r where `owes(j, recipient(r))` is true, move `c` from `payout_owed[r]` to `payout_owed[j]`, set `paid[(j, recipient)] = true` and emit `ArrearsPaid { round: j, member: recipient(r), recipient: recipient(j), amount: c }`. Each earlier recipient then gets the money through their own `release_payout(j)` retry. A blocked earlier recipient therefore cannot block round r. The loop is bounded by 29. `release_payout` must accept a round whose owed amount grew after an earlier release."
+
+  Tests the review requires: the defaulter's payout drops by exactly `k × c`, earlier recipients' owed amounts rise, totals are conserved, and the vault balance equals the sum of `payout_owed`. Do not block release until arrears are paid (that would lock the pot forever). [Review C-01](reviews/F0-contract-review-r3.md#c-01-high-a-member-who-never-paid-can-still-collect-a-full-pot)
+- **C-03 (medium): the proposed order and deadlines must be readable on-chain before start** (a `proposed_schedule()` / `order_hash()` view or the full order in `OrderSet`, with `confirm_order` bound to the content). [Review C-03](reviews/F0-contract-review-r3.md#c-03-medium-the-proposed-schedule-is-not-readable-on-chain-before-start)
+- **C-04 (medium): specify and test issuer controls**: token pause (delay only, retry later), blacklisted recipient (credit stays, no redirect, by design), blacklisted vault (all funds frozen, disclosed before joining), with a test-only pausable/blacklisting mock token. [Review C-04](reviews/F0-contract-review-r3.md#c-04-medium-pause-and-blacklist-behaviour-is-incomplete)
+- **C-11 (medium): add `contracts/tests/lifecycle.cairo` with one `#[test] #[ignore]` per required scenario** (including C-01 and C-04) and a reentrant malicious ERC-20 mock, so the `ignored` count is the visible Phase 1 to-do list. [Review C-11](reviews/F0-contract-review-r3.md#c-11-medium-no-placeholder-tests-for-the-lifecycle-scenarios)
+
+The other findings (C-02 done in DECISIONS.md; C-05..C-10, C-12..C-14) are tracked in [STATUS.md](STATUS.md).

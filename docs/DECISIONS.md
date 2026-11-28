@@ -48,7 +48,7 @@ Workers append here when they make a choice under uncertainty.
 - 2026-11-28 | ci | The CI workflow is staged at `scripts/ci/github-ci.yml` (not `.github/workflows/`) because the GitHub token lacks the `workflow` scope; move it back once the scope is granted (see MORNING.md).
 - 2026-11-28 | secrets | `.gitignore` ignores `*account*.json` and `*keystore*.json`; app files must not use those names.
 - 2026-11-28 | app | Next.js 16.4.6 (App Router, TypeScript, `src/`), Tailwind CSS v4, ESLint, `next-intl` 4.16.2 and Vitest 5.1.2; `@types/node` ^22 for the Vitest 5 peer range.
-- 2026-11-28 | app | Keep `src/middleware.ts` for `x-vercel-ip-country` blocking for now; migrating to Next.js 16 `proxy.ts` is deferred.
+- 2026-11-28 | app | Keep `src/middleware.ts` for `x-vercel-ip-country` blocking for now; migrating to Next.js 16 `proxy.ts` is deferred. (superseded 2026-11-29 by the Phase 0 final proxy line)
 - 2026-11-28 | app | Next.js `cacheComponents` is disabled so `next-intl` server helpers and dynamic invite/join routes build without extra Suspense boundaries.
 - 2026-11-28 | app | Hand-written `public/sw.js` and `manifest.webmanifest` with SVG icons instead of a PWA plugin (fast, dependency-light build).
 - 2026-11-28 | app | Mock `CircleService` uses `sessionStorage` in the browser and an in-memory seed on the server until real contract calls land.
@@ -81,7 +81,7 @@ The interface below is the target for round 3; [CONTRACT_INTERFACE.md](CONTRACT_
 - 2026-11-29 | app | The home summary line is rendered from the i18n template `home.summaryLine`; invite sharing uses pure WhatsApp/Telegram/SMS URL builders plus the Web Share API when available.
 - 2026-11-29 | app | UI copy must not contain red-line words ("interest", "yield", "lottery", "bidding"), even negated; an i18n test enforces it.
 - 2026-11-29 | app | Money is handled as 6-decimal base units with `BigInt`/string arithmetic only (no floating point).
-- 2026-11-29 | app | App date math still uses the round-2 model (fixed 30-day monthly, `started_at + r * period`); it is aligned with D2/D4 in round 3.
+- 2026-11-29 | app | App date math still uses the round-2 model (fixed 30-day monthly, `started_at + r * period`); it is aligned with D2/D4 in round 3. (superseded 2026-11-29: round 4 app fixes use explicit deadlines, A-07)
 - 2026-11-29 | tooling | `scripts/devnet-smoke.sh` runs a throwaway `starknet-devnet` (seed 42, one predeployed account, port 0 on 127.0.0.1, chain id TESTNET) with logs and the account file in a private temp dir removed on exit.
 - 2026-11-29 | tooling | `verify.sh e2e` is opt-in and runs `scripts/devnet-smoke.sh`; it prints SKIP and exits 0 when `starknet-devnet` is missing; `verify.sh all` (and CI) stays fast without devnet.
 - 2026-11-29 | docs | Worker notes in `docs/notes/` (devnet, app-qa) were folded into DECISIONS/STATUS/MORNING and deleted; research notes had already been folded in round 2.
@@ -103,3 +103,17 @@ D1–D12 above are all present; round 3 (`ai-panel/eae63fec-3-2`) refined them a
 - 2026-11-29 | app | Accepted from round 3 app notes: one file for contract names (`app/src/lib/contract/names.ts`), client-side deadlines in the home timezone validated against D4 bounds, invite links `/join/<vault>?code=<code>` checked with `factory.is_circle`, exact single-contribution approve with `[approve, contribute, release_payout]` only for the final payer, mock persona switcher for Forming. App review A-01..A-07 is being fixed in round 4.
 - 2026-11-29 | security | Review A-02 confirmed from RAMPS.md sources: the app's `MOCK_USDC_ADDRESS` equals Starknet mainnet bridged `USDC.e` (`0x053c9125…ecf368a8`); it must be replaced in round 4 (app only).
 - 2026-11-29 | docs | 3-4 was based on the round-2 docs, so RAMPS.md and LEGAL_QUESTIONS.md merged without add/add conflicts; RAMPS.md was unchanged by 3-4 and LEGAL_QUESTIONS.md took 3-4's added questions; the keeper question now names `settle_round` / `release_payout`.
+
+## 2026-11-29: Phase 0 final (`ai-panel/eae63fec-5-1`)
+
+Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review-r3.md](reviews/F0-contract-review-r3.md#c-02-medium-decisionsmd-contradicts-the-spec)). The old 2026-11-28 lines above stay for history and are marked "superseded"; [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md) wins on any conflict.
+
+- 2026-11-29 | contracts | Supersedes the 2026-11-28 push-payout line: closing a round makes no token call and only records `payout_owed[r]`; a separate permissionless `release_payout(r)` transfers it (D1, review F-01). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | Supersedes the 2026-11-28 `create_circle(token, ...)` line: the token is fixed per factory (`CircleFactory` constructor `(vault_class_hash, token)`), `create_circle(member_capacity, contribution, period_kind)` has no token parameter (D6, review F-06). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | Supersedes the 2026-11-28 "monthly = 30 days, fixed grace, start-time = `start()` block" line: the schedule is explicit calendar deadlines proposed with the order, validated on-chain against D4 spacing bounds, plus 86400 s grace per round (D4, review F-08). See [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-29 | contracts | Supersedes the 2026-11-28 exit line: the exit rule is the one in [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting) (free in Forming; after start only while the member's own slot is in the future, effective after the latest scheduled opening, slot forfeited, no refunds, past debts remain) (D8, review F-09, F-24).
+- 2026-11-29 | contracts | C-01 accepted for Phase 1: at release of round r, net the recipient's unpaid earlier rounds into those rounds' `payout_owed` (move `c` per unpaid round j from `payout_owed[r]` to `payout_owed[j]`, mark paid, emit `ArrearsPaid`), as the round-3 review describes; listed in CONTRACT_INTERFACE.md "Accepted review findings (Phase 1 MUST)".
+- 2026-11-29 | contracts | C-03, C-04 and C-11 are must-do before the Phase 1 lifecycle implementation; signatures, events and errors in CONTRACT_INTERFACE.md are unchanged in Phase 0 final (contract changes need an independent reviewer).
+- 2026-11-29 | networks | Sepolia deploy deferred: the official faucet (https://starknet-faucet.vercel.app/) requires a Cloudflare Turnstile CAPTCHA, which agents must not solve; the deployer stays at balance 0 until the owner funds it ([research/R4_CHECKS.md](research/R4_CHECKS.md)).
+- 2026-11-29 | app | Country gate lives in `app/src/proxy.ts` (Next.js 16 proxy, Node.js runtime, no `runtime` config) calling `src/lib/countryGate.ts`; `middleware.ts` was removed in the round-4 app fixes (A-06, R4_CHECKS section 3).
+

@@ -1,8 +1,94 @@
 # STATUS
 
-Last updated: 2026-11-29. Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 0 final). Update this file when a workstream finishes.
 
-## Phase 0: Setup — integrated on branch `ai-panel/eae63fec-4-1` (not merged to `main`)
+## Phase 0 final — branch `ai-panel/eae63fec-5-1` (not merged to `main`)
+
+Merged in this order, each without a conflict: `ai-panel/eae63fec-4-1` (fast-forward; rounds 1-3 integration), `-4-2` (app fixes A-01..A-07, local only), `-4-3` (contract review r3), `-4-4` (deploy script + DEPLOY.md), `-4-5` (R4 fact checks). `git ls-files` tracks no secrets: the only env-like file is `app/.env.example` (empty values); no account JSON, keystore, `.pem`/`.key` or `contracts/target` file.
+
+| Item | Status | Files |
+|---|---|---|
+| A. Agent rules, tooling, CI | Done. CI staged, not active (token lacks `workflow` scope). | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.gitignore`, `scripts/setup.sh`, `scripts/verify.sh`, `scripts/devnet-smoke.sh`, `scripts/deploy-testnet.sh`, `scripts/ci/github-ci.yml` |
+| B. Plan and docs | Done | `docs/PLAN.md`, `docs/DECISIONS.md`, `docs/STATUS.md`, `docs/MORNING.md`, `docs/DEPLOY.md` |
+| C. Toolchain + contracts skeleton + interface | Done for Phase 0: factory, vault constructor, views, events ABI, MockUSDC; lifecycle writes revert `NOT_IMPLEMENTED` until Phase 1. Independent review r3 done. | `contracts/`, `docs/CONTRACT_INTERFACE.md`, `docs/reviews/F0-contract-review-r3.md` |
+| D. App PWA skeleton (mock data, create, invite, home) | Done, app findings A-01..A-07 fixed | `app/`, `docs/reviews/F0-app-review.md` |
+| E. Ramps + legal questions | Done (UNVERIFIED items marked) | `docs/RAMPS.md`, `docs/LEGAL_QUESTIONS.md`, `docs/research/` |
+
+### Test results (2026-11-29, this branch)
+
+| Command | Result |
+|---|---|
+| `npm ci` (in `app/`, fresh worktree) | exit 0 |
+| `scripts/verify.sh` (all) | RESULT: OK. `scarb fmt --check` PASS, `scarb build` PASS, `snforge test` PASS: 12 passed, 0 failed, 0 ignored, 0 filtered out. `npm run lint` PASS, `npm run typecheck` PASS, `npm test -- --run` PASS: 10 files, 64 tests passed. `npm run build` PASS. |
+| `scripts/devnet-smoke.sh` | exit 0, 8/8 steps PASS |
+| `DEVNET_PORT=49795 ./scripts/deploy-testnet.sh` (local devnet, seed 42, chain id TESTNET) | exit 0; declared MockUSDC, CircleVault, CircleFactory; deployed token and factory; created a 3-member circle; verified `factory.token()` and `factory.is_circle(vault) == true` |
+| `./scripts/deploy-testnet.sh --sepolia` (balance check only) | exit 0; "has 0 fri ... Unfunded. No transactions submitted." |
+| `shellcheck scripts/*.sh` (0.11.0) | no findings |
+
+Devnet deployment (throwaway node, gone after the run; manifest in gitignored `contracts/target/deployments/devnet.json`): factory `0x005dba2ee78a8d7f75e0471b6c9115e4a68407cf8e8754254994f877914dcdda`, MockUSDC `0x05881434c51fd03cccd4e3c8f9fa2e240ddd0133dd310e9f393032e692213ece`, circle vault `0x724d4853d643f108f6bf33e85e5648f4af87a282b7eee8d8544cc6107ab405e`.
+
+**Sepolia:** deployer `circle-f0` `0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30`, balance 0, **not deployed**. The faucet needs a Cloudflare Turnstile CAPTCHA (see MORNING.md).
+
+### App spot-checks (2026-11-29)
+
+| Check | Result |
+|---|---|
+| A-02: mainnet `USDC.e` `0x053c9125…ecf368a8` (RAMPS.md) in `app/` | Only in `app/src/lib/contract/network.ts` as `FORBIDDEN_MAINNET_USDC_ADDRESS` (deny-list; configuring it throws). Mock token fallback is `0x…dead`. PASS |
+| A-01: mock-wallet mode labelled | `AppShell.tsx` shows a "Simulated" badge and the banner "Simulated mode — no real on-chain transactions." when `isMockMode`; pay button and confirmation say "Simulated"; production refuses mock without `ALLOW_MOCK_IN_PRODUCTION=1`. PASS |
+| `app/src/proxy.ts` vs R4_CHECKS section 3 | Exports `proxy()`, keeps `config.matcher`, no `runtime` config, `middleware.ts` removed; Next 16.4.6. PASS. (R4 also suggests `geolocation()` from `@vercel/functions`; the app reads `x-vercel-ip-country` only when `VERCEL=1`, which R4 section 2 confirms Vercel overwrites. Not a red line.) |
+| Red-line words in `app/messages`, `app/src` | No yield, interest, bidding/auction, lottery, public listing/search or %-of-pot fee. Hits read in context: `feeHint` "never a percentage of the pot"; `useSearchParams`/`URLSearchParams` (URL parsing); `crypto.getRandomValues` (invite token, not payout order). PASS, no fix needed |
+
+### Open contract findings (review r3, [F0-contract-review-r3.md](reviews/F0-contract-review-r3.md))
+
+| ID | Severity | Summary | State |
+|---|---|---|---|
+| C-01 | high | A member who never paid can still collect a full pot | accepted for Phase 1 (rule in CONTRACT_INTERFACE.md "Accepted review findings") |
+| C-02 | medium | DECISIONS.md contradicts the spec | **closed** (superseding lines added 2026-11-29) |
+| C-03 | medium | Proposed order and deadlines not readable on-chain before start | Phase 1 MUST |
+| C-04 | medium | USDC pause / blacklist behaviour incomplete | Phase 1 MUST |
+| C-05 | low | Invite-only enforced only off-chain; `request_join` spam | open |
+| C-06 | low | No roster index; `members()` counter after start | open |
+| C-07 | low | Event gaps for rebuilding state | open |
+| C-08 | low | Gas and steps at 30 members unmeasured | open |
+| C-09 | low | Join/leave/reset griefing loops in Forming | open |
+| C-10 | low | Start window can expire while members confirm | open |
+| C-11 | medium | No placeholder tests for lifecycle scenarios | Phase 1 MUST |
+| C-12 | info | Exits shrink later pots (UI must disclose) | open |
+| C-13 | info | Factory events let anyone list circles | open |
+| C-14 | info | Devnet smoke not in default verify; CI not active | open (`verify.sh e2e` exists; CI waits on owner) |
+
+### App findings ([F0-app-review.md](reviews/F0-app-review.md))
+
+| ID | State | Tests (`app/src/lib/__tests__/`) |
+|---|---|---|
+| A-01 mock wallet silently in production | closed | `paymaster.test.ts` |
+| A-02 mainnet `USDC.e` as mock token | closed | `paymaster.test.ts` |
+| A-03 paymaster proxy allowlist | closed | `paymaster.test.ts` |
+| A-04 join flow vs request/approve | closed | `mockService.test.ts` |
+| A-05 invite secret / privacy before approval | closed | `mockService.test.ts`, `securityBoundaries.test.ts` |
+| A-06 country gate fail-open / spoofable | closed | `countryBlock.test.ts` |
+| A-07 monthly payout label | closed | `dates.test.ts` |
+| A-08 organizer row bound to index; A-09 security headers; lower | open, app backlog | — |
+
+`contractInterfaceDrift.test.ts` also checks that app call names match CONTRACT_INTERFACE.md.
+
+### R4_CHECKS summary ([research/R4_CHECKS.md](research/R4_CHECKS.md))
+
+1. `0x053c9125…ecf368a8` is mainnet bridged `USDC.e`; production must use Circle native USDC, never `USDC.e`. Vercel overwrites `x-vercel-ip-country`, so the header is trustworthy only on Vercel.
+2. Next.js 16 renames `middleware` to `proxy` (Node.js runtime only, no edge config); the app follows this.
+3. Brand screen (informal, not legal advice): Turnwise is cleanest, Rondo and Kinloop medium, Orbita high and Sava very high conflict; no official trademark search was done. The Sepolia faucet needs a Turnstile CAPTCHA.
+
+### Other open items
+
+| Item | State |
+|---|---|
+| Email login vs non-custodial signer | open decision: passkey first; email pending counsel |
+| Phase 1 lifecycle implementation + independent review | not started |
+| CI on GitHub, Vercel, paymaster keys, Sepolia funding | owner actions in MORNING.md |
+
+## History
+
+### Round-4 integration (`ai-panel/eae63fec-4-1`), kept for history
 
 Round 4 integration (F0-INT3) merged all round-3 branches in this order. No merge produced a conflict.
 
@@ -27,7 +113,7 @@ Phase 0 exit criteria: `scripts/verify.sh` passes locally (met) and in CI on mai
 
 Toolchain (user-local, `~/.local/bin`): Scarb/Cairo 2.22.0, snforge/sncast 0.65.0, universal-sierra-compiler 2.11.0, starknet-devnet 0.12.0, Node v26.13.1, shellcheck 0.11.0.
 
-## Open findings
+### Open findings
 
 | Item | Source | State |
 |---|---|---|
@@ -43,7 +129,7 @@ Toolchain (user-local, `~/.local/bin`): Scarb/Cairo 2.22.0, snforge/sncast 0.65.
 | Email login vs non-custodial signer | DECISIONS.md signer line | open: passkey first; email option pending counsel |
 | Circle USDC blocklist/pause and `SafeDispatcher` hardening | research/STARKNET_FACTS.md | open, Phase 1 contract author + reviewer |
 
-## Later phases
+### Later phases
 
 | Phase | Status |
 |---|---|
@@ -53,7 +139,7 @@ Toolchain (user-local, `~/.local/bin`): Scarb/Cairo 2.22.0, snforge/sncast 0.65.
 | 4. Sepolia + PWA polish | not started |
 | 5. Grant application | not started |
 
-## Accounts and deployments
+### Accounts and deployments
 
 Sepolia deployer account `circle-f0`: `0x00037b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30`.
 Created locally with sncast; **unfunded** (faucet needs GitHub sign-in), **no deployments**. Key file only under `~/.altinginibe-secrets/`.
@@ -65,7 +151,7 @@ Created locally with sncast; **unfunded** (faucet needs GitHub sign-in), **no de
 | Sepolia | Mock USDC | _pending (account unfunded)_ |
 | Mainnet | — | never (forbidden) |
 
-## Contract review round 2: findings (applied to the spec in round 3, branch 3-2)
+### Contract review round 2: findings (applied to the spec in round 3, branch 3-2)
 
 Review: [docs/reviews/F0-contracts-review.md](reviews/F0-contracts-review.md) — blocker 1, high 3, medium 7, low 9, info 4. Manager decisions D1–D12 in [DECISIONS.md](DECISIONS.md) map them onto the interface. 3-2 applied them to CONTRACT_INTERFACE.md, the views/events ABI and the tests ([F0-review-response.md](reviews/F0-review-response.md)); lifecycle logic comes in Phase 1. "being applied in round 3" below now means: in the spec, awaiting independent review and Phase 1 code.
 
@@ -91,7 +177,7 @@ Review: [docs/reviews/F0-contracts-review.md](reviews/F0-contracts-review.md) �
 | F-21–F-23 salt, ownership, direct transfers | info | doc notes | being applied in round 3 |
 | F-24 exit forfeiture | info | D8; question for counsel | LEGAL_QUESTIONS (owner sends) |
 
-## Test results
+### Test results
 
 | Date | Command (branch `ai-panel/eae63fec-4-1`) | Result |
 |---|---|---|
@@ -119,14 +205,14 @@ RESULT: OK
 
 snforge: 12 passed, 0 failed. Vitest: 8 files, 36 tests passed.
 
-## Secret scan (2026-11-29, branch `ai-panel/eae63fec-4-1`)
+### Secret scan (2026-11-29, branch `ai-panel/eae63fec-4-1`)
 
 - `git ls-files` and every file name in `git log --all`: only `app/.env.example`; no `.env`, account, keystore, `.pem` or `.key` file was ever committed.
 - `git log -p --all` for private-key PEM headers, `private_key = 0x…`, mnemonics and literal API keys: no key material (only code reading env vars and docs text).
 - The private keys in `~/.altinginibe-secrets/sepolia-accounts.json` and `devnet-accounts.json` were compared, without printing, against the full history and the tree: 0 occurrences.
 - `~/.altinginibe-secrets` is 700; both json files are 600.
 
-## Secret scan (2026-11-29, branch `ai-panel/eae63fec-3-1`)
+### Secret scan (2026-11-29, branch `ai-panel/eae63fec-3-1`)
 
 - `git ls-files`: no `.env*` (only `app/.env.example` with empty values), account, keystore, `.pem` or `.key` files; `app/.env.local` is ignored.
 - `git log -p --all` for private_key / privateKey / PRIVATE KEY / mnemonic / secret_key: only the devnet smoke script's jq filter for a temporary devnet account and documentation text; no key material.
@@ -134,7 +220,7 @@ snforge: 12 passed, 0 failed. Vitest: 8 files, 36 tests passed.
 - The Sepolia deployer private key was compared against the full history of all branches without printing it: 0 occurrences.
 - `~/.altinginibe-secrets` is 700; `sepolia-accounts.json` is 600.
 
-## Secret scan (2026-11-28, round 2 integration branch)
+### Secret scan (2026-11-28, round 2 integration branch)
 
 - `git log -p` searched for private_key / privateKey / seed / mnemonic / BEGIN PRIVATE: only documentation text, UI copy ("no seed phrase") and a mock-data function name; no key material.
 - All long hex values in history are public contract addresses (Circle USDC/CCTP in RAMPS.md, deployer public address) or mock addresses in `app/src/lib/`.

@@ -85,4 +85,6 @@ scripts/verify.sh           # all checks: contracts + app
 scripts/verify.sh contracts # only contracts (scarb fmt --check, build, snforge test)
 scripts/verify.sh app       # only app (lint, typecheck, test, build)
 scripts/verify.sh e2e       # opt-in: devnet smoke test (SKIP if starknet-devnet is missing)
+scripts/deploy-testnet.sh   # deploy + verify a test circle on a running local devnet (DEVNET_PORT, default 5050); see docs/DEPLOY.md
+scripts/deploy-testnet.sh --sepolia  # Sepolia only; exits without transactions when the deployer balance is 0
 ```
