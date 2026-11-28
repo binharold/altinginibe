@@ -1,20 +1,20 @@
 # Legal & Regulatory Questions for Counsel
 
-> **Purpose:** Structured briefing and questions for qualified legal counsel in each target corridor.
-> **Important:** This document **does not assert legal conclusions**. It describes the planned software architecture and poses specific regulatory, tax, Sharia, and privacy questions that must be answered by licensed local counsel before mainnet launch or marketing in any jurisdiction.
+> **Purpose:** Structured briefing and questions for qualified legal counsel in each target corridor (`UK`, `PK`, `GCC`, `PH`).
+> **Important:** This document **does not state legal conclusions or legal advice**. Every regulatory, licensing, credit, Sharia, tax, marketing, and data-protection point below is posed strictly as a question for licensed local counsel to answer before mainnet launch or marketing in any jurisdiction.
 > **Last updated:** `2026-11-28`.
 
 ---
 
 ## 1. Product Factual Baseline (For Counsel)
 
-To evaluate regulatory perimeter accurately, counsel should assume the following fixed architectural properties:
+To evaluate the regulatory perimeter accurately, counsel should assume the following fixed architectural properties:
 
 1. **Non-Custodial Smart Contracts:** The software publisher never holds, controls, pools, or has access to user funds. There are no admin keys, backdoors, upgradeable drain functions, or emergency withdrawal powers. Each savings circle deploys an immutable vault contract on Starknet controlled solely by the circle organizer's account and deterministic contract rules.
 2. **Invite-Only Closed Groups:** There is no public directory, discovery feed, search, or stranger matching. Circles are formed privately via invite links shared off-platform (e.g., WhatsApp, Telegram, SMS).
 3. **Fixed Payout Order (No Lottery, No Bidding):** The group agrees on the full payout order before the circle starts. There is no random draw/lottery and no auction/bidding to receive the pot early.
 4. **Zero Interest / Zero Yield:** Funds sit idle in the vault contract until the period closes and the pot transfers automatically to the scheduled recipient. There is no lending, staking, DeFi yield, interest, or convertible reward points.
-5. **Asset:** USDC (a USD-referenced fiat-backed stablecoin) on Starknet (mock test token only during testnet MVP). Fiat on/off-ramping is performed externally by third-party regulated providers or exchanges, not by us.
+5. **Asset:** USDC (a USD-referenced fiat-backed stablecoin) on Starknet (mock test token only during testnet MVP). Fiat on/off-ramping is performed externally by third-party providers or exchanges, not by us.
 6. **Fee Model:** No percentage take-rate on the pot. The planned monetization is a **flat software/SaaS fee** (set to **$0 / free during MVP**).
 7. **Onboarding & Gas Sponsorship:** Users authenticate via email/passkey (smart account via Starkzap SDK) and transactions may be gas-sponsored via a third-party paymaster (AVNU or Cartridge).
 
@@ -23,11 +23,12 @@ To evaluate regulatory perimeter accurately, counsel should assume the following
 ## 2. Cross-Cutting Questions (Applicable Across All Corridors)
 
 1. **Software Provider vs. Financial Intermediary:** Does publishing open-source smart contracts and hosting a non-custodial web/PWA frontend constitute a regulated financial activity if the operator never takes custody, never pools funds on its balance sheet, and cannot redirect transfers?
-2. **Impact of the Flat Software Fee:** Does charging a flat software fee (e.g., a fixed fee per circle or per month, as opposed to a percentage of funds moved) change the licensing analysis under money transmission, payment services, e-money, or VASP statutes? Does keeping the fee at $0 during MVP create any safe harbor or exemption?
-3. **Gas Sponsorship (Paymaster):** Does sponsoring blockchain network fees (gas) on behalf of users via a third-party paymaster constitute "facilitating" or "arranging" a transfer of value or virtual assets in a way that pulls the frontend operator inside the regulatory perimeter?
-4. **Organizer Legal Exposure:** Because the organizer's account deploys and administers the circle's vault parameters (within immutable contract rules), could a private organizer of a family/friends circle be deemed an unlicensed financial intermediary or deposit-taker in any corridor? What disclosures or Terms of Service limitations are required?
-5. **Cross-Border Circles:** If a single private circle includes members residing in two different corridors (e.g., UK diaspora and Pakistan or Philippines relatives), which jurisdiction's laws govern the software provider and the circle? Should MVP restrict circles to single-corridor residency or allow cross-border invites?
-6. **Third-Party Ramp Deep-Linking:** Does linking to or embedding a third-party fiat on/off-ramp widget (e.g., Due, Ramp Network, Alchemy Pay) trigger introducer, broker, or financial promotion obligations for our frontend?
+2. **Flat Software Fee vs. Percentage Fee:** Under money transmission, payment services, e-money, consumer credit, and VASP statutes, is a **flat software fee** (e.g., a fixed fee per circle or per month, independent of pot size) treated differently from a percentage fee? Does keeping the fee at $0 during MVP create any exemption or safe harbor?
+3. **Consumer Credit Characterization:** Because members who receive an early ROSCA payout obtain pooled funds before completing all of their scheduled contributions, could a ROSCA be characterized as an extension of credit or a consumer credit arrangement under local law, even with zero interest and zero fee on the payout?
+4. **Organizer Legal Exposure & KYC/AML:** Because the organizer's account deploys and administers a circle's vault parameters (within immutable contract rules), could a private organizer of a family/friends circle be subject to licensing or KYC/AML obligations? What disclosures, user caps, or Terms of Service limitations are needed?
+5. **Gas Sponsorship (Paymaster):** Does sponsoring blockchain network fees (gas) on behalf of users via a third-party paymaster constitute "facilitating" or "arranging" a transfer of value or virtual assets in a way that pulls the frontend operator inside the regulatory perimeter?
+6. **Cross-Border & Diaspora Circles:** If a single private circle includes members residing in two different corridors (e.g., UK diaspora and Pakistan or Philippines relatives), which jurisdiction's laws govern the software provider, the organizer, and the circle? Should MVP restrict circles to single-corridor residency or allow cross-border invites?
+7. **Third-Party Ramp Deep-Linking:** Does linking to or embedding a third-party fiat on/off-ramp widget (e.g., Due, Ramp Network) trigger introducer, broker, or financial promotion obligations for our frontend?
 
 ---
 
@@ -35,95 +36,94 @@ To evaluate regulatory perimeter accurately, counsel should assume the following
 
 ### 3.1 United Kingdom (`UK`)
 
-1. **Core Financial Licensing:** Under the Payment Services Regulations 2017 (PSRs), Electronic Money Regulations 2011 (EMRs), and Financial Services and Markets Act 2000 (FSMA), does a non-custodial ROSCA software tool trigger:
-   - Money remittance / payment services authorization?
-   - Deposit-taking (FSMA Regulated Activities Order Art. 5)?
-   - Operating a Collective Investment Scheme (FSMA s.235) — noting there is no yield, profit, or pooled investment management?
-   - Lottery or gambling regulation under the Gambling Act 2005 — noting the payout order is fixed upfront with no chance or bidding?
-2. **FCA Cryptoasset Regime & Technical Services Exclusion:** Under the UK **Financial Services and Markets Act 2000 (Cryptoassets) Regulations 2026** and FCA **PERG 18** perimeter guidance (gateway opened September 2026; full regime go-live October 2027), does our non-custodial UI qualify for the technical services / software provider exclusion, or could hosting the frontend be classified as "arranging" or "safeguarding"?
-3. **FCA Financial Promotions Regime (FSMA s.21) & MLRs:**
-   - Does offering or describing a USDC savings-circle app to UK users constitute a regulated "financial promotion" of a qualifying cryptoasset (USDC)?
-   - Even if invite-only, do WhatsApp/SMS invite links generated by our app or our public landing page require approval by an FCA-authorized s.21 approver, mandatory risk warnings, and cooling-off periods?
-   - Does the operator need FCA registration under the Money Laundering Regulations 2017 (MLRs)?
-4. **Stablecoin Rules:** How do the UK's Qualifying Stablecoin rules affect a third-party software interface that uses foreign-issued USDC (Circle) without issuing or backing the stablecoin itself?
-5. **KYC/AML & Travel Rule:** Are there any KYC, AML, or UK Travel Rule obligations on a non-custodial software provider for an invite-only circle, or do those obligations sit solely with the third-party fiat on/off-ramps?
-6. **Consumer Protection & Marketing:** What Consumer Duty or ASA/CMA marketing restrictions apply to describing a "savings circle" (e.g., avoiding the regulated term "savings account" or implying FSCS deposit protection)?
-7. **Tax Treatment (HMRC):** For UK-resident members, is contributing USDC to a ROSCA vault and later receiving the pooled USDC pot treated as a taxable disposal for Capital Gains Tax (CGT) purposes (e.g., GBP/USD FX gain/loss on USDC), or as a non-taxable loan/repayment arrangement?
-8. **Data Protection (UK GDPR & DPA 2018):** What lawful basis, data minimization, and international transfer safeguards apply to storing email addresses, passkey credentials, circle membership metadata, and wallet addresses (noting on-chain addresses are pseudonymous and immutable)?
-9. **Flat Software Fee:** Does introducing a flat GBP/USDC software fee alter our VAT treatment or push the product inside the FCA regulated perimeter?
+1. **Money Transmission, E-Money & Core Financial Licensing:** Under the Payment Services Regulations 2017 (PSRs), Electronic Money Regulations 2011 (EMRs), and Financial Services and Markets Act 2000 (FSMA), do money transmission or e-money rules apply to a non-custodial ROSCA software app? Could the app trigger:
+   - Money remittance or payment services authorization?
+   - E-money issuance or safeguarding rules?
+   - Deposit-taking (FSMA Regulated Activities Order) or operating a Collective Investment Scheme (FSMA s.235), given there is no yield, profit, or pooled investment management?
+   - Lottery or gambling regulation under the Gambling Act 2005, given the payout order is fixed upfront with no chance or bidding?
+2. **Flat Software Fee vs. Percentage Fee:** Is charging a flat GBP/USDC software fee treated differently from a percentage fee under the PSRs, EMRs, FSMA, FCA cryptoasset perimeter rules, and UK VAT law?
+3. **Consumer Credit Law:** Does UK consumer credit law (including the Consumer Credit Act 1974 and FCA CONC rules) apply to a zero-interest ROSCA where early-payout members receive the pot before completing all of their contributions? Could either the software operator or the circle organizer be treated as a credit broker or lender?
+4. **FCA Cryptoasset Perimeter:** Under the UK's cryptoasset regulatory regime and FCA perimeter guidance, would a non-custodial UI qualify for a technical services / software provider exclusion, or could hosting the frontend be classified as "arranging" or "safeguarding"? What effective dates and transitional requirements apply?
+5. **KYC/AML for Organizers & Platform:** Do UK Money Laundering Regulations 2017 (MLRs) or UK Travel Rule obligations impose any KYC/AML duties on (a) the non-custodial software provider, or (b) private circle organizers who invite friends/family, or do those duties sit solely with third-party fiat on/off-ramps?
+6. **Marketing to Diaspora & Financial Promotions (FSMA s.21):**
+   - Does marketing a USDC savings-circle app to UK residents—including UK diaspora communities sending or organizing circles with family abroad—constitute a regulated "financial promotion" of a qualifying cryptoasset under FSMA s.21?
+   - Do private WhatsApp/SMS invite links generated by users or our public landing page require approval by an FCA-authorized s.21 approver, risk warnings, or cooling-off periods?
+   - What ASA/CMA or Consumer Duty rules govern terminology (e.g., using "savings circle" vs. "savings account")?
+7. **Stablecoin & Tax Treatment (HMRC):** How do UK stablecoin rules apply to a non-custodial frontend that references foreign-issued USDC without issuing it? For UK-resident members, how does HMRC treat contributing USDC to a ROSCA vault and receiving the pot (e.g., Capital Gains Tax disposal / FX gain or loss vs. non-taxable repayment)?
+8. **Data Protection (UK GDPR & DPA 2018):** What lawful basis, data minimization, retention, and international transfer safeguards apply to storing email addresses, passkey credentials, circle membership metadata, and immutable on-chain wallet addresses?
 
 ---
 
 ### 3.2 Pakistan (`PK`)
 
-1. **Non-Custodial ROSCA (*Kameti*) Licensing:** Informal rotating savings committees (*kameti* / *BC*) are culturally widespread in Pakistan. Does providing non-custodial software to coordinate a private *kameti* trigger licensing under banking/deposit-taking laws, prize-scheme/chit-fund prohibitions, or SECP non-banking finance company (NBFC) rules — given there is no lottery, no bidding, and no custody?
-2. **Virtual Assets Act, 2026 & PVARA:** Under Pakistan's **Virtual Assets Act, 2026** (Act XIII of 2026) and the **Pakistan Virtual Assets Regulatory Authority (PVARA)** framework:
-   - Does a foreign-hosted, non-custodial smart-contract frontend fall within the extraterritorial definition of a Virtual Asset Service Provider (VASP) requiring a PVARA license or No Objection Certificate (NOC)?
-   - Given the severe statutory criminal penalties for unlicensed operation or unauthorized promotion under the Act, what geofencing, disclaimers, or licensing steps are mandatory before any Pakistani resident can access the app?
-3. **SBP & SECP Rules / Stablecoins:** How do State Bank of Pakistan (SBP) foreign-exchange controls (Foreign Exchange Regulation Act, 1947) and SBP banking circulars (e.g., Circular Letter No. 10 of 2026 for PVARA-licensed VASPs) treat Pakistani residents contributing or receiving USD-pegged stablecoins (USDC) in a peer-to-peer circle?
-4. **KYC/AML Expectations:** Does an invite-only, non-custodial app face any registration or reporting obligations with Pakistan's Financial Monitoring Unit (FMU) under the Anti-Money Laundering Act, 2010?
-5. **Consumer Protection & Marketing:** What restrictions govern advertising or viral invite links in Pakistan under PVARA promotion rules and provincial consumer protection laws?
-6. **Tax Treatment (FBR):** How does the Federal Board of Revenue (FBR) treat receipt of a *kameti* pot denominated in USDC (income tax, capital gains on virtual assets, or foreign-exchange gain)?
-7. **Sharia Compliance:**
-   - Under Pakistani Islamic jurisprudence and the **PVARA Shariah Advisory Committee** mandate, is a fixed-order, zero-interest, zero-bidding USDC *kameti* permissible (analogous to mutual *qard hasan* / interest-free loans)?
-   - Does charging a **flat software fee** (*ujrah* for technology services, independent of pot size or duration) remain Sharia-compliant, whereas a percentage fee would raise *riba* concerns?
-   - Does using USDC (backed by US Treasuries/cash reserves held by Circle) raise any Sharia permissibility issues for Pakistani users?
-8. **Data Protection:** What obligations apply under Pakistan's Personal Data Protection framework (current enacted/pending legislation and data localization rules) for email/passkey and wallet metadata?
+1. **Money Transmission, E-Money & ROSCA (*Kameti*) Licensing:** Do Pakistan's money transmission, payment systems, Electronic Money Institution (EMI), banking/deposit-taking, or SECP non-banking finance company (NBFC) rules apply to a non-custodial software tool coordinating a private *kameti* (with no custody, no lottery, and no bidding)?
+2. **Flat Software Fee vs. Percentage Fee:** Under Pakistani financial, VASP, and tax law, is a flat software/SaaS fee treated differently from a percentage fee on the pot?
+3. **Consumer Credit Law:** Could Pakistani lending, microfinance, or consumer credit laws apply to a zero-interest *kameti* on the theory that early-payout recipients receive funds before completing all contributions?
+4. **Virtual Assets / PVARA & SBP/SECP Perimeter:**
+   - Under Pakistan's virtual asset regulatory framework (including the Virtual Assets Act and PVARA rules), would a foreign-hosted, non-custodial smart-contract frontend be classified as a Virtual Asset Service Provider (VASP) requiring a PVARA license or No Objection Certificate (NOC)?
+   - What statutory penalties, geofencing obligations, or disclaimers apply before Pakistani residents may access the app?
+   - How do State Bank of Pakistan (SBP) foreign-exchange controls (Foreign Exchange Regulation Act, 1947) and banking circulars treat Pakistani residents contributing or receiving USDC in a peer-to-peer circle?
+5. **KYC/AML for Organizers & Platform:** Do Pakistan's Anti-Money Laundering Act, 2010 and Financial Monitoring Unit (FMU) reporting rules impose any KYC, AML, or registration obligations on (a) a non-custodial software provider, or (b) private *kameti* organizers?
+6. **Sharia Compliance (No Interest):**
+   - Under Pakistani Islamic jurisprudence and any applicable PVARA Sharia advisory standards, is a fixed-order, zero-interest, zero-bidding USDC *kameti* permissible (e.g., as mutual *qard hasan*)?
+   - How do Sharia scholars distinguish a **flat software fee** (*ujrah* for technology services, independent of pot size or duration) from a percentage fee?
+   - Does using USDC (given its issuer's underlying reserve composition) raise any Sharia permissibility concerns even though our protocol pays zero interest and zero yield?
+7. **Marketing to Diaspora & Domestic Users:** What restrictions govern marketing a *kameti* app to (a) overseas Pakistani diaspora communities who may invite relatives in Pakistan, and (b) residents inside Pakistan via social media or WhatsApp/SMS invite links?
+8. **Tax Treatment (FBR) & Data Protection:** How does the Federal Board of Revenue (FBR) treat USDC contributions and *kameti* pot receipts? What obligations (including consent and data localization, if any) apply under Pakistan's personal data protection framework for email, passkey, and wallet metadata?
 
 ---
 
 ### 3.3 Gulf Cooperation Council (`AE`, `SA`, `QA`, `KW`, `BH`, `OM`)
 
-#### Shared GCC Questions (Sharia, ROSCA / *Jamiya*, Tax, Flat Fee)
-1. **ROSCA (*Jamiya* / *Jam'iyyah*) Characterization:** Traditional family/workplace *jamiya* circles are common across the GCC. Does digitizing a *jamiya* via non-custodial smart contracts trigger banking, deposit-taking, collective investment, or anti-gambling laws in any GCC state?
-2. **Sharia Compliance:** Across GCC Sharia boards (AAOIFI standards and national scholars), is a fixed-order, zero-interest, zero-auction *jamiya* in USDC permissible as reciprocal *qard hasan*? Does a flat software fee (*ujrah*) preserve Sharia compliance? Are there concerns with USDC's underlying reserve yield even though our protocol pays zero yield?
-3. **Tax / Zakat:** Do members receiving a pot face any personal income tax (generally 0% in GCC, confirm exceptions) or VAT/Zakat reporting implications? Does a flat software fee trigger GCC VAT registration for a foreign SaaS supplier?
+#### Shared GCC Questions
+1. **Money Transmission, E-Money & ROSCA (*Jamiya* / *Jam'iyyah*) Licensing:** Across each GCC state, do money transmission, payment service provider, e-money, banking/deposit-taking, or collective investment rules apply to a non-custodial software tool coordinating a private *jamiya* (no custody, no lottery, no bidding, no yield)?
+2. **Flat Software Fee vs. Percentage Fee:** Does charging a flat software fee (rather than a percentage of the pot) change the licensing, payment-service, or VAT classification in any GCC jurisdiction?
+3. **Consumer Credit Law:** In any GCC state, could consumer credit, personal lending, or finance-company regulations apply to a zero-interest *jamiya* because early recipients receive the pooled pot before finishing their contributions?
+4. **KYC/AML for Organizers & Platform:** Could private *jamiya* organizers (or the non-custodial software provider) face KYC/AML registration, reporting, or Travel Rule obligations in any GCC jurisdiction?
+5. **Sharia Compliance (No Interest):** Under AAOIFI standards and national Sharia boards across the GCC, is a fixed-order, zero-interest, zero-auction *jamiya* denominated in USDC permissible as reciprocal *qard hasan*? Is a flat software fee (*ujrah*) treated differently from a percentage fee under Sharia? Do USDC's issuer reserves raise any Sharia concerns despite our protocol paying zero yield?
+6. **Marketing to Diaspora & Expatriate Communities:** Because GCC corridors include large expatriate/diaspora populations (e.g., South Asian and Filipino workers) who organize savings circles locally and cross-border, what financial-promotion, VASP-marketing, or telecom rules govern marketing the app or sharing invite links to diaspora residents in each GCC state?
+7. **Tax / Zakat / VAT:** Are there any personal income tax, Zakat reporting, or non-resident digital-service VAT obligations triggered for members or for the software provider?
 
-#### United Arab Emirates (`AE`)
-1. **CBUAE Payment Token Services Regulation (PTSR, Circular No. 2/2024):** Under the PTSR, Foreign Payment Tokens (such as USD-denominated USDC) cannot be used as a general means of payment for goods/services on the UAE mainland (only AED payment tokens may be used for domestic payments, while foreign tokens are restricted to virtual asset trading). Does using USDC inside a private peer-to-peer savings circle violate the PTSR, or require CBUAE registration?
-2. **VARA (Dubai), ADGM (FSRA), and DIFC (DFSA):** Does a non-custodial software provider accessible to UAE residents trigger VASP licensing or marketing restrictions under Dubai's VARA (including VARA Marketing Regulations), ADGM FSRA, or DIFC DFSA?
-3. **KYC/AML & Data Protection:** What AML/CFT expectations apply to non-custodial software, and what compliance steps are required under the **UAE Personal Data Protection Law (Federal Decree-Law No. 45 of 2021)** (and DIFC/ADGM data protection laws if applicable)?
-
-#### Saudi Arabia (`SA`)
-1. **SAMA & CMA Perimeter:** Given that SAMA and CMA do not currently license retail VASPs and maintain active public warnings against virtual asset trading, does making a non-custodial USDC savings-circle app accessible in Saudi Arabia violate the Law of Payments and Payment Services (LPPS), Banking Control Law, or Capital Market Law?
-2. **Marketing & Consumer Protection:** Are social/WhatsApp invite links or online promotions for a crypto-denominated *jamiya* prohibited in Saudi Arabia?
-3. **Data Protection:** What cross-border transfer and consent requirements apply under the **Saudi Personal Data Protection Law (PDPL)**?
-
-#### Qatar (`QA`)
-1. **QCB & QFCRA Prohibitions:** Given historical QCB/QFCRA bans on virtual asset services and the explicit exclusion of cryptocurrencies and stablecoins ("Excluded Tokens") from the QFC Digital Assets Framework (2024), should Qatar be **geo-blocked** until regulatory clarity exists, or can passive non-custodial software be accessed without breaching QCB rules?
-2. **Data Protection:** What requirements apply under **Qatar's Personal Data Privacy Protection Law (Law No. 13 of 2016)**?
-
-#### Kuwait (`KW`)
-1. **CBK & CMA Absolute Prohibition:** Given the joint directives by the Central Bank of Kuwait (CBK), Capital Markets Authority (CMA), and MOCI imposing a broad prohibition on virtual asset payments, investments, and VASP activities, should Kuwait be **geo-blocked** for MVP, or is non-custodial software exempt?
-
-#### Bahrain (`BH`)
-1. **CBB Crypto-Asset Module (Rulebook Vol. 6):** Does a non-custodial ROSCA frontend fall outside the CBB Crypto-Asset Service Provider (CASP) licensing categories (Categories 1–4), or would it require CBB authorization or sandbox entry?
-2. **Stablecoin & Travel Rule Directives:** How do CBB's stablecoin directives and FATF Travel Rule rules apply to non-custodial wallets interacting with our contracts?
-3. **Data Protection:** What obligations apply under **Bahrain's Personal Data Protection Law (Law No. 30 of 2018)**?
-
-#### Oman (`OM`)
-1. **CBO & FSA (formerly CMA) Virtual Assets Framework:** Does a non-custodial USDC ROSCA frontend require licensing under Oman's Virtual Assets Regulatory Framework or Central Bank of Oman payment regulations?
-2. **Data Protection:** What consent and transfer rules apply under **Oman's Personal Data Protection Law (Royal Decree 6/2022)**?
+#### Jurisdiction-Specific GCC Questions
+- **United Arab Emirates (`AE`):**
+  1. How does the CBUAE Payment Token Services Regulation (PTSR) treat Foreign Payment Tokens such as USDC when used inside a private peer-to-peer savings circle rather than as a commercial payment for goods or services? Would CBUAE registration or restrictions apply?
+  2. Would a non-custodial frontend accessible to UAE residents trigger licensing or marketing rules under Dubai VARA (including VARA Marketing Regulations), ADGM FSRA, or DIFC DFSA?
+  3. What compliance steps are required under the UAE Personal Data Protection Law (Federal Decree-Law No. 45 of 2021) and, if relevant, DIFC/ADGM data protection laws?
+- **Saudi Arabia (`SA`):**
+  1. How do SAMA and CMA treat access by Saudi residents to a non-custodial USDC savings-circle app under the Law of Payments and Payment Services, Banking Control Law, and Capital Market Law?
+  2. Are social/WhatsApp invite links or online promotions for a crypto-denominated *jamiya* restricted in Saudi Arabia?
+  3. What consent and cross-border transfer requirements apply under the Saudi Personal Data Protection Law (PDPL)?
+- **Qatar (`QA`):**
+  1. How do QCB and QFCRA virtual asset restrictions (including the QFC Digital Assets Framework) apply to passive access to a non-custodial USDC savings-circle frontend? Should Qatar be added to our default geo-blocklist prior to mainnet launch?
+  2. What obligations apply under Qatar's Personal Data Privacy Protection Law (Law No. 13 of 2016)?
+- **Kuwait (`KW`):**
+  1. How do CBK, CMA, and MOCI virtual asset directives apply to non-custodial savings-circle software? Should Kuwait be added to our default geo-blocklist prior to mainnet launch?
+  2. What data-protection or privacy rules (including CITRA data privacy regulations, if applicable) govern user email/passkey metadata in Kuwait?
+- **Bahrain (`BH`):**
+  1. Does a non-custodial ROSCA frontend fall outside CBB Crypto-Asset Module (Rulebook Vol. 6) licensing categories, or would it require CBB authorization or sandbox entry?
+  2. How do CBB stablecoin and Travel Rule directives apply to non-custodial wallets interacting with our contracts?
+  3. What obligations apply under Bahrain's Personal Data Protection Law (Law No. 30 of 2018)?
+- **Oman (`OM`):**
+  1. Would a non-custodial USDC ROSCA frontend require licensing under Oman's Virtual Assets Regulatory Framework (FSA, formerly CMA) or Central Bank of Oman payment regulations?
+  2. What consent and cross-border transfer rules apply under Oman's Personal Data Protection Law (Royal Decree 6/2022)?
 
 ---
 
 ### 3.4 Philippines (`PH`)
 
-1. **Non-Custodial ROSCA (*Paluwagan*) Licensing:** Informal rotating savings groups (*paluwagan*) are widespread in the Philippines. Does non-custodial software coordinating a private *paluwagan* trigger:
-   - Money service business / remittance / e-money licensing under Bangko Sentral ng Pilipinas (BSP) rules?
+1. **Money Transmission, E-Money & ROSCA (*Paluwagan*) Licensing:** Do Bangko Sentral ng Pilipinas (BSP) money service business (MSB), remittance, or Electronic Money Issuer (EMI) rules apply to a non-custodial software tool coordinating a private *paluwagan*? Could the app trigger:
    - Deposit-taking under the General Banking Law?
-   - Investment contract / security offering under the Securities Regulation Code (SRC) — noting zero yield, fixed order, and no profit expectation?
-   - Anti-gambling laws — noting no lottery or chance?
-2. **BSP VASP Rules (Circular No. 1108) & Moratorium:** Given the BSP's ongoing moratorium on new VASP licenses, does a non-custodial smart-contract frontend sit outside Circular No. 1108 (which targets fiat↔VA exchange, VA transfer intermediation, and custody)?
-3. **SEC CASP Rules (Memorandum Circular Nos. 04 & 05, Series of 2025):** Under the Philippine SEC's 2025 CASP rules (requiring domestic incorporation, PHP 100M minimum paid-up capital, and 30-day PhiliFINNO disclosure filings for public offerings/marketing):
-   - Could hosting a non-custodial ROSCA UI or allowing Filipino users to create invite-only circles in USDC be deemed operating an unregistered CASP or conducting an unauthorized public offering?
-   - What geofencing, terms, or marketing restrictions are needed to avoid SEC enforcement / website blocking?
-4. **Stablecoin Rules:** How do BSP and SEC treat foreign-issued USD stablecoins (USDC) used in peer-to-peer savings circles rather than commercial payments?
-5. **KYC/AML & Travel Rule:** Do Anti-Money Laundering Council (AMLC) rules or the BSP Travel Rule (PHP 50,000 threshold) apply to a non-custodial software provider, or only to regulated VASPs/exchanges used to on/off-ramp?
-6. **Consumer Protection & Marketing:** What obligations apply under the **Financial Products and Services Consumer Protection Act (FCPA, RA 11765)** and SEC marketing restrictions?
-7. **Tax Treatment (BIR):** How does the Bureau of Internal Revenue (BIR) treat USDC contributions and pot receipts in a *paluwagan* (income tax, capital gains, or foreign-exchange gain)?
-8. **Data Protection:** What registration, Data Protection Officer (DPO), and consent obligations apply under the **Data Privacy Act of 2012 (RA 10173)** and National Privacy Commission (NPC) rules?
-9. **Flat Software Fee:** Does charging a flat software fee trigger Philippine VAT on digital services (non-resident digital service provider rules) or reclassify the platform as a regulated financial intermediary?
+   - Investment contract / security offering rules under the Securities Regulation Code (SRC), given zero yield, fixed order, and no profit expectation?
+   - Anti-gambling laws, given there is no lottery or chance?
+2. **Flat Software Fee vs. Percentage Fee:** Under BSP, Philippine SEC, and BIR (including non-resident digital services VAT) rules, is a flat software fee treated differently from a percentage fee?
+3. **Consumer Credit Law:** Could Philippine lending or consumer credit statutes (such as the Lending Company Regulation Act or Truth in Lending Act) apply to a zero-interest *paluwagan* where early-payout members receive funds before completing all contributions?
+4. **BSP VASP Rules & SEC CASP Rules:**
+   - Under BSP Circular No. 1108 (and any active VASP licensing moratorium), does a non-custodial smart-contract frontend fall outside the VASP definition?
+   - Under the Philippine SEC's Crypto-Asset Service Provider (CASP) rules, could hosting a non-custodial ROSCA UI or allowing Filipino users to create invite-only USDC circles be deemed operating an unregistered CASP or conducting an unauthorized public offering? What registration, capital, disclosure, or geofencing requirements would apply?
+5. **KYC/AML for Organizers & Platform:** Do Anti-Money Laundering Council (AMLC) rules or BSP Travel Rule requirements impose any KYC/AML obligations on (a) a non-custodial software provider, or (b) private *paluwagan* organizers, or do those duties apply only to regulated VASPs/exchanges used to on/off-ramp?
+6. **Marketing to Diaspora & Domestic Users:** What restrictions under the Financial Products and Services Consumer Protection Act (FCPA, RA 11765) and SEC CASP marketing rules govern marketing the app to (a) Overseas Filipino Workers (OFWs) / Filipino diaspora abroad who may organize circles with family in the Philippines, and (b) residents inside the Philippines?
+7. **Stablecoin & Tax Treatment (BIR):** How do BSP and SEC treat foreign-issued USD stablecoins (USDC) used in peer-to-peer savings circles? How does the Bureau of Internal Revenue (BIR) treat USDC contributions and *paluwagan* pot receipts?
+8. **Data Protection:** What registration, Data Protection Officer (DPO), consent, and cross-border transfer obligations apply under the Data Privacy Act of 2012 (RA 10173) and National Privacy Commission (NPC) rules?
 
 ---
 
