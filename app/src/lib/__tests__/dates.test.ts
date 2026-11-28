@@ -1,113 +1,53 @@
 import { describe, expect, it } from "vitest";
 import enMessages from "../../../messages/en.json";
 import {
+  computeActivePotBaseUnits,
   computePotBaseUnits,
   formatLocalDateTime,
   formatLocalMonth,
   formatUsdcAmount,
-  getPayoutTimestamp,
-  getRoundDeadlineTimestamp,
-  getRoundGraceEndTimestamp,
-  getRoundOpenTimestamp,
+  getExplicitRoundDeadline,
+  getGraceEndForDeadline,
   GRACE_SECONDS,
-  isContributionLate,
-  MONTHLY_PERIOD_SECONDS,
+  isLateForDeadline,
+  MAX_MEMBER_COUNT,
+  MIN_MEMBER_COUNT,
   parseUsdcAmount,
   SECONDS_PER_DAY,
-  WEEKLY_PERIOD_SECONDS,
 } from "../dates";
+import { generateDeadlines } from "../schedule";
 
-describe("contract timing and date math", () => {
-  const startedAt = 1_798_804_800; // 2027-01-01T12:00:00Z
-
-  it("matches contract constants: Weekly=604800s, Monthly=2592000s (fixed 30d), Grace=86400s", () => {
-    expect(WEEKLY_PERIOD_SECONDS).toBe(604_800);
-    expect(MONTHLY_PERIOD_SECONDS).toBe(2_592_000);
+describe("contract timing, explicit deadlines, and formatting", () => {
+  it("matches revised contract constants: Grace=86400s, MIN=2, MAX=30", () => {
     expect(GRACE_SECONDS).toBe(86_400);
-    expect(WEEKLY_PERIOD_SECONDS).toBe(7 * SECONDS_PER_DAY);
-    expect(MONTHLY_PERIOD_SECONDS).toBe(30 * SECONDS_PER_DAY);
+    expect(SECONDS_PER_DAY).toBe(86_400);
+    expect(MIN_MEMBER_COUNT).toBe(2);
+    expect(MAX_MEMBER_COUNT).toBe(30);
   });
 
-  it("computes 1-based slot open, deadline, grace end, and payout timestamps", () => {
-    expect(getRoundOpenTimestamp(startedAt, "Weekly", 1)).toBe(startedAt);
-    expect(getRoundDeadlineTimestamp(startedAt, "Weekly", 1)).toBe(
-      startedAt + 604_800
-    );
-    expect(getRoundOpenTimestamp(startedAt, "Weekly", 3)).toBe(
-      startedAt + 2 * 604_800
-    );
-    expect(getRoundDeadlineTimestamp(startedAt, "Weekly", 3)).toBe(
-      startedAt + 3 * 604_800
-    );
+  it("reads explicit 1-based round deadlines and grace end", () => {
+    const deadlines = generateDeadlines({
+      periodKind: "Monthly",
+      roundCount: 3,
+      homeTimezone: "Europe/London",
+      firstDeadlineDate: "2027-01-01",
+      localTime: "12:00",
+    });
 
-    expect(getRoundDeadlineTimestamp(startedAt, "Monthly", 1)).toBe(
-      startedAt + 2_592_000
+    expect(getExplicitRoundDeadline(deadlines, 1)).toBe(deadlines[0]);
+    expect(getExplicitRoundDeadline(deadlines, 3)).toBe(deadlines[2]);
+    expect(getExplicitRoundDeadline(deadlines, 4)).toBeNull();
+    expect(getGraceEndForDeadline(deadlines[0])).toBe(
+      deadlines[0] + GRACE_SECONDS
     );
-    expect(getPayoutTimestamp(startedAt, "Monthly", 2)).toBe(
-      startedAt + 2 * 2_592_000
-    );
-    expect(getRoundGraceEndTimestamp(startedAt, "Monthly", 1)).toBe(
-      startedAt + 2_592_000 + 86_400
-    );
-  });
-
-  it("rejects non-positive or non-integer round numbers", () => {
-    expect(() => getRoundOpenTimestamp(startedAt, "Monthly", 0)).toThrow();
-    expect(() => getRoundDeadlineTimestamp(startedAt, "Weekly", -1)).toThrow();
-    expect(() => getRoundDeadlineTimestamp(startedAt, "Weekly", 1.5)).toThrow();
+    expect(() => getExplicitRoundDeadline(deadlines, 0)).toThrow();
+    expect(() => getExplicitRoundDeadline(deadlines, 1.5)).toThrow();
   });
 
   it("treats deadline inclusive as on time and strictly after as late", () => {
-    const deadline = getRoundDeadlineTimestamp(startedAt, "Monthly", 1);
-    expect(isContributionLate(deadline, startedAt, "Monthly", 1)).toBe(false);
-    expect(isContributionLate(deadline + 1, startedAt, "Monthly", 1)).toBe(true);
-  });
-
-  it("handles DST transition in Europe/London at the end of March", () => {
-    // 2027-03-28 01:00 UTC: Europe/London springs forward from GMT (UTC+0) to BST (UTC+1)
-    const beforeDst = Date.UTC(2027, 2, 28, 0, 30, 0) / 1000;
-    const afterDst = Date.UTC(2027, 2, 28, 1, 30, 0) / 1000;
-
-    expect(formatLocalDateTime(beforeDst, "en-GB", "Europe/London")).toContain(
-      "00:30"
-    );
-    expect(formatLocalDateTime(afterDst, "en-GB", "Europe/London")).toContain(
-      "02:30"
-    );
-
-    // Fixed 604800s weekly period across DST shifts wall-clock time from 12:00 GMT to 13:00 BST
-    const weekStart = Date.UTC(2027, 2, 22, 12, 0, 0) / 1000;
-    const weekDeadline = getRoundDeadlineTimestamp(weekStart, "Weekly", 1);
-    expect(weekDeadline).toBe(Date.UTC(2027, 2, 29, 12, 0, 0) / 1000);
-    expect(formatLocalDateTime(weekStart, "en-GB", "Europe/London")).toContain(
-      "12:00"
-    );
-    expect(
-      formatLocalDateTime(weekDeadline, "en-GB", "Europe/London")
-    ).toContain("13:00");
-  });
-
-  it("handles DST transition in America/New_York in March", () => {
-    // 2027-03-14 07:00 UTC: America/New_York springs forward from EST (UTC-5) to EDT (UTC-4)
-    const beforeDst = Date.UTC(2027, 2, 14, 6, 30, 0) / 1000;
-    const afterDst = Date.UTC(2027, 2, 14, 7, 30, 0) / 1000;
-
-    expect(formatLocalDateTime(beforeDst, "en-US", "America/New_York")).toContain(
-      "1:30 AM"
-    );
-    expect(formatLocalDateTime(afterDst, "en-US", "America/New_York")).toContain(
-      "3:30 AM"
-    );
-
-    // Fixed 604800s weekly period across DST shifts 10:00 AM EST to 11:00 AM EDT
-    const weekStart = Date.UTC(2027, 2, 8, 15, 0, 0) / 1000;
-    const weekDeadline = getRoundDeadlineTimestamp(weekStart, "Weekly", 1);
-    expect(formatLocalDateTime(weekStart, "en-US", "America/New_York")).toContain(
-      "10:00 AM"
-    );
-    expect(
-      formatLocalDateTime(weekDeadline, "en-US", "America/New_York")
-    ).toContain("11:00 AM");
+    const deadline = Date.UTC(2027, 2, 1, 12, 0, 0) / 1000;
+    expect(isLateForDeadline(deadline, deadline)).toBe(false);
+    expect(isLateForDeadline(deadline + 1, deadline)).toBe(true);
   });
 
   it("formats fixed-offset zones Asia/Karachi, Asia/Dubai, and Asia/Manila accurately", () => {
@@ -131,7 +71,14 @@ describe("contract timing and date math", () => {
   });
 
   it("renders the exact home-screen summary line from i18n message template", () => {
-    const payoutMarch = getPayoutTimestamp(startedAt, "Monthly", 2);
+    const deadlines = generateDeadlines({
+      periodKind: "Monthly",
+      roundCount: 10,
+      homeTimezone: "Europe/London",
+      firstDeadlineDate: "2027-01-01",
+      localTime: "12:00",
+    });
+    const payoutMarch = deadlines[2]; // Round 3 -> Mar 1, 2027
     const rendered = enMessages.home.summaryLine
       .replace("{circleName}", "Our circle")
       .replace("{memberCount}", "10")
@@ -177,11 +124,16 @@ describe("USDC base-unit formatting and parsing without float error", () => {
     expect(() => parseUsdcAmount("abc")).toThrow();
   });
 
-  it("computes exact pot base units using bigint arithmetic", () => {
-    expect(computePotBaseUnits("100000000", 10)).toBe(BigInt("1000000000"));
-    expect(computePotBaseUnits(BigInt("19990000"), 3)).toBe(BigInt("59970000"));
-    expect(formatUsdcAmount(computePotBaseUnits(BigInt("19990000"), 3))).toBe(
-      "59.97"
+  it("computes exact pot base units with recipient exclusion: (active - 1) * contribution", () => {
+    expect(computePotBaseUnits("100000000", 9)).toBe(BigInt("900000000"));
+    expect(computeActivePotBaseUnits("100000000", 10)).toBe(
+      BigInt("900000000")
+    );
+    expect(computeActivePotBaseUnits(BigInt("19990000"), 4)).toBe(
+      BigInt("59970000")
+    );
+    expect(formatUsdcAmount(computeActivePotBaseUnits("100000000", 10))).toBe(
+      "900"
     );
   });
 });

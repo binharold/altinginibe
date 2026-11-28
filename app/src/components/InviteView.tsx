@@ -49,7 +49,12 @@ export function InviteView({ circleId }: { circleId?: string }) {
   }
 
   const { circle } = details;
-  const inviteUrl = circleService.buildInviteUrl(circle.id, origin);
+  const inviteUrl = circleService.buildInviteUrl(
+    circle.vaultAddress,
+    circle.inviteCode,
+    origin
+  );
+  const joinPath = `/join/${encodeURIComponent(circle.vaultAddress)}?code=${encodeURIComponent(circle.inviteCode)}`;
   const amountUsdc = formatUsdcAmount(circle.contribution);
   const periodLabel =
     circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
@@ -59,7 +64,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
     amount: amountUsdc,
     token: circle.tokenSymbol,
     period: periodLabel,
-    count: circle.memberCount,
+    count: circle.size,
     url: inviteUrl,
   });
 
@@ -118,6 +123,9 @@ export function InviteView({ circleId }: { circleId?: string }) {
               {copied ? t("copiedButton") : t("copyButton")}
             </button>
           </div>
+          <p className="mt-2 text-xs text-slate-500">
+            {t("noDirectTransferNote")}
+          </p>
         </div>
 
         <div className="border-t border-slate-100 pt-3">
@@ -162,7 +170,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
 
       <div className="grid grid-cols-1 gap-2">
         <Link
-          href={`/join/${encodeURIComponent(circle.id)}`}
+          href={joinPath}
           className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-center text-sm font-semibold text-teal-800 hover:bg-teal-100"
         >
           {t("previewJoinButton")}

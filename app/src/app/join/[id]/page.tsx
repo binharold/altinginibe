@@ -1,42 +1,47 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import type { InviteLookupResult } from "@/lib/circleService";
 import { formatLocalDate, formatUsdcAmount } from "@/lib/dates";
 import { circleService } from "@/lib/mock";
-import type { CircleDetails } from "@/lib/types";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
 
 export default function JoinCirclePage() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const t = useTranslations("join");
   const tCommon = useTranslations("common");
 
-  const circleId = params?.id ?? "";
-  const [details, setDetails] = useState<CircleDetails | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const vaultParam = params?.id ? decodeURIComponent(params.id) : "";
+  const inviteCode = searchParams.get("code");
+
+  const [lookup, setLookup] = useState<InviteLookupResult | null>(null);
   const [email, setEmail] = useState("");
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
     let active = true;
-    async function load() {
-      const found = await circleService.getCircle(circleId);
+    async function verifyAndLoad() {
+      // Verify factory.is_circle(vaultAddress) before rendering circle details.
+      const result = await circleService.getCircleByInvite(
+        vaultParam,
+        inviteCode
+      );
       if (active) {
-        setDetails(found);
-        setLoaded(true);
+        setLookup(result);
       }
     }
-    load();
+    verifyAndLoad();
     return () => {
       active = false;
     };
-  }, [circleId]);
+  }, [vaultParam, inviteCode]);
 
-  if (!loaded) {
+  if (!lookup) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
         {tCommon("loading")}
@@ -44,13 +49,15 @@ export default function JoinCirclePage() {
     );
   }
 
-  if (!details) {
+  if (!lookup.verifiedVault) {
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-        <h1 className="text-lg font-semibold text-slate-900">
-          {t("notFoundTitle")}
+      <section className="rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-sm">
+        <h1 className="text-lg font-semibold text-rose-800">
+          {t("unverifiedVaultTitle")}
         </h1>
-        <p className="mt-2 text-sm text-slate-600">{t("notFoundBody")}</p>
+        <p className="mt-2 text-sm text-slate-600">
+          {t("unverifiedVaultBody")}
+        </p>
         <Link
           href="/"
           className="mt-4 inline-block rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white"
@@ -61,14 +68,31 @@ export default function JoinCirclePage() {
     );
   }
 
-  const { circle, members } = details;
+  if (!lookup.validInviteCode || !lookup.details) {
+    return (
+      <section className="rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+        <h1 className="text-lg font-semibold text-slate-900">
+          {t("invalidCodeTitle")}
+        </h1>
+        <p className="mt-2 text-sm text-slate-600">{t("invalidCodeBody")}</p>
+        <Link
+          href="/"
+          className="mt-4 inline-block rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          {t("backHome")}
+        </Link>
+      </section>
+    );
+  }
+
+  const { circle, members } = lookup.details;
+  const approvedCount = members.filter((m) => m.status === "approved").length;
   const amountUsdc = formatUsdcAmount(circle.contribution);
   const periodLabel =
     circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
-  const startTimestamp =
-    circle.startedAt > 0 ? circle.startedAt : (circle.plannedStartAt ?? 0);
-  const startDateFormatted =
-    startTimestamp > 0 ? formatLocalDate(startTimestamp) : null;
+  const firstDeadline = circle.deadlines[0] ?? 0;
+  const firstDeadlineFormatted =
+    firstDeadline > 0 ? formatLocalDate(firstDeadline) : null;
 
   async function handleJoin(method: "email" | "passkey") {
     if (joining) return;
@@ -79,12 +103,12 @@ export default function JoinCirclePage() {
           ? await signInWithEmail(email)
           : await signInWithPasskey();
 
-      await circleService.joinCircle(circle.id, {
-        address: session.address,
-        displayName: session.displayName,
-        approved: true,
-        exitEffectiveRound: 0,
-      });
+      if (circle.phase === "Forming") {
+        await circleService.requestJoin(circle.id, {
+          address: session.address,
+          displayName: session.displayName,
+        });
+      }
 
       router.push(`/?circle=${encodeURIComponent(circle.id)}`);
     } finally {
@@ -103,7 +127,10 @@ export default function JoinCirclePage() {
         <dl className="mt-4 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
           <div className="flex justify-between">
             <dt className="text-slate-500">
-              {t("summaryMembers", { count: circle.memberCount })}
+              {t("summaryMembers", {
+                approved: approvedCount,
+                capacity: circle.memberCapacity,
+              })}
             </dt>
             <dd className="font-semibold text-slate-900">
               {t("summaryContribution", {
@@ -115,8 +142,8 @@ export default function JoinCirclePage() {
           </div>
           <div className="flex justify-between text-xs text-slate-500">
             <dt>
-              {startDateFormatted
-                ? t("summaryStart", { date: startDateFormatted })
+              {firstDeadlineFormatted
+                ? t("summaryStart", { date: firstDeadlineFormatted })
                 : t("summaryStartPending")}
             </dt>
             <dd className="font-medium text-teal-700">{tCommon("feeValue")}</dd>
@@ -132,12 +159,23 @@ export default function JoinCirclePage() {
               const member = members.find(
                 (m) => m.address.toLowerCase() === addr.toLowerCase()
               );
+              const roundDeadline = circle.deadlines[idx];
               return (
-                <li key={addr} className="flex items-center gap-2">
-                  <span className="font-semibold text-teal-700">
-                    #{idx + 1}
+                <li
+                  key={addr}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="font-semibold text-teal-700">
+                      #{idx + 1}
+                    </span>
+                    <span>{member?.displayName ?? addr.slice(0, 10)}</span>
                   </span>
-                  <span>{member?.displayName ?? addr.slice(0, 10)}</span>
+                  {roundDeadline && (
+                    <span className="text-slate-500">
+                      {formatLocalDate(roundDeadline)}
+                    </span>
+                  )}
                 </li>
               );
             })}

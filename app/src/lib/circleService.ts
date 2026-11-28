@@ -1,27 +1,91 @@
+import type { ContractCall } from "./contract/callBuilder";
 import type {
   Address,
   CircleDetails,
   Contribution,
   CreateCircleInput,
-  Member,
 } from "./types";
 
+export interface InviteLookupResult {
+  /** True only if factory.is_circle(vaultAddress) returned true. */
+  verifiedVault: boolean;
+  /** True if the invite code matches the circle's off-chain invite code. */
+  validInviteCode: boolean;
+  details: CircleDetails | null;
+}
+
+export interface PayContributionResult {
+  contribution: Contribution;
+  /** Exact multicall built for this payment (asserts approve == contribution). */
+  calls: ContractCall[];
+  roundSettled: boolean;
+  payoutReleased: boolean;
+}
+
 /**
- * Abstraction over circle state and actions.
+ * Abstraction over circle factory and vault state and actions.
  * Backed by mock data in Phase 0; will be replaced with Starknet contract calls in later phases.
  */
 export interface CircleService {
+  /** Mirrors factory.is_circle(vault) -> bool. */
+  isCircle(vaultAddress: Address): Promise<boolean>;
+
   getDefaultCircle(): Promise<CircleDetails>;
-  getCircle(circleId: string): Promise<CircleDetails | null>;
+  getCircle(circleIdOrVault: string): Promise<CircleDetails | null>;
+  getCircleByInvite(
+    vaultAddress: Address,
+    inviteCode?: string | null
+  ): Promise<InviteLookupResult>;
+
   createCircle(
     input: CreateCircleInput,
     organizerAddress: Address
   ): Promise<CircleDetails>;
-  joinCircle(circleId: string, member: Member): Promise<CircleDetails>;
+
+  // Forming phase
+  requestJoin(
+    circleId: string,
+    member: { address: Address; displayName: string }
+  ): Promise<CircleDetails>;
+  approveMember(
+    circleId: string,
+    memberAddress: Address
+  ): Promise<CircleDetails>;
+  rejectRequest(
+    circleId: string,
+    memberAddress: Address
+  ): Promise<CircleDetails>;
+  removeMember(
+    circleId: string,
+    memberAddress: Address
+  ): Promise<CircleDetails>;
+  setPayoutOrder(
+    circleId: string,
+    order: Address[],
+    deadlines: number[]
+  ): Promise<CircleDetails>;
+  confirmOrder(
+    circleId: string,
+    memberAddress: Address,
+    orderVersion: number
+  ): Promise<CircleDetails>;
+  startCircle(circleId: string): Promise<CircleDetails>;
+
+  // Active phase
   payContribution(
     circleId: string,
     round: number,
     memberAddress: Address
-  ): Promise<Contribution>;
-  buildInviteUrl(circleId: string, origin?: string): string;
+  ): Promise<PayContributionResult>;
+  releasePayout(circleId: string, round: number): Promise<CircleDetails>;
+  leaveCircle(
+    circleId: string,
+    memberAddress: Address
+  ): Promise<CircleDetails>;
+
+  buildInviteUrl(
+    vaultAddress: Address,
+    inviteCode: string,
+    origin?: string
+  ): string;
 }
