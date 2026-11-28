@@ -1,6 +1,6 @@
 # Savings circle contract interface
 
-The Phase 0 factory deploys and registers individual vaults. Constructors, views and the six-decimal MockUSDC are executable. **All 13 lifecycle writes revert with `NOT_IMPLEMENTED` before validation, state changes, events or token calls.** The lifecycle rules below specify Phase 1.
+The factory deploys and registers individual vaults. Since Phase 1 every constructor, view and all 13 lifecycle writes are executable as specified below; the six-decimal MockUSDC is the testnet token. `NOT_IMPLEMENTED` is no longer raised. The Phase 1 changes from the accepted round-3 review (C-01, C-03, C-04, C-06, C-07 part 1, C-11) are folded into this document and marked with their finding ID.
 
 ## Trust boundary
 
@@ -87,6 +87,8 @@ pub trait ICircleVault<T> {
     fn grace_seconds(self: @T) -> u64;
     fn members(self: @T) -> Array<ContractAddress>;
     fn order_version(self: @T) -> u32;
+    fn order_hash(self: @T) -> felt252;
+    fn proposed_schedule(self: @T) -> (Array<ContractAddress>, Array<u64>);
     fn is_pending(self: @T, member: ContractAddress) -> bool;
     fn is_member(self: @T, member: ContractAddress) -> bool;
     fn is_confirmed(self: @T, member: ContractAddress) -> bool;
@@ -117,29 +119,29 @@ Amounts are six-decimal base units. Enum tags follow declaration order from zero
 
 ## State and views
 
-* Config, deployer and grace never change. `approved_count` counts the approved roster. The address array from `members` is bounded by capacity. Pending requests give no rights. The organizer follows the same request and approval process to participate.
+* Config, deployer and grace never change. `approved_count` counts the approved roster. The address array from `members` is bounded by capacity. The roster keeps a member-to-index map; a Forming removal or departure swaps the last entry into the freed index (approve A, B, C then remove A gives `[C, B]`). `approved_count` and the roster never change after start (C-06). Pending requests give no rights. The organizer follows the same request and approval process to participate.
 * Before start, size, start time, cursor and exit rounds are zero. Member flags default false. Approvals/removals maintain the roster, address flags and count. After start the roster and size freeze, so `is_member` continues to include exited members. `exit_round(m)` is the first exempt round, or zero.
-* Store a u32 order version, each member's confirmed version, round-to-recipient, member-to-slot and round-to-deadline. Zero is an unset slot or version. A roster invalidation clears the proposed slots/deadlines and reverse lookup (bounded by 30). A subsequent valid proposal sets all three. A version bump logically clears confirmations. `is_confirmed` means a nonzero current version matching the member's recorded version. Clients can verify the displayed proposal against its on-chain OrderSet hash before signing.
+* Store a u32 order version, each member's confirmed version, round-to-recipient, member-to-slot and round-to-deadline. Zero is an unset slot or version. A roster invalidation clears the proposed slots/deadlines and reverse lookup (bounded by 30). A subsequent valid proposal sets all three. A version bump logically clears confirmations. `is_confirmed` means a nonzero current version matching the member's recorded version. Clients can verify the displayed proposal against its on-chain OrderSet hash before signing. `order_hash()` returns the stored hash of the current proposal (zero when none) and `proposed_schedule()` returns `(order, deadlines)` in slot order (both empty when none). Both remain readable, frozen, after start (C-03). Since every proposal bumps the version without wraparound, `confirm_order(order_version)` binds consent to exactly that content.
 * Store per-round required count, number of collected contributions, collected total, settled flag, forfeited flag and outstanding payout. Store paid flags by (round, member). `round_info` combines these values with the fixed recipient and schedule. `current_round` is the first unsettled round or zero before start/after completion. It never restricts which open rounds can accept contributions. The embedded OZ guard has independent lock storage.
 
 ## Lifecycle calls and reverts
 
-These are the Phase 1 access rules. A phase mismatch raises `WRONG_PHASE`; each organizer-only call also checks `ORGANIZER_ONLY`. All round arguments first receive the range check above. ABI decoding failures, native token reverts and OZ guard reentry errors propagate. Money-moving calls can additionally raise `TOKEN_FAILED` or `BAD_AMOUNT` as defined below.
+These are the Phase 1 access rules. A phase mismatch raises `WRONG_PHASE`; each organizer-only call also checks `ORGANIZER_ONLY`. All round arguments first receive the range check above. ABI decoding failures, native token reverts and OZ guard reentry errors propagate. Money-moving calls can additionally raise `TOKEN_FAILED` or `BAD_AMOUNT` as defined below. Checks run in this order: reentrancy guard, phase, organizer, round range, then each row's preconditions in the order listed. In Forming every round argument fails the phase check first.
 
 | Call | Phase and caller | Preconditions, changes and other errors |
 |---|---|---|
-| request_join | Forming, applicant | Require nonzero address with neither pending request nor membership (`BAD_MEMBER`). Mark pending. |
+| request_join | Forming, applicant | Require nonzero address with neither pending request nor membership (`BAD_MEMBER`). Mark pending. Never changes the version or any consent. |
 | approve_member | Forming, organizer | Require pending applicant (`BAD_MEMBER`) and space (`FULL`). Clear request, add to roster, bump version and invalidate order. |
 | reject_request | Forming, organizer | Clear a pending request or revert `BAD_MEMBER`. Roster and consent stay valid. |
 | remove_member | Forming, organizer | Remove approved member or revert `BAD_MEMBER`. Bump version and invalidate order. |
 | set_payout_order | Forming, organizer | Require one permutation of the approved roster of at least two (`BAD_ORDER`), validate deadlines (`BAD_SCHEDULE`), bump version, replace schedule and emit its hash. |
 | confirm_order | Forming, approved caller | Require membership (`BAD_MEMBER`), valid proposed order (`BAD_ORDER`) and matching version (`STALE_VERSION`). Record consent. Reconfirming the same version is idempotent. |
 | start | Forming, organizer | Require a valid permutation with 2 ≤ approved_count ≤ capacity (`BAD_ORDER`), every member confirmed (`UNCONFIRMED`) and valid first deadline relative to inclusion time (`BAD_SCHEDULE`). Freeze size = approved_count, order and dates. Record start time, initialize each required count, enter Active with cursor 1. |
-| leave | Forming or Active, caller | In Forming clear caller's pending request or approved membership (`BAD_MEMBER` if neither). Only an approved departure bumps the version and invalidates order. In Active require member (`BAD_MEMBER`) and eligible future slot (`EXIT_LOCKED` below). Record exit, update future counts and forfeit own slot. |
+| leave | Forming or Active, caller | In Forming clear caller's pending request (emit `RequestWithdrawn`, C-07) or approved membership (emit `MemberLeft` with zero) (`BAD_MEMBER` if neither). Only an approved departure bumps the version and invalidates order. In Active require a member who has not exited (`BAD_MEMBER`) and eligible future slot (`EXIT_LOCKED` below). Record exit, update future counts and forfeit own slot. |
 | cancel | Forming, organizer | Enter terminal Cancelled. |
 | contribute | Active, eligible caller | Require opened (`TOO_EARLY` before opening), unsettled, payable round before close (`WRONG_ROUND` otherwise), eligible payer (`BAD_MEMBER`), unpaid (`ALREADY_PAID`). Collect exactly one contribution, mark paid, increase round payers and total, then close ready rounds in order. |
 | settle_round | Active, anyone | Require cursor round (`WRONG_ROUND`) and now ≥ closes_at for a partial payable round (`TOO_EARLY`). Close with actual collections, including zero. Advance as below. |
-| release_payout | Active or Completed, anyone | Require settled payable round (`WRONG_ROUND`) and outstanding positive amount (`NOTHING_OWED`). Zero it and transfer that amount to its fixed recipient. A failed call rolls back and can be retried. |
+| release_payout | Active or Completed, anyone | Require settled payable round (`WRONG_ROUND`) and outstanding positive amount (`NOTHING_OWED`). Zero it and transfer that amount to its fixed recipient. A failed call rolls back and can be retried. A round whose owed amount grew after an earlier release (C-01 netting) can be released again. |
 | pay_arrears | Active or Completed, eligible caller | Require settled payable round (`WRONG_ROUND`), historical eligibility (`BAD_MEMBER`) and unpaid (`ALREADY_PAID`). Mark paid and transfer exactly one contribution directly to its original recipient. Keep round total, collected payer count and payout_owed unchanged. |
 
 ## Schedule, payment and exit predicates
@@ -149,7 +151,16 @@ These are the Phase 1 access rules. A phase mismatch raises `WRONG_PHASE`; each 
 3. For an exit, let k be the greatest round whose scheduled opening is ≤ now. In Active, require no previous exit and own slot strictly greater than k and still unsettled. Exit is effective at k + 1. Using the latest scheduled opening prevents a lagging cursor from retroactively forfeiting a round already collecting funds. Preserve debts and collections for rounds ≤ k. Mark the member's slot forfeited, keep its original date/recipient and accept no contributions or arrears for it. There are no refunds. Before confirmation the client shows the exact amount already paid that will not be refunded and the lost payout slot. A member who already received their pot cannot leave. Default relies on social trust and voluntary arrears.
 4. Let active(r) be the frozen roster filtered by exit_round(m) == 0 or r < exit_round(m). For forfeited r, eligible(r) is empty. Otherwise eligible(r) = active(r) excluding recipient(r). required_payers(r) is its cardinality including members who have already paid. owes(r,m) iff m is eligible(r) and has_paid(r,m) is false, independent of the current time or settlement status. Recompute affected future counts on exit. A member never owes arrears to themselves.
 5. Close strictly in sequence. When a successful contribution fills the head round, record settled and payout_owed = total. Settlement itself makes **zero token calls**. A later round filled during an earlier round's grace waits fully funded until it reaches the head. Whenever the head advances, close consecutive fully funded opened rounds and skip consecutive forfeited rounds in the same transaction, bounded by size. A skip records settled and zero owed and emits RoundSkipped, with no transfer. Also drain ready heads on an Active exit; never close an unopened payable round early. Anyone may settle an opened, fully funded head, including a round with zero required payers. A partial head needs now ≥ closes_at. Last close/skip enters Completed, clears cursor and emits Completed once.
+   **Arrears netting (C-01).** When payable round r closes (filled or partial), set owed = total(r). Then for j = 1 … r − 1 in increasing order, while owed ≥ c: if owes(j, recipient(r)), move c from owed to payout_owed(j), set paid(j, recipient(r)) and emit `ArrearsPaid { round: j, member: recipient(r), recipient: recipient(j), amount: c }`. Store payout_owed(r) = owed and emit `RoundSettled` with that net amount. Round totals and payer counts of j stay unchanged, exactly as for `pay_arrears`. This makes no token call, is bounded by 29 iterations, and keeps the invariant vault balance = Σ payout_owed (ignoring untracked direct transfers). Debts that do not fit in owed stay voluntary arrears. A member therefore never collects a pot while owing earlier rounds that the pot can cover.
 6. A permissionless app keeper may submit separate settle_round and release_payout transactions, including release retries after completion. Time alone cannot submit a transaction. Keep release in an independent transaction so a reverting recipient cannot undo contribution or settlement. A blocked recipient can delay their own payout indefinitely. There is no redirection.
+
+### Issuer controls (C-04)
+
+Real USDC can pause transfers and blocklist addresses. The vault never catches a token revert; every failing token call rolls back the whole transaction.
+
+1. **Pause** only delays. While paused, `contribute`, `release_payout` and `pay_arrears` revert and leave no state change. Rounds whose window passes while paused settle partially after close; members then owe arrears through no fault of their own and the UI shows "token paused", not "late". After unpause every release and arrears call can be retried.
+2. **Blocklisted recipient**: their unreleased `payout_owed` stays in the vault forever, with no redirect, by design (a redirect could evade a sanction). Arrears to them revert. Other rounds keep progressing. See LEGAL_QUESTIONS.
+3. **Blocklisted vault**: every unreleased pot and every future contribution is frozen. There is no rescue path (red line 1). The app discloses this before joining.
 
 ## Token accounting
 
@@ -170,41 +181,42 @@ The first key is the event selector. Additional keys and data follow the order s
 | Event | Additional keys | Data |
 |---|---|---|
 | CircleCreated (factory) | organizer, vault | — |
-| JoinRequested / RequestRejected / MemberApproved / MemberRemoved | member | — |
+| JoinRequested / RequestRejected / RequestWithdrawn / MemberApproved / MemberRemoved | member | — |
 | OrderSet | — | order_version: u32, order_hash: felt252 |
 | OrderConfirmed | member | order_version: u32 |
 | Started | — | started_at: u64 |
 | MemberLeft | member | effective_round: u16 (zero in Forming) |
 | Cancelled / Completed | — | — |
 | Contributed | round, member | amount: u128, late: bool |
-| RoundSettled / PayoutReleased | round | recipient: ContractAddress, amount: u256 |
+| RoundSettled / PayoutReleased | round | recipient: ContractAddress, amount: u256 (RoundSettled: net payout_owed after C-01 netting) |
 | ArrearsPaid | round, member | recipient: ContractAddress, amount: u128 |
 | RoundSkipped | round | — |
 
 ## Verification checklist
 
+Phase 1 test files are in `contracts/tests/` (`forming`, `schedule`, `rounds`, `exits`, `tokens`, `gas`, `scaffold`); `contracts/src/mocks/test_token.cairo` is the test-only pausable, blocklisting and misbehaving ERC-20.
+
 - [x] Invalid constructor branches, capacities 2 and 30, immutable factory configuration, two distinct organizers, indexed CircleCreated receipt and registry excluding direct deployments.
-- [x] Forming defaults, bounded round views, all 13 write selectors reject without visible state changes or events. Mock mint, balance, supply and six decimals.
-- [x] Local devnet deployment, registry lookup, configuration, mint and rejected contribution.
-- [ ] Test organizer authority, pending rejection/removal, invitations, duplicates, full roster, partial-capacity start, every version invalidation, stale/missing consent and cancellation.
-- [ ] Exercise invalid dates, DST, month length, each inclusive spacing limit, start boundaries and overflow. Measure order/start gas at capacity 30.
-- [ ] Test each opening, deadline, deadline+1, close−1 and close. Pay the next round during grace, including when it fills first. Delay settlement across several openings.
-- [ ] Test empty, partial and full collections, blocked release with later rounds progressing, retry, repeated release, early or out-of-order settlement and fixed recipient.
-- [ ] Test two exits over overlapping windows, never-paid member, default after receiving, retained debts, forbidden post-slot exit, consecutive forfeitures, no refunds, self-exemption and post-completion arrears.
-- [ ] Test duplicate payments, insufficient funds/allowance, false returns, wrong deltas and reentry on every token path. Assert atomic rollback of balances, events and state.
-- [ ] Exercise one base unit, max u128 × max eligible payers, final close/skip and a single completion event. On devnet run a full three-member schedule and partial settlement with arrears.
-- [ ] Independent review of executable lifecycle before deployment. **TO VERIFY** for real USDC: deployed class, selectors, blacklist/pause and actual transfer behavior. **TO VERIFY** for the target protocol: calldata/event limits and ability to catch failed inner calls. Correct settlement does not depend on catching one.
+- [x] Forming defaults, bounded round views, unauthorized Forming writes reject without visible state changes or events. Mock mint, balance, supply and six decimals.
+- [x] Local devnet deployment, registry lookup, configuration, mint.
+- [x] Test organizer authority, pending rejection/removal, invitations, duplicates, full roster, partial-capacity start, every version invalidation, stale/missing consent and cancellation (`forming`).
+- [x] Exercise invalid dates, DST, month length, each inclusive spacing limit, start boundaries and overflow. Measure order/start gas at capacity 30 (`schedule`, `gas`).
+- [x] Test each opening, deadline, deadline+1, close−1 and close. Pay the next round during grace, including when it fills first. Delay settlement across several openings (`rounds`).
+- [x] Test empty, partial and full collections, blocked release with later rounds progressing, retry, repeated release, early or out-of-order settlement and fixed recipient (`rounds`, `tokens`).
+- [x] Test two exits over overlapping windows, never-paid member, default after receiving, retained debts, forbidden post-slot exit, consecutive forfeitures, no refunds, self-exemption and post-completion arrears (`exits`, `rounds`).
+- [x] Test duplicate payments, insufficient funds/allowance, false returns, wrong deltas and reentry on every token path. Assert atomic rollback of balances and state (`tokens`; snforge's spy also lists events of reverted calls, so event rollback is not asserted in snforge).
+- [x] Exercise one base unit, max u128 × max eligible payers, final close/skip and a single completion event. On devnet run a full three-member schedule and partial settlement with arrears netting (`rounds`, `gas`, `scripts/devnet-smoke.sh`).
+- [ ] Independent review of executable lifecycle by a different account before any public deployment. **TO VERIFY** for real USDC: deployed class, selectors, blacklist/pause and actual transfer behavior. **TO VERIFY** for the target protocol: calldata/event limits and ability to catch failed inner calls. Correct settlement does not depend on catching one.
 
-## Accepted review findings (Phase 1 MUST)
+## Accepted review findings (Phase 1)
 
-From the independent round-3 review [reviews/F0-contract-review-r3.md](reviews/F0-contract-review-r3.md). The signatures, events and errors above are **not** changed yet; Phase 1 must apply these findings to this document first, then implement them, and both steps need an independent reviewer.
+From the independent round-3 review [reviews/F0-contract-review-r3.md](reviews/F0-contract-review-r3.md). Applied in Phase 1 to this document and the code; the code still needs an independent reviewer.
 
-- **C-01 (high): a member who never paid can still collect a full pot.** Accounting rule, quoted from the review:
-  > "at settlement of round r, or at the start of `release_payout(r)`, for each earlier settled payable round j < r where `owes(j, recipient(r))` is true, move `c` from `payout_owed[r]` to `payout_owed[j]`, set `paid[(j, recipient)] = true` and emit `ArrearsPaid { round: j, member: recipient(r), recipient: recipient(j), amount: c }`. Each earlier recipient then gets the money through their own `release_payout(j)` retry. A blocked earlier recipient therefore cannot block round r. The loop is bounded by 29. `release_payout` must accept a round whose owed amount grew after an earlier release."
-
-  Tests the review requires: the defaulter's payout drops by exactly `k × c`, earlier recipients' owed amounts rise, totals are conserved, and the vault balance equals the sum of `payout_owed`. Do not block release until arrears are paid (that would lock the pot forever). [Review C-01](reviews/F0-contract-review-r3.md#c-01-high-a-member-who-never-paid-can-still-collect-a-full-pot)
-- **C-03 (medium): the proposed order and deadlines must be readable on-chain before start** (a `proposed_schedule()` / `order_hash()` view or the full order in `OrderSet`, with `confirm_order` bound to the content). [Review C-03](reviews/F0-contract-review-r3.md#c-03-medium-the-proposed-schedule-is-not-readable-on-chain-before-start)
-- **C-04 (medium): specify and test issuer controls**: token pause (delay only, retry later), blacklisted recipient (credit stays, no redirect, by design), blacklisted vault (all funds frozen, disclosed before joining), with a test-only pausable/blacklisting mock token. [Review C-04](reviews/F0-contract-review-r3.md#c-04-medium-pause-and-blacklist-behaviour-is-incomplete)
-- **C-11 (medium): add `contracts/tests/lifecycle.cairo` with one `#[test] #[ignore]` per required scenario** (including C-01 and C-04) and a reentrant malicious ERC-20 mock, so the `ignored` count is the visible Phase 1 to-do list. [Review C-11](reviews/F0-contract-review-r3.md#c-11-medium-no-placeholder-tests-for-the-lifecycle-scenarios)
-
-The other findings (C-02 done in DECISIONS.md; C-05..C-10, C-12..C-14) are tracked in [STATUS.md](STATUS.md).
+- **C-01 (high)** applied: arrears netting at settlement, see predicate 5. Tests: `rounds::c01_*`, `rounds::release_can_repeat_after_netting_grows_an_earlier_round`, `gas::gas_30_netting_of_29_debts_in_one_settlement`, devnet smoke round 3.
+- **C-03 (medium)** applied: `order_hash()` and `proposed_schedule()` views; consent is bound to the version, which identifies exactly one proposal.
+- **C-04 (medium)** applied: "Issuer controls" subsection and `tests/tokens.cairo`.
+- **C-06 (low)** applied: roster index with swap-and-pop; roster and `approved_count` frozen after start.
+- **C-07 (low)** partly applied: `RequestWithdrawn` distinguishes a pending withdrawal from an approved departure. Version and size data in events are not added (views give them).
+- **C-08 (low)** applied: per-call gas at 30 members in `tests/gas.cairo` (numbers in STATUS).
+- **C-11 (medium)** applied as real tests instead of ignored placeholders, plus the reentrant mock token.
+- C-05, C-09 (invite-only on-chain, request spam), C-10 (client start window), C-12..C-14 stay open as client or process items.

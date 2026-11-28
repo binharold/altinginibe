@@ -4,4 +4,5 @@ pub mod errors;
 pub mod interfaces;
 pub mod mocks {
     pub mod mock_usdc;
+    pub mod test_token;
 }

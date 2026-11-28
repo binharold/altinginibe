@@ -66,6 +66,8 @@ pub trait ICircleVault<T> {
     fn grace_seconds(self: @T) -> u64;
     fn members(self: @T) -> Array<ContractAddress>;
     fn order_version(self: @T) -> u32;
+    fn order_hash(self: @T) -> felt252;
+    fn proposed_schedule(self: @T) -> (Array<ContractAddress>, Array<u64>);
     fn is_pending(self: @T, member: ContractAddress) -> bool;
     fn is_member(self: @T, member: ContractAddress) -> bool;
     fn is_confirmed(self: @T, member: ContractAddress) -> bool;

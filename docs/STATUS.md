@@ -1,6 +1,61 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 0 merged to `main`). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 1 vault contract, branch `ai-panel/5dc90be5-1-2`). Update this file when a workstream finishes.
+
+## Phase 1: vault contract (branch `ai-panel/5dc90be5-1-2`, not merged)
+
+Phase 0 outputs were checked on `main` first (factory, vault skeleton, spec, 12 tests, devnet smoke, deploy script, Sepolia deployer account): all present.
+
+| Item | State |
+|---|---|
+| Spec first | `docs/CONTRACT_INTERFACE.md` updated before code: C-01 netting rule, C-03 views `order_hash()` / `proposed_schedule()`, C-04 "Issuer controls", C-06 swap-and-pop roster, C-07 `RequestWithdrawn`, check order. ABI otherwise unchanged. |
+| Vault | All 13 lifecycle writes implemented in `contracts/src/circle_vault.cairo`; no owner, admin, upgrade, pause, sweep or rescue. Factory unchanged. `NOT_IMPLEMENTED` removed. |
+| Tests | 68 snforge tests, 0 ignored: `forming` 12, `schedule` 7, `rounds` 18, `exits` 6, `tokens` 8, `gas` 5, `scaffold` 12. Test token `contracts/src/mocks/test_token.cairo` (pause, blocklist, false return, wrong deltas, reentry). |
+| Devnet E2E | `scripts/devnet-smoke.sh` now runs the full lifecycle with 3 funded devnet accounts: 12/12 steps PASS (about 4 s). |
+| Sepolia | Deployer `circle-f0` `0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30` exists; STRK balance 0 (read-only check 2026-11-29); `deploy-testnet.sh --sepolia` exits with "Unfunded. No transactions submitted." **Not deployed.** |
+| Independent review | **Pending.** AGENTS.md requires a different account to review `contracts/` before merge. |
+
+Required scenarios → tests:
+
+| Scenario | Tests |
+|---|---|
+| Late payment | `rounds::contribution_window_boundaries_and_late_flag`, `rounds::late_payment_on_deadline_plus_one_is_accepted` |
+| Non-payment | `rounds::non_payment_then_arrears_go_directly_to_the_recipient`, `rounds::settle_rules_empty_partial_and_out_of_order`, `exits::two_overlapping_exits_keep_never_paid_debts` |
+| Recipient stops paying after payout | `rounds::recipient_stops_paying_after_payout` |
+| Defaulter collects before paying (C-01) | `rounds::c01_defaulter_pot_is_reduced_by_their_unpaid_rounds`, `rounds::c01_netting_is_capped_by_the_pot`, `rounds::release_can_repeat_after_netting_grows_an_earlier_round` |
+| Exit | `exits::*` (6), `forming::every_roster_change_bumps_version_and_clears_order` |
+| Double payment | `rounds::double_payment_and_ineligible_payers`, `tokens::*` (arrears `ALREADY_PAID`) |
+| Wrong amount | `rounds::wrong_amount_is_impossible_and_shortfalls_revert_atomically`, `rounds::insufficient_balance_reverts_without_state_change`, `tokens::wrong_deltas_raise_bad_amount_on_every_path`, `tokens::false_return_raises_token_failed_on_every_path` |
+| Out-of-order withdrawal / settlement | `rounds::release_goes_to_the_fixed_recipient_and_cannot_repeat`, `rounds::next_round_paid_during_grace_waits_for_the_head`, `rounds::settle_rules_empty_partial_and_out_of_order` |
+| Reentrancy | `tokens::reentry_from_transfer_from_during_contribute_is_blocked` (5 entrypoints), `tokens::reentry_from_transfer_during_release_is_blocked`, `tokens::reentry_during_arrears_is_blocked` |
+| Rounding | `rounds::rounding_one_base_unit`, `rounds::rounding_max_u128_contribution`, `gas::rounding_max_u128_times_29_payers` |
+| Final-round close | `rounds::three_member_happy_path_completes_once`, `rounds::final_round_close_and_post_completion_calls`, `exits::two_overlapping_exits_keep_never_paid_debts` (completion by skip) |
+| Pause / blocklist (C-04) | `tokens::pause_only_delays_and_settlement_needs_no_token`, `tokens::blocked_recipient_keeps_credit_and_others_progress`, `tokens::blocked_vault_freezes_everything` |
+
+Gas at 30 members (C-08), measured per call with `get_available_gas` in `tests/gas.cairo`; each must stay below 500,000,000 (half of the smallest `execute_max_sierra_gas`, 1,000,000,000, in the versioned constants shipped with snforge 0.65 / devnet 0.12):
+
+| Call | Sierra gas |
+|---|---|
+| `set_payout_order` (30, replacing a previous proposal) | 16,770,062 |
+| `start` (30) | 4,951,320 |
+| `leave` recomputing 28 future rounds | 4,650,060 |
+| `contribute` closing a 29-payer round | 3,366,380 |
+| `contribute` + 28 skipped rounds + Completed | 10,382,690 |
+| `contribute` + 29 netted debts + Completed | 20,974,430 |
+| `release_payout` of 29 × max u128 | 1,843,050 |
+
+Class hashes (Scarb 2.22.0, dev profile, this branch): CircleFactory `0x025146ebc30fb038dab329bd29d0e895480c2a5582a84945f0467989fc4e1f42`, CircleVault `0x0353f7297aeb9ed6995e346f0d5404a8b214d67ee78bf751ce5be4216ef0828d`, MockUSDC `0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190`. Development only; not published for release.
+
+| Command (2026-11-29, this branch) | Result |
+|---|---|
+| `scripts/verify.sh all` | RESULT: OK (11 s). fmt, build, snforge (68 passed, 0 failed, 0 ignored); app lint, typecheck, tests, build PASS |
+| `scripts/verify.sh e2e` | RESULT: OK, devnet smoke 12/12 PASS |
+| `DEVNET_PORT=5061 scripts/deploy-testnet.sh` (local devnet, seed 42) | exit 0; factory and `is_circle(vault) == true` verified (throwaway node) |
+| `scripts/deploy-testnet.sh --sepolia` | exit 0, balance 0, no transactions |
+| `shellcheck scripts/*.sh` | no findings |
+
+Follow-ups outside `contracts/` (not done here, folder split): `app/src/lib/contract/names.ts` should add `order_hash`, `proposed_schedule`, `RequestWithdrawn` and drop `NOT_IMPLEMENTED`; the app should show the expected pot after exits (C-12) and the net pot after C-01 netting.
+
 
 ## Phase 0 on `main` (2026-11-29)
 
@@ -58,17 +113,17 @@ Devnet deployment (throwaway node, gone after the run; manifest in gitignored `c
 
 | ID | Severity | Summary | State |
 |---|---|---|---|
-| C-01 | high | A member who never paid can still collect a full pot | accepted for Phase 1 (rule in CONTRACT_INTERFACE.md "Accepted review findings") |
+| C-01 | high | A member who never paid can still collect a full pot | **applied in Phase 1** (netting at settlement), review pending |
 | C-02 | medium | DECISIONS.md contradicts the spec | **closed** (superseding lines added 2026-11-29) |
-| C-03 | medium | Proposed order and deadlines not readable on-chain before start | Phase 1 MUST |
-| C-04 | medium | USDC pause / blacklist behaviour incomplete | Phase 1 MUST |
+| C-03 | medium | Proposed order and deadlines not readable on-chain before start | **applied in Phase 1** |
+| C-04 | medium | USDC pause / blacklist behaviour incomplete | **applied in Phase 1** |
 | C-05 | low | Invite-only enforced only off-chain; `request_join` spam | open |
-| C-06 | low | No roster index; `members()` counter after start | open |
-| C-07 | low | Event gaps for rebuilding state | open |
-| C-08 | low | Gas and steps at 30 members unmeasured | open |
+| C-06 | low | No roster index; `members()` counter after start | **applied in Phase 1** |
+| C-07 | low | Event gaps for rebuilding state | partly applied (`RequestWithdrawn`) |
+| C-08 | low | Gas and steps at 30 members unmeasured | **applied in Phase 1** (measured, see top) |
 | C-09 | low | Join/leave/reset griefing loops in Forming | open |
 | C-10 | low | Start window can expire while members confirm | open |
-| C-11 | medium | No placeholder tests for lifecycle scenarios | Phase 1 MUST |
+| C-11 | medium | No placeholder tests for lifecycle scenarios | **applied in Phase 1** (real tests) |
 | C-12 | info | Exits shrink later pots (UI must disclose) | open |
 | C-13 | info | Factory events let anyone list circles | open |
 | C-14 | info | Devnet smoke not in default verify; CI not active | open (`verify.sh e2e` exists; CI waits on owner) |
@@ -99,7 +154,7 @@ Devnet deployment (throwaway node, gone after the run; manifest in gitignored `c
 | Item | State |
 |---|---|
 | Email login vs non-custodial signer | open decision: passkey first; email pending counsel |
-| Phase 1 lifecycle implementation + independent review | not started |
+| Phase 1 lifecycle implementation + independent review | implemented on `ai-panel/5dc90be5-1-2`; independent review pending |
 | CI on GitHub, Vercel, paymaster keys, Sepolia funding | owner actions in MORNING.md |
 
 ## History

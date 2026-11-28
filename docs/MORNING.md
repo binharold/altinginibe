@@ -1,25 +1,34 @@
 # Sabah okunacak not
 
-Son güncelleme: 2026-11-29 (Faz 0 bitti ve `main`'e birleşti). Bu dosya sade Türkçe.
+Son güncelleme: 2026-11-29 (Faz 1 kasa kontratı bitti, `ai-panel/5dc90be5-1-2` dalında; inceleme bekliyor). Bu dosya sade Türkçe.
 
-## Ne bitti
+## Ne bitti (Faz 1: kasa kontratı, dal `ai-panel/5dc90be5-1-2`)
 
-- Faz 0'ın tamamı artık `main`'de. İstenen beş işin hepsi orada: (A) kurallar, scriptler ve CI dosyası; (B) plan ve dokümanlar; (C) Starknet araçları, kontrat iskeleti ve `docs/CONTRACT_INTERFACE.md`; (D) PWA iskeleti; (E) `docs/RAMPS.md` ve `docs/LEGAL_QUESTIONS.md`.
-- Nasıl birleşti: Son dal `ai-panel/eae63fec-5-1` diğer bütün dalları zaten içeriyordu, ben de kontrol ettim. `main` bu dala ileri sarıldı (fast-forward). Çakışma çıkmadı, geçmiş değişmedi, force-push yapılmadı.
-- Tek istisna `ai-panel/f0-a-tooling` dalı. İçeriği `main`'de, yalnız CI dosyası `scripts/ci/github-ci.yml` altında duruyor (sebebi 3. madde). Bu dal artık eski, silmeniz gerekmez.
-- `main` üzerinde testleri ben çalıştırdım ve hepsi geçti:
-  - Kontrat: 12 test geçti, 0 hata.
-  - Uygulama: 64 test (10 dosya) geçti; lint, tip kontrolü ve build tamam.
-  - Yerel devnet uçtan uca testi: 8/8 adım geçti.
-- Gizli bilgi taraması temiz. Anahtar, `.env` dosyası veya hesap dosyası commit edilmedi.
-- `main` GitHub'a gönderildi (normal push, force-push yok).
+- Önce `main`'i kontrol ettim: Faz 0'ın bütün çıktıları yerinde.
+- Önce `docs/CONTRACT_INTERFACE.md` güncellendi, sonra kod yazıldı. İncelemede kabul edilen bulgular uygulandı:
+  - **C-01 (yüksek):** Önceki turlarda ödeme yapmamış bir üyenin sırası gelince, borcu kendi potundan kesilip o turların sahiplerine aktarılıyor. Faiz yok, ceza yok.
+  - **C-03:** Önerilen sıra ve tarihler artık zincirde okunabiliyor (`proposed_schedule`, `order_hash`).
+  - **C-04:** USDC duraklatma ve kara liste davranışı yazıldı ve test edildi.
+- Kasada 13 işlemin hepsi çalışıyor: katılma, onay, sıra, onaylama, başlatma, ödeme, tur kapama, pot ödemesi, borç ödeme, çıkış ve iptal. Admin anahtarı, yükseltme veya parayı çekme yolu yok.
+- Testler:
+  - **68 kontrat testi geçti** (0 hata, 0 atlanan).
+  - İstenen bütün senaryolar kapsandı: geç ödeme, hiç ödememe, potu alanın ödemeyi kesmesi, çıkış, çift ödeme, yanlış tutar, sıra dışı çekim, reentrancy, yuvarlama ve son turun kapanışı.
+  - Ek olarak duraklatma, kara liste ve 30 üyede gas ölçümü test edildi.
+- **Gas:** 30 üyede en ağır işlem yaklaşık 21 milyon gas harcıyor. Starknet'in işlem başı sınırı 1 milyar, yani sınırın yaklaşık %2'si.
+- **Devnet'te uçtan uca test: 12/12 adım geçti.** Senaryo:
+  - 3 gerçek hesap davet edilip onaylandı, sıra ve tarihler önerildi, herkes onayladı ve çember başladı.
+  - 1. tur tam ödendi ve pot ödendi.
+  - 2. turda bir üye ödemedi, tur kısmi kapandı.
+  - 3. turda aynı üyenin borcu kendi potundan kesildi ve çember tamamlandı.
+  - Sonunda kimse para kaybetmedi, kasada para kalmadı.
+- `scripts/verify.sh all` ve `scripts/verify.sh e2e` ikisi de OK.
 
 ## Ne takıldı
 
-- **Sepolia:** Deploy edilmedi. Birleştirmeden sonra hesap bakiyesine tekrar baktım, hâlâ 0. Faucet CAPTCHA istiyor, onu biz çözmüyoruz. Adımlar 2. maddede.
-- **CI çalışmıyor:** GitHub anahtarında `workflow` izni yok. Adımlar 3. maddede.
-- **Kontrat bulgusu C-01 (yüksek önem):** Hiç ödeme yapmamış bir üye, sırası gelince potun tamamını alabiliyor. Faz 1'de düzeltilecek; kural `docs/CONTRACT_INTERFACE.md` sonunda yazılı.
-- **Kasanın asıl işleyişi yazılmadı:** Para yatırma, pot ödemesi ve çıkış Faz 1'de yazılacak, onu da başka bir hesap inceleyecek. Faz 1'de mutlaka yapılacaklar: C-03, C-04 ve C-11. Uygulamada A-08 ve A-09 hâlâ açık.
+- **Sepolia:** Deploy edilmedi. Hesap hazır ama bakiyesi hâlâ 0; faucet CAPTCHA istiyor. Adımlar aşağıda, 2. maddede.
+- **Bağımsız inceleme bekliyor:** Kurallara göre kontratı yazandan farklı bir hesap incelemeli. Bu inceleme olmadan dal `main`'e birleştirilmemeli.
+- **Uygulama tarafında küçük iş:** `app/src/lib/contract/names.ts` dosyasına yeni görünümler (`order_hash`, `proposed_schedule`) ve `RequestWithdrawn` olayı eklenmeli, `NOT_IMPLEMENTED` silinmeli. Klasör kuralı yüzünden ben dokunmadım; uygulama testleri şu haliyle de geçiyor.
+- Bu bir yarıştı ama diğer işçilerin çözümlerini göremedim. Bu yüzden hakem karşılaştırmasını ve onların iyi testlerini eklemeyi yapamadım.
 - Mainnet'e hiçbir şey gönderilmedi, gerçek para kullanılmadı.
 
 ## Sabah yapılacaklar
@@ -36,7 +45,7 @@ Son güncelleme: 2026-11-29 (Faz 0 bitti ve `main`'e birleşti). Bu dosya sade T
   2. Sepolia STRK seçin, yukarıdaki adresi yapıştırın.
   3. Kontrol: https://sepolia.voyager.online/contract/0x00037b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30
   4. Repo klasöründe: `./scripts/deploy-testnet.sh --sepolia`. Çıkan adresler `contracts/target/deployments/sepolia.json` içinde olur; bunları `docs/STATUS.md`'ye yazın (veya bana söyleyin).
-- Not: Şu an kasa fonksiyonları çalışmıyor (Faz 1). Bu deploy sadece kurulumun Sepolia'da çalıştığını gösterir.
+- Not: Kasa fonksiyonları artık çalışıyor. Fon gelince deploy ettikten sonra `scripts/devnet-smoke.sh` içindeki tur adımları Sepolia'da da denenmeli. Sepolia'da zaman ileri sarılamadığı için bunlar gerçek tarihlerle yapılacak.
 
 ### 3. CI'yı açın (GitHub `workflow` izni)
 - Neden: GitHub anahtarımızda `workflow` izni yok. CI dosyası geçici olarak `scripts/ci/github-ci.yml` içinde.

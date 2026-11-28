@@ -150,47 +150,30 @@ fn capacity_endpoints_are_valid() {
 
 #[test]
 #[feature("safe_dispatcher")]
-fn all_lifecycle_writes_revert_and_preserve_forming_state() {
+fn forming_writes_reject_unauthorized_callers_without_state_change() {
     let cfg = config();
     let vault = direct_vault(cfg);
     let safe = ICircleVaultSafeDispatcher { contract_address: vault.contract_address };
-    start_cheat_caller_address(vault.contract_address, cfg.organizer);
+    let stranger = address(555);
+    start_cheat_caller_address(vault.contract_address, stranger);
     let mut spy = spy_events();
-    let member = cfg.organizer;
-    assert_eq!(safe.request_join().unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
-    assert_forming(vault, cfg);
+    let only = array!['ORGANIZER_ONLY', 'ENTRYPOINT_FAILED'];
+    let phase = array!['WRONG_PHASE', 'ENTRYPOINT_FAILED'];
+    let member = array!['BAD_MEMBER', 'ENTRYPOINT_FAILED'];
+    assert_eq!(safe.approve_member(stranger).unwrap_err(), only);
+    assert_eq!(safe.reject_request(stranger).unwrap_err(), only);
+    assert_eq!(safe.remove_member(stranger).unwrap_err(), only);
     assert_eq!(
-        safe.approve_member(member).unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']
+        safe.set_payout_order(array![stranger].span(), array![86400].span()).unwrap_err(), only,
     );
-    assert_forming(vault, cfg);
-    assert_eq!(
-        safe.reject_request(member).unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']
-    );
-    assert_forming(vault, cfg);
-    assert_eq!(
-        safe.remove_member(member).unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']
-    );
-    assert_forming(vault, cfg);
-    assert_eq!(
-        safe.set_payout_order(array![member].span(), array![86400].span()).unwrap_err(),
-        array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']
-    );
-    assert_forming(vault, cfg);
-    assert_eq!(safe.confirm_order(1).unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
-    assert_forming(vault, cfg);
-    assert_eq!(safe.start().unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
-    assert_forming(vault, cfg);
-    assert_eq!(safe.leave().unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
-    assert_forming(vault, cfg);
-    assert_eq!(safe.cancel().unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
-    assert_forming(vault, cfg);
-    assert_eq!(safe.contribute(1).unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
-    assert_forming(vault, cfg);
-    assert_eq!(safe.settle_round(1).unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
-    assert_forming(vault, cfg);
-    assert_eq!(safe.release_payout(1).unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
-    assert_forming(vault, cfg);
-    assert_eq!(safe.pay_arrears(1).unwrap_err(), array!['NOT_IMPLEMENTED', 'ENTRYPOINT_FAILED']);
+    assert_eq!(safe.start().unwrap_err(), only);
+    assert_eq!(safe.cancel().unwrap_err(), only);
+    assert_eq!(safe.confirm_order(1).unwrap_err(), member);
+    assert_eq!(safe.leave().unwrap_err(), member);
+    assert_eq!(safe.contribute(1).unwrap_err(), phase);
+    assert_eq!(safe.settle_round(1).unwrap_err(), phase);
+    assert_eq!(safe.release_payout(1).unwrap_err(), phase);
+    assert_eq!(safe.pay_arrears(1).unwrap_err(), phase);
     assert_forming(vault, cfg);
     assert_eq!(spy.get_events().events.len(), 0);
 }

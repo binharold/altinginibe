@@ -1,5 +1,4 @@
 pub const INVALID_CONFIG: felt252 = 'INVALID_CONFIG';
-pub const NOT_IMPLEMENTED: felt252 = 'NOT_IMPLEMENTED';
 pub const WRONG_PHASE: felt252 = 'WRONG_PHASE';
 pub const ORGANIZER_ONLY: felt252 = 'ORGANIZER_ONLY';
 pub const BAD_MEMBER: felt252 = 'BAD_MEMBER';

@@ -118,3 +118,18 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | app | Country gate lives in `app/src/proxy.ts` (Next.js 16 proxy, Node.js runtime, no `runtime` config) calling `src/lib/countryGate.ts`; `middleware.ts` was removed in the round-4 app fixes (A-06, R4_CHECKS section 3).
 
 - 2026-11-29 | git | Phase 0 lands on `main` by fast-forwarding to `ai-panel/eae63fec-5-1`, which already contains every finished branch; `ai-panel/f0-a-tooling` is superseded (CI staged at `scripts/ci/github-ci.yml`, its notes folded into AGENTS.md and this file), so it is not merged on its own.
+
+## 2026-11-29: Phase 1 vault contract (`ai-panel/5dc90be5-1-2`)
+
+- 2026-11-29 | contracts | C-01 netting runs when a round closes (fill or partial settle), not at release: debts are fixed once earlier rounds are settled, so one place is enough and `release_payout` stays a pure transfer; `RoundSettled.amount` is the net `payout_owed`.
+- 2026-11-29 | contracts | Netting stops as soon as the remaining pot is below one contribution; uncovered debts stay voluntary `pay_arrears` (safest: never blocks a release, never creates debt-like state).
+- 2026-11-29 | contracts | C-03 solved with two views (`order_hash`, `proposed_schedule`) instead of a new `confirm_order(version, hash)` signature: the version already identifies exactly one proposal and the app's call builder stays unchanged.
+- 2026-11-29 | contracts | Check order: reentrancy guard, phase, organizer, round range, then row preconditions; in Forming a round argument therefore fails `WRONG_PHASE` first.
+- 2026-11-29 | contracts | An already-exited member calling `leave` gets `BAD_MEMBER` (they are no longer an active member), not `EXIT_LOCKED`.
+- 2026-11-29 | contracts | Re-confirming the same version is a no-op without a second `OrderConfirmed` event.
+- 2026-11-29 | contracts | `set_payout_order` does not check the first deadline against "now"; `start` does (spec), so a proposal can be prepared early.
+- 2026-11-29 | contracts | Every lifecycle write (not only token paths) holds the OZ reentrancy guard; views are not guarded.
+- 2026-11-29 | contracts | C-05/C-09 (on-chain invite gate, request spam) not changed in Phase 1: pending requests have no rights and never touch consent (tested with 50 requests); a rejected address may request again.
+- 2026-11-29 | tests | C-11 placeholders replaced by real tests; a test-only `TestToken` (pause, blocklist, false return, short/extra/no-op delta, armed reentry) is deployed directly, never through the factory.
+- 2026-11-29 | tests | Gas budget per heavy call = 500,000,000 Sierra gas, half of the smallest `execute_max_sierra_gas` (1,000,000,000) found in the versioned constants inside snforge 0.65 / starknet-devnet 0.12.
+- 2026-11-29 | networks | Sepolia still unfunded (read-only `balanceOf` = 0 on 2026-11-29); deploy skipped, devnet used end to end.
