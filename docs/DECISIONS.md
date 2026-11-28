@@ -1,0 +1,60 @@
+# DECISIONS
+
+One line per decision. Format: `YYYY-MM-DD | area | decision (reason)`. Newest at the bottom.
+Workers append here when they make a choice under uncertainty.
+
+- 2026-11-28 | product | Match the StarkWare idea page "Savings circle vaults the organizer holds, not you" exactly; the 7 red lines in PLAN.md are fixed (source of truth for scope).
+- 2026-11-28 | custody | No admin, owner, backup, pause, upgrade or sweep key in any contract; only the organizer's account controls a vault (red line 1).
+- 2026-11-28 | fees | MVP is free; any future fee is a flat software fee, never a % of the pot (red line 2).
+- 2026-11-28 | order | Payout order is set by the organizer from the group's agreement before start and is immutable after `start`; no lottery or random draw (red line 3).
+- 2026-11-28 | access | Invite-only via links shared on WhatsApp, Telegram or SMS; no public listing, search or matching (red line 4).
+- 2026-11-28 | product | No bidding / auction for early payout (red line 5).
+- 2026-11-28 | product | No yield, interest or DeFi integrations (Vesu, Endur, etc.); no points or credits convertible to money (red line 6).
+- 2026-11-28 | compliance | Country blocking at the app edge via the host's IP country header and `BLOCKED_COUNTRIES` env var, default `IN,GH,ZA` (red line 7; contracts stay country-agnostic).
+- 2026-11-28 | contracts | Cairo 2.x + Scarb + Starknet Foundry + OpenZeppelin Cairo; versions verified from current docs by the contracts worker.
+- 2026-11-28 | contracts | `CircleFactory.create_circle(token, member_count, contribution, period_kind)` deploys one `CircleVault` per circle with the caller as organizer; factory has no owner and no upgrade. Details: [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md).
+- 2026-11-28 | contracts | Vault lifecycle: Forming -> Active -> Completed, or Forming -> Cancelled before start.
+- 2026-11-28 | contracts | Joining is `request_join` then organizer `approve_member`; invite secret is checked off-chain so it is never public on-chain.
+- 2026-11-28 | contracts | Organizer calls `set_payout_order` then `start` while Forming; the order cannot change after start.
+- 2026-11-28 | contracts | `contribute(round)` pulls the exact contribution via `transferFrom`; double payment and wrong amount are rejected; payments after the deadline are accepted and flagged late until the fixed grace window closes (see [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting)).
+- 2026-11-28 | contracts | Pot is pushed to the round recipient when the last contribution lands; otherwise anyone may call `settle_round` after deadline + grace to pay out what was collected; later `pay_arrears` transfers go directly to that round's original recipient.
+- 2026-11-28 | contracts | Exit is free before start; after start a member may exit only while their own slot is still in the future (rules in [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting)).
+- 2026-11-28 | contracts | ReentrancyGuard plus checks-effects-interactions on every token transfer; pot = contribution x payers, so no division and no rounding.
+- 2026-11-28 | contracts | docs/CONTRACT_INTERFACE.md is the single source of truth for functions, events and errors; other docs link to it instead of copying.
+- 2026-11-28 | security | Any change touching contracts is reviewed by a different account than its author (no admin key means bugs are permanent).
+- 2026-11-28 | wallet | Login and gasless transactions through Starkzap SDK (email/passkey) with an AVNU or Cartridge paymaster; API keys only from env vars; fall back to a local test wallet when no key is set.
+- 2026-11-28 | app | Next.js + Tailwind + i18n, mobile-first PWA; UI English only for now with i18n ready for more locales.
+- 2026-11-28 | app | Times are stored on-chain as UTC unix seconds and rendered in the user's local timezone.
+- 2026-11-28 | data | Invite codes, display names and contact info stay off-chain; money and circle rules stay on-chain.
+- 2026-11-28 | networks | starknet-devnet end-to-end first, then Sepolia; never mainnet; mock USDC on testnets.
+- 2026-11-28 | secrets | Testnet keys only under `~/.altinginibe-secrets/` with chmod 600; never commit keys, seeds or .env files.
+- 2026-11-28 | risk | "Recipient runs away" is handled by social trust in the MVP; next version explores non-debt, non-interest options (recipient-last for new members, refundable deposit in the vault, in-group reputation, organizer vouching).
+- 2026-11-28 | privacy | STRK20 privacy and date-locked savings mode are next-version features, not MVP.
+- 2026-11-28 | brand | Five brand-name proposals in PLAN.md are unverified; trademark and domain checks pending before any public use.
+- 2026-11-28 | docs | Product, code and docs in English; owner-facing reports and docs/MORNING.md in simple Turkish.
+- 2026-11-28 | docs | The RFP page's market figures and partner user counts are not repeated in our docs (they are third-party claims we have not verified).
+- 2026-11-28 | contracts | Periods are fixed: weekly = 7 days, monthly = 30 days; grace is a fixed 86400 s; start time is the block timestamp of `start()` (no start-time or grace parameter at creation).
+- 2026-11-28 | contracts | Phase 0 vault write methods revert with `NOT_IMPLEMENTED`; the lifecycle is implemented in Phase 1 against CONTRACT_INTERFACE.md.
+- 2026-11-28 | contracts | The organizer is not a member by default; to take part they request and get approved like everyone else. MVP fees are zero.
+- 2026-11-28 | tooling | Pin Scarb/Cairo 2.22.0, Starknet Foundry (snforge, sncast) 0.65.0, starknet-devnet 0.12.0 and Universal Sierra Compiler 2.11.0 in `contracts/.tool-versions`; installed user-local (starkup / upstream release archives).
+- 2026-11-28 | contracts | Pin `starknet` and `assert_macros` 2.22.0, OpenZeppelin Cairo 4.0.1 and `snforge_std` 0.65.0; commit `Scarb.lock` for reproducible builds.
+- 2026-11-28 | tooling | `setup.sh` prefers pins in `contracts/.tool-versions` (asdf, else official Scarb installer and `snfoundryup`); starkup is only a fallback when no pins exist and a tool is missing.
+- 2026-11-28 | tooling | `setup.sh` refreshes `universal-sierra-compiler` when missing, after a Starknet Foundry (re)install, or with `SETUP_UPDATE_USC=1` (a stale USC breaks `snforge test`).
+- 2026-11-28 | tooling | starknet-devnet falls back to `cargo install starknet-devnet --locked` when neither asdf nor starkup provides it.
+- 2026-11-28 | tooling | `verify.sh [all|contracts|app]` is the single check entrypoint, shared by local runs and CI.
+- 2026-11-28 | tooling | `verify.sh` reports a missing app npm script as SKIP (not FAIL) and forces a single vitest run (`npm test -- --run`).
+- 2026-11-28 | tooling | `verify.sh` fails instead of auto-installing when `app/node_modules` is missing, to stay fast and deterministic; run `scripts/setup.sh` first.
+- 2026-11-28 | ci | CI uses `software-mansion/setup-scarb@v1` and `foundry-rs/setup-snfoundry@v4` with `contracts/.tool-versions`, Node 22 with npm cache keyed on `app/package-lock.json`, and a shellcheck job for `scripts/*.sh`; no secrets in CI.
+- 2026-11-28 | ci | The CI workflow is staged at `scripts/ci/github-ci.yml` (not `.github/workflows/`) because the GitHub token lacks the `workflow` scope; move it back once the scope is granted (see MORNING.md).
+- 2026-11-28 | secrets | `.gitignore` ignores `*account*.json` and `*keystore*.json`; app files must not use those names.
+- 2026-11-28 | app | Next.js 16.4.6 (App Router, TypeScript, `src/`), Tailwind CSS v4, ESLint, `next-intl` 4.16.2 and Vitest 5.1.2; `@types/node` ^22 for the Vitest 5 peer range.
+- 2026-11-28 | app | Keep `src/middleware.ts` for `x-vercel-ip-country` blocking for now; migrating to Next.js 16 `proxy.ts` is deferred.
+- 2026-11-28 | app | Next.js `cacheComponents` is disabled so `next-intl` server helpers and dynamic invite/join routes build without extra Suspense boundaries.
+- 2026-11-28 | app | Hand-written `public/sw.js` and `manifest.webmanifest` with SVG icons instead of a PWA plugin (fast, dependency-light build).
+- 2026-11-28 | app | Mock `CircleService` uses `sessionStorage` in the browser and an in-memory seed on the server until real contract calls land.
+- 2026-11-28 | wallet | Wallet/paymaster configuration comes from env vars with automatic fallback to the local mock wallet when Starkzap or paymaster keys are unset; the paymaster key is being moved server-side (final env names in round 3).
+- 2026-11-28 | ramps | Production targets Circle's native USDC on Starknet (address in RAMPS.md); devnet/Sepolia use mock USDC; never mix in bridged `USDC.e`.
+- 2026-11-28 | ramps | Fiat on/off-ramps stay external and non-custodial (hosted widget or deep-link handoff), driven by a configurable per-country routing table.
+- 2026-11-28 | ramps | MVP ramp UX is USDC-only (no ETH/STRK gas purchase prompt) because the paymaster sponsors gas.
+- 2026-11-28 | ramps | Treat QA, KW, SA, OM and PK as bring-your-own-USDC (or counsel-gated) until local ramp rails and legality are verified.
+- 2026-11-28 | legal | The IN, GH, ZA blocklist section in LEGAL_QUESTIONS.md is a configurable placeholder pending counsel; no legal conclusions are asserted.
