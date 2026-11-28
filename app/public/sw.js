@@ -1,4 +1,5 @@
-const CACHE_NAME = "savings-circle-v1";
+// IMPORTANT: Never cache API, RPC, paymaster, or user data.
+const CACHE_NAME = "savings-circle-shell-v2";
 const PRECACHE_URLS = ["/", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -27,6 +28,13 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") {
+    return;
+  }
+
+  const url = new URL(event.request.url);
+
+  // Only handle same-origin shell/static requests; explicitly bypass cross-origin and /api/* routes.
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
     return;
   }
 

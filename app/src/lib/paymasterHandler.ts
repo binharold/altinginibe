@@ -1,0 +1,163 @@
+import { NextResponse } from "next/server";
+import {
+  resolveFactoryAddress,
+  resolveTestnetUsdcAddress,
+} from "./contract/network";
+import { circleService } from "./mock";
+import {
+  InMemoryRateLimiter,
+  PAYMASTER_MAX_BODY_BYTES,
+  redactSecrets,
+  validatePaymasterRequest,
+  type PaymasterPolicyDeps,
+} from "./paymasterPolicy";
+
+const defaultRateLimiter = new InMemoryRateLimiter();
+
+function getPaymasterApiKey(): string | null {
+  const key = process.env.PAYMASTER_API_KEY?.trim();
+  return key && key.length > 0 ? key : null;
+}
+
+function getPaymasterUrl(): string | null {
+  const url = process.env.PAYMASTER_URL?.trim();
+  return url && url.length > 0 ? url : null;
+}
+
+function getClientKey(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0]?.trim() || "unknown";
+  }
+  return request.headers.get("x-real-ip")?.trim() || "local";
+}
+
+export function getDefaultPolicyDeps(): PaymasterPolicyDeps {
+  return {
+    factoryAddress: resolveFactoryAddress(),
+    usdcTokenAddress: resolveTestnetUsdcAddress(),
+    isCircle: (vault) => circleService.isCircle(vault),
+    getVaultContribution: async (vault) => {
+      const details = await circleService.getCircle(vault);
+      return details ? BigInt(details.circle.contribution) : null;
+    },
+  };
+}
+
+export function resetPaymasterRateLimiter(): void {
+  defaultRateLimiter.reset();
+}
+
+export function handlePaymasterGet() {
+  const sponsored = Boolean(getPaymasterApiKey() && getPaymasterUrl());
+  return NextResponse.json({ sponsored }, { status: 200 });
+}
+
+export async function handlePaymasterPost(
+  request: Request,
+  deps: PaymasterPolicyDeps = getDefaultPolicyDeps(),
+  limiter: InMemoryRateLimiter = defaultRateLimiter
+) {
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declaredLength = Number.parseInt(contentLengthHeader, 10);
+    if (
+      Number.isFinite(declaredLength) &&
+      declaredLength > PAYMASTER_MAX_BODY_BYTES
+    ) {
+      return NextResponse.json(
+        { error: "Request body exceeds maximum allowed size." },
+        { status: 413 }
+      );
+    }
+  }
+
+  let rawBody: string;
+  try {
+    rawBody = await request.text();
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to read request body." },
+      { status: 400 }
+    );
+  }
+
+  if (Buffer.byteLength(rawBody, "utf8") > PAYMASTER_MAX_BODY_BYTES) {
+    return NextResponse.json(
+      { error: "Request body exceeds maximum allowed size." },
+      { status: 413 }
+    );
+  }
+
+  const clientKey = getClientKey(request);
+  if (!limiter.check(clientKey)) {
+    return NextResponse.json(
+      { error: "Too many paymaster requests. Please try again shortly." },
+      { status: 429 }
+    );
+  }
+
+  let parsedBody: unknown;
+  try {
+    parsedBody = rawBody.length > 0 ? JSON.parse(rawBody) : null;
+  } catch {
+    return NextResponse.json(
+      { error: "Malformed JSON request body." },
+      { status: 400 }
+    );
+  }
+
+  const validation = await validatePaymasterRequest(parsedBody, deps);
+  if (!validation.allowed) {
+    return NextResponse.json(
+      { error: validation.reason ?? "Request rejected by paymaster policy." },
+      { status: validation.status ?? 403 }
+    );
+  }
+
+  const apiKey = getPaymasterApiKey();
+  const paymasterUrl = getPaymasterUrl();
+  if (!apiKey || !paymasterUrl) {
+    return NextResponse.json(
+      { error: "Paymaster sponsorship is not configured." },
+      { status: 501 }
+    );
+  }
+
+  try {
+    const upstreamResponse = await fetch(paymasterUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-paymaster-api-key": apiKey,
+      },
+      body: JSON.stringify(parsedBody),
+    });
+
+    if (!upstreamResponse.ok) {
+      const upstreamText = await upstreamResponse.text().catch(() => "");
+      console.error(
+        "Paymaster upstream error:",
+        upstreamResponse.status,
+        redactSecrets(upstreamText, [apiKey, paymasterUrl]).slice(0, 200)
+      );
+      return NextResponse.json(
+        { error: "Paymaster sponsorship request failed." },
+        { status: 502 }
+      );
+    }
+
+    const upstreamJson = await upstreamResponse.json();
+    return NextResponse.json(upstreamJson, { status: 200 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(
+      "Paymaster proxy error:",
+      redactSecrets(message, [apiKey, paymasterUrl])
+    );
+    return NextResponse.json(
+      { error: "Paymaster service unavailable." },
+      { status: 502 }
+    );
+  }
+}

@@ -3,6 +3,7 @@ import {
   CONTRACT_CONSTANTS,
   ERC20_ENTRYPOINTS,
   FACTORY_ENTRYPOINTS,
+  PERIOD_KIND_ENUM,
   VAULT_ENTRYPOINTS,
 } from "./names";
 
@@ -13,12 +14,48 @@ export interface ContractCall {
 }
 
 const U128_MASK = (BigInt(1) << BigInt(128)) - BigInt(1);
+export const MAX_U128 = U128_MASK;
 export const MAX_U256 = (BigInt(1) << BigInt(256)) - BigInt(1);
 
 function assertNonEmptyAddress(address: Address, label: string): void {
   if (!address || !/^0x[0-9a-fA-F]+$/.test(address.trim())) {
     throw new Error(`Invalid Starknet address for ${label}`);
   }
+}
+
+function assertRoundU16(round: number): void {
+  if (
+    !Number.isInteger(round) ||
+    round < 1 ||
+    round > CONTRACT_CONSTANTS.MAX_U16
+  ) {
+    throw new RangeError(
+      `Round must be a positive u16 integer (1..${CONTRACT_CONSTANTS.MAX_U16}), got ${round}`
+    );
+  }
+}
+
+function assertOrderVersionU32(orderVersion: number): void {
+  if (
+    !Number.isInteger(orderVersion) ||
+    orderVersion < 1 ||
+    orderVersion > CONTRACT_CONSTANTS.MAX_U32
+  ) {
+    throw new RangeError(
+      `orderVersion must be a positive u32 integer (1..${CONTRACT_CONSTANTS.MAX_U32}), got ${orderVersion}`
+    );
+  }
+}
+
+function parsePositiveU128(amount: bigint | string, label: string): bigint {
+  const value = typeof amount === "bigint" ? amount : BigInt(amount.trim());
+  if (value <= BigInt(0)) {
+    throw new RangeError(`${label} must be strictly greater than zero`);
+  }
+  if (value > MAX_U128) {
+    throw new RangeError(`${label} exceeds u128 maximum`);
+  }
+  return value;
 }
 
 function parsePositiveU256(amount: bigint | string, label: string): bigint {
@@ -48,8 +85,8 @@ export function combineU256(low: string, high: string): bigint {
 }
 
 /**
- * Builds an ERC-20 approve call for an exact single-round contribution.
- * Never permits zero or unlimited (MAX_U256) allowances.
+ * Builds an ERC-20 approve(spender: ContractAddress, amount: u256) call
+ * for an exact single-round contribution. Never permits zero or MAX_U256.
  */
 export function buildApproveCall(
   tokenAddress: Address,
@@ -68,18 +105,196 @@ export function buildApproveCall(
   };
 }
 
+/**
+ * Builds factory.create_circle(member_capacity: u16, contribution: u128, period_kind: PeriodKind).
+ */
+export function buildCreateCircleCall(
+  factoryAddress: Address,
+  memberCapacity: number,
+  contributionBaseUnits: bigint | string,
+  periodKind: PeriodKind
+): ContractCall {
+  assertNonEmptyAddress(factoryAddress, "factoryAddress");
+  if (
+    !Number.isInteger(memberCapacity) ||
+    memberCapacity < CONTRACT_CONSTANTS.MIN_MEMBERS ||
+    memberCapacity > CONTRACT_CONSTANTS.MAX_MEMBERS
+  ) {
+    throw new RangeError(
+      `memberCapacity must be between ${CONTRACT_CONSTANTS.MIN_MEMBERS} and ${CONTRACT_CONSTANTS.MAX_MEMBERS}`
+    );
+  }
+  const exactContribution = parsePositiveU128(
+    contributionBaseUnits,
+    "contribution"
+  );
+  const periodEnum = PERIOD_KIND_ENUM[periodKind].toString(10);
+
+  return {
+    contractAddress: factoryAddress,
+    entrypoint: FACTORY_ENTRYPOINTS.createCircle,
+    calldata: [
+      memberCapacity.toString(10),
+      exactContribution.toString(10),
+      periodEnum,
+    ],
+  };
+}
+
+export function buildRequestJoinCall(vaultAddress: Address): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.requestJoin,
+    calldata: [],
+  };
+}
+
+export function buildApproveMemberCall(
+  vaultAddress: Address,
+  memberAddress: Address
+): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  assertNonEmptyAddress(memberAddress, "memberAddress");
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.approveMember,
+    calldata: [memberAddress],
+  };
+}
+
+export function buildRejectRequestCall(
+  vaultAddress: Address,
+  memberAddress: Address
+): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  assertNonEmptyAddress(memberAddress, "memberAddress");
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.rejectRequest,
+    calldata: [memberAddress],
+  };
+}
+
+export function buildRemoveMemberCall(
+  vaultAddress: Address,
+  memberAddress: Address
+): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  assertNonEmptyAddress(memberAddress, "memberAddress");
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.removeMember,
+    calldata: [memberAddress],
+  };
+}
+
+/**
+ * Builds vault.set_payout_order(order: Span<ContractAddress>, deadlines: Span<u64>).
+ */
+export function buildSetPayoutOrderCall(
+  vaultAddress: Address,
+  order: readonly Address[],
+  deadlines: readonly number[]
+): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  if (
+    order.length < CONTRACT_CONSTANTS.MIN_MEMBERS ||
+    order.length > CONTRACT_CONSTANTS.MAX_MEMBERS
+  ) {
+    throw new RangeError(
+      `order length must be between ${CONTRACT_CONSTANTS.MIN_MEMBERS} and ${CONTRACT_CONSTANTS.MAX_MEMBERS}`
+    );
+  }
+  if (deadlines.length !== order.length) {
+    throw new RangeError("deadlines length must match order length");
+  }
+  for (const addr of order) {
+    assertNonEmptyAddress(addr, "order member");
+  }
+  for (const d of deadlines) {
+    if (!Number.isInteger(d) || d <= 0) {
+      throw new RangeError(`Deadline must be a positive integer timestamp, got ${d}`);
+    }
+  }
+
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.setPayoutOrder,
+    calldata: [
+      order.length.toString(10),
+      ...order,
+      deadlines.length.toString(10),
+      ...deadlines.map((d) => d.toString(10)),
+    ],
+  };
+}
+
+export function buildConfirmOrderCall(
+  vaultAddress: Address,
+  orderVersion: number
+): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  assertOrderVersionU32(orderVersion);
+
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.confirmOrder,
+    calldata: [orderVersion.toString(10)],
+  };
+}
+
+export function buildStartCall(vaultAddress: Address): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.start,
+    calldata: [],
+  };
+}
+
+export function buildLeaveCall(vaultAddress: Address): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.leave,
+    calldata: [],
+  };
+}
+
+export function buildCancelCall(vaultAddress: Address): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.cancel,
+    calldata: [],
+  };
+}
+
 export function buildContributeCall(
   vaultAddress: Address,
   round: number
 ): ContractCall {
   assertNonEmptyAddress(vaultAddress, "vaultAddress");
-  if (!Number.isInteger(round) || round < 1) {
-    throw new RangeError(`Round must be a positive integer, got ${round}`);
-  }
+  assertRoundU16(round);
 
   return {
     contractAddress: vaultAddress,
     entrypoint: VAULT_ENTRYPOINTS.contribute,
+    calldata: [round.toString(10)],
+  };
+}
+
+export function buildSettleRoundCall(
+  vaultAddress: Address,
+  round: number
+): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  assertRoundU16(round);
+
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.settleRound,
     calldata: [round.toString(10)],
   };
 }
@@ -89,13 +304,25 @@ export function buildReleasePayoutCall(
   round: number
 ): ContractCall {
   assertNonEmptyAddress(vaultAddress, "vaultAddress");
-  if (!Number.isInteger(round) || round < 1) {
-    throw new RangeError(`Round must be a positive integer, got ${round}`);
-  }
+  assertRoundU16(round);
 
   return {
     contractAddress: vaultAddress,
     entrypoint: VAULT_ENTRYPOINTS.releasePayout,
+    calldata: [round.toString(10)],
+  };
+}
+
+export function buildPayArrearsCall(
+  vaultAddress: Address,
+  round: number
+): ContractCall {
+  assertNonEmptyAddress(vaultAddress, "vaultAddress");
+  assertRoundU16(round);
+
+  return {
+    contractAddress: vaultAddress,
+    entrypoint: VAULT_ENTRYPOINTS.payArrears,
     calldata: [round.toString(10)],
   };
 }
@@ -147,18 +374,16 @@ export interface BuildContributeMulticallInput {
   round: number;
   contributionBaseUnits: bigint | string;
   /**
-   * True when the caller is the final remaining payer for `round`.
-   * Bundles [approve(vault, contribution), contribute(r), release_payout(r)].
+   * Optional: release_payout is normally submitted in an independent transaction
+   * (per CONTRACT_INTERFACE.md) so a reverting recipient cannot undo contribution.
    */
-  includeReleasePayout: boolean;
+  includeReleasePayout?: boolean;
 }
 
 /**
  * Builds the contribution multicall:
- * - Normal payer: [approve(vault, exactly one contribution), contribute(r)]
- * - Last payer:   [approve(vault, exactly one contribution), contribute(r), release_payout(r)]
- *
- * Always asserts that approve == contribution before returning.
+ * - [approve(vault, exactly one contribution), contribute(r)]
+ * - Optional release_payout(r) when explicitly requested.
  */
 export function buildContributeMulticall(
   input: BuildContributeMulticallInput
@@ -180,50 +405,25 @@ export function buildContributeMulticall(
   return calls;
 }
 
-export function buildCreateCircleCall(
-  factoryAddress: Address,
-  memberCapacity: number,
-  contributionBaseUnits: bigint | string,
-  periodKind: PeriodKind
-): ContractCall {
-  assertNonEmptyAddress(factoryAddress, "factoryAddress");
-  if (
-    !Number.isInteger(memberCapacity) ||
-    memberCapacity < CONTRACT_CONSTANTS.MIN_MEMBERS ||
-    memberCapacity > CONTRACT_CONSTANTS.MAX_MEMBERS
-  ) {
-    throw new RangeError(
-      `memberCapacity must be between ${CONTRACT_CONSTANTS.MIN_MEMBERS} and ${CONTRACT_CONSTANTS.MAX_MEMBERS}`
-    );
-  }
-  const exactContribution = parsePositiveU256(
-    contributionBaseUnits,
-    "contribution"
-  );
-  const [low, high] = splitU256(exactContribution);
-  const periodEnum = periodKind === "Weekly" ? "0" : "1";
+/**
+ * Builds the arrears payment multicall:
+ * [approve(vault, exactly one contribution), pay_arrears(r)].
+ */
+export function buildPayArrearsMulticall(input: {
+  tokenAddress: Address;
+  vaultAddress: Address;
+  round: number;
+  contributionBaseUnits: bigint | string;
+}): ContractCall[] {
+  const calls: ContractCall[] = [
+    buildApproveCall(
+      input.tokenAddress,
+      input.vaultAddress,
+      input.contributionBaseUnits
+    ),
+    buildPayArrearsCall(input.vaultAddress, input.round),
+  ];
 
-  return {
-    contractAddress: factoryAddress,
-    entrypoint: FACTORY_ENTRYPOINTS.createCircle,
-    calldata: [memberCapacity.toString(10), low, high, periodEnum],
-  };
-}
-
-export function buildConfirmOrderCall(
-  vaultAddress: Address,
-  orderVersion: number
-): ContractCall {
-  assertNonEmptyAddress(vaultAddress, "vaultAddress");
-  if (!Number.isInteger(orderVersion) || orderVersion < 1) {
-    throw new RangeError(
-      `orderVersion must be a positive integer, got ${orderVersion}`
-    );
-  }
-
-  return {
-    contractAddress: vaultAddress,
-    entrypoint: VAULT_ENTRYPOINTS.confirmOrder,
-    calldata: [orderVersion.toString(10)],
-  };
+  assertExactApproveCall(calls, input.vaultAddress, input.contributionBaseUnits);
+  return calls;
 }

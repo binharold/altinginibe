@@ -9,7 +9,7 @@ import {
   MIN_MEMBER_COUNT,
   parseUsdcAmount,
 } from "@/lib/dates";
-import { circleService } from "@/lib/mock";
+import { circleService, MAX_CIRCLE_NAME_LENGTH } from "@/lib/mock";
 import {
   COMMON_TIMEZONES,
   generateDeadlines,
@@ -21,6 +21,11 @@ import { getCurrentUser } from "@/lib/wallet";
 function defaultFirstDeadlineIso(): string {
   const nextMonth = new Date(Date.now() + 30 * 86_400 * 1000);
   return nextMonth.toISOString().slice(0, 10);
+}
+
+interface MemberRow {
+  name: string;
+  isOrganizer: boolean;
 }
 
 export default function CreateCirclePage() {
@@ -44,11 +49,11 @@ export default function CreateCirclePage() {
     defaultFirstDeadlineIso
   );
   const [localTime, setLocalTime] = useState("12:00");
-  const [members, setMembers] = useState<string[]>([
-    user.displayName,
-    "Marisol",
-    "Bilal",
-    "Grace",
+  const [members, setMembers] = useState<MemberRow[]>([
+    { name: user.displayName, isOrganizer: true },
+    { name: "Marisol", isOrganizer: false },
+    { name: "Bilal", isOrganizer: false },
+    { name: "Grace", isOrganizer: false },
   ]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -67,7 +72,7 @@ export default function CreateCirclePage() {
 
   function updateMemberName(index: number, value: string) {
     setMembers((prev) =>
-      prev.map((item, idx) => (idx === index ? value : item))
+      prev.map((item, idx) => (idx === index ? { ...item, name: value } : item))
     );
   }
 
@@ -85,12 +90,15 @@ export default function CreateCirclePage() {
 
   function addMemberRow() {
     if (members.length >= memberCapacity) return;
-    setMembers((prev) => [...prev, ""]);
+    setMembers((prev) => [...prev, { name: "", isOrganizer: false }]);
   }
 
   function removeMemberRow(index: number) {
     if (members.length <= MIN_MEMBER_COUNT) return;
-    setMembers((prev) => prev.filter((_, idx) => idx !== index));
+    setMembers((prev) => {
+      if (prev[index]?.isOrganizer) return prev;
+      return prev.filter((_, idx) => idx !== index);
+    });
   }
 
   const previewDeadlines = useMemo(() => {
@@ -115,9 +123,14 @@ export default function CreateCirclePage() {
     event.preventDefault();
     setError(null);
 
-    const cleanedNames = members
-      .map((item) => item.trim())
-      .filter((item) => item.length > 0);
+    const cleanedRows = members
+      .map((item) => ({ ...item, name: item.name.trim() }))
+      .filter((item) => item.name.length > 0);
+    const cleanedNames = cleanedRows.map((r) => r.name);
+    const organizerSlotIndex = Math.max(
+      0,
+      cleanedRows.findIndex((r) => r.isOrganizer)
+    );
 
     let contributionBaseUnits: bigint;
     try {
@@ -153,6 +166,7 @@ export default function CreateCirclePage() {
           localTime,
           plannedStartAt: Math.floor(Date.now() / 1000),
           memberNames: cleanedNames,
+          organizerSlotIndex,
         },
         user.address
       );
@@ -184,6 +198,7 @@ export default function CreateCirclePage() {
           <input
             id="circle-name"
             type="text"
+            maxLength={MAX_CIRCLE_NAME_LENGTH}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t("namePlaceholder")}
@@ -332,14 +347,14 @@ export default function CreateCirclePage() {
           </div>
 
           <ul className="mt-3 space-y-2">
-            {members.map((memberName, index) => (
+            {members.map((memberRow, index) => (
               <li key={index} className="flex items-center gap-2">
                 <span className="w-6 shrink-0 text-center text-xs font-semibold text-slate-500">
                   #{index + 1}
                 </span>
                 <input
                   type="text"
-                  value={memberName}
+                  value={memberRow.name}
                   onChange={(e) => updateMemberName(index, e.target.value)}
                   placeholder={t("memberPlaceholder", { slot: index + 1 })}
                   className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
@@ -365,7 +380,7 @@ export default function CreateCirclePage() {
                   >
                     ↓
                   </button>
-                  {members.length > MIN_MEMBER_COUNT && (
+                  {members.length > MIN_MEMBER_COUNT && !memberRow.isOrganizer && (
                     <button
                       type="button"
                       onClick={() => removeMemberRow(index)}
@@ -398,7 +413,7 @@ export default function CreateCirclePage() {
                 >
                   <span className="truncate font-medium text-slate-800">
                     {t("scheduleRoundLabel", { round: idx + 1 })}
-                    {members[idx]?.trim() ? ` · ${members[idx].trim()}` : ""}
+                    {members[idx]?.name.trim() ? ` · ${members[idx].name.trim()}` : ""}
                   </span>
                   <span className="shrink-0 font-mono text-[11px] text-slate-600">
                     {formatLocalDateTime(ts, "en-US", homeTimezone)}

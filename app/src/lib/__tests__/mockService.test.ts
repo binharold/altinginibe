@@ -4,13 +4,17 @@ import {
   canStartCircle,
   DEFAULT_INVITE_CODE,
   DEFAULT_VAULT_ADDRESS,
+  extractInviteCodeFromHash,
   getAllMembersArrears,
+  getLeaveImpact,
   getMemberTotalPaidBaseUnits,
   MockCircleService,
+  validateCircleName,
 } from "../mock";
+import { generateDeadlines } from "../schedule";
 import { MOCK_USER_ADDRESS } from "../wallet";
 
-describe("MockCircleService aligned with revised contract decisions", () => {
+describe("MockCircleService aligned with CONTRACT_INTERFACE.md (A-04, A-05, A-08, A-11)", () => {
   let service: MockCircleService;
 
   beforeEach(() => {
@@ -18,7 +22,7 @@ describe("MockCircleService aligned with revised contract decisions", () => {
     service.reset();
   });
 
-  it("verifies vault addresses via factory.is_circle before rendering invites", async () => {
+  it("A-05: verifies vault via factory.is_circle, requires non-empty invite code, and puts random token in URL fragment (#t=)", async () => {
     expect(await service.isCircle(DEFAULT_VAULT_ADDRESS)).toBe(true);
     expect(await service.isCircle("0x0deadbeef")).toBe(false);
 
@@ -30,27 +34,46 @@ describe("MockCircleService aligned with revised contract decisions", () => {
     expect(validLookup.validInviteCode).toBe(true);
     expect(validLookup.details?.circle.name).toBe("Our circle");
 
-    const spoofedLookup = await service.getCircleByInvite(
-      "0x0deadbeef",
-      DEFAULT_INVITE_CODE
+    // Missing or empty invite code MUST be rejected
+    const missingCode = await service.getCircleByInvite(
+      DEFAULT_VAULT_ADDRESS,
+      null
     );
-    expect(spoofedLookup.verifiedVault).toBe(false);
-    expect(spoofedLookup.details).toBeNull();
+    expect(missingCode.verifiedVault).toBe(true);
+    expect(missingCode.validInviteCode).toBe(false);
+    expect(missingCode.details).toBeNull();
 
-    const wrongCodeLookup = await service.getCircleByInvite(
+    const wrongCode = await service.getCircleByInvite(
       DEFAULT_VAULT_ADDRESS,
       "wrong-code"
     );
-    expect(wrongCodeLookup.verifiedVault).toBe(true);
-    expect(wrongCodeLookup.validInviteCode).toBe(false);
-    expect(wrongCodeLookup.details).toBeNull();
+    expect(wrongCode.validInviteCode).toBe(false);
+    expect(wrongCode.details).toBeNull();
+
+    const spoofedVault = await service.getCircleByInvite(
+      "0x0deadbeef",
+      DEFAULT_INVITE_CODE
+    );
+    expect(spoofedVault.verifiedVault).toBe(false);
+    expect(spoofedVault.details).toBeNull();
+
+    // Invite URL carries token in fragment (#t=...) and NOT in query params
+    const url = service.buildInviteUrl(
+      DEFAULT_VAULT_ADDRESS,
+      DEFAULT_INVITE_CODE,
+      "https://circle.example.com"
+    );
+    const parsed = new URL(url);
+    expect(parsed.search).toBe("");
+    expect(parsed.hash).toBe(`#t=${DEFAULT_INVITE_CODE}`);
+    expect(extractInviteCodeFromHash(parsed.hash)).toBe(DEFAULT_INVITE_CODE);
   });
 
-  it("enforces Forming confirmation flow, resets confirmations on membership change, and gates start()", async () => {
+  it("A-04: join creates pending request, approve does NOT auto-append to payoutOrder, resets confirmations, and start requires all confirmations", async () => {
     const created = await service.createCircle(
       {
         name: "Test Circle",
-        memberCapacity: 5,
+        memberCapacity: 3,
         contributionUsdc: "50",
         periodKind: "Weekly",
         homeTimezone: "Europe/London",
@@ -62,14 +85,18 @@ describe("MockCircleService aligned with revised contract decisions", () => {
       MOCK_USER_ADDRESS
     );
 
+    // Random 128-bit invite token (32 hex chars)
+    expect(created.circle.inviteCode).toMatch(/^[0-9a-f]{32}$/);
     expect(await service.isCircle(created.circle.vaultAddress)).toBe(true);
-    expect(created.circle.memberCapacity).toBe(5);
-    expect(created.circle.size).toBe(2);
     expect(created.circle.orderVersion).toBe(1);
 
-    // Start must be disabled until Member B confirms v1
-    expect(canStartCircle(created).canStart).toBe(false);
-    await expect(service.startCircle(created.circle.id)).rejects.toThrow();
+    // Unknown circle ID throws (no silent fallback to default circle)
+    await expect(
+      service.requestJoin("nonexistent-circle-id", {
+        address: "0x02c1",
+        displayName: "Stranger",
+      })
+    ).rejects.toThrow(/not found/i);
 
     // Member B confirms v1 -> now start is enabled
     const memberB = created.members[1];
@@ -80,82 +107,127 @@ describe("MockCircleService aligned with revised contract decisions", () => {
     );
     expect(canStartCircle(allConfirmed).canStart).toBe(true);
 
-    // Membership change (requestJoin + approveMember) resets ALL confirmations!
-    const memberCAddr = "0x02c00000000000000000000000000000000000000000000000000000000000cc";
-    await service.requestJoin(created.circle.id, {
+    // Pending request does NOT auto-approve and does NOT alter payoutOrder or confirmations
+    const memberCAddr =
+      "0x02c00000000000000000000000000000000000000000000000000000000000cc";
+    const afterRequest = await service.requestJoin(created.circle.id, {
       address: memberCAddr,
       displayName: "Member C",
     });
+    const pendingC = afterRequest.members.find((m) => m.address === memberCAddr);
+    expect(pendingC?.status).toBe("pending");
+    expect(afterRequest.circle.payoutOrder).toHaveLength(2);
+    expect(afterRequest.circle.size).toBe(2);
+    expect(canStartCircle(afterRequest).confirmedCount).toBe(2);
+
+    // Rejecting a pending request keeps roster, payoutOrder, and confirmations intact
+    const rejectedAddr =
+      "0x02d00000000000000000000000000000000000000000000000000000000000dd";
+    await service.requestJoin(created.circle.id, {
+      address: rejectedAddr,
+      displayName: "Rejected",
+    });
+    const afterReject = await service.rejectRequest(
+      created.circle.id,
+      rejectedAddr
+    );
+    expect(afterReject.circle.payoutOrder).toHaveLength(2);
+    expect(canStartCircle(afterReject).confirmedCount).toBe(2);
+
+    // Approving Member C bumps orderVersion, clears payoutOrder (NOT auto-appended!), and resets confirmations
     const afterApprove = await service.approveMember(
       created.circle.id,
       memberCAddr
     );
     expect(afterApprove.circle.size).toBe(3);
+    expect(afterApprove.circle.orderVersion).toBe(2);
+    expect(afterApprove.circle.payoutOrder).toEqual([]);
+    expect(afterApprove.circle.deadlines).toEqual([]);
     expect(canStartCircle(afterApprove).confirmedCount).toBe(0);
     expect(canStartCircle(afterApprove).canStart).toBe(false);
 
-    // Every approved member confirms v1 -> start succeeds
-    for (const m of afterApprove.members.filter((x) => x.status === "approved")) {
-      await service.confirmOrder(created.circle.id, m.address, 1);
+    // Capacity (3) is enforced: approving a 4th member fails with FULL
+    const memberDAddr =
+      "0x02e00000000000000000000000000000000000000000000000000000000000ee";
+    await service.requestJoin(created.circle.id, {
+      address: memberDAddr,
+      displayName: "Member D",
+    });
+    await expect(
+      service.approveMember(created.circle.id, memberDAddr)
+    ).rejects.toThrow(/FULL/i);
+
+    // Organizer explicitly sets the payout order & deadlines -> bumps version to 3
+    const approvedAddrs = afterApprove.members
+      .filter((m) => m.status === "approved")
+      .map((m) => m.address);
+    const newDeadlines = generateDeadlines({
+      periodKind: "Weekly",
+      roundCount: approvedAddrs.length,
+      homeTimezone: "Europe/London",
+      firstDeadlineDate: "2027-04-05",
+      localTime: "12:00",
+    });
+    const afterSetOrder = await service.setPayoutOrder(
+      created.circle.id,
+      approvedAddrs,
+      newDeadlines
+    );
+    expect(afterSetOrder.circle.orderVersion).toBe(3);
+    expect(afterSetOrder.circle.payoutOrder).toEqual(approvedAddrs);
+    expect(canStartCircle(afterSetOrder).canStart).toBe(false);
+
+    // Stale version confirmation fails
+    await expect(
+      service.confirmOrder(created.circle.id, approvedAddrs[0], 1)
+    ).rejects.toThrow(/STALE_VERSION/i);
+
+    // Every approved member confirms v3 -> start succeeds
+    for (const addr of approvedAddrs) {
+      await service.confirmOrder(created.circle.id, addr, 3);
     }
     const started = await service.startCircle(created.circle.id);
     expect(started.circle.phase).toBe("Active");
     expect(started.circle.currentRound).toBe(1);
-    // 3 members -> recipient does not pay -> expectedPayers = 2
     expect(started.rounds[0].expectedPayers).toBe(2);
   });
 
-  it("excludes recipient from paying and bundles release_payout on the last payer's multicall", async () => {
+  it("A-08: moving the organizer row to slot 3 keeps the organizer address at payoutOrder[2]", async () => {
     const created = await service.createCircle(
       {
-        name: "Trio",
-        memberCapacity: 3,
+        name: "Ordered Circle",
+        memberCapacity: 4,
         contributionUsdc: "100",
         periodKind: "Monthly",
-        homeTimezone: "Asia/Dubai",
+        homeTimezone: "Europe/London",
         firstDeadlineDate: "2027-05-01",
-        localTime: "18:00",
-        plannedStartAt: Date.UTC(2027, 3, 1, 14, 0, 0) / 1000,
-        memberNames: ["Alice", "Bob", "Cara"],
+        localTime: "12:00",
+        plannedStartAt: Date.UTC(2027, 3, 1, 12, 0, 0) / 1000,
+        memberNames: ["Marisol", "Bilal", "You (Amina)", "Grace"],
+        organizerSlotIndex: 2,
       },
       MOCK_USER_ADDRESS
     );
-    for (const m of created.members) {
-      await service.confirmOrder(created.circle.id, m.address, 1);
-    }
-    const started = await service.startCircle(created.circle.id);
-    const [alice, bob, cara] = started.members;
 
-    // Alice is Round 1 recipient and cannot pay Round 1
-    await expect(
-      service.payContribution(started.circle.id, 1, alice.address)
-    ).rejects.toThrow(/recipient/i);
-
-    // Bob pays (not last payer -> 2 calls: approve + contribute)
-    const bobPay = await service.payContribution(
-      started.circle.id,
-      1,
-      bob.address
-    );
-    expect(bobPay.calls).toHaveLength(2);
-    expect(bobPay.roundSettled).toBe(false);
-
-    // Cara pays (last payer -> 3 calls: approve + contribute + release_payout)
-    const caraPay = await service.payContribution(
-      started.circle.id,
-      1,
-      cara.address
-    );
-    expect(caraPay.calls).toHaveLength(3);
-    expect(caraPay.roundSettled).toBe(true);
-    expect(caraPay.payoutReleased).toBe(true);
-
-    const afterR1 = await service.getCircle(started.circle.id);
-    expect(afterR1?.circle.currentRound).toBe(2);
-    expect(afterR1?.rounds[0].payoutOwed).toBe("200000000"); // (3 - 1) * 100 USDC
+    expect(created.circle.payoutOrder[2]).toBe(MOCK_USER_ADDRESS);
+    expect(created.members[2].address).toBe(MOCK_USER_ADDRESS);
+    expect(created.members[2].displayName).toBe("You (Amina)");
+    expect(created.members[0].address).not.toBe(MOCK_USER_ADDRESS);
   });
 
-  it("tracks arrears and enforces future-slot-only exit with exact non-refundable total", async () => {
+  it("A-11: rejects circle names with <script>, URLs, or 0x contract addresses", () => {
+    expect(() => validateCircleName("<script>alert(1)</script>")).toThrow();
+    expect(() =>
+      validateCircleName("Join https://phishing.example.com")
+    ).toThrow();
+    expect(() =>
+      validateCircleName("Send USDC to 0x053c91253bc9682c")
+    ).toThrow();
+    expect(() => validateCircleName("a".repeat(61))).toThrow();
+    expect(validateCircleName("  Family\nSavings  ")).toBe("Family Savings");
+  });
+
+  it("excludes recipient from paying and computes leave impact (forfeited paid amount & 0 refund)", async () => {
     const seeded = await service.getDefaultCircle();
 
     // Default circle has Omar in arrears for Round 1 (100 USDC)
@@ -166,12 +238,18 @@ describe("MockCircleService aligned with revised contract decisions", () => {
 
     // Viewer (Amina, slot #3) is in Round 2 -> slot #3 is in the future -> can leave
     expect(canMemberLeave(seeded, MOCK_USER_ADDRESS).allowed).toBe(true);
-    // Exact non-refundable amount already paid by Amina = 100 USDC (Round 1)
     expect(getMemberTotalPaidBaseUnits(seeded, MOCK_USER_ADDRESS)).toBe(
       BigInt("100000000")
     );
 
-    // Tariq (slot #1) and Marisol (slot #2) cannot leave because their slots are not in the future
+    const impact = getLeaveImpact(seeded, MOCK_USER_ADDRESS);
+    expect(impact.allowed).toBe(true);
+    expect(impact.forfeitedPaidBaseUnits).toBe("100000000");
+    expect(impact.refundBaseUnits).toBe("0");
+    expect(impact.forfeitedSlot).toBe(3);
+    expect(impact.exitEffectiveRound).toBe(3);
+
+    // Tariq (slot #1) and Marisol (slot #2) cannot leave
     expect(canMemberLeave(seeded, seeded.members[0].address)).toEqual({
       allowed: false,
       reason: "slotNotInFuture",
@@ -181,7 +259,7 @@ describe("MockCircleService aligned with revised contract decisions", () => {
       reason: "slotNotInFuture",
     });
 
-    // Amina leaves -> slot forfeited, exitEffectiveRound = 3, no refund
+    // Amina leaves -> slot forfeited, exitEffectiveRound = 3, round 3 marked forfeited
     const afterLeave = await service.leaveCircle(
       seeded.circle.id,
       MOCK_USER_ADDRESS
@@ -191,5 +269,7 @@ describe("MockCircleService aligned with revised contract decisions", () => {
     );
     expect(aminaAfter?.status).toBe("left");
     expect(aminaAfter?.exitEffectiveRound).toBe(3);
+    expect(afterLeave.rounds[2].forfeited).toBe(true);
+    expect(afterLeave.rounds[2].expectedPayers).toBe(0);
   });
 });

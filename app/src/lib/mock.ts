@@ -3,7 +3,17 @@ import type {
   InviteLookupResult,
   PayContributionResult,
 } from "./circleService";
-import { buildContributeMulticall } from "./contract/callBuilder";
+import {
+  buildContributeMulticall,
+  buildPayArrearsMulticall,
+} from "./contract/callBuilder";
+import { CONTRACT_ERRORS } from "./contract/names";
+import {
+  FIXTURE_FACTORY_ADDRESS,
+  FIXTURE_MOCK_USDC_ADDRESS,
+  resolveFactoryAddress,
+  resolveTestnetUsdcAddress,
+} from "./contract/network";
 import {
   computePotBaseUnits,
   GRACE_SECONDS,
@@ -30,14 +40,67 @@ import { MOCK_USER_ADDRESS } from "./wallet";
 export const DEFAULT_CIRCLE_ID = "our-circle-001";
 export const DEFAULT_VAULT_ADDRESS: Address =
   "0x04f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d0001";
-export const DEFAULT_INVITE_CODE = "fam-2027-mar";
+export const DEFAULT_INVITE_CODE = "a3f9c2e81b4d70965e2a8c1f4b7d9e03";
 
-export const MOCK_FACTORY_ADDRESS: Address =
-  "0x01fa00000000000000000000000000000000000000000000000000000000c100";
-export const MOCK_USDC_ADDRESS: Address =
-  "0x053c91253bc9682c04929ca02ed00b3e423f6710d2ee7e0d5ebb06f3ecf368a8";
+export const MOCK_FACTORY_ADDRESS: Address = FIXTURE_FACTORY_ADDRESS;
+export const MOCK_USDC_ADDRESS: Address = FIXTURE_MOCK_USDC_ADDRESS;
 
-const STORAGE_KEY = "savings-circle-mock-store-v3";
+export const MAX_CIRCLE_NAME_LENGTH = 60;
+
+const STORAGE_KEY = "savings-circle-mock-store-v4";
+
+/**
+ * Generates a 128-bit cryptographically random off-chain invite token (32 hex chars).
+ */
+export function generateInviteCode(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Extracts the off-chain invite code from a URL fragment (`#t=<token>`).
+ */
+export function extractInviteCodeFromHash(hash: string): string | null {
+  if (!hash) return null;
+  const trimmed = hash.startsWith("#") ? hash.slice(1) : hash;
+  const params = new URLSearchParams(trimmed);
+  const token = params.get("t")?.trim();
+  return token && token.length > 0 ? token : null;
+}
+
+/**
+ * Sanitizes and validates a circle name (A-11):
+ * - Strips control characters and newlines
+ * - Rejects empty strings, names > 60 chars, URLs, HTML tags, or 0x addresses
+ */
+export function validateCircleName(rawName: string): string {
+  const cleaned = rawName.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
+  if (cleaned.length === 0) {
+    throw new Error("Circle name cannot be empty");
+  }
+  if (cleaned.length > MAX_CIRCLE_NAME_LENGTH) {
+    throw new Error(
+      `Circle name must be at most ${MAX_CIRCLE_NAME_LENGTH} characters`
+    );
+  }
+  if (/https?:\/\/|www\./i.test(cleaned)) {
+    throw new Error("Circle name cannot contain URLs");
+  }
+  if (/0x[0-9a-fA-F]{6,}/.test(cleaned)) {
+    throw new Error("Circle name cannot contain contract addresses");
+  }
+  if (/[<>]/.test(cleaned)) {
+    throw new Error("Circle name cannot contain angle brackets");
+  }
+  return cleaned;
+}
 
 function makeMockAddress(index: number): Address {
   const hex = index.toString(16).padStart(2, "0");
@@ -199,7 +262,75 @@ export function canMemberLeave(
   if (slot <= circle.currentRound) {
     return { allowed: false, reason: "slotNotInFuture" };
   }
+  const slotRound = details.rounds.find((r) => r.round === slot);
+  if (slotRound?.settled) {
+    return { allowed: false, reason: "slotNotInFuture" };
+  }
   return { allowed: true };
+}
+
+export interface LeaveImpact {
+  allowed: boolean;
+  reason?: CanLeaveResult["reason"];
+  phase: Phase;
+  /** Exact non-refundable USDC base units already paid by the member (forfeited on Active exit). */
+  forfeitedPaidBaseUnits: string;
+  /** Exact refund amount returned on exit (always "0" per CONTRACT_INTERFACE.md: no refunds). */
+  refundBaseUnits: string;
+  /** 1-based payout slot forfeited (0 in Forming). */
+  forfeitedSlot: number;
+  /** Explicit UTC deadline of the forfeited slot, if any. */
+  forfeitedSlotDeadline: number | null;
+  /** First exempt round after exit (currentRound + 1 in Active, 0 in Forming). */
+  exitEffectiveRound: number;
+  /** Unpaid arrears that remain owed after leaving. */
+  remainingDebtBaseUnits: string;
+}
+
+/**
+ * Computes the exact financial and schedule impact of leaving the circle per CONTRACT_INTERFACE.md:
+ * - Forming: 0 paid, 0 forfeited, 0 refunded, effective round 0.
+ * - Active: no refunds ("0"), all prior paid contributions are forfeited, future payout slot is forfeited,
+ *   debts through the current round remain owed.
+ */
+export function getLeaveImpact(
+  details: CircleDetails,
+  memberAddress: Address
+): LeaveImpact {
+  const eligibility = canMemberLeave(details, memberAddress);
+  const { circle } = details;
+  const totalPaid = getMemberTotalPaidBaseUnits(details, memberAddress);
+  const arrears = getMemberArrears(details, memberAddress);
+
+  if (circle.phase === "Forming") {
+    return {
+      allowed: eligibility.allowed,
+      reason: eligibility.reason,
+      phase: circle.phase,
+      forfeitedPaidBaseUnits: "0",
+      refundBaseUnits: "0",
+      forfeitedSlot: 0,
+      forfeitedSlotDeadline: null,
+      exitEffectiveRound: 0,
+      remainingDebtBaseUnits: "0",
+    };
+  }
+
+  const slot = getMemberSlot(circle, memberAddress);
+  const slotDeadline =
+    slot >= 1 ? (circle.deadlines[slot - 1] ?? null) : null;
+
+  return {
+    allowed: eligibility.allowed,
+    reason: eligibility.reason,
+    phase: circle.phase,
+    forfeitedPaidBaseUnits: totalPaid.toString(),
+    refundBaseUnits: "0",
+    forfeitedSlot: slot,
+    forfeitedSlotDeadline: slotDeadline,
+    exitEffectiveRound: circle.phase === "Active" ? circle.currentRound + 1 : 0,
+    remainingDebtBaseUnits: arrears.totalOwedBaseUnits,
+  };
 }
 
 export interface StartReadiness {
@@ -503,29 +634,6 @@ function resetConfirmations(members: Member[]): Member[] {
   return members.map((m) => ({ ...m, confirmedOrderVersion: 0 }));
 }
 
-function regenerateDeadlinesForSize(
-  circle: Circle,
-  nextSize: number
-): number[] {
-  if (nextSize < MIN_MEMBER_COUNT) return [];
-  const firstDeadline = circle.deadlines[0];
-  if (!firstDeadline) return [];
-  const firstDateIso = new Intl.DateTimeFormat("en-CA", {
-    timeZone: circle.homeTimezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(firstDeadline * 1000));
-
-  return generateDeadlines({
-    periodKind: circle.periodKind,
-    roundCount: nextSize,
-    homeTimezone: circle.homeTimezone,
-    firstDeadlineDate: firstDateIso,
-    localTime: circle.localTime,
-  });
-}
-
 export class MockCircleService implements CircleService {
   /** Resets the in-memory mock store (useful for tests). */
   reset(): void {
@@ -561,8 +669,10 @@ export class MockCircleService implements CircleService {
     if (!details) {
       return { verifiedVault: false, validInviteCode: false, details: null };
     }
-    const validInviteCode =
-      !inviteCode || inviteCode.trim() === details.circle.inviteCode;
+    // Require a non-empty matching off-chain invite token (A-05).
+    const validInviteCode = Boolean(
+      inviteCode && inviteCode.trim() === details.circle.inviteCode
+    );
     return {
       verifiedVault: true,
       validInviteCode,
@@ -580,7 +690,10 @@ export class MockCircleService implements CircleService {
     const vaultAddress = makeMockVaultAddress(
       nowMs + Object.keys(store).length + 7
     );
-    const inviteCode = `inv-${(nowMs % 1_000_000).toString(36)}`;
+    const inviteCode = generateInviteCode();
+    const cleanCircleName = validateCircleName(input.name);
+    const tokenAddress = resolveTestnetUsdcAddress();
+    resolveFactoryAddress();
 
     if (
       !Number.isInteger(input.memberCapacity) ||
@@ -588,7 +701,7 @@ export class MockCircleService implements CircleService {
       input.memberCapacity > MAX_MEMBER_COUNT
     ) {
       throw new RangeError(
-        `memberCapacity must be between ${MIN_MEMBER_COUNT} and ${MAX_MEMBER_COUNT}`
+        `${CONTRACT_ERRORS.INVALID_CONFIG}: memberCapacity must be between ${MIN_MEMBER_COUNT} and ${MAX_MEMBER_COUNT}`
       );
     }
 
@@ -607,7 +720,7 @@ export class MockCircleService implements CircleService {
 
     const contributionBaseUnits = parseUsdcAmount(input.contributionUsdc);
     if (BigInt(contributionBaseUnits) <= BigInt(0)) {
-      throw new Error("Contribution must be greater than zero");
+      throw new Error(`${CONTRACT_ERRORS.INVALID_CONFIG}: Contribution must be greater than zero`);
     }
 
     const deadlines = generateDeadlines({
@@ -618,12 +731,24 @@ export class MockCircleService implements CircleService {
       localTime: input.localTime,
     });
 
+    const organizerIndex =
+      input.organizerSlotIndex !== undefined &&
+      Number.isInteger(input.organizerSlotIndex) &&
+      input.organizerSlotIndex >= 0 &&
+      input.organizerSlotIndex < cleanNames.length
+        ? input.organizerSlotIndex
+        : 0;
+
+    let placeholderCounter = 20;
     const members: Member[] = cleanNames.map((displayName, idx) => ({
-      address: idx === 0 ? organizerAddress : makeMockAddress(20 + idx),
+      address:
+        idx === organizerIndex
+          ? organizerAddress
+          : makeMockAddress(placeholderCounter++),
       displayName,
       status: "approved",
       // Organizer auto-confirms initial proposal v1; other members must confirm before start().
-      confirmedOrderVersion: idx === 0 ? 1 : 0,
+      confirmedOrderVersion: idx === organizerIndex ? 1 : 0,
       exitEffectiveRound: 0,
     }));
 
@@ -633,9 +758,9 @@ export class MockCircleService implements CircleService {
       id,
       vaultAddress,
       inviteCode,
-      name: input.name.trim(),
+      name: cleanCircleName,
       organizer: organizerAddress,
-      token: MOCK_USDC_ADDRESS,
+      token: tokenAddress,
       tokenSymbol: "USDC",
       memberCapacity: input.memberCapacity,
       size: members.length,
@@ -671,44 +796,44 @@ export class MockCircleService implements CircleService {
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
     if (existing.circle.phase !== "Forming") {
-      throw new Error("Circle is no longer accepting join requests");
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Circle is no longer accepting join requests`);
     }
 
-    const approvedCount = existing.members.filter(
-      (m) => m.status === "approved"
-    ).length;
-    if (approvedCount >= existing.circle.memberCapacity) {
-      throw new Error("Circle has reached member capacity");
-    }
-
-    const alreadyIdx = existing.members.findIndex((m) =>
+    const existingMember = existing.members.find((m) =>
       sameAddr(m.address, member.address)
     );
-    const updatedMembers: Member[] =
-      alreadyIdx >= 0
-        ? existing.members.map((m, idx) =>
-            idx === alreadyIdx
-              ? {
-                  ...m,
-                  displayName: member.displayName,
-                  status:
-                    m.status === "approved"
-                      ? ("approved" as const)
-                      : ("pending" as const),
-                }
-              : m
-          )
-        : [
-            ...existing.members,
-            {
-              address: member.address,
-              displayName: member.displayName,
-              status: "pending" as const,
-              confirmedOrderVersion: 0,
-              exitEffectiveRound: 0,
-            },
-          ];
+    if (
+      existingMember &&
+      (existingMember.status === "pending" || existingMember.status === "approved")
+    ) {
+      throw new Error(
+        `${CONTRACT_ERRORS.BAD_MEMBER}: Address already has a pending request or approved membership`
+      );
+    }
 
+    const updatedMembers: Member[] = existingMember
+      ? existing.members.map((m) =>
+          sameAddr(m.address, member.address)
+            ? {
+                ...m,
+                displayName: member.displayName,
+                status: "pending" as const,
+                confirmedOrderVersion: 0,
+              }
+            : m
+        )
+      : [
+          ...existing.members,
+          {
+            address: member.address,
+            displayName: member.displayName,
+            status: "pending" as const,
+            confirmedOrderVersion: 0,
+            exitEffectiveRound: 0,
+          },
+        ];
+
+    // Pending request does NOT change payoutOrder, size, or confirmations.
     const updated: CircleDetails = { ...existing, members: updatedMembers };
     writeStore({ ...store, [existing.circle.id]: updated });
     return updated;
@@ -722,45 +847,41 @@ export class MockCircleService implements CircleService {
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
     if (existing.circle.phase !== "Forming") {
-      throw new Error("Members can only be approved during Forming");
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Members can only be approved during Forming`);
+    }
+
+    const target = existing.members.find((m) =>
+      sameAddr(m.address, memberAddress)
+    );
+    if (!target || target.status !== "pending") {
+      throw new Error(`${CONTRACT_ERRORS.BAD_MEMBER}: Pending join request not found`);
     }
 
     const approvedCount = existing.members.filter(
       (m) => m.status === "approved"
     ).length;
-    const target = existing.members.find((m) =>
-      sameAddr(m.address, memberAddress)
-    );
-    if (!target) throw new Error("Member not found");
-    if (
-      target.status !== "approved" &&
-      approvedCount >= existing.circle.memberCapacity
-    ) {
-      throw new Error("Circle has reached member capacity");
+    if (approvedCount >= existing.circle.memberCapacity) {
+      throw new Error(`${CONTRACT_ERRORS.FULL}: Circle has reached member capacity`);
     }
 
-    // Any membership change resets confirmations.
+    // Per CONTRACT_INTERFACE.md & A-04:
+    // Approving a member adds them to the roster, bumps orderVersion, invalidates the
+    // proposed payout order & deadlines (NOT auto-appended), and resets all confirmations.
     const updatedMembers = resetConfirmations(
       existing.members.map((m) =>
         sameAddr(m.address, memberAddress) ? { ...m, status: "approved" as const } : m
       )
     );
-    const inOrder = existing.circle.payoutOrder.some((a) =>
-      sameAddr(a, memberAddress)
-    );
-    const updatedPayoutOrder = inOrder
-      ? existing.circle.payoutOrder
-      : [...existing.circle.payoutOrder, target.address];
-    const nextSize = updatedPayoutOrder.length;
-    const nextDeadlines = regenerateDeadlinesForSize(existing.circle, nextSize);
+    const nextApprovedCount = approvedCount + 1;
 
     const updated: CircleDetails = {
       ...existing,
       circle: {
         ...existing.circle,
-        size: nextSize,
-        payoutOrder: updatedPayoutOrder,
-        deadlines: nextDeadlines,
+        size: nextApprovedCount,
+        orderVersion: existing.circle.orderVersion + 1,
+        payoutOrder: [],
+        deadlines: [],
       },
       members: updatedMembers,
     };
@@ -776,11 +897,19 @@ export class MockCircleService implements CircleService {
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
     if (existing.circle.phase !== "Forming") {
-      throw new Error("Requests can only be rejected during Forming");
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Requests can only be rejected during Forming`);
     }
 
+    const target = existing.members.find((m) =>
+      sameAddr(m.address, memberAddress)
+    );
+    if (!target || target.status !== "pending") {
+      throw new Error(`${CONTRACT_ERRORS.BAD_MEMBER}: Pending join request not found`);
+    }
+
+    // Rejecting a pending request keeps roster, payoutOrder, and confirmations valid.
     const updatedMembers = existing.members.map((m) =>
-      sameAddr(m.address, memberAddress) && m.status === "pending"
+      sameAddr(m.address, memberAddress)
         ? { ...m, status: "rejected" as const }
         : m
     );
@@ -797,13 +926,20 @@ export class MockCircleService implements CircleService {
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
     if (existing.circle.phase !== "Forming") {
-      throw new Error("Members can only be removed during Forming");
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Members can only be removed during Forming`);
     }
     if (sameAddr(existing.circle.organizer, memberAddress)) {
       throw new Error("Organizer cannot be removed");
     }
 
-    // Any membership change resets confirmations.
+    const target = existing.members.find((m) =>
+      sameAddr(m.address, memberAddress)
+    );
+    if (!target || target.status !== "approved") {
+      throw new Error(`${CONTRACT_ERRORS.BAD_MEMBER}: Approved member not found`);
+    }
+
+    // Per CONTRACT_INTERFACE.md: removing an approved member bumps version, invalidates order, resets confirmations.
     const updatedMembers = resetConfirmations(
       existing.members.map((m) =>
         sameAddr(m.address, memberAddress)
@@ -811,19 +947,18 @@ export class MockCircleService implements CircleService {
           : m
       )
     );
-    const updatedPayoutOrder = existing.circle.payoutOrder.filter(
-      (a) => !sameAddr(a, memberAddress)
-    );
-    const nextSize = updatedPayoutOrder.length;
-    const nextDeadlines = regenerateDeadlinesForSize(existing.circle, nextSize);
+    const nextApprovedCount = updatedMembers.filter(
+      (m) => m.status === "approved"
+    ).length;
 
     const updated: CircleDetails = {
       ...existing,
       circle: {
         ...existing.circle,
-        size: nextSize,
-        payoutOrder: updatedPayoutOrder,
-        deadlines: nextDeadlines,
+        size: nextApprovedCount,
+        orderVersion: existing.circle.orderVersion + 1,
+        payoutOrder: [],
+        deadlines: [],
       },
       members: updatedMembers,
     };
@@ -840,16 +975,28 @@ export class MockCircleService implements CircleService {
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
     if (existing.circle.phase !== "Forming") {
-      throw new Error("Payout order can only be updated during Forming");
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Payout order can only be updated during Forming`);
     }
 
     const approved = existing.members.filter((m) => m.status === "approved");
-    if (order.length !== approved.length || deadlines.length !== order.length) {
-      throw new Error("Order and deadlines must match approved member count");
+    if (approved.length < MIN_MEMBER_COUNT || order.length !== approved.length) {
+      throw new Error(`${CONTRACT_ERRORS.BAD_ORDER}: Order must be a permutation of all approved members (at least 2)`);
+    }
+    if (deadlines.length !== order.length) {
+      throw new Error(`${CONTRACT_ERRORS.BAD_SCHEDULE}: Deadlines length must match order length`);
+    }
+
+    const approvedSet = new Set(approved.map((m) => m.address.toLowerCase()));
+    const seen = new Set<string>();
+    for (const addr of order) {
+      const lower = addr.toLowerCase();
+      if (!approvedSet.has(lower) || seen.has(lower)) {
+        throw new Error(`${CONTRACT_ERRORS.BAD_ORDER}: Order must contain each approved member exactly once`);
+      }
+      seen.add(lower);
     }
 
     const nextVersion = existing.circle.orderVersion + 1;
-    // Bumping order_version requires every approved member to confirm the new version.
     const updatedMembers = resetConfirmations(existing.members);
 
     const updated: CircleDetails = {
@@ -876,17 +1023,26 @@ export class MockCircleService implements CircleService {
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
     if (existing.circle.phase !== "Forming") {
-      throw new Error("Order can only be confirmed during Forming");
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Order can only be confirmed during Forming`);
+    }
+    const approvedCount = existing.members.filter(
+      (m) => m.status === "approved"
+    ).length;
+    if (
+      existing.circle.payoutOrder.length !== approvedCount ||
+      existing.circle.payoutOrder.length < MIN_MEMBER_COUNT
+    ) {
+      throw new Error(`${CONTRACT_ERRORS.BAD_ORDER}: No valid payout order is currently proposed`);
     }
     if (orderVersion !== existing.circle.orderVersion) {
-      throw new Error("Order version mismatch");
+      throw new Error(`${CONTRACT_ERRORS.STALE_VERSION}: Order version mismatch`);
     }
 
     const target = existing.members.find((m) =>
       sameAddr(m.address, memberAddress)
     );
     if (!target || target.status !== "approved") {
-      throw new Error("Only approved members can confirm the payout order");
+      throw new Error(`${CONTRACT_ERRORS.BAD_MEMBER}: Only approved members can confirm the payout order`);
     }
 
     const updatedMembers = existing.members.map((m) =>
@@ -1127,6 +1283,139 @@ export class MockCircleService implements CircleService {
     return updated;
   }
 
+  async cancelCircle(circleId: string): Promise<CircleDetails> {
+    const store = readStore();
+    const existing = findInStore(store, circleId);
+    if (!existing) throw new Error("Circle not found");
+    if (existing.circle.phase !== "Forming") {
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Circle can only be cancelled during Forming`);
+    }
+
+    const updated: CircleDetails = {
+      ...existing,
+      circle: {
+        ...existing.circle,
+        phase: "Cancelled",
+        currentRound: 0,
+      },
+    };
+    writeStore({ ...store, [existing.circle.id]: updated });
+    return updated;
+  }
+
+  async payArrears(
+    circleId: string,
+    round: number,
+    memberAddress: Address
+  ): Promise<PayContributionResult> {
+    const store = readStore();
+    const existing = findInStore(store, circleId);
+    if (!existing) throw new Error("Circle not found");
+    if (
+      existing.circle.phase !== "Active" &&
+      existing.circle.phase !== "Completed"
+    ) {
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Arrears can only be paid when Active or Completed`);
+    }
+
+    const roundState = existing.rounds.find((r) => r.round === round);
+    if (!roundState || !roundState.settled || roundState.forfeited) {
+      throw new Error(`${CONTRACT_ERRORS.WRONG_ROUND}: Round is not a settled payable round`);
+    }
+    if (!doesMemberOweRound(existing, round, memberAddress)) {
+      throw new Error(`${CONTRACT_ERRORS.BAD_MEMBER}: Member is not historically eligible for this round`);
+    }
+    if (hasMemberPaidRound(existing, round, memberAddress)) {
+      throw new Error(`${CONTRACT_ERRORS.ALREADY_PAID}: Arrears already paid for this round`);
+    }
+
+    const calls = buildPayArrearsMulticall({
+      tokenAddress: existing.circle.token,
+      vaultAddress: existing.circle.vaultAddress,
+      round,
+      contributionBaseUnits: existing.circle.contribution,
+    });
+
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const updatedContribution: Contribution = {
+      round,
+      member: memberAddress,
+      paid: true,
+      late: true,
+      paidAt: nowSeconds,
+    };
+
+    const found = existing.contributions.some(
+      (c) => c.round === round && sameAddr(c.member, memberAddress)
+    );
+    const nextContributions = found
+      ? existing.contributions.map((c) =>
+          c.round === round && sameAddr(c.member, memberAddress)
+            ? updatedContribution
+            : c
+        )
+      : [...existing.contributions, updatedContribution];
+
+    // Per CONTRACT_INTERFACE.md: pay_arrears transfers directly to original recipient;
+    // round total, collected payer count, and payout_owed remain unchanged.
+    writeStore({
+      ...store,
+      [existing.circle.id]: {
+        ...existing,
+        contributions: nextContributions,
+      },
+    });
+
+    return {
+      contribution: updatedContribution,
+      calls,
+      roundSettled: true,
+      payoutReleased: roundState.payoutReleased,
+    };
+  }
+
+  async settleRound(
+    circleId: string,
+    round: number
+  ): Promise<CircleDetails> {
+    const store = readStore();
+    const existing = findInStore(store, circleId);
+    if (!existing) throw new Error("Circle not found");
+    if (existing.circle.phase !== "Active") {
+      throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Circle is not active`);
+    }
+    if (round !== existing.circle.currentRound) {
+      throw new Error(`${CONTRACT_ERRORS.WRONG_ROUND}: Only the current cursor round can be settled`);
+    }
+    const targetRound = existing.rounds.find((r) => r.round === round);
+    if (!targetRound || targetRound.settled) {
+      throw new Error(`${CONTRACT_ERRORS.WRONG_ROUND}: Round is already settled`);
+    }
+
+    const payoutOwed = targetRound.forfeited
+      ? "0"
+      : computePotBaseUnits(
+          existing.circle.contribution,
+          targetRound.paidCount
+        ).toString();
+
+    const nextRounds = existing.rounds.map((r) =>
+      r.round === round ? { ...r, settled: true, payoutOwed } : r
+    );
+    const isLast = round >= existing.circle.size;
+    const updated: CircleDetails = {
+      ...existing,
+      circle: {
+        ...existing.circle,
+        phase: isLast ? "Completed" : "Active",
+        currentRound: isLast ? 0 : round + 1,
+      },
+      rounds: nextRounds,
+    };
+    writeStore({ ...store, [existing.circle.id]: updated });
+    return updated;
+  }
+
   async leaveCircle(
     circleId: string,
     memberAddress: Address
@@ -1141,32 +1430,36 @@ export class MockCircleService implements CircleService {
     }
 
     if (existing.circle.phase === "Forming") {
-      // Leaving during Forming removes the member and resets confirmations.
-      const updatedMembers = resetConfirmations(
-        existing.members.map((m) =>
-          sameAddr(m.address, memberAddress)
-            ? { ...m, status: "left" as const }
-            : m
-        )
+      const target = existing.members.find((m) =>
+        sameAddr(m.address, memberAddress)
       );
-      const updatedPayoutOrder = existing.circle.payoutOrder.filter(
-        (a) => !sameAddr(a, memberAddress)
+      const wasApproved = target?.status === "approved";
+      const updatedMembers = existing.members.map((m) =>
+        sameAddr(m.address, memberAddress)
+          ? { ...m, status: "left" as const, confirmedOrderVersion: 0 }
+          : m
       );
-      const nextSize = updatedPayoutOrder.length;
-      const nextDeadlines = regenerateDeadlinesForSize(
-        existing.circle,
-        nextSize
-      );
+
+      // Per CONTRACT_INTERFACE.md: only an approved departure bumps version & invalidates order.
+      const finalMembers = wasApproved
+        ? resetConfirmations(updatedMembers)
+        : updatedMembers;
+      const nextApprovedCount = finalMembers.filter(
+        (m) => m.status === "approved"
+      ).length;
 
       const updated: CircleDetails = {
         ...existing,
-        circle: {
-          ...existing.circle,
-          size: nextSize,
-          payoutOrder: updatedPayoutOrder,
-          deadlines: nextDeadlines,
-        },
-        members: updatedMembers,
+        circle: wasApproved
+          ? {
+              ...existing.circle,
+              size: nextApprovedCount,
+              orderVersion: existing.circle.orderVersion + 1,
+              payoutOrder: [],
+              deadlines: [],
+            }
+          : existing.circle,
+        members: finalMembers,
       };
       writeStore({ ...store, [existing.circle.id]: updated });
       return updated;
@@ -1182,10 +1475,14 @@ export class MockCircleService implements CircleService {
     );
 
     const updatedRounds = existing.rounds.map((r) => {
-      if (
-        r.round >= exitEffectiveRound &&
-        !sameAddr(r.recipient, memberAddress)
-      ) {
+      if (sameAddr(r.recipient, memberAddress)) {
+        return {
+          ...r,
+          forfeited: true,
+          expectedPayers: 0,
+        };
+      }
+      if (r.round >= exitEffectiveRound) {
         return {
           ...r,
           expectedPayers: Math.max(0, r.expectedPayers - 1),
@@ -1212,7 +1509,8 @@ export class MockCircleService implements CircleService {
       origin?.replace(/\/$/, "") ||
       process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
       "https://circle.example.com";
-    return `${base}/join/${encodeURIComponent(vaultAddress)}?code=${encodeURIComponent(inviteCode)}`;
+    // Off-chain invite token is carried in the URL fragment (#t=...) so it is never sent to servers or logs (A-05).
+    return `${base}/join/${encodeURIComponent(vaultAddress)}#t=${encodeURIComponent(inviteCode)}`;
   }
 }
 

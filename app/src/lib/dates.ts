@@ -3,20 +3,9 @@ import type { PeriodKind } from "./types";
 
 export const SECONDS_PER_DAY = CONTRACT_CONSTANTS.SECONDS_PER_DAY;
 export const GRACE_SECONDS = CONTRACT_CONSTANTS.GRACE_SECONDS;
-export const WEEKLY_PERIOD_SECONDS = 604_800; // 7 * 86_400 (nominal)
-export const MONTHLY_PERIOD_SECONDS = 2_592_000; // 30 * 86_400 (nominal)
-export const USDC_DECIMALS = 6;
+export const USDC_DECIMALS = CONTRACT_CONSTANTS.USDC_DECIMALS;
 export const MIN_MEMBER_COUNT = CONTRACT_CONSTANTS.MIN_MEMBERS;
 export const MAX_MEMBER_COUNT = CONTRACT_CONSTANTS.MAX_MEMBERS;
-
-export const PERIOD_SECONDS: Record<PeriodKind, number> = {
-  Weekly: WEEKLY_PERIOD_SECONDS,
-  Monthly: MONTHLY_PERIOD_SECONDS,
-};
-
-export function getPeriodSeconds(periodKind: PeriodKind): number {
-  return PERIOD_SECONDS[periodKind];
-}
 
 function assertValidRound(round: number): void {
   if (!Number.isInteger(round) || round < 1) {
@@ -27,7 +16,8 @@ function assertValidRound(round: number): void {
 }
 
 /**
- * Returns the explicit UTC deadline (seconds) for 1-based `round` from `deadlines`.
+ * Returns the explicit UTC deadline (seconds) for 1-based `round` from `deadlines`
+ * (computed via calendar-month / calendar-week logic in schedule.ts).
  */
 export function getExplicitRoundDeadline(
   deadlines: readonly number[],
@@ -54,6 +44,10 @@ export function isLateForDeadline(paidAt: number, deadline: number): boolean {
   return paidAt > deadline;
 }
 
+/**
+ * Formats a UTC timestamp in the user's local timezone (or explicit `timeZone`)
+ * WITH a short timezone label (e.g., "Feb 1, 2027, 12:00 PM GMT").
+ */
 export function formatLocalDateTime(
   unixSeconds: number,
   locale = "en-US",
@@ -61,12 +55,19 @@ export function formatLocalDateTime(
 ): string {
   const date = new Date(unixSeconds * 1000);
   return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeStyle: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
     ...(timeZone ? { timeZone } : {}),
   }).format(date);
 }
 
+/**
+ * Formats a UTC timestamp as a full date in the user's local timezone (or explicit `timeZone`).
+ */
 export function formatLocalDate(
   unixSeconds: number,
   locale = "en-US",
@@ -79,6 +80,28 @@ export function formatLocalDate(
   }).format(date);
 }
 
+/**
+ * Formats a UTC timestamp as a full date with short timezone label
+ * (e.g. "Mar 1, 2027, GMT").
+ */
+export function formatLocalDateWithZone(
+  unixSeconds: number,
+  locale = "en-US",
+  timeZone?: string
+): string {
+  const date = new Date(unixSeconds * 1000);
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZoneName: "short",
+    ...(timeZone ? { timeZone } : {}),
+  }).format(date);
+}
+
+/**
+ * Formats the calendar month name for a UTC timestamp in `timeZone` (e.g. "March").
+ */
 export function formatLocalMonth(
   unixSeconds: number,
   locale = "en-US",
@@ -89,6 +112,21 @@ export function formatLocalMonth(
     month: "long",
     ...(timeZone ? { timeZone } : {}),
   }).format(date);
+}
+
+/**
+ * Returns the short local timezone abbreviation/offset label (e.g., "GMT", "EST", "GMT+5").
+ */
+export function getLocalTimeZoneLabel(
+  unixSeconds: number,
+  locale = "en-US",
+  timeZone?: string
+): string {
+  const parts = new Intl.DateTimeFormat(locale, {
+    timeZoneName: "short",
+    ...(timeZone ? { timeZone } : {}),
+  }).formatToParts(new Date(unixSeconds * 1000));
+  return parts.find((p) => p.type === "timeZoneName")?.value ?? "UTC";
 }
 
 /**
@@ -152,7 +190,7 @@ export function computePotBaseUnits(
 }
 
 /**
- * Revised contract rule: the recipient does not pay their own round, so
+ * Contract rule: the recipient does not pay their own round, so
  * pot = (activeMembers - 1) * contribution.
  */
 export function computeActivePotBaseUnits(
@@ -162,3 +200,5 @@ export function computeActivePotBaseUnits(
   const payers = Math.max(0, activeMemberCount - 1);
   return computePotBaseUnits(contributionBaseUnits, payers);
 }
+
+export type { PeriodKind };

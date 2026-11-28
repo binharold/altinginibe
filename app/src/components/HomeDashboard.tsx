@@ -8,21 +8,21 @@ import {
   computeActivePotBaseUnits,
   formatLocalDate,
   formatLocalDateTime,
+  formatLocalDateWithZone,
   formatLocalMonth,
   formatUsdcAmount,
   getExplicitRoundDeadline,
 } from "@/lib/dates";
 import {
-  canMemberLeave,
   circleService,
   getAllMembersArrears,
+  getLeaveImpact,
   getMemberArrears,
   getMemberSlot,
-  getMemberTotalPaidBaseUnits,
   isRoundRecipient,
 } from "@/lib/mock";
 import type { CircleDetails } from "@/lib/types";
-import { getCurrentUser } from "@/lib/wallet";
+import { getCurrentUser, getWalletConfig } from "@/lib/wallet";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 
 export function HomeDashboard() {
@@ -38,6 +38,7 @@ export function HomeDashboard() {
   const [leaving, setLeaving] = useState(false);
 
   const user = getCurrentUser();
+  const isMockMode = getWalletConfig().isMockMode;
 
   useEffect(() => {
     let active = true;
@@ -84,7 +85,9 @@ export function HomeDashboard() {
       ? formatLocalMonth(userPayoutDeadline)
       : tHome("emptyPayout");
   const userPayoutExactDate =
-    userPayoutDeadline !== null ? formatLocalDate(userPayoutDeadline) : null;
+    userPayoutDeadline !== null
+      ? formatLocalDateWithZone(userPayoutDeadline)
+      : null;
 
   const summaryLine = tHome("summaryLine", {
     circleName: circle.name,
@@ -143,10 +146,10 @@ export function HomeDashboard() {
     (r) => r.settled && !r.payoutReleased && BigInt(r.payoutOwed) > BigInt(0)
   );
 
-  const leaveEligibility = canMemberLeave(details, user.address);
-  const totalPaidUsdc = formatUsdcAmount(
-    getMemberTotalPaidBaseUnits(details, user.address)
-  );
+  const leaveImpact = getLeaveImpact(details, user.address);
+  const forfeitedPaidUsdc = formatUsdcAmount(leaveImpact.forfeitedPaidBaseUnits);
+  const refundUsdc = formatUsdcAmount(leaveImpact.refundBaseUnits);
+  const remainingDebtUsdc = formatUsdcAmount(leaveImpact.remainingDebtBaseUnits);
 
   async function handlePayRound(roundNumber: number) {
     if (!details || payingRound !== null) return;
@@ -250,7 +253,9 @@ export function HomeDashboard() {
               </div>
             ) : userHasPaid ? (
               <div className="rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
-                {tHome("paidConfirmation")}
+                {isMockMode
+                  ? tHome("paidConfirmationSimulated")
+                  : tHome("paidConfirmation")}
               </div>
             ) : (
               <button
@@ -261,14 +266,16 @@ export function HomeDashboard() {
               >
                 {payingRound === circle.currentRound
                   ? tHome("payingButton")
-                  : tHome("payButton", {
+                  : tHome(isMockMode ? "payButtonSimulated" : "payButton", {
                       amount: amountUsdc,
                       token: circle.tokenSymbol,
                     })}
               </button>
             )}
             <p className="mt-2 text-center text-xs text-teal-100">
-              {tHome("gaslessHelper")}
+              {isMockMode
+                ? tHome("gaslessHelperSimulated")
+                : tHome("gaslessHelper")}
             </p>
           </div>
         )}
@@ -480,7 +487,7 @@ export function HomeDashboard() {
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             {!showLeaveConfirm ? (
               <div className="flex items-center justify-between gap-2">
-                {leaveEligibility.allowed ? (
+                {leaveImpact.allowed ? (
                   <button
                     type="button"
                     onClick={() => setShowLeaveConfirm(true)}
@@ -499,15 +506,68 @@ export function HomeDashboard() {
                 <h3 className="text-sm font-semibold text-rose-800">
                   {tHome("leaveConfirmTitle")}
                 </h3>
-                <p className="text-xs text-slate-700">
-                  {tHome("leaveConfirmNoRefund", {
-                    amount: totalPaidUsdc,
-                    token: circle.tokenSymbol,
-                  })}
-                </p>
-                <p className="text-xs text-slate-500">
-                  {tHome("leaveConfirmDebtsRemain")}
-                </p>
+                {circle.phase === "Forming" ? (
+                  <p className="text-xs text-slate-700">
+                    {tHome("leaveFormingSummary", {
+                      token: circle.tokenSymbol,
+                    })}
+                  </p>
+                ) : (
+                  <>
+                    <dl className="space-y-1.5 rounded-xl bg-rose-50/70 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-slate-600">
+                          {tHome("leaveForfeitLabel")}
+                        </dt>
+                        <dd className="font-semibold text-rose-800">
+                          {forfeitedPaidUsdc} {circle.tokenSymbol}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-slate-600">
+                          {tHome("leaveRefundLabel")}
+                        </dt>
+                        <dd className="font-semibold text-slate-900">
+                          {refundUsdc} {circle.tokenSymbol}
+                        </dd>
+                      </div>
+                      {leaveImpact.forfeitedSlot > 0 && (
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-600">
+                            {tHome("leaveSlotLostLabel")}
+                          </dt>
+                          <dd className="font-semibold text-rose-800">
+                            {tHome("payoutSlot", {
+                              slot: leaveImpact.forfeitedSlot,
+                            })}
+                            {leaveImpact.forfeitedSlotDeadline
+                              ? ` · ${formatLocalDate(leaveImpact.forfeitedSlotDeadline)}`
+                              : ""}
+                          </dd>
+                        </div>
+                      )}
+                      {BigInt(leaveImpact.remainingDebtBaseUnits) > BigInt(0) && (
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-600">
+                            {tHome("leaveRemainingDebtLabel")}
+                          </dt>
+                          <dd className="font-semibold text-rose-800">
+                            {remainingDebtUsdc} {circle.tokenSymbol}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                    <p className="text-xs text-slate-700">
+                      {tHome("leaveConfirmNoRefund", {
+                        amount: forfeitedPaidUsdc,
+                        token: circle.tokenSymbol,
+                      })}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {tHome("leaveConfirmDebtsRemain")}
+                    </p>
+                  </>
+                )}
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
