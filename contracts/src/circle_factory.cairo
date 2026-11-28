@@ -1,0 +1,57 @@
+#[starknet::contract]
+pub mod CircleFactory {
+    use core::num::traits::Zero;
+    use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
+    use starknet::syscalls::deploy_syscall;
+    use starknet::{ClassHash, ContractAddress, SyscallResultTrait, get_caller_address};
+    use crate::errors::INVALID_CONFIG;
+    use crate::interfaces::{Config, ICircleFactory, PeriodKind};
+    #[storage]
+    struct Storage {
+        vault_class: ClassHash,
+        next_salt: u64,
+    }
+    #[event]
+    #[derive(Drop, starknet::Event)]
+    enum Event {
+        CircleCreated: CircleCreated,
+    }
+    #[derive(Drop, starknet::Event)]
+    struct CircleCreated {
+        #[key]
+        organizer: ContractAddress,
+        #[key]
+        vault: ContractAddress,
+    }
+    #[constructor]
+    fn constructor(ref self: ContractState, vault_class: ClassHash) {
+        assert(!vault_class.is_zero(), INVALID_CONFIG);
+        self.vault_class.write(vault_class);
+    }
+    #[abi(embed_v0)]
+    impl Factory of ICircleFactory<ContractState> {
+        fn vault_class_hash(self: @ContractState) -> ClassHash {
+            self.vault_class.read()
+        }
+        fn create_circle(
+            ref self: ContractState,
+            token: ContractAddress,
+            member_count: u16,
+            contribution: u128,
+            period_kind: PeriodKind,
+        ) -> ContractAddress {
+            let organizer = get_caller_address();
+            let mut calldata = array![];
+            Config { organizer, token, member_count, contribution, period_kind }
+                .serialize(ref calldata);
+            let salt = self.next_salt.read();
+            self.next_salt.write(salt + 1);
+            let (vault, _) = deploy_syscall(
+                self.vault_class.read(), salt.into(), calldata.span(), false,
+            )
+                .unwrap_syscall();
+            self.emit(CircleCreated { organizer, vault });
+            vault
+        }
+    }
+}

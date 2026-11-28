@@ -1,0 +1,18 @@
+[package]
+name = "savings_circle"
+version = "0.1.0"
+edition = "2024_07"
+
+[dependencies]
+starknet = "=2.22.0"
+openzeppelin = "=4.0.1"
+
+[dev-dependencies]
+assert_macros = "=2.22.0"
+snforge_std = "=0.65.0"
+
+[[target.starknet-contract]]
+sierra = true
+
+[tool.scarb]
+allow-prebuilt-plugins = ["snforge_std", "openzeppelin_macros"]
