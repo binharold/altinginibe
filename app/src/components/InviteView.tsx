@@ -5,6 +5,12 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { formatUsdcAmount } from "@/lib/dates";
 import { circleService, DEFAULT_CIRCLE_ID } from "@/lib/mock";
+import {
+  buildSmsShareUrl,
+  buildTelegramShareUrl,
+  buildWhatsAppShareUrl,
+  canUseWebShare,
+} from "@/lib/share";
 import type { CircleDetails } from "@/lib/types";
 
 export function InviteView({ circleId }: { circleId?: string }) {
@@ -13,6 +19,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
 
   const [details, setDetails] = useState<CircleDetails | null>(null);
   const [origin, setOrigin] = useState<string | undefined>(undefined);
+  const [webShareAvailable, setWebShareAvailable] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -23,6 +30,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
       const resolved = found ?? (await circleService.getDefaultCircle());
       if (active) {
         setOrigin(window.location.origin);
+        setWebShareAvailable(canUseWebShare());
         setDetails(resolved);
       }
     }
@@ -44,22 +52,20 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const inviteUrl = circleService.buildInviteUrl(circle.id, origin);
   const amountUsdc = formatUsdcAmount(circle.contribution);
   const periodLabel =
-    circle.periodKind === "weekly" ? tCommon("week") : tCommon("month");
+    circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
 
   const shareText = t("shareMessage", {
     circleName: circle.name,
     amount: amountUsdc,
     token: circle.tokenSymbol,
     period: periodLabel,
-    count: circle.maxMembers,
+    count: circle.memberCount,
     url: inviteUrl,
   });
 
-  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
-  const telegramHref = `https://t.me/share/url?url=${encodeURIComponent(
-    inviteUrl
-  )}&text=${encodeURIComponent(shareText)}`;
-  const smsHref = `sms:?&body=${encodeURIComponent(shareText)}`;
+  const whatsappHref = buildWhatsAppShareUrl(shareText);
+  const telegramHref = buildTelegramShareUrl(inviteUrl, shareText);
+  const smsHref = buildSmsShareUrl(shareText);
 
   async function handleCopy() {
     try {
@@ -68,6 +74,19 @@ export function InviteView({ circleId }: { circleId?: string }) {
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+    }
+  }
+
+  async function handleWebShare() {
+    if (!canUseWebShare()) return;
+    try {
+      await navigator.share({
+        title: circle.name,
+        text: shareText,
+        url: inviteUrl,
+      });
+    } catch {
+      // User cancelled share sheet or platform rejected share; no-op.
     }
   }
 
@@ -106,6 +125,15 @@ export function InviteView({ circleId }: { circleId?: string }) {
             {t("shareTitle")}
           </h2>
           <div className="mt-2.5 grid grid-cols-1 gap-2">
+            {webShareAvailable && (
+              <button
+                type="button"
+                onClick={handleWebShare}
+                className="flex items-center justify-center rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-800"
+              >
+                {t("webShareButton")}
+              </button>
+            )}
             <a
               href={whatsappHref}
               target="_blank"

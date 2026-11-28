@@ -78,4 +78,11 @@ describe("i18n message coverage", () => {
     expect(enMessages.common.weekly).toBeTruthy();
     expect(enMessages.common.monthly).toBeTruthy();
   });
+
+  it("contains no red-line wording (yield, interest, auction, bid, lottery, shuffle)", () => {
+    const serialized = JSON.stringify(enMessages);
+    expect(serialized).not.toMatch(
+      /\b(yield|interest|apy|apr|auction|bid|bidding|lottery|shuffle)\b/i
+    );
+  });
 });
