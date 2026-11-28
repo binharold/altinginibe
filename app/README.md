@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Savings Circle PWA (`/app`)
+
+Mobile-first Next.js + Tailwind + `next-intl` (EN) Progressive Web App for invite-only Starknet savings circle vaults.
 
 ## Getting Started
 
-First, run the development server:
-
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). When Starkzap or paymaster credentials are not configured, the app automatically falls back to a local mock wallet and in-memory/session mock circle service.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `npm run lint` — ESLint checks
+- `npm run typecheck` — TypeScript strict type-checking (`tsc --noEmit`)
+- `npm test -- --run` — Vitest unit tests
+- `npm run build` — Production Next.js build
 
-## Learn More
+## Environment Variables
 
-To learn more about Next.js, take a look at the following resources:
+Copy `.env.example` to `.env.local` for local configuration. Never commit `.env*` files or private keys.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Public client-safe variables (`NEXT_PUBLIC_*`)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Per Starkzap SDK architecture, public runtime identifiers are safe to expose in browser bundles:
 
-## Deploy on Vercel
+- `NEXT_PUBLIC_STARKNET_NETWORK` — Target network (`sepolia` or `devnet`; mainnet is disabled during MVP)
+- `NEXT_PUBLIC_STARKNET_RPC_URL` — Public RPC endpoint URL
+- `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS` — Deployed factory contract address
+- `NEXT_PUBLIC_USDC_TOKEN_ADDRESS` — Testnet mock USDC contract address (6 decimals)
+- `NEXT_PUBLIC_STARKZAP_APP_ID` — Public client identifier for Starkzap auth providers (e.g., Privy App ID or Cartridge public client ID). Leave unset to use the local mock wallet.
+- `NEXT_PUBLIC_APP_URL` — Base URL used when building invite links
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Server-only variables (never expose to the browser)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `PAYMASTER_API_KEY` — Secret API key for gas sponsorship (e.g., AVNU paymaster). Read **only** on the server in `src/app/api/paymaster/route.ts` (which returns `501` when unset). Never prefix with `NEXT_PUBLIC_`.
+- `PAYMASTER_URL` — Optional upstream paymaster endpoint used by the server proxy.
+- `BLOCKED_COUNTRIES` — Comma-separated ISO 3166-1 alpha-2 country codes blocked by `src/middleware.ts` (defaults to `IN,GH,ZA`).

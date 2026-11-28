@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { MIN_MEMBER_COUNT, parseUsdcAmount } from "@/lib/dates";
 import { circleService } from "@/lib/mock";
 import type { PeriodKind } from "@/lib/types";
 import { getCurrentUser } from "@/lib/wallet";
@@ -21,7 +22,7 @@ export default function CreateCirclePage() {
 
   const [name, setName] = useState("");
   const [contributionUsdc, setContributionUsdc] = useState("100");
-  const [periodKind, setPeriodKind] = useState<PeriodKind>("monthly");
+  const [periodKind, setPeriodKind] = useState<PeriodKind>("Monthly");
   const [startDate, setStartDate] = useState(defaultStartDateIso);
   const [members, setMembers] = useState<string[]>([
     user.displayName,
@@ -33,7 +34,8 @@ export default function CreateCirclePage() {
   const [submitting, setSubmitting] = useState(false);
 
   function handleMemberCountChange(nextCount: number) {
-    const clamped = Math.max(2, Math.min(24, nextCount));
+    if (!Number.isFinite(nextCount)) return;
+    const clamped = Math.max(MIN_MEMBER_COUNT, Math.min(24, Math.trunc(nextCount)));
     setMembers((prev) => {
       if (clamped === prev.length) return prev;
       if (clamped > prev.length) {
@@ -65,7 +67,7 @@ export default function CreateCirclePage() {
   }
 
   function removeMemberRow(index: number) {
-    if (members.length <= 2) return;
+    if (members.length <= MIN_MEMBER_COUNT) return;
     setMembers((prev) => prev.filter((_, idx) => idx !== index));
   }
 
@@ -76,13 +78,19 @@ export default function CreateCirclePage() {
     const cleanedNames = members
       .map((item) => item.trim())
       .filter((item) => item.length > 0);
-    const parsedAmount = Number(contributionUsdc);
+
+    let contributionBaseUnits: bigint;
+    try {
+      contributionBaseUnits = BigInt(parseUsdcAmount(contributionUsdc));
+    } catch {
+      setError(t("validationError"));
+      return;
+    }
 
     if (
       name.trim().length === 0 ||
-      !Number.isFinite(parsedAmount) ||
-      parsedAmount <= 0 ||
-      cleanedNames.length < 2
+      contributionBaseUnits <= BigInt(0) ||
+      cleanedNames.length < MIN_MEMBER_COUNT
     ) {
       setError(t("validationError"));
       return;
@@ -99,7 +107,7 @@ export default function CreateCirclePage() {
           name,
           contributionUsdc,
           periodKind,
-          startTime: Number.isFinite(startTimestamp)
+          plannedStartAt: Number.isFinite(startTimestamp)
             ? startTimestamp
             : Math.floor(Date.now() / 1000),
           memberNames: cleanedNames,
@@ -153,8 +161,9 @@ export default function CreateCirclePage() {
             <input
               id="member-count"
               type="number"
-              min={2}
+              min={MIN_MEMBER_COUNT}
               max={24}
+              step={1}
               value={members.length}
               onChange={(e) => handleMemberCountChange(Number(e.target.value))}
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
@@ -170,9 +179,8 @@ export default function CreateCirclePage() {
             </label>
             <input
               id="contribution-usdc"
-              type="number"
-              min="1"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               value={contributionUsdc}
               onChange={(e) => setContributionUsdc(e.target.value)}
               placeholder={t("contributionPlaceholder")}
@@ -188,7 +196,7 @@ export default function CreateCirclePage() {
               {t("periodLabel")}
             </span>
             <div className="mt-1 grid grid-cols-2 rounded-xl border border-slate-300 p-0.5">
-              {(["weekly", "monthly"] as const).map((kind) => (
+              {(["Weekly", "Monthly"] as const).map((kind) => (
                 <button
                   key={kind}
                   type="button"
@@ -199,7 +207,7 @@ export default function CreateCirclePage() {
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  {tCommon(kind)}
+                  {kind === "Weekly" ? tCommon("weekly") : tCommon("monthly")}
                 </button>
               ))}
             </div>
@@ -274,7 +282,7 @@ export default function CreateCirclePage() {
                   >
                     ↓
                   </button>
-                  {members.length > 2 && (
+                  {members.length > MIN_MEMBER_COUNT && (
                     <button
                       type="button"
                       onClick={() => removeMemberRow(index)}

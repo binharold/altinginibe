@@ -1,5 +1,12 @@
 import type { CircleService } from "./circleService";
-import { parseUsdcAmount, SECONDS_PER_DAY } from "./dates";
+import {
+  GRACE_SECONDS,
+  isContributionLate,
+  MIN_MEMBER_COUNT,
+  MONTHLY_PERIOD_SECONDS,
+  parseUsdcAmount,
+  SECONDS_PER_DAY,
+} from "./dates";
 import type {
   Address,
   Circle,
@@ -11,8 +18,10 @@ import type {
 import { MOCK_USER_ADDRESS } from "./wallet";
 
 export const DEFAULT_CIRCLE_ID = "our-circle-001";
+export const MOCK_USDC_ADDRESS: Address =
+  "0x053c91253bc9682c04929ca02ed00b3e423f6710d2ee7e0d5ebb06f3ecf368a8";
 
-const STORAGE_KEY = "savings-circle-mock-store-v1";
+const STORAGE_KEY = "savings-circle-mock-store-v2";
 
 function makeMockAddress(index: number): Address {
   const hex = index.toString(16).padStart(2, "0");
@@ -20,50 +29,52 @@ function makeMockAddress(index: number): Address {
 }
 
 function createInitialSeed(): Record<string, CircleDetails> {
-  // 2027-01-01T12:00:00Z -> round 0 ends Jan 31, round 1 (user's payout slot) ends Mar 2 (March).
-  const startTime = 1_798_804_800;
-  const graceSeconds = 3 * SECONDS_PER_DAY;
+  // 2027-01-01T12:00:00Z -> slot 1 deadline Jan 31, slot 2 (user's payout) deadline Mar 2 (March).
+  const startedAt = 1_798_804_800;
 
   const members: Member[] = [
-    { address: makeMockAddress(1), displayName: "Tariq (Organizer)", joined: true, exited: false },
-    { address: MOCK_USER_ADDRESS, displayName: "You (Amina)", joined: true, exited: false },
-    { address: makeMockAddress(3), displayName: "Marisol", joined: true, exited: false },
-    { address: makeMockAddress(4), displayName: "Bilal", joined: true, exited: false },
-    { address: makeMockAddress(5), displayName: "Grace", joined: true, exited: false },
-    { address: makeMockAddress(6), displayName: "Hana", joined: true, exited: false },
-    { address: makeMockAddress(7), displayName: "Omar", joined: true, exited: false },
-    { address: makeMockAddress(8), displayName: "Lina", joined: true, exited: false },
-    { address: makeMockAddress(9), displayName: "Mateo", joined: true, exited: false },
-    { address: makeMockAddress(10), displayName: "Nadia", joined: true, exited: false },
+    { address: makeMockAddress(1), displayName: "Tariq (Organizer)", approved: true, exitEffectiveRound: 0 },
+    { address: MOCK_USER_ADDRESS, displayName: "You (Amina)", approved: true, exitEffectiveRound: 0 },
+    { address: makeMockAddress(3), displayName: "Marisol", approved: true, exitEffectiveRound: 0 },
+    { address: makeMockAddress(4), displayName: "Bilal", approved: true, exitEffectiveRound: 0 },
+    { address: makeMockAddress(5), displayName: "Grace", approved: true, exitEffectiveRound: 0 },
+    { address: makeMockAddress(6), displayName: "Hana", approved: true, exitEffectiveRound: 0 },
+    { address: makeMockAddress(7), displayName: "Omar", approved: true, exitEffectiveRound: 0 },
+    { address: makeMockAddress(8), displayName: "Lina", approved: true, exitEffectiveRound: 0 },
+    { address: makeMockAddress(9), displayName: "Mateo", approved: true, exitEffectiveRound: 0 },
+    { address: makeMockAddress(10), displayName: "Nadia", approved: true, exitEffectiveRound: 0 },
   ];
 
   const circle: Circle = {
     id: DEFAULT_CIRCLE_ID,
     name: "Our circle",
     organizer: members[0].address,
+    token: MOCK_USDC_ADDRESS,
     tokenSymbol: "USDC",
+    memberCount: members.length,
     contribution: "100000000", // 100 USDC (6 decimals)
-    periodKind: "monthly",
-    maxMembers: members.length,
-    startTime,
-    graceSeconds,
-    status: "active",
-    currentRound: 0,
+    periodKind: "Monthly",
+    startedAt,
+    graceSeconds: GRACE_SECONDS,
+    phase: "Active",
+    currentRound: 1,
     payoutOrder: members.map((m) => m.address),
   };
 
-  const paidBase = startTime + 2 * SECONDS_PER_DAY;
+  const paidBase = startedAt + 2 * SECONDS_PER_DAY;
+  const round1Deadline = startedAt + MONTHLY_PERIOD_SECONDS;
   const contributions: Contribution[] = [
-    { round: 0, member: members[0].address, paid: true, late: false, paidAt: paidBase },
-    { round: 0, member: members[1].address, paid: false, late: false },
-    { round: 0, member: members[2].address, paid: true, late: false, paidAt: paidBase + 3600 },
-    { round: 0, member: members[3].address, paid: true, late: false, paidAt: paidBase + 7200 },
-    { round: 0, member: members[4].address, paid: true, late: true, paidAt: paidBase + 5 * SECONDS_PER_DAY },
-    { round: 0, member: members[5].address, paid: true, late: false, paidAt: paidBase + 10800 },
-    { round: 0, member: members[6].address, paid: false, late: true },
-    { round: 0, member: members[7].address, paid: true, late: false, paidAt: paidBase + 14400 },
-    { round: 0, member: members[8].address, paid: false, late: false },
-    { round: 0, member: members[9].address, paid: true, late: false, paidAt: paidBase + 18000 },
+    { round: 1, member: members[0].address, paid: true, late: false, paidAt: paidBase },
+    { round: 1, member: members[1].address, paid: false, late: false },
+    { round: 1, member: members[2].address, paid: true, late: false, paidAt: paidBase + 3600 },
+    { round: 1, member: members[3].address, paid: true, late: false, paidAt: paidBase + 7200 },
+    // Paid strictly after round 1 deadline, inside the 86400s grace period.
+    { round: 1, member: members[4].address, paid: true, late: true, paidAt: round1Deadline + 3600 },
+    { round: 1, member: members[5].address, paid: true, late: false, paidAt: paidBase + 10800 },
+    { round: 1, member: members[6].address, paid: false, late: true },
+    { round: 1, member: members[7].address, paid: true, late: false, paidAt: paidBase + 14400 },
+    { round: 1, member: members[8].address, paid: false, late: false },
+    { round: 1, member: members[9].address, paid: true, late: false, paidAt: paidBase + 18000 },
   ];
 
   return {
@@ -127,36 +138,40 @@ export class MockCircleService implements CircleService {
       .map((name) => name.trim())
       .filter((name) => name.length > 0);
 
+    if (cleanNames.length < MIN_MEMBER_COUNT) {
+      throw new Error("A circle requires at least 2 members");
+    }
+
+    const contributionBaseUnits = parseUsdcAmount(input.contributionUsdc);
+    if (BigInt(contributionBaseUnits) <= BigInt(0)) {
+      throw new Error("Contribution must be greater than zero");
+    }
+
     const members: Member[] = cleanNames.map((displayName, idx) => ({
       address: idx === 0 ? organizerAddress : makeMockAddress(20 + idx),
       displayName,
-      joined: idx === 0,
-      exited: false,
+      approved: idx === 0,
+      exitEffectiveRound: 0,
     }));
 
     const circle: Circle = {
       id,
       name: input.name.trim(),
       organizer: organizerAddress,
+      token: MOCK_USDC_ADDRESS,
       tokenSymbol: "USDC",
-      contribution: parseUsdcAmount(input.contributionUsdc),
+      memberCount: members.length,
+      contribution: contributionBaseUnits,
       periodKind: input.periodKind,
-      maxMembers: members.length,
-      startTime: input.startTime,
-      graceSeconds: 3 * SECONDS_PER_DAY,
-      status: "forming",
+      startedAt: 0,
+      plannedStartAt: input.plannedStartAt,
+      graceSeconds: GRACE_SECONDS,
+      phase: "Forming",
       currentRound: 0,
       payoutOrder: members.map((m) => m.address),
     };
 
-    const contributions: Contribution[] = members.map((m) => ({
-      round: 0,
-      member: m.address,
-      paid: false,
-      late: false,
-    }));
-
-    const details: CircleDetails = { circle, members, contributions };
+    const details: CircleDetails = { circle, members, contributions: [] };
     writeStore({ ...store, [id]: details });
     return details;
   }
@@ -171,31 +186,37 @@ export class MockCircleService implements CircleService {
     const updatedMembers = alreadyPresent
       ? existing.members.map((m) =>
           m.address.toLowerCase() === member.address.toLowerCase()
-            ? { ...m, displayName: member.displayName, joined: true, exited: false }
+            ? {
+                ...m,
+                displayName: member.displayName,
+                approved: true,
+                exitEffectiveRound: 0,
+              }
             : m
         )
-      : [...existing.members, { ...member, joined: true, exited: false }];
+      : [...existing.members, { ...member, approved: true, exitEffectiveRound: 0 }];
 
     const updatedPayoutOrder = alreadyPresent
       ? existing.circle.payoutOrder
       : [...existing.circle.payoutOrder, member.address];
 
-    const updatedContributions = alreadyPresent
-      ? existing.contributions
-      : [
-          ...existing.contributions,
-          {
-            round: existing.circle.currentRound,
-            member: member.address,
-            paid: false,
-            late: false,
-          },
-        ];
+    const updatedContributions =
+      alreadyPresent || existing.circle.currentRound === 0
+        ? existing.contributions
+        : [
+            ...existing.contributions,
+            {
+              round: existing.circle.currentRound,
+              member: member.address,
+              paid: false,
+              late: false,
+            },
+          ];
 
     const updated: CircleDetails = {
       circle: {
         ...existing.circle,
-        maxMembers: Math.max(existing.circle.maxMembers, updatedMembers.length),
+        memberCount: Math.max(existing.circle.memberCount, updatedMembers.length),
         payoutOrder: updatedPayoutOrder,
       },
       members: updatedMembers,
@@ -214,12 +235,21 @@ export class MockCircleService implements CircleService {
     const store = readStore();
     const existing = store[circleId] ?? store[DEFAULT_CIRCLE_ID];
     const nowSeconds = Math.floor(Date.now() / 1000);
+    const late =
+      existing.circle.startedAt > 0 && round >= 1
+        ? isContributionLate(
+            nowSeconds,
+            existing.circle.startedAt,
+            existing.circle.periodKind,
+            round
+          )
+        : false;
 
     let updatedContribution: Contribution = {
       round,
       member: memberAddress,
       paid: true,
-      late: false,
+      late,
       paidAt: nowSeconds,
     };
 
@@ -238,6 +268,7 @@ export class MockCircleService implements CircleService {
             updatedContribution = {
               ...c,
               paid: true,
+              late: c.late || late,
               paidAt: nowSeconds,
             };
             return updatedContribution;

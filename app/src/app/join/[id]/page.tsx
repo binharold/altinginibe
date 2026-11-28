@@ -64,8 +64,11 @@ export default function JoinCirclePage() {
   const { circle, members } = details;
   const amountUsdc = formatUsdcAmount(circle.contribution);
   const periodLabel =
-    circle.periodKind === "weekly" ? tCommon("week") : tCommon("month");
-  const startDateFormatted = formatLocalDate(circle.startTime);
+    circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
+  const startTimestamp =
+    circle.startedAt > 0 ? circle.startedAt : (circle.plannedStartAt ?? 0);
+  const startDateFormatted =
+    startTimestamp > 0 ? formatLocalDate(startTimestamp) : null;
 
   async function handleJoin(method: "email" | "passkey") {
     if (joining) return;
@@ -79,8 +82,8 @@ export default function JoinCirclePage() {
       await circleService.joinCircle(circle.id, {
         address: session.address,
         displayName: session.displayName,
-        joined: true,
-        exited: false,
+        approved: true,
+        exitEffectiveRound: 0,
       });
 
       router.push(`/?circle=${encodeURIComponent(circle.id)}`);
@@ -100,7 +103,7 @@ export default function JoinCirclePage() {
         <dl className="mt-4 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
           <div className="flex justify-between">
             <dt className="text-slate-500">
-              {t("summaryMembers", { count: circle.maxMembers })}
+              {t("summaryMembers", { count: circle.memberCount })}
             </dt>
             <dd className="font-semibold text-slate-900">
               {t("summaryContribution", {
@@ -111,7 +114,11 @@ export default function JoinCirclePage() {
             </dd>
           </div>
           <div className="flex justify-between text-xs text-slate-500">
-            <dt>{t("summaryStart", { date: startDateFormatted })}</dt>
+            <dt>
+              {startDateFormatted
+                ? t("summaryStart", { date: startDateFormatted })
+                : t("summaryStartPending")}
+            </dt>
             <dd className="font-medium text-teal-700">{tCommon("feeValue")}</dd>
           </div>
         </dl>

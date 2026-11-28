@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import {
-  formatHomeSummaryLine,
+  computePotBaseUnits,
   formatLocalDateTime,
   formatLocalMonth,
   formatUsdcAmount,
@@ -55,54 +55,63 @@ export function HomeDashboard() {
   const { circle, members, contributions } = details;
   const amountUsdc = formatUsdcAmount(circle.contribution);
   const potUsdc = formatUsdcAmount(
-    (BigInt(circle.contribution) * BigInt(circle.maxMembers)).toString()
+    computePotBaseUnits(circle.contribution, circle.memberCount)
   );
 
   const userPayoutIndex = circle.payoutOrder.findIndex(
     (addr) => addr.toLowerCase() === user.address.toLowerCase()
   );
+  const scheduleStart =
+    circle.startedAt > 0 ? circle.startedAt : (circle.plannedStartAt ?? 0);
   const userPayoutLabel =
-    userPayoutIndex >= 0
+    userPayoutIndex >= 0 && scheduleStart > 0
       ? formatLocalMonth(
-          getPayoutTimestamp(circle.startTime, circle.periodKind, userPayoutIndex)
+          getPayoutTimestamp(scheduleStart, circle.periodKind, userPayoutIndex + 1)
         )
       : tHome("emptyPayout");
 
-  const summaryLine = formatHomeSummaryLine({
+  const summaryLine = tHome("summaryLine", {
     circleName: circle.name,
-    memberCount: circle.maxMembers,
+    memberCount: circle.memberCount,
     membersLabel:
-      circle.maxMembers === 1 ? tCommon("member") : tCommon("members"),
-    amountUsdc,
-    tokenSymbol: circle.tokenSymbol,
-    periodLabel:
-      circle.periodKind === "weekly" ? tCommon("week") : tCommon("month"),
-    payoutPrefix: tCommon("yourPayout"),
-    payoutLabel: userPayoutLabel,
+      circle.memberCount === 1 ? tCommon("member") : tCommon("members"),
+    amount: amountUsdc,
+    token: circle.tokenSymbol,
+    period:
+      circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month"),
+    payout: userPayoutLabel,
   });
 
-  const roundDeadline = getRoundDeadlineTimestamp(
-    circle.startTime,
-    circle.periodKind,
-    circle.currentRound
-  );
-  const formattedDeadline = formatLocalDateTime(roundDeadline);
+  const isActiveRound = circle.phase === "Active" && circle.currentRound >= 1;
+  const roundDeadline =
+    isActiveRound && circle.startedAt > 0
+      ? getRoundDeadlineTimestamp(
+          circle.startedAt,
+          circle.periodKind,
+          circle.currentRound
+        )
+      : null;
+  const formattedDeadline =
+    roundDeadline !== null ? formatLocalDateTime(roundDeadline) : null;
 
-  const roundRecipientAddress = circle.payoutOrder[circle.currentRound];
+  const roundRecipientAddress = isActiveRound
+    ? circle.payoutOrder[circle.currentRound - 1]
+    : undefined;
   const roundRecipient = members.find(
     (m) => m.address.toLowerCase() === roundRecipientAddress?.toLowerCase()
   );
 
-  const currentRoundContributions = contributions.filter(
-    (c) => c.round === circle.currentRound
-  );
+  const currentRoundContributions = isActiveRound
+    ? contributions.filter((c) => c.round === circle.currentRound)
+    : [];
+  const paidCount = currentRoundContributions.filter((c) => c.paid).length;
   const userContribution = currentRoundContributions.find(
     (c) => c.member.toLowerCase() === user.address.toLowerCase()
   );
   const userHasPaid = Boolean(userContribution?.paid);
 
   async function handlePayContribution() {
-    if (!details || userHasPaid || paying) return;
+    if (!details || !isActiveRound || userHasPaid || paying) return;
     setPaying(true);
     try {
       await circleService.payContribution(
@@ -141,42 +150,52 @@ export function HomeDashboard() {
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between text-xs text-teal-100">
+        <div className="mt-4 flex items-center justify-between gap-2 text-xs text-teal-100">
           <span>
-            {tHome("roundTitle", {
-              current: circle.currentRound + 1,
-              total: circle.maxMembers,
-            })}
+            {isActiveRound
+              ? tHome("roundTitle", {
+                  current: circle.currentRound,
+                  total: circle.memberCount,
+                })
+              : circle.phase === "Forming"
+                ? tHome("phaseForming")
+                : circle.phase === "Completed"
+                  ? tHome("phaseCompleted")
+                  : tHome("phaseCancelled")}
           </span>
-          <span>
-            {tHome("deadlineLabel")}: {formattedDeadline}
-          </span>
+          {formattedDeadline && (
+            <span className="text-right">
+              {tHome("deadlineLabel")}: {formattedDeadline}
+            </span>
+          )}
         </div>
 
-        <div className="mt-4">
-          {userHasPaid ? (
-            <div className="rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
-              {tHome("paidConfirmation")}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handlePayContribution}
-              disabled={paying}
-              className="w-full rounded-xl bg-white px-4 py-3 text-sm font-semibold text-teal-800 shadow-sm transition hover:bg-teal-50 disabled:opacity-60"
-            >
-              {paying
-                ? tHome("payingButton")
-                : tHome("payButton", {
-                    amount: amountUsdc,
-                    token: circle.tokenSymbol,
-                  })}
-            </button>
-          )}
-          <p className="mt-2 text-center text-xs text-teal-100">
-            {tHome("gaslessHelper")}
-          </p>
-        </div>
+        {isActiveRound && (
+          <div className="mt-4">
+            {userHasPaid ? (
+              <div className="rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
+                {tHome("paidConfirmation")}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handlePayContribution}
+                disabled={paying}
+                className="w-full rounded-xl bg-white px-4 py-3 text-sm font-semibold text-teal-800 shadow-sm transition hover:bg-teal-50 disabled:opacity-60"
+              >
+                {paying
+                  ? tHome("payingButton")
+                  : tHome("payButton", {
+                      amount: amountUsdc,
+                      token: circle.tokenSymbol,
+                    })}
+              </button>
+            )}
+            <p className="mt-2 text-center text-xs text-teal-100">
+              {tHome("gaslessHelper")}
+            </p>
+          </div>
+        )}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -186,7 +205,12 @@ export function HomeDashboard() {
               {tHome("membersSectionTitle")}
             </h2>
             <p className="text-xs text-slate-500">
-              {tHome("membersSectionSubtitle")}
+              {isActiveRound
+                ? `${tHome("membersSectionSubtitle")} · ${tHome("paidProgress", {
+                    paid: paidCount,
+                    total: circle.memberCount,
+                  })}`
+                : tHome("membersSectionSubtitle")}
             </p>
           </div>
           <Link

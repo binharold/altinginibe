@@ -18,14 +18,14 @@
     "month": "month",
     "weekly": "Weekly",
     "monthly": "Monthly",
-    "yourPayout": "your payout",
     "feeLabel": "Software fee",
     "feeValue": "Free during MVP",
     "feeHint": "Flat software fee only — never a percentage of the pot.",
-    "organizerCustodyNote": "Organizer holds the vault. No admin keys, no interest, no yield.",
+    "organizerCustodyNote": "Your organizer holds the vault. Rules run on-chain with no admin keys.",
     "loading": "Loading circle..."
   },
   "home": {
+    "summaryLine": "{circleName} · {memberCount} {membersLabel} · {amount} {token}/{period} · your payout: {payout}",
     "roundTitle": "Round {current} of {total}",
     "deadlineLabel": "Due in your local time",
     "potLabel": "Round pot",
@@ -36,6 +36,7 @@
     "gaslessHelper": "Sponsored transaction — no gas fee required.",
     "membersSectionTitle": "Group contributions",
     "membersSectionSubtitle": "Visible to everyone in this circle",
+    "paidProgress": "{paid} of {total} paid",
     "inviteMembersButton": "Invite members",
     "statusPaid": "Paid",
     "statusPaidLate": "Paid late",
@@ -43,7 +44,10 @@
     "statusUnpaid": "Unpaid",
     "payoutSlot": "Payout #{slot}",
     "youTag": "You",
-    "emptyPayout": "Pending"
+    "emptyPayout": "Pending",
+    "phaseForming": "Forming — waiting for the organizer to start",
+    "phaseCompleted": "All rounds completed",
+    "phaseCancelled": "Circle cancelled"
   },
   "create": {
     "title": "Create a savings circle",
@@ -54,16 +58,16 @@
     "contributionLabel": "Contribution per period (USDC)",
     "contributionPlaceholder": "100",
     "periodLabel": "Contribution schedule",
-    "startDateLabel": "Start date",
+    "startDateLabel": "Planned start date",
     "payoutOrderTitle": "Payout order",
-    "payoutOrderHint": "Fixed order set up front — no lottery and no bidding.",
+    "payoutOrderHint": "Fixed payout order agreed by the group before start.",
     "memberPlaceholder": "Member #{slot} name",
     "moveUp": "Move up",
     "moveDown": "Move down",
     "addMember": "Add member",
     "removeMember": "Remove",
     "submitButton": "Create circle and get invite link",
-    "validationError": "Enter a circle name, a positive USDC amount, and at least 2 member names."
+    "validationError": "Enter a circle name, a positive USDC amount (up to 6 decimals), and at least 2 member names."
   },
   "invite": {
     "title": "Invite your group",
@@ -72,6 +76,7 @@
     "copyButton": "Copy link",
     "copiedButton": "Copied!",
     "shareTitle": "Share directly",
+    "webShareButton": "Share via device",
     "whatsappButton": "Share on WhatsApp",
     "telegramButton": "Share on Telegram",
     "smsButton": "Share via SMS",
@@ -85,6 +90,7 @@
     "summaryMembers": "{count} members",
     "summaryContribution": "{amount} {token} per {period}",
     "summaryStart": "Starts {date}",
+    "summaryStartPending": "Starts once the group is full",
     "payoutOrderPreviewTitle": "Fixed payout order",
     "emailLabel": "Email address",
     "emailPlaceholder": "you@example.com",
