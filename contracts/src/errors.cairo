@@ -1,0 +1,13 @@
+pub const INVALID_CONFIG: felt252 = 'INVALID_CONFIG';
+pub const NOT_IMPLEMENTED: felt252 = 'NOT_IMPLEMENTED';
+pub const WRONG_PHASE: felt252 = 'WRONG_PHASE';
+pub const ORGANIZER_ONLY: felt252 = 'ORGANIZER_ONLY';
+pub const BAD_MEMBER: felt252 = 'BAD_MEMBER';
+pub const FULL: felt252 = 'FULL';
+pub const BAD_ORDER: felt252 = 'BAD_ORDER';
+pub const WRONG_ROUND: felt252 = 'WRONG_ROUND';
+pub const ALREADY_PAID: felt252 = 'ALREADY_PAID';
+pub const TOO_EARLY: felt252 = 'TOO_EARLY';
+pub const EXIT_LOCKED: felt252 = 'EXIT_LOCKED';
+pub const BAD_AMOUNT: felt252 = 'BAD_AMOUNT';
+pub const TOKEN_FAILED: felt252 = 'TOKEN_FAILED';
