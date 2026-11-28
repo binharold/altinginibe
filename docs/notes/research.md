@@ -14,7 +14,10 @@
 - `2026-11-28`: All factual claims in `docs/RAMPS.md` include source links and checked date `2026-11-28`; unverified items are explicitly marked `UNVERIFIED`.
 
 ## Morning todo
-1. **Live widget / account checks (human verification required — login/geo-IP/KYC gated):**
+1. **Push branch `ai-panel/f0-e-research` to GitHub (blocked on GitHub login/credentials):**
+   - `gh auth status` reported no active GitHub login and `git push -u origin ai-panel/f0-e-research` prompted for `https://github.com` credentials.
+   - Run `gh auth login` (or configure git credentials for `https://github.com/binharold/altinginibe.git`), then run `git push -u origin ai-panel/f0-e-research` from the repo/worktree.
+2. **Live widget / account checks (human verification required — login/geo-IP/KYC gated):**
    - Test **Due** (`opendue.com` via Ready/Braavos) live for Starknet native USDC on/off-ramp availability in `PK`, `SA`, `QA`, `KW`, `BH`, `OM`, and `PH`.
    - Test **Ramp Network**, **Alchemy Pay**, **Transak**, **MoonPay**, and **Onramp.money** live widgets with geo-IP/country selectors for `QA`, `KW`, `BH`, `OM`, `SA`, `PK`, and `PH` to confirm (a) whether **native USDC** (not `USDC.e`) is delivered on Starknet and (b) whether **off-ramp (sell)** from Starknet USDC is actually enabled.
    - Check live deposit/withdrawal network dropdowns (requires logged-in accounts) on **Bitget**, **Gate.io**, **MEXC**, **OKX**, **Bybit**, **KuCoin**, **Coinbase**, **Kraken**, **Rain**, **CoinMENA**, **Coins.ph**, and **PDAX** to confirm native Starknet USDC support.
