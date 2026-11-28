@@ -1,0 +1,82 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const t = useTranslations("nav");
+
+  const isMinimalRoute = pathname === "/blocked";
+
+  if (isMinimalRoute) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-8">
+        {children}
+      </div>
+    );
+  }
+
+  const navItems = [
+    { href: "/", label: t("home"), active: pathname === "/" },
+    { href: "/create", label: t("create"), active: pathname === "/create" },
+    {
+      href: "/invite",
+      label: t("invite"),
+      active: pathname.startsWith("/invite"),
+    },
+  ];
+
+  return (
+    <div className="mx-auto flex min-h-screen max-w-md flex-col bg-slate-50">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="flex items-center justify-between px-4 py-3">
+          <Link
+            href="/"
+            className="flex items-center gap-2 text-base font-semibold tracking-tight text-slate-900"
+          >
+            <span
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white"
+              aria-hidden="true"
+            >
+              ◎
+            </span>
+            <span>{t("brand")}</span>
+          </Link>
+          <span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800 ring-1 ring-teal-200">
+            {t("mockWalletBadge")}
+          </span>
+        </div>
+      </header>
+
+      <main className="flex-1 px-4 pb-24 pt-5">{children}</main>
+
+      <nav
+        aria-label={t("brand")}
+        className="fixed bottom-0 left-1/2 z-20 w-full max-w-md -translate-x-1/2 border-t border-slate-200 bg-white/95 backdrop-blur"
+      >
+        <div className="grid grid-cols-3">
+          {navItems.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex flex-col items-center justify-center py-3 text-xs font-semibold transition-colors ${
+                item.active
+                  ? "text-teal-700"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <span>{item.label}</span>
+              <span
+                className={`mt-1 h-1 w-6 rounded-full ${
+                  item.active ? "bg-teal-700" : "bg-transparent"
+                }`}
+              />
+            </Link>
+          ))}
+        </div>
+      </nav>
+    </div>
+  );
+}

@@ -1,0 +1,151 @@
+"use client";
+
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { formatUsdcAmount } from "@/lib/dates";
+import { circleService, DEFAULT_CIRCLE_ID } from "@/lib/mock";
+import type { CircleDetails } from "@/lib/types";
+
+export function InviteView({ circleId }: { circleId?: string }) {
+  const t = useTranslations("invite");
+  const tCommon = useTranslations("common");
+
+  const [details, setDetails] = useState<CircleDetails | null>(null);
+  const [origin, setOrigin] = useState<string | undefined>(undefined);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const targetId = circleId || DEFAULT_CIRCLE_ID;
+      const found = await circleService.getCircle(targetId);
+      const resolved = found ?? (await circleService.getDefaultCircle());
+      if (active) {
+        setOrigin(window.location.origin);
+        setDetails(resolved);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [circleId]);
+
+  if (!details) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
+        {tCommon("loading")}
+      </div>
+    );
+  }
+
+  const { circle } = details;
+  const inviteUrl = circleService.buildInviteUrl(circle.id, origin);
+  const amountUsdc = formatUsdcAmount(circle.contribution);
+  const periodLabel =
+    circle.periodKind === "weekly" ? tCommon("week") : tCommon("month");
+
+  const shareText = t("shareMessage", {
+    circleName: circle.name,
+    amount: amountUsdc,
+    token: circle.tokenSymbol,
+    period: periodLabel,
+    count: circle.maxMembers,
+    url: inviteUrl,
+  });
+
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+  const telegramHref = `https://t.me/share/url?url=${encodeURIComponent(
+    inviteUrl
+  )}&text=${encodeURIComponent(shareText)}`;
+  const smsHref = `sms:?&body=${encodeURIComponent(shareText)}`;
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-xl font-semibold text-slate-900">{t("title")}</h1>
+        <p className="mt-1 text-sm text-slate-600">{t("subtitle")}</p>
+      </div>
+
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div>
+          <span className="block text-xs font-semibold text-slate-700">
+            {t("linkLabel")}
+          </span>
+          <div className="mt-1.5 flex items-center gap-2">
+            <input
+              type="text"
+              readOnly
+              value={inviteUrl}
+              aria-label={t("linkLabel")}
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs text-slate-800"
+            />
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="shrink-0 rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800"
+            >
+              {copied ? t("copiedButton") : t("copyButton")}
+            </button>
+          </div>
+        </div>
+
+        <div className="border-t border-slate-100 pt-3">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            {t("shareTitle")}
+          </h2>
+          <div className="mt-2.5 grid grid-cols-1 gap-2">
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
+            >
+              {t("whatsappButton")}
+            </a>
+            <a
+              href={telegramHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center rounded-xl bg-sky-600 px-4 py-3 text-sm font-semibold text-white hover:bg-sky-700"
+            >
+              {t("telegramButton")}
+            </a>
+            <a
+              href={smsHref}
+              className="flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              {t("smsButton")}
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 gap-2">
+        <Link
+          href={`/join/${encodeURIComponent(circle.id)}`}
+          className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-center text-sm font-semibold text-teal-800 hover:bg-teal-100"
+        >
+          {t("previewJoinButton")}
+        </Link>
+        <Link
+          href={`/?circle=${encodeURIComponent(circle.id)}`}
+          className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          {t("backToHomeButton")}
+        </Link>
+      </div>
+    </div>
+  );
+}
