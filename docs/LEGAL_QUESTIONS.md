@@ -2,7 +2,7 @@
 
 > **Purpose:** Structured briefing and questions for qualified legal counsel in each target corridor (`UK`, `PK`, `GCC`, `PH`).
 > **Important:** This document **does not state legal conclusions or legal advice**. Every regulatory, licensing, credit, Sharia, tax, marketing, and data-protection point below is posed strictly as a question for licensed local counsel to answer before mainnet launch or marketing in any jurisdiction.
-> **Last updated:** `2026-11-28`.
+> **Last updated:** `2026-11-29`.
 
 ---
 
@@ -26,9 +26,12 @@ To evaluate the regulatory perimeter accurately, counsel should assume the follo
 2. **Flat Software Fee vs. Percentage Fee:** Under money transmission, payment services, e-money, consumer credit, and VASP statutes, is a **flat software fee** (e.g., a fixed fee per circle or per month, independent of pot size) treated differently from a percentage fee? Does keeping the fee at $0 during MVP create any exemption or safe harbor?
 3. **Consumer Credit Characterization:** Because members who receive an early ROSCA payout obtain pooled funds before completing all of their scheduled contributions, could a ROSCA be characterized as an extension of credit or a consumer credit arrangement under local law, even with zero interest and zero fee on the payout?
 4. **Organizer Legal Exposure & KYC/AML:** Because the organizer's account deploys and administers a circle's vault parameters (within immutable contract rules), could a private organizer of a family/friends circle be subject to licensing or KYC/AML obligations? What disclosures, user caps, or Terms of Service limitations are needed?
-5. **Gas Sponsorship (Paymaster):** Does sponsoring blockchain network fees (gas) on behalf of users via a third-party paymaster constitute "facilitating" or "arranging" a transfer of value or virtual assets in a way that pulls the frontend operator inside the regulatory perimeter?
-6. **Cross-Border & Diaspora Circles:** If a single private circle includes members residing in two different corridors (e.g., UK diaspora and Pakistan or Philippines relatives), which jurisdiction's laws govern the software provider, the organizer, and the circle? Should MVP restrict circles to single-corridor residency or allow cross-border invites?
-7. **Third-Party Ramp Deep-Linking:** Does linking to or embedding a third-party fiat on/off-ramp widget (e.g., Due, Ramp Network) trigger introducer, broker, or financial promotion obligations for our frontend?
+5. **Gas Sponsorship (Paymaster) & Service-Fee Classification:** Does sponsoring blockchain network fees (gas) on behalf of users via a third-party paymaster (e.g., AVNU or Cartridge) constitute "facilitating" or "arranging" a transfer of value or virtual assets, and could operator-paid gas sponsorship be characterized as an indirect service fee or consideration?
+6. **Account-Level Custody (Email-Login Key Providers):** If the app offers an email-login wallet provider (such as Privy) whose enclave infrastructure holds encrypted key shares or can recover user keys—as opposed to a device-held passkey (Cartridge Controller WebAuthn)—does that create account-level custody or safeguarding exposure for the app operator even though the circle vault contract itself is non-custodial?
+7. **Forfeiture on Exit (No Refund After Start):** Under consumer protection, unfair contract terms, unjust enrichment, or ROSCA/cooperative rules, is it enforceable and compliant for an immutable vault contract to enforce a rule where a member who exits after the circle starts forfeits their future payout slot and receives no refund of prior contributions?
+8. **Operator-Run Permissionless Keeper:** If the software operator runs an automated keeper bot that calls a permissionless `distribute_payout` function (which any address can call and which grants the keeper no special rights, no fee, and no ability to alter recipients or amounts), does operating that keeper trigger payment-execution, money-transmission, or VASP obligations?
+9. **Cross-Border & Diaspora Circles:** If a single private circle includes members residing in two different corridors (e.g., UK diaspora and Pakistan or Philippines relatives), which jurisdiction's laws govern the software provider, the organizer, and the circle? Should MVP restrict circles to single-corridor residency or allow cross-border invites?
+10. **Third-Party Ramp Deep-Linking:** Does linking to or embedding a third-party fiat on/off-ramp widget (e.g., Due, Ramp Network) trigger introducer, broker, or financial promotion obligations for our frontend?
 
 ---
 
@@ -51,6 +54,10 @@ To evaluate the regulatory perimeter accurately, counsel should assume the follo
    - What ASA/CMA or Consumer Duty rules govern terminology (e.g., using "savings circle" vs. "savings account")?
 7. **Stablecoin & Tax Treatment (HMRC):** How do UK stablecoin rules apply to a non-custodial frontend that references foreign-issued USDC without issuing it? For UK-resident members, how does HMRC treat contributing USDC to a ROSCA vault and receiving the pot (e.g., Capital Gains Tax disposal / FX gain or loss vs. non-taxable repayment)?
 8. **Data Protection (UK GDPR & DPA 2018):** What lawful basis, data minimization, retention, and international transfer safeguards apply to storing email addresses, passkey credentials, circle membership metadata, and immutable on-chain wallet addresses?
+9. **Account-Level Custody (Email-Login Provider):** Under FCA cryptoasset safeguarding/custody rules and FSMA, would integrating an email-login wallet provider that holds encrypted key shares or can recover user keys (rather than strictly device-held passkeys) cause the frontend operator to be treated as safeguarding or administering cryptoassets?
+10. **Forfeiture on Exit:** Under the UK Consumer Rights Act 2015 (unfair contract terms) and FCA Consumer Duty principles, could a smart-contract rule under which a member who leaves after the circle starts forfeits their future payout slot and receives no refund be challenged as an unfair or penalty term, and what upfront disclosures are required?
+11. **Operator-Run Permissionless Keeper:** Under the PSRs 2017 and FSMA, would running a permissionless operator keeper bot that solely triggers scheduled vault payouts (with no admin privileges, no discretion over recipient/amount, and callable by anyone) be viewed as "executing payment transactions" or "arranging"?
+12. **Gas Sponsorship as Service Fee:** Under UK PSRs, FSMA, and HMRC VAT rules, does the operator paying network gas fees via a paymaster on behalf of UK users count as a service fee, consideration, or regulated payment facilitation?
 
 ---
 
@@ -70,6 +77,10 @@ To evaluate the regulatory perimeter accurately, counsel should assume the follo
    - Does using USDC (given its issuer's underlying reserve composition) raise any Sharia permissibility concerns even though our protocol pays zero interest and zero yield?
 7. **Marketing to Diaspora & Domestic Users:** What restrictions govern marketing a *kameti* app to (a) overseas Pakistani diaspora communities who may invite relatives in Pakistan, and (b) residents inside Pakistan via social media or WhatsApp/SMS invite links?
 8. **Tax Treatment (FBR) & Data Protection:** How does the Federal Board of Revenue (FBR) treat USDC contributions and *kameti* pot receipts? What obligations (including consent and data localization, if any) apply under Pakistan's personal data protection framework for email, passkey, and wallet metadata?
+9. **Account-Level Custody (Email-Login Provider):** Under Pakistan's virtual asset framework (PVARA / Virtual Assets Act) and SBP rules, would using an email-login wallet provider that holds or can recover user keys bring the software operator within custodial VASP licensing even though the *kameti* vault contract is non-custodial?
+10. **Forfeiture on Exit:** Under the Pakistan Contract Act, 1872 (including penalty/forfeiture principles under s.74), consumer protection laws, and Islamic jurisprudence (*fiqh*), is a rule where a member who exits a *kameti* after it starts forfeits their future slot with no refund permissible and enforceable, or does it raise Sharia/legal concerns?
+11. **Operator-Run Permissionless Keeper:** Under PVARA and SBP payment system rules, does running an automated keeper that only triggers a permissionless payout function (with no special rights or custody) constitute operating a payment rail or executing virtual asset transfers on behalf of users?
+12. **Gas Sponsorship as Service Fee:** Under Pakistani VASP, tax (FBR), and Sharia frameworks, does operator-paid gas sponsorship via a paymaster count as a service fee, hidden charge, or regulated financial facilitation?
 
 ---
 
@@ -83,6 +94,10 @@ To evaluate the regulatory perimeter accurately, counsel should assume the follo
 5. **Sharia Compliance (No Interest):** Under AAOIFI standards and national Sharia boards across the GCC, is a fixed-order, zero-interest, zero-auction *jamiya* denominated in USDC permissible as reciprocal *qard hasan*? Is a flat software fee (*ujrah*) treated differently from a percentage fee under Sharia? Do USDC's issuer reserves raise any Sharia concerns despite our protocol paying zero yield?
 6. **Marketing to Diaspora & Expatriate Communities:** Because GCC corridors include large expatriate/diaspora populations (e.g., South Asian and Filipino workers) who organize savings circles locally and cross-border, what financial-promotion, VASP-marketing, or telecom rules govern marketing the app or sharing invite links to diaspora residents in each GCC state?
 7. **Tax / Zakat / VAT:** Are there any personal income tax, Zakat reporting, or non-resident digital-service VAT obligations triggered for members or for the software provider?
+8. **Account-Level Custody (Email-Login Provider):** Across GCC virtual asset regimes (including Dubai VARA, ADGM FSRA, DIFC DFSA, Bahrain CBB, Oman FSA, and SAMA/CMA), does integrating an email-login wallet provider that holds or can recover user keys trigger custodial VASP / custody licensing for the frontend operator despite the vault contract being non-custodial?
+9. **Forfeiture on Exit:** Under GCC civil codes, consumer protection laws, and AAOIFI / national Sharia standards, is a smart-contract rule whereby a member who exits a *jamiya* after start forfeits their future payout slot and receives no refund legally enforceable and Sharia-compliant?
+10. **Operator-Run Permissionless Keeper:** In any GCC jurisdiction, does running an operator keeper bot that only triggers a permissionless payout entrypoint (with no admin privileges, no fee, and no control over funds) constitute regulated payment execution or virtual asset transfer services?
+11. **Gas Sponsorship as Service Fee:** Across GCC regulatory, VAT, and Sharia frameworks, does operator-sponsored gas via a paymaster count as a service fee, consideration, or regulated facilitation of virtual asset transfers?
 
 #### Jurisdiction-Specific GCC Questions
 - **United Arab Emirates (`AE`):**
@@ -124,6 +139,10 @@ To evaluate the regulatory perimeter accurately, counsel should assume the follo
 6. **Marketing to Diaspora & Domestic Users:** What restrictions under the Financial Products and Services Consumer Protection Act (FCPA, RA 11765) and SEC CASP marketing rules govern marketing the app to (a) Overseas Filipino Workers (OFWs) / Filipino diaspora abroad who may organize circles with family in the Philippines, and (b) residents inside the Philippines?
 7. **Stablecoin & Tax Treatment (BIR):** How do BSP and SEC treat foreign-issued USD stablecoins (USDC) used in peer-to-peer savings circles? How does the Bureau of Internal Revenue (BIR) treat USDC contributions and *paluwagan* pot receipts?
 8. **Data Protection:** What registration, Data Protection Officer (DPO), consent, and cross-border transfer obligations apply under the Data Privacy Act of 2012 (RA 10173) and National Privacy Commission (NPC) rules?
+9. **Account-Level Custody (Email-Login Provider):** Under BSP Circular No. 1108 (VASP rules) and Philippine SEC CASP rules, would using an email-login wallet provider that holds or can recover user keys cause the software operator to be classified as a custodial VASP/CASP even though the *paluwagan* vault contract is non-custodial?
+10. **Forfeiture on Exit:** Under the Philippine Civil Code (including provisions on penal clauses and unjust enrichment) and the Financial Products and Services Consumer Protection Act (RA 11765), is a rule where a member who exits after the *paluwagan* starts forfeits their future slot with no refund enforceable, and what disclosures or consent mechanics are required?
+11. **Operator-Run Permissionless Keeper:** Under BSP payment system regulations and SEC CASP rules, does running an operator keeper bot that only triggers a permissionless payout function (with no special rights or discretion) constitute operating a payment system or executing virtual asset transfers on behalf of users?
+12. **Gas Sponsorship as Service Fee:** Under BSP, Philippine SEC, and BIR (including non-resident digital services VAT) rules, does operator-paid gas sponsorship via a paymaster count as a service fee, taxable consideration, or regulated transaction facilitation?
 
 ---
 
