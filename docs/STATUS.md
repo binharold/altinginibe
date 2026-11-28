@@ -1,8 +1,24 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 0 final). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 0 merged to `main`). Update this file when a workstream finishes.
 
-## Phase 0 final — branch `ai-panel/eae63fec-5-1` (not merged to `main`)
+## Phase 0 on `main` (2026-11-29)
+
+Task type: split (each worker had a different task), so every finished branch goes to `main`. `ai-panel/eae63fec-5-1` already contains every other `ai-panel/*` branch (checked with `git merge-base --is-ancestor`; round-1 `eae63fec-1-*` refs point at the initial commit, their work came in through `f0-b/c/d/e-*`). The one exception, `ai-panel/f0-a-tooling` (`1bd4d1d`), is superseded on purpose: its files are in `main`, but the CI workflow lives at `scripts/ci/github-ci.yml` because the token has no `workflow` scope, and `docs/notes/tooling.md` was folded into `AGENTS.md` and `docs/DECISIONS.md`. `main` was fast-forwarded from `89254e3` to `ai-panel/eae63fec-5-1` (no conflicts, no rewritten history).
+
+Checks run on `main` after the merge:
+
+| Command | Result |
+|---|---|
+| `npm ci` (in `app/`) | exit 0 |
+| `scripts/verify.sh all` | RESULT: OK (14 s). `scarb fmt --check`, `scarb build`, `snforge test` (12 passed, 0 failed) PASS; `npm run lint`, `npm run typecheck`, `npm test -- --run` (10 files, 64 tests passed), `npm run build` PASS |
+| `scripts/verify.sh e2e` (local starknet-devnet 0.12.0) | RESULT: OK, 8/8 smoke steps PASS |
+| Sepolia deployer STRK balance (read-only `balanceOf` call) | `0` → **not deployed to Sepolia** |
+| Secret scan | only `app/.env.example` (empty values) is env-like; neither private key in `~/.altinginibe-secrets/` appears in any commit |
+
+Phase 1 starts from this `main`. Still open: contract finding C-01 (high), Phase 1 MUSTs C-03, C-04, C-11, app findings A-08, A-09, the vault lifecycle (contribute, payout, exit), CI activation, Sepolia funding.
+
+## Phase 0 final — branch `ai-panel/eae63fec-5-1` (now merged to `main`)
 
 Merged in this order, each without a conflict: `ai-panel/eae63fec-4-1` (fast-forward; rounds 1-3 integration), `-4-2` (app fixes A-01..A-07, local only), `-4-3` (contract review r3), `-4-4` (deploy script + DEPLOY.md), `-4-5` (R4 fact checks). `git ls-files` tracks no secrets: the only env-like file is `app/.env.example` (empty values); no account JSON, keystore, `.pem`/`.key` or `contracts/target` file.
 

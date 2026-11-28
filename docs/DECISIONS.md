@@ -117,3 +117,4 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | networks | Sepolia deploy deferred: the official faucet (https://starknet-faucet.vercel.app/) requires a Cloudflare Turnstile CAPTCHA, which agents must not solve; the deployer stays at balance 0 until the owner funds it ([research/R4_CHECKS.md](research/R4_CHECKS.md)).
 - 2026-11-29 | app | Country gate lives in `app/src/proxy.ts` (Next.js 16 proxy, Node.js runtime, no `runtime` config) calling `src/lib/countryGate.ts`; `middleware.ts` was removed in the round-4 app fixes (A-06, R4_CHECKS section 3).
 
+- 2026-11-29 | git | Phase 0 lands on `main` by fast-forwarding to `ai-panel/eae63fec-5-1`, which already contains every finished branch; `ai-panel/f0-a-tooling` is superseded (CI staged at `scripts/ci/github-ci.yml`, its notes folded into AGENTS.md and this file), so it is not merged on its own.

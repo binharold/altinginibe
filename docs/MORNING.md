@@ -1,29 +1,33 @@
 # Sabah okunacak not
 
-Son güncelleme: 2026-11-29 (Faz 0 son). Bu dosya sade Türkçe.
+Son güncelleme: 2026-11-29 (Faz 0 bitti ve `main`'e birleşti). Bu dosya sade Türkçe.
 
-## Gece ne oldu (kısa)
+## Ne bitti
 
-- 4. turun 5 dalı tek dalda birleşti: `ai-panel/eae63fec-5-1`. Hiçbir birleştirmede çakışma çıkmadı.
-  - `-4-1`: önceki turların hepsi.
-  - `-4-2`: uygulama düzeltmeleri A-01..A-07 (sahte cüzdan artık ekranda "Simulated" diye yazıyor, mainnet USDC adresi kaldırıldı, ülke engeli güçlendi vb.).
-  - `-4-3`: kontratın bağımsız incelemesi (3. tur).
-  - `-4-4`: test ağına deploy scripti (`scripts/deploy-testnet.sh`) ve `docs/DEPLOY.md`.
-  - `-4-5`: kaynak kontrolleri (`docs/research/R4_CHECKS.md`).
-- Testler geçti: kontrat 12 test (0 hata, 0 atlanan), uygulama 64 test (10 dosya), lint, tip kontrolü ve build tamam. Yerel devnet testi 8/8 geçti. Devnet'e deploy çalıştı.
-- Sepolia'ya deploy yok: hesapta test parası yok (bakiye 0). Faucet CAPTCHA istiyor; onu biz çözmüyoruz.
-- Kontrat incelemesinde 1 yüksek önemli bulgu var (C-01): hiç ödeme yapmamış bir üye, sırası gelince potun tamamını alabiliyor. Faz 1'de düzeltilecek; kural `docs/CONTRACT_INTERFACE.md` sonunda yazılı.
-- Kasanın asıl işleyişi (para yatırma, pot ödemesi, çıkış) hâlâ yazılmadı; Faz 1'de yazılacak ve başka bir hesap inceleyecek.
-- Mainnet'e hiçbir şey gönderilmedi, gerçek para kullanılmadı, hiçbir şey `main`'e birleştirilmedi.
+- Faz 0'ın tamamı artık `main`'de. İstenen beş işin hepsi orada: (A) kurallar, scriptler ve CI dosyası; (B) plan ve dokümanlar; (C) Starknet araçları, kontrat iskeleti ve `docs/CONTRACT_INTERFACE.md`; (D) PWA iskeleti; (E) `docs/RAMPS.md` ve `docs/LEGAL_QUESTIONS.md`.
+- Nasıl birleşti: Son dal `ai-panel/eae63fec-5-1` diğer bütün dalları zaten içeriyordu, ben de kontrol ettim. `main` bu dala ileri sarıldı (fast-forward). Çakışma çıkmadı, geçmiş değişmedi, force-push yapılmadı.
+- Tek istisna `ai-panel/f0-a-tooling` dalı. İçeriği `main`'de, yalnız CI dosyası `scripts/ci/github-ci.yml` altında duruyor (sebebi 3. madde). Bu dal artık eski, silmeniz gerekmez.
+- `main` üzerinde testleri ben çalıştırdım ve hepsi geçti:
+  - Kontrat: 12 test geçti, 0 hata.
+  - Uygulama: 64 test (10 dosya) geçti; lint, tip kontrolü ve build tamam.
+  - Yerel devnet uçtan uca testi: 8/8 adım geçti.
+- Gizli bilgi taraması temiz. Anahtar, `.env` dosyası veya hesap dosyası commit edilmedi.
+- `main` GitHub'a gönderildi (normal push, force-push yok).
+
+## Ne takıldı
+
+- **Sepolia:** Deploy edilmedi. Birleştirmeden sonra hesap bakiyesine tekrar baktım, hâlâ 0. Faucet CAPTCHA istiyor, onu biz çözmüyoruz. Adımlar 2. maddede.
+- **CI çalışmıyor:** GitHub anahtarında `workflow` izni yok. Adımlar 3. maddede.
+- **Kontrat bulgusu C-01 (yüksek önem):** Hiç ödeme yapmamış bir üye, sırası gelince potun tamamını alabiliyor. Faz 1'de düzeltilecek; kural `docs/CONTRACT_INTERFACE.md` sonunda yazılı.
+- **Kasanın asıl işleyişi yazılmadı:** Para yatırma, pot ödemesi ve çıkış Faz 1'de yazılacak, onu da başka bir hesap inceleyecek. Faz 1'de mutlaka yapılacaklar: C-03, C-04 ve C-11. Uygulamada A-08 ve A-09 hâlâ açık.
+- Mainnet'e hiçbir şey gönderilmedi, gerçek para kullanılmadı.
 
 ## Sabah yapılacaklar
 
-### 1. Bu dalı inceleyin ve PR'ı siz açın
-- Dal: `ai-panel/eae63fec-5-1`. Değişiklikleri görmek için: `git log --oneline main..ai-panel/eae63fec-5-1` ve `git diff main...ai-panel/eae63fec-5-1 --stat`.
-- Uygunsa PR'ı kendiniz açın (biz açmadık):
-  ```
-  gh pr create --repo binharold/altinginibe --base main --head ai-panel/eae63fec-5-1 --title "Phase 0: setup, docs, contract skeleton, app PWA skeleton, ramps" --body "Phase 0 integration. See docs/STATUS.md for test results and open findings."
-  ```
+### 1. `main`'e göz atın (PR artık gerekmiyor)
+- Faz 0 doğrudan `main`'e birleşti. Bu yüzden eski nottaki `gh pr create` adımı artık geçerli değil.
+- Neyin eklendiğini görmek için: `git log --oneline 89254e3..main` ve `git diff --stat 89254e3 main`.
+- Özet ve test sonuçları `docs/STATUS.md`'nin en üstünde.
 
 ### 2. Sepolia test parası, sonra deploy
 - Hesap ADRESİ: `0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30` (anahtar sadece `~/.altinginibe-secrets/` altında; kimseyle paylaşmayın).
@@ -38,7 +42,7 @@ Son güncelleme: 2026-11-29 (Faz 0 son). Bu dosya sade Türkçe.
 - Neden: GitHub anahtarımızda `workflow` izni yok. CI dosyası geçici olarak `scripts/ci/github-ci.yml` içinde.
 - Adımlar:
   1. `gh auth refresh -s workflow` (tarayıcı açılır, onaylayın). Doküman: https://cli.github.com/manual/gh_auth_refresh
-  2. Dalda: `mkdir -p .github/workflows && git mv scripts/ci/github-ci.yml .github/workflows/ci.yml && git commit -m "ci: enable GitHub Actions workflow" && git push`
+  2. Repo klasöründe, `main` dalında: `git pull && mkdir -p .github/workflows && git mv scripts/ci/github-ci.yml .github/workflows/ci.yml && git commit -m "ci: enable GitHub Actions workflow" && git push`
   3. Kontrol: https://github.com/binharold/altinginibe/actions
 
 ### 4. Vercel'de yayın
@@ -83,8 +87,8 @@ Son güncelleme: 2026-11-29 (Faz 0 son). Bu dosya sade Türkçe.
 - `docs/RAMPS.md` içindeki `UNVERIFIED` satırlar: Due, Ramp Network, Alchemy Pay, Transak, MoonPay, borsalarda Starknet USDC ağı.
 
 ## Dallar
-- İnceleme ve PR için: `ai-panel/eae63fec-5-1` (Faz 0'ın tamamı bunda).
-- `ai-panel/eae63fec-4-2` sadece bu bilgisayarda vardı; içeriği bu dalda.
+- Faz 0'ın tamamı `main`'de. `ai-panel/*` dallarının hepsi artık eski; isterseniz sonra silebilirsiniz, şart değil.
+- `ai-panel/f0-a-tooling` ve `ai-panel/eae63fec-4-2` sadece bu bilgisayarda vardı. İçerikleri `main`'de.
 
 ## Bilgi: kapanan konu
 - Mainnet `USDC.e` adresi (A-02) artık uygulamada sahte token olarak kullanılmıyor; sadece "yasak adres" listesinde duruyor.
