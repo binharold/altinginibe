@@ -9,8 +9,14 @@ export type CircleAction = "register" | "claim" | "add_code";
 
 export const METADATA_DOMAIN_NAME = "SavingsCircle";
 export const METADATA_DOMAIN_VERSION = "1";
-/** Server rejects signatures issued more than this many seconds away from now. */
+/** Server rejects signatures issued more than this many seconds before now. */
 export const SIGNATURE_MAX_AGE_SECONDS = 600;
+/**
+ * Server rejects signatures issued more than this many seconds after now (R8 A-3). A small
+ * window only absorbs clock drift; a wide one would let a future-dated write block the
+ * slot's replay guard for minutes.
+ */
+export const SIGNATURE_MAX_FUTURE_SKEW_SECONDS = 30;
 
 function canonicalJson(value: Record<string, string>): string {
   const keys = Object.keys(value).sort();
