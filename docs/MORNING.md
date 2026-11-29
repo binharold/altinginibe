@@ -44,7 +44,7 @@ cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 İzni verdiniz, ajan CI'ı açtı. GitHub artık her gönderimde testleri kendisi çalıştırıyor. Kontratlar, uygulama ve betik kontrolleri her çalışmada geçti. Sizin yapmanız gereken bir şey yok.
 
 - İlk çalışma: https://github.com/binharold/altinginibe/actions/runs/46253588143
-- Uyarısız son çalışma: https://github.com/binharold/altinginibe/actions/runs/46259493306
+- Uyarısız son çalışma (bu turun düzeltmesiyle): https://github.com/binharold/altinginibe/actions/runs/46261073666
 - Bütün çalışmaları buradan görebilirsiniz: https://github.com/binharold/altinginibe/actions
 
 ### 3. Telefonda passkey ile girişi deneyin · ~15 dakika
