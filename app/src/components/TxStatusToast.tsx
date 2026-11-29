@@ -28,16 +28,24 @@ export function TxStatusToast() {
   const tErr = useTranslations("txErrors");
   const [events, setEvents] = useState<TxEvent[]>([]);
 
-  useEffect(
-    () =>
-      txStatusBus.subscribe((event) => {
-        setEvents((prev) => [event, ...prev.filter((e) => e.id !== event.id)].slice(0, 3));
-        if (event.status === "confirmed") {
-          setTimeout(() => setEvents((prev) => prev.filter((e) => e.id !== event.id)), 4000);
-        }
-      }),
-    []
-  );
+  useEffect(() => {
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const unsubscribe = txStatusBus.subscribe((event) => {
+      setEvents((prev) => [event, ...prev.filter((e) => e.id !== event.id)].slice(0, 3));
+      if (event.status === "confirmed") {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          setEvents((prev) => prev.filter((e) => e.id !== event.id));
+        }, 4000);
+        timers.add(timer);
+      }
+    });
+    return () => {
+      unsubscribe();
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   if (events.length === 0) return null;
 

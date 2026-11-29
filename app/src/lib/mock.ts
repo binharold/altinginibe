@@ -113,7 +113,11 @@ function makeMockVaultAddress(seed: number): Address {
 
 function sameAddr(a?: Address | null, b?: Address | null): boolean {
   if (!a || !b) return false;
-  return a.toLowerCase() === b.toLowerCase();
+  try {
+    return BigInt(a) === BigInt(b);
+  } catch {
+    return a.toLowerCase() === b.toLowerCase();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -144,9 +148,11 @@ export function doesMemberOweRound(
   round: number,
   memberAddress: Address
 ): boolean {
-  const { circle, members } = details;
+  const { circle, members, rounds } = details;
   if (circle.phase !== "Active" && circle.phase !== "Completed") return false;
   if (round < 1 || round > circle.size) return false;
+  const roundState = rounds.find((r) => r.round === round);
+  if (roundState?.forfeited) return false;
   if (isRoundRecipient(circle, round, memberAddress)) return false;
 
   const member = members.find((m) => sameAddr(m.address, memberAddress));
@@ -171,13 +177,13 @@ export function hasMemberPaidRound(
 
 /**
  * Returns unpaid rounds strictly before `circle.currentRound` (arrears) for `memberAddress`.
- * Excludes the member's own recipient round and any rounds after their exitEffectiveRound.
+ * Excludes forfeited rounds, the member's own recipient round and any rounds after their exitEffectiveRound.
  */
 export function getMemberArrears(
   details: CircleDetails,
   memberAddress: Address
 ): MemberArrears {
-  const { circle } = details;
+  const { circle, rounds } = details;
   const maxPastRound =
     circle.phase === "Completed"
       ? circle.size
@@ -185,6 +191,10 @@ export function getMemberArrears(
 
   const unpaidRounds: number[] = [];
   for (let r = 1; r <= maxPastRound; r += 1) {
+    const roundState = rounds.find((rs) => rs.round === r);
+    if (roundState && (!roundState.settled || roundState.forfeited)) {
+      continue;
+    }
     if (
       doesMemberOweRound(details, r, memberAddress) &&
       !hasMemberPaidRound(details, r, memberAddress)

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { getHomeActions, sameAddress } from "../homeActions";
+import { getHomeActions, isRoundSettleable, sameAddress } from "../homeActions";
+import {
+  doesMemberOweRound,
+  getAllMembersArrears,
+  getMemberArrears,
+  getMemberSlot,
+} from "../mock";
 import type { CircleDetails, Member, RoundState } from "../types";
 
 const ORGANIZER = "0x0111";
@@ -97,11 +103,24 @@ describe("getHomeActions: Pay button", () => {
     }
   });
 
-  it("shows no Pay for an exited member", () => {
+  it("shows no Pay for an exited member once their exit is effective (currentRound >= exitEffectiveRound)", () => {
     const details = activeCircle({
-      members: [member(ORGANIZER), member(ALICE), member(BOB, { status: "left", exitEffectiveRound: 3 })],
+      members: [member(ORGANIZER), member(ALICE), member(BOB, { status: "left", exitEffectiveRound: 2 })],
     });
     expect(getHomeActions(details, as(BOB)).payState).toBe("left");
+  });
+
+  it("still shows Pay (or Paid) for a member who exited during the current round (currentRound < exitEffectiveRound, R4-03)", () => {
+    const unpaid = activeCircle({
+      members: [member(ORGANIZER), member(ALICE), member(BOB, { status: "left", exitEffectiveRound: 3 })],
+    });
+    expect(getHomeActions(unpaid, as(BOB)).payState).toBe("pay");
+
+    const paid = activeCircle({
+      members: [member(ORGANIZER), member(ALICE), member(BOB, { status: "left", exitEffectiveRound: 3 })],
+      paid: [BOB],
+    });
+    expect(getHomeActions(paid, as(BOB)).payState).toBe("paid");
   });
 
   it("shows no Pay for this round's recipient", () => {
@@ -160,14 +179,54 @@ describe("getHomeActions: round not open yet (contract TOO_EARLY)", () => {
   });
 });
 
+describe("getHomeActions: grace window, close and settled/forfeited rounds (R4-02)", () => {
+  it("still allows late payment through closesAt - 1 and closes at closesAt", () => {
+    const base = activeCircle();
+    const closesAt = base.rounds[1].closesAt!;
+    const deadline = base.rounds[1].deadline;
+
+    // Late inside the 24h grace window: still payable.
+    expect(getHomeActions(activeCircle({ chainTime: deadline + 1 }), as(BOB)).payState).toBe("pay");
+    expect(getHomeActions(activeCircle({ chainTime: closesAt - 1 }), as(BOB)).payState).toBe("pay");
+
+    // At closesAt: contribute() reverts with WRONG_ROUND; Pay must not appear.
+    for (const viewer of [as(BOB), noWallet, as(STRANGER)]) {
+      expect(getHomeActions(activeCircle({ chainTime: closesAt }), viewer).payState).toBe("closed");
+    }
+  });
+
+  it("shows no Pay when the current round is already settled or forfeited", () => {
+    const settled = activeCircle();
+    settled.rounds[1] = { ...settled.rounds[1], settled: true };
+    expect(getHomeActions(settled, as(BOB)).payState).toBe("none");
+
+    const forfeited = activeCircle();
+    forfeited.rounds[1] = { ...forfeited.rounds[1], forfeited: true };
+    expect(getHomeActions(forfeited, as(BOB)).payState).toBe("none");
+  });
+});
+
 describe("getHomeActions: Invite, Release and Settle", () => {
-  it("shows Invite to the connected organizer only", () => {
-    expect(getHomeActions(activeCircle(), as(ORGANIZER)).canInvite).toBe(true);
-    expect(getHomeActions(activeCircle(), as("0x111")).canInvite).toBe(true);
-    expect(getHomeActions(activeCircle(), as(BOB)).canInvite).toBe(false);
-    expect(getHomeActions(activeCircle(), as(STRANGER)).canInvite).toBe(false);
-    expect(getHomeActions(activeCircle(), noWallet).canInvite).toBe(false);
-    expect(getHomeActions(activeCircle(), { connected: false, address: ORGANIZER }).canInvite).toBe(false);
+  it("shows Invite to the connected organizer ONLY while Forming (R4-01)", () => {
+    const forming = activeCircle();
+    forming.circle.phase = "Forming";
+    forming.circle.currentRound = 0;
+
+    expect(getHomeActions(forming, as(ORGANIZER)).canInvite).toBe(true);
+    expect(getHomeActions(forming, as("0x111")).canInvite).toBe(true);
+    expect(getHomeActions(forming, as(BOB)).canInvite).toBe(false);
+    expect(getHomeActions(forming, as(STRANGER)).canInvite).toBe(false);
+    expect(getHomeActions(forming, noWallet).canInvite).toBe(false);
+    expect(getHomeActions(forming, { connected: false, address: ORGANIZER }).canInvite).toBe(false);
+
+    // Once Active, Completed or Cancelled, Invite must not be shown even to the organizer.
+    expect(getHomeActions(activeCircle(), as(ORGANIZER)).canInvite).toBe(false);
+    for (const phase of ["Completed", "Cancelled"] as const) {
+      const done = activeCircle();
+      done.circle.phase = phase;
+      done.circle.currentRound = 0;
+      expect(getHomeActions(done, as(ORGANIZER)).canInvite).toBe(false);
+    }
   });
 
   it("needs a connected wallet for Release payout and Settle", () => {
@@ -177,5 +236,55 @@ describe("getHomeActions: Invite, Release and Settle", () => {
     const any = getHomeActions(activeCircle(), as(STRANGER));
     expect(any.canRelease).toBe(true);
     expect(any.canSettle).toBe(true);
+  });
+});
+
+describe("arrears and address matching against CONTRACT_INTERFACE (R4-04, R4-05)", () => {
+  it("never counts a forfeited round as unpaid arrears (R4-04)", () => {
+    const details = activeCircle();
+    details.circle.currentRound = 3;
+    details.rounds = [
+      round(1, ORGANIZER, { settled: true }),
+      round(2, ALICE, { settled: true, forfeited: true, expectedPayers: 0 }),
+      round(3, BOB),
+    ];
+    // Round 1 paid by both Alice and Bob; round 2 was forfeited so nobody paid it.
+    details.contributions = [
+      { round: 1, member: ALICE, paid: true, late: false },
+      { round: 1, member: BOB, paid: true, late: false },
+    ];
+    expect(doesMemberOweRound(details, 2, ORGANIZER)).toBe(false);
+    expect(doesMemberOweRound(details, 2, BOB)).toBe(false);
+    expect(getMemberArrears(details, ORGANIZER).unpaidRounds).toEqual([]);
+    expect(getAllMembersArrears(details)).toEqual([]);
+  });
+
+  it("matches member addresses by value for arrears and payout slot when leading zeros differ (R4-05)", () => {
+    const details = activeCircle();
+    // Round 1 settled, BOB did not pay round 1.
+    details.contributions = [{ round: 1, member: ALICE, paid: true, late: false }];
+    const paddedBob = "0x0000000333";
+    expect(getMemberSlot(details.circle, paddedBob)).toBe(3);
+    expect(getMemberArrears(details, paddedBob).unpaidRounds).toEqual([1]);
+    expect(getMemberArrears(details, paddedBob).totalOwedBaseUnits).toBe("10000000");
+  });
+
+  it("allows settling an opened, fully-funded head round before closesAt (R4-06) and exposes hasLeft (R4-08)", () => {
+    const details = activeCircle({
+      members: [
+        member(ORGANIZER),
+        member(ALICE),
+        member(BOB, { status: "approved", exitEffectiveRound: 3 }),
+      ],
+    });
+    expect(getHomeActions(details, as(BOB)).hasLeft).toBe(true);
+
+    const zeroPayerRound = { ...details.rounds[1], expectedPayers: 0, paidCount: 0 };
+    expect(isRoundSettleable(zeroPayerRound, details.circle, true, ROUND2_OPENS)).toBe(true);
+    expect(isRoundSettleable(zeroPayerRound, details.circle, true, ROUND2_OPENS - 1)).toBe(false);
+    expect(isRoundSettleable(zeroPayerRound, details.circle, false, ROUND2_OPENS)).toBe(false);
+    // Partial round is not settleable before closesAt, only at/after closesAt.
+    expect(isRoundSettleable(details.rounds[1], details.circle, true, details.rounds[1].closesAt! - 1)).toBe(false);
+    expect(isRoundSettleable(details.rounds[1], details.circle, true, details.rounds[1].closesAt!)).toBe(true);
   });
 });

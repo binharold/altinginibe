@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeFelt } from "../chain/config";
 import { handleClaim, handleRegister, handleView, type MetadataDeps } from "../metadata/handlers";
-import { MetadataStoreError, RedisRestMetadataStore, redisKey } from "../metadata/redisStore";
-import { respond } from "../metadata/server";
+import {
+  MetadataStoreError,
+  REDIS_MAX_UPDATE_ATTEMPTS,
+  RedisRestMetadataStore,
+  redisKey,
+} from "../metadata/redisStore";
+import { decodeVaultParam, methodNotAllowed, respond } from "../metadata/server";
 import { JsonFileMetadataStore, MemoryMetadataStore } from "../metadata/store";
 import {
   STORE_NOT_CONFIGURED,
@@ -194,17 +199,19 @@ describe("RedisRestMetadataStore", () => {
     expect(Object.keys(final.claims)).toEqual(["0xa"]);
   });
 
-  it("gives up after too many conflicts with a store error", async () => {
+  it("gives up after too many conflicts with a store error and does not sleep after the final attempt (R4-12)", async () => {
     const redis = new FakeRedisRest(false);
     await redis.store().put(record());
     const other = redis.store();
-    const store = redis.store();
+    const backoff = vi.fn(() => Promise.resolve());
+    const store = new RedisRestMetadataStore({ url: `${URL_}/`, token: TOKEN, fetch: redis.fetch, backoff });
     await expect(
       store.update("0xabc", async (cur) => {
         await other.put(record({ name: `n${Math.random()}` }));
         return addClaim("0xa")(cur);
       })
     ).rejects.toBeInstanceOf(MetadataStoreError);
+    expect(backoff).toHaveBeenCalledTimes(REDIS_MAX_UPDATE_ATTEMPTS - 1);
   });
 
   it("throws on non-2xx, Redis errors and network errors without leaking the token or URL", async () => {
@@ -328,7 +335,7 @@ describe("metadata store selection", () => {
 
   it("on Vercel without a store: reads are empty, writes fail with 503 'metadata store not configured'", async () => {
     const logs: string[] = [];
-    for (const env of [{ VERCEL: "1" }, { VERCEL: "1", METADATA_STORE: "memory" }]) {
+    for (const env of [{ VERCEL: "1" }, { VERCEL: "1", METADATA_STORE: "memory" }, { VERCEL_ENV: "production" }]) {
       const store = createMetadataStore(env, { log: (m) => logs.push(m) });
       expect(store).toBeInstanceOf(UnconfiguredMetadataStore);
       expect(await store.get("0xabc")).toBeNull();
@@ -339,6 +346,15 @@ describe("metadata store selection", () => {
       expect(res.headers.get("cache-control")).toBe("no-store");
     }
     expect(logs[0]).toContain("Writes return 503");
+  });
+
+  it("handles malformed percent-encoded vault params safely and sets Allow/Cache-Control on 405 (R4-11, R4-13)", () => {
+    expect(decodeVaultParam("%E0%A4%A")).toBeNull();
+    expect(decodeVaultParam("0x0abc")).toBe("0x0abc");
+    const res = methodNotAllowed();
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("POST");
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
   it("maps Redis failures to a generic 503 without details", async () => {

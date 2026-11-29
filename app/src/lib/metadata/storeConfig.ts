@@ -81,7 +81,7 @@ export function selectMetadataStore(env: Env, cwd = process.cwd()): StoreSelecti
   if (partial) {
     return { kind: "unconfigured", reason: "Redis REST URL and token must both be set" };
   }
-  if (value(env, "VERCEL")) {
+  if (value(env, "VERCEL") || value(env, "VERCEL_ENV")) {
     return { kind: "unconfigured", reason: "no Redis REST store configured on Vercel" };
   }
   if (value(env, "METADATA_STORE") === "memory") return { kind: "memory" };
