@@ -2,6 +2,18 @@
 
 Last updated: 2026-11-29.
 
+## Phase 3 merge on main (3-2, 3-3, 3-4)
+
+- Merged with `--no-ff`, no conflicts: 3-2 (`839f156`, home actions gated on wallet, membership and round opening) as `2eec6b6`; 3-3 (`a354bec`, Redis REST metadata store for Vercel, file store stays default) as `e7a7aec`; 3-4 (`5d32e9c`, captioned + narrated demo video builder) as `1b30d29`. No merge-caused fixes were needed; `contracts/` unchanged.
+- `scripts/verify.sh`: `RESULT: OK` — scarb fmt/build, snforge 76 passed / 0 failed, app lint, typecheck, vitest 18 files / 175 tests passed, build.
+- `scripts/verify.sh browser`: `RESULT: OK` — deploy-testnet.sh, Playwright Chromium 1 passed.
+- `scripts/verify.sh e2e`: `RESULT: OK` — devnet-smoke (13 steps PASS), deploy-testnet.sh, demo-seed.sh, app devnet integration (3 passed, 1 skipped), Playwright Chromium 1 passed.
+- `shellcheck scripts/*.sh`: clean (10 scripts, exit 0).
+- Demo video regenerated from the merged tree with `scripts/make-demo-video.sh` (local devnet only, no Sepolia transactions). Files are in the git-ignored project folder `demo-output/`: `demo-final.mp4` (H.264 + AAC, 390x844, 134.23 s, 4,312,874 bytes), `demo-captions-only.mp4` (134.23 s, 2,192,050 bytes), `demo-final.srt` (16 cues). Three frames (85 s, 104 s, 112 s) checked: captions sit above the bottom nav and do not cover the home-screen status/action card. The recording uses the signed-in devnet wallet on open rounds, so the 3-2 states "Sign in to pay" and "Payments open …" do not appear in the video; at 85 s the caption partly overlaps the transient "Start circle" tx toast. Scene timing still fits; no script changes.
+- Read-only Sepolia check: STRK `balanceOf` for `circle-f0` (`0x37b8…eac30`) at block 18868787 (block time 2026-11-29 05:36:01 UTC) returned `0xab864be3b31568820` = **197.754394699185424416 STRK**. No Sepolia transaction was sent; `scripts/sepolia-e2e.sh --resume` was not run (round 2 opens 2026-11-30 08:42:01 Europe/Istanbul).
+- Still open: round 2 on Sepolia (agents, from 30 Nov 08:42 Istanbul); CI workflow push needs the owner's `workflow` scope; device passkey test; Vercel + Upstash setup (`docs/DEPLOY.md`); `[OWNER]` fields in `docs/GRANT_DRAFT.md`; repo visibility, license and brand. The Next.js dev indicator ("N" badge) is visible in demo frames.
+- Push: one normal `git push origin main` attempt follows this commit; if it fails, the exact error is recorded below.
+
 ## Sepolia integration on main
 
 - Branches 2-2 (`2ad4914`) and 2-3 (`1e28c0a`) merged without conflicts. The fixes in `4dfb687` remain in the merge history.
