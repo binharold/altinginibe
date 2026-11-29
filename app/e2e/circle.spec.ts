@@ -134,7 +134,7 @@ test("three members agree a weekly circle and the final payer releases the first
   expect(release.transaction_hash).toBe(lastPayment.transaction_hash);
 
   // iPhone-sized home screen with emulated notch/home-indicator insets: nothing under the
-  // notch, and the last action clears the bottom nav.
+  // notch, and the last content (and last action, if any) clears the bottom nav.
   await organizer.reload();
   await expect(organizer.getByText("Round 2 of 3", { exact: true })).toBeVisible();
   await checkSafeAreaLayout(organizer, "safe-area-iphone-390x844.png");

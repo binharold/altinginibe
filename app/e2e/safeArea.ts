@@ -35,13 +35,16 @@ export async function checkSafeAreaLayout(page: Page, screenshotName?: string) {
   }
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const actions = main.locator("button:visible, a[href]:visible");
-  expect(await actions.count()).toBeGreaterThan(0);
-  const last = actions.last();
-  await expect(last).toBeInViewport();
-  const lastBox = (await last.boundingBox())!;
   const navBox = (await nav.boundingBox())!;
-  expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(navBox.y);
+  // Home gating (R4-01/R4-02) can leave a screen with no action at all, e.g. the organizer
+  // of an Active circle before the round opens; then only the content check below applies.
+  const actions = main.locator("button:visible, a[href]:visible");
+  if ((await actions.count()) > 0) {
+    const last = actions.last();
+    await expect(last).toBeInViewport();
+    const lastBox = (await last.boundingBox())!;
+    expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(navBox.y);
+  }
   // The last content block (not only the last control) must also end above the nav.
   const tail = (await main.evaluate((el) => {
     let node: Element = el;
