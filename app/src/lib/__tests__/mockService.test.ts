@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canMemberLeave,
   canStartCircle,
@@ -268,12 +268,21 @@ describe("MockCircleService aligned with CONTRACT_INTERFACE.md (A-04, A-05, A-08
       reason: "slotNotInFuture",
     });
 
-    // Amina leaves via MockCircleService -> records the same exitEffectiveRound as getLeaveImpact
-    const expectedImpactNow = getLeaveImpact(seeded, MOCK_USER_ADDRESS);
-    const afterLeave = await service.leaveCircle(
-      seeded.circle.id,
-      MOCK_USER_ADDRESS
-    );
+    // Amina leaves via MockCircleService -> records the same exitEffectiveRound as getLeaveImpact.
+    // R8 round 5 clock scan: leaveCircle reads Date.now() and the seed deadlines are fixed
+    // dates (d1 = 2027-01-01, d2 = 2027-02-01), so pin a time before d1; on the real clock
+    // this broke from about 2027-02-01.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let expectedImpactNow: ReturnType<typeof getLeaveImpact>;
+    let afterLeave: Awaited<ReturnType<typeof service.leaveCircle>>;
+    try {
+      vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+      expect(Date.now() / 1000).toBeLessThan(seeded.circle.deadlines[0]);
+      expectedImpactNow = getLeaveImpact(seeded, MOCK_USER_ADDRESS);
+      afterLeave = await service.leaveCircle(seeded.circle.id, MOCK_USER_ADDRESS);
+    } finally {
+      vi.useRealTimers();
+    }
     const aminaAfter = afterLeave.members.find(
       (m) => m.address.toLowerCase() === MOCK_USER_ADDRESS.toLowerCase()
     );

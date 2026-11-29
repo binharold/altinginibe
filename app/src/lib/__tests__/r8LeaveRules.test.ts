@@ -516,20 +516,60 @@ describe("R8 A-1: time-based leave eligibility and impact (CircleVault::leave k 
     expect(okRes.status).toBe("left");
   });
 
+  // R8 round 5 S-2: both cases pin Date. The mock seed deadlines are fixed calendar
+  // dates (2027-01-01 / 2027-02-01 / 2027-03-01), so the real clock would break the
+  // first case from about 2027-02-01.
   it("MockCircleService.leaveCircle uses the time-based k formula in Active phase", async () => {
-    const service = new MockCircleService();
-    const seeded = await service.getDefaultCircle();
-    // Seeded circle has deadlines starting 2027-01-01 (in the future vs wall clock today),
-    // so before d1 k = 1 and exitEffectiveRound = 2.
-    const expected = getLeaveImpact(seeded, seeded.members[2].address);
-    const updated = await service.leaveCircle(
-      seeded.circle.id,
-      seeded.members[2].address
-    );
-    const leftMember = updated.members.find(
-      (m) => m.address.toLowerCase() === seeded.members[2].address.toLowerCase()
-    );
-    expect(leftMember?.status).toBe("left");
-    expect(leftMember?.exitEffectiveRound).toBe(expected.exitEffectiveRound);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+      const service = new MockCircleService();
+      const seeded = await service.getDefaultCircle();
+      const now = Math.floor(Date.now() / 1000);
+      expect(now).toBeLessThan(seeded.circle.deadlines[0] - LEAVE_SAFETY_MARGIN_SECONDS);
+      // Before d1: k = 1, so slot 3 may leave and the exit takes effect from round 2.
+      const expected = getLeaveImpact(seeded, seeded.members[2].address);
+      expect(expected.allowed).toBe(true);
+      expect(expected.exitEffectiveRound).toBe(2);
+      const updated = await service.leaveCircle(
+        seeded.circle.id,
+        seeded.members[2].address
+      );
+      const leftMember = updated.members.find(
+        (m) => m.address.toLowerCase() === seeded.members[2].address.toLowerCase()
+      );
+      expect(leftMember?.status).toBe("left");
+      expect(leftMember?.exitEffectiveRound).toBe(expected.exitEffectiveRound);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("MockCircleService.leaveCircle refuses a locked slot after d2, like getLeaveImpact", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // Fresh module = fresh in-memory seed (the case above made slot 3 leave).
+      vi.resetModules();
+      const { MockCircleService: FreshMock } = await import("../mock");
+      const service = new FreshMock();
+      const seeded = await service.getDefaultCircle();
+      expect(seeded.members[2].status).not.toBe("left");
+      // One day after d2: k = 3, so slot 3 is no longer in the future.
+      vi.setSystemTime((seeded.circle.deadlines[1] + 86_400) * 1000);
+      const member = seeded.members[2].address;
+      const impact = getLeaveImpact(seeded, member);
+      expect(impact.allowed).toBe(false);
+      expect(impact.reason).toBe("slotNotInFuture");
+      await expect(service.leaveCircle(seeded.circle.id, member)).rejects.toThrow(
+        `Cannot leave circle: ${impact.reason}`
+      );
+      const after = await service.getCircle(seeded.circle.id);
+      const still = after?.members.find(
+        (m) => m.address.toLowerCase() === member.toLowerCase()
+      );
+      expect(still?.status).not.toBe("left");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -9,6 +9,7 @@ import { MemoryInviteKeyring } from "../chain/keyring";
 import {
   MAX_CLAIMED_PENDING_CHECKS,
   MAX_UNCLAIMED_PENDING_CHECKS,
+  msUntilNextSecond,
   pendingCheckCandidates,
   StarknetCircleService,
   VERIFIED_RECLAIM_DELAYS_MS,
@@ -292,7 +293,8 @@ describe("R8 round 3 F4: issued_at follows the server clock when the offset is k
     expect(issued[0]).toBe(NOW);
   });
 
-  it("a burst of 40 rapid writes stays within the server bound", async () => {
+  /** 40 parallel claims on an injected clock that starts on an exact second. */
+  async function runBurst(): Promise<number[]> {
     const device = { ms: (NOW + FAST) * 1000 };
     const leads: number[] = [];
     const chain = new FakeChain();
@@ -325,8 +327,40 @@ describe("R8 round 3 F4: issued_at follows the server clock when the offset is k
       warn: () => undefined,
     });
     await Promise.all(Array.from({ length: 40 }, (_, i) => service.claimName(VAULT, `Bob${i}`)));
+    return leads;
+  }
+
+  it("a burst of 40 rapid writes stays within the server bound", async () => {
+    const leads = await runBurst();
     expect(leads).toHaveLength(40);
     expect(Math.max(...leads)).toBeLessThanOrEqual(SIGNATURE_MAX_FUTURE_SKEW_SECONDS);
+  });
+
+  // R8 round 5 F4: the wait used to be measured on the real Date.now(). When the real
+  // clock sat late in its second (x.667..x.999 s) each wait was too short for the
+  // injected clock and the burst failed about one run in three.
+  it.each([999, 667, 500, 1, 0])(
+    "burst passes when the real Date.now() sits at x.%s s (wait uses the injected clock)",
+    async (msIntoSecond) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(1_800_000_000_000 + msIntoSecond);
+        expect(Date.now() % 1000).toBe(msIntoSecond);
+        const leads = await runBurst();
+        expect(leads).toHaveLength(40);
+        expect(Math.max(...leads)).toBeLessThanOrEqual(SIGNATURE_MAX_FUTURE_SKEW_SECONDS);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("msUntilNextSecond follows the given clock, not Date.now()", () => {
+    expect(msUntilNextSecond(1_900_000_000)).toBe(1000);
+    expect(msUntilNextSecond(1_900_000_000.999)).toBe(1);
+    expect(msUntilNextSecond(1_900_000_000.25)).toBe(750);
+    expect(msUntilNextSecond(Number.NaN)).toBe(1000);
+    expect(msUntilNextSecond(Number.POSITIVE_INFINITY)).toBe(1000);
   });
 
   it("missing or garbage offset -> the device clock as before", async () => {

@@ -32,6 +32,7 @@ import {
   SIGNATURE_MAX_FUTURE_SKEW_SECONDS,
   validateDisplayName,
 } from "../metadata/typedData";
+import { displayNameKey } from "../metadata/displayNameKey";
 import {
   MetadataError,
   MetadataTransportError,
@@ -384,6 +385,16 @@ export function payoutReleasedFor(
     return false;
   }
   return released;
+}
+
+/**
+ * Milliseconds until the next whole second of `nowSeconds` (1..1000). An integer clock
+ * (the production default) gives 1000; a non-finite value also gives 1000.
+ */
+export function msUntilNextSecond(nowSeconds: number): number {
+  if (!Number.isFinite(nowSeconds)) return 1000;
+  const intoSecond = ((Math.round(nowSeconds * 1000) % 1000) + 1000) % 1000;
+  return 1000 - intoSecond;
 }
 
 export class StarknetCircleService implements CircleService {
@@ -960,7 +971,9 @@ export class StarknetCircleService implements CircleService {
       if (round >= MAX_ISSUED_AT_WAIT_ROUNDS) {
         throw new Error("The device clock is not advancing; metadata write not signed.");
       }
-      const msToNextSecond = 1000 - (Date.now() % 1000);
+      // R8 round 5 F4: measure the wait on the same injected clock the loop checks,
+      // never on the real Date.now(), so tests with a fake clock are deterministic.
+      const msToNextSecond = msUntilNextSecond(this.now());
       await this.sleep(Math.max(1, (lead - MAX_ISSUED_AT_LEAD_SECONDS - 1) * 1000 + msToNextSecond));
     }
     this.lastIssuedAt.set(slot, issuedAt);
@@ -1124,7 +1137,21 @@ export class StarknetCircleService implements CircleService {
     const expectedAccount = normalizeFelt(this.requireSigner(member.address).address);
     const vault = normalizeFelt(circleId);
     await this.ensureSessionCovers?.(vault);
-    const first = await this.claimName(vault, member.displayName, expectedAccount);
+    let first: { verified: boolean };
+    try {
+      first = await this.claimName(vault, member.displayName, expectedAccount);
+    } catch (error) {
+      // R8 round 5 F3: before request_join the claim is always unverified, and an
+      // unverified writer never displaces anyone, so another address's unverified squat
+      // answers 409 NAME_TAKEN. Continue only when every other holder of the name is
+      // unverified: the verified re-claim after request_join then evicts the squatter
+      // (server rule R8 F3). A verified or seed holder, or an unreadable list, keeps
+      // the error so the user picks another name.
+      if (!(await this.nameHeldOnlyByUnverified(vault, member.displayName, expectedAccount, error))) {
+        throw error;
+      }
+      first = { verified: false };
+    }
     await this.send("requestJoin", [buildRequestJoinCall(vault)], member.address);
     this.keyring.setLastUsed(vault);
     if (!first.verified) {
@@ -1136,6 +1163,42 @@ export class StarknetCircleService implements CircleService {
       this.startBackgroundReclaim(vault, member.displayName, expectedAccount);
     }
     return this.readDetails(vault);
+  }
+
+  /**
+   * R8 round 5 F3: true only when `error` is 409 NAME_TAKEN and the circle's claim list
+   * (read with the invite code) shows at least one other holder of this name and every
+   * such holder is unverified (not verified, not seed). Any read failure gives false.
+   */
+  private async nameHeldOnlyByUnverified(
+    vault: Address,
+    displayName: string,
+    account: Address,
+    error: unknown
+  ): Promise<boolean> {
+    if (!(error instanceof MetadataError) || error.status !== 409 || error.code !== "NAME_TAKEN") {
+      return false;
+    }
+    try {
+      const code = this.keyring.get(vault);
+      if (!code) return false;
+      const view = await this.metadata.view(normalizeFelt(vault), code);
+      if (!view || !Array.isArray(view.claims)) return false;
+      const key = displayNameKey(validateDisplayName(displayName));
+      const holders = view.claims.filter(
+        (c) =>
+          typeof c?.address === "string" &&
+          typeof c.displayName === "string" &&
+          !sameFelt(c.address, account) &&
+          displayNameKey(c.displayName) === key
+      );
+      return (
+        holders.length > 0 &&
+        holders.every((c) => c.verified === false && c.source === "unverifiable")
+      );
+    } catch {
+      return false;
+    }
   }
 
   /** XCF-6: runs the post-join re-claim detached and fully caught. Never throws. */
