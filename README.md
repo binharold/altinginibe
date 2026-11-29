@@ -61,13 +61,36 @@ scripts/verify.sh e2e        # opt-in: local devnet smoke, deploy, demo-seed, ap
 scripts/verify.sh browser    # opt-in: fresh local devnet + Playwright Chromium golden path only
 ```
 
+## Demo video
+
+Generate an upload-ready, captioned and locally narrated mobile demo (`390×844`, ~2:14) on a fresh local `starknet-devnet` using free local tools (Playwright Chromium, macOS `say`, and `ffmpeg`):
+
+```bash
+scripts/make-demo-video.sh          # record fresh devnet video, narrate, and burn in 16 captions
+scripts/make-demo-video.sh --reuse  # re-render using the newest demo-output/demo-*.webm
+```
+
+All outputs are written to git-ignored `demo-output/` (never committed):
+- `demo-output/demo-final.mp4` — H.264 + AAC with burned-in captions and voiceover
+- `demo-output/demo-captions-only.mp4` — H.264 with burned-in captions, no audio
+- `demo-output/demo-final.srt` — synced SRT subtitles
+
+**Swap in your own narration:** record `scene-1.*` through `scene-7.*` (`.wav`, `.aiff`, `.m4a`, `.mp3`, `.flac`, or `.ogg`) following [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and run:
+
+```bash
+DEMO_VOICE_DIR=/path/to/my-voice scripts/make-demo-video.sh --reuse
+```
+
+Each scene's freeze-frame padding and SRT timestamps adjust automatically to your audio. You can also tune the local macOS voice with `DEMO_VOICE="Daniel" DEMO_RATE=160 scripts/make-demo-video.sh --reuse`, or mux a single track onto `demo-output/demo-captions-only.mp4` with `ffmpeg` (see [docs/notes/demo-recording.md](docs/notes/demo-recording.md)).
+
 ## Repository layout
 
 ```text
 contracts/   Cairo 2.x contracts (CircleFactory, CircleVault, MockUSDC) and snforge tests
 app/         Next.js 16 + Tailwind + next-intl mobile-first PWA and Vitest tests
-docs/        Interface spec, plan, decisions, status, deploy guide, security reviews, demo script
-scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, devnet-smoke.sh, verify.sh
+docs/        Interface spec, plan, decisions, status, deploy guide, security reviews, demo script, screenshots
+scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, devnet-smoke.sh,
+             sepolia-e2e.sh, record-demo.sh, make-demo-video.sh, verify.sh
 ```
 
 ## Documentation index
@@ -93,7 +116,7 @@ Facts from [docs/STATUS.md](docs/STATUS.md) (Phase 3 integration branch, measure
 
 - **Phase 3 done** (quality and grant file): contract hardening after an independent security review, browser end-to-end test, this README, a demo video script and a Seed Grant draft.
 - **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**76 passed, 0 failed, 0 ignored**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds.
-- **Web app:** `npm run lint`, `npm run typecheck`, `npm test` (**142 unit tests across 15 files passed**, 2026-11-29 independent review), and `npm run build` pass.
+- **Web app:** `npm run lint`, `npm run typecheck`, `npm test` (**146 unit tests across 16 files passed** on `main` per `docs/STATUS.md`), and `npm run build` pass.
 - **Devnet E2E:** `scripts/verify.sh e2e` passes (`devnet-smoke.sh` 12/12, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, and Playwright Chromium).
 - **Browser golden path (Playwright, `scripts/verify.sh browser`):** on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction. **1 passed.**
 - **Security reviews (Phase 3):** [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low fixed without ABI change, 2 Info open. Fix cross-check ([docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md)): **`MERGE OK`**, no important findings; XC-01 (interface wording) fixed, XC-02 (stronger factory salt-0 test) reviewed and closed, XC-03/04 doc nits fixed. Docs fact-check: [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md).
@@ -117,6 +140,14 @@ Testnet only. The token is a mock USDC with public test minting. Full transactio
 
 Open a circle read-only at `/?circle=<vault>` with `NEXT_PUBLIC_STARKNET_NETWORK=sepolia` and `NEXT_PUBLIC_STARKNET_RPC_URL=https://api.zan.top/public/starknet-sepolia/rpc/v0_10`.
 
+### Sepolia read-only screenshots
+
+Captured by the opt-in Playwright Chromium read check (`cd app && npx playwright test -c playwright.sepolia.config.ts`; notes in [docs/notes/sepolia-passkey-and-ui.md](docs/notes/sepolia-passkey-and-ui.md)):
+
+| Forming (`0x5619…3096`, Istanbul) | Active round 1 (`0x602e…8c8a`, Istanbul) | E2E round 2 pre-open (`0x57d2…ef55`, Mexico City) |
+|---|---|---|
+| ![Forming circle on Sepolia (Istanbul)](docs/assets/sepolia/home-forming-istanbul.png) | ![Active circle on Sepolia (Istanbul)](docs/assets/sepolia/home-active-istanbul.png) | ![E2E circle round 2 pre-open on Sepolia (Mexico City)](docs/assets/sepolia/home-e2e-mexico-city.png) |
+
 ## Security model
 
 Because vaults have **no admin key and no upgradeability**, contract bugs are irreversible. Every change to `contracts/` and major app changes undergo independent review by a different account than the author.
@@ -132,7 +163,7 @@ Because vaults have **no admin key and no upgradeability**, contract bugs are ir
   - [docs/reviews/F2-app-review.md](docs/reviews/F2-app-review.md) — Phase 2 app integration review
   - [docs/reviews/F2-fix-crosscheck.md](docs/reviews/F2-fix-crosscheck.md) — Phase 2 review-fix cross-check
   - [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — Phase 3 independent contract security review
-  - [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) — Phase 3 fix cross-check (`MERGE OK`; XC-02 test in progress)
+  - [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) — Phase 3 fix cross-check (`MERGE OK`; XC-02 reviewed and closed)
   - [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md) — Phase 3 docs, demo and E2E fact-check (findings applied)
 
 ## License
