@@ -137,6 +137,8 @@ DEMO_ACTIVE_INVITE_CODE="$(jq -er '.circles[] | select(.key=="active") | .invite
 export DEMO_ACTIVE_VAULT DEMO_ACTIVE_INVITE_CODE
 
 results_dir="$TMP_DIR/pw-results"
+scenes_tmp="$TMP_DIR/scenes.json"
+export DEMO_SCENES_FILE="$scenes_tmp"
 echo "==> Recording silent mobile demo via Playwright"
 (cd "$ROOT/app" && npx playwright test --config=playwright.demo.config.ts --output="$results_dir")
 
@@ -149,6 +151,9 @@ mkdir -p "$ROOT/demo-output"
 timestamp="$(date +%Y%m%d-%H%M%S)"
 out_file="$ROOT/demo-output/demo-${timestamp}.webm"
 cp -- "$webm_src" "$out_file"
+if [ -f "$scenes_tmp" ]; then
+  cp -- "$scenes_tmp" "$ROOT/demo-output/demo-${timestamp}.scenes.json"
+fi
 
 file_size="$(wc -c <"$out_file" | tr -d ' ')"
 echo "==> Demo video saved: $out_file (${file_size} bytes)"
