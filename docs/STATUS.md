@@ -1,8 +1,23 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 1 final integration on `ai-panel/5dc90be5-3-1`: winner `1-2` + ported tests `2-1` + independent review `2-2` + test review + F1-01 cascade gas tests). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 1 merged to `main`: fast-forward `10a18e8..8900fef` from `ai-panel/5dc90be5-3-1`, post-merge checks below). Update this file when a workstream finishes.
 
-## Phase 1: vault contract (branch `ai-panel/5dc90be5-3-1`, ready for `main`)
+## Phase 1 on `main` (2026-11-29)
+
+Task type: race (round 1 branches `ai-panel/5dc90be5-1-1..1-5` had the same task), so only the best branch goes to `main`: `ai-panel/5dc90be5-3-1` (`8900fef`). It already contains the winner `1-2` (`ceea92d`), the ported tests `2-1` (`0e90759`) and the review `2-2` (`dd5dc98`) (checked with `git merge-base --is-ancestor`). The losing race branches `1-1`, `1-3`, `1-4`, `1-5` are not merged on purpose; their good tests came in through `2-1`. `main` was fast-forwarded from `10a18e8` to `8900fef` (no conflicts, no rewritten history).
+
+Checks run on `main` after the merge:
+
+| Command | Result |
+|---|---|
+| `scripts/verify.sh all` | RESULT: OK (15 s). `scarb fmt --check`, `scarb build`, `snforge test` (74 passed, 0 failed, 0 ignored) PASS; `npm run lint`, `npm run typecheck`, `npm test -- --run` (10 files, 64 tests passed), `npm run build` PASS |
+| `scripts/verify.sh e2e` (local starknet-devnet) | RESULT: OK, devnet smoke 12/12 steps PASS (full lifecycle, non-payment, C-01 netting, completion, no fee, empty vault) |
+| Sepolia deployer STRK balance (read-only `balanceOf` via public RPC) | `0` → **not deployed to Sepolia** |
+| Secret scan of `10a18e8..8900fef` | no `.env`, key or account file; only the public deployer address, class hashes and the devnet smoke script reading devnet's public predeployed accounts at runtime |
+
+Still open: Sepolia funding (faucet CAPTCHA), app follow-ups F1-03 (`phase() == Forming` before `is_pending`) and `NOT_IMPLEMENTED` removal in `app/src/lib/contract/names.ts`, CI activation (`workflow` scope).
+
+## Phase 1: vault contract (branch `ai-panel/5dc90be5-3-1`, now merged to `main`)
 
 Phase 0 outputs were checked on `main` first (factory, vault skeleton, spec, 12 tests, devnet smoke, deploy script, Sepolia deployer account): all present.
 

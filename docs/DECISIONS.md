@@ -135,3 +135,4 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | networks | Sepolia still unfunded (read-only `balanceOf` = 0 on 2026-11-29); deploy skipped, devnet used end to end.
 - 2026-11-29 | tests | Ported candidates that repeat an existing 1-2 test (1-3 `empty_round_settles_at_zero`, `full_three_member_circle_pays_everyone_exactly`) only as their unique assertions inside the existing test, not as new tests.
 - 2026-11-29 | contracts | F1-02/F1-03/F1-04 from `docs/reviews/F1-vault-review.md` accepted as Info with no MVP code change; the app must check `phase() == Phase::Forming` before showing `is_pending` (F1-03).
+- 2026-11-29 | git | Phase 1 was a race, so only the best branch `ai-panel/5dc90be5-3-1` was fast-forwarded into `main`; losing race branches stay local and unmerged (their good tests arrived via `2-1`).

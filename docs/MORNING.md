@@ -1,9 +1,11 @@
 # Sabah okunacak not
 
-Son güncelleme: 2026-11-29 (Faz 1 kasa kontratı, port edilen testler, bağımsız incelemeler ve F1-01 gas testleri `ai-panel/5dc90be5-3-1` dalında birleştirildi). Bu dosya sade Türkçe.
+Son güncelleme: 2026-11-29 (Faz 1 kasa kontratı `main`'e birleştirildi ve GitHub'a gönderildi; birleştirme sonrası bütün testler geçti). Bu dosya sade Türkçe.
 
-## Ne bitti (Faz 1: kasa kontratı, son entegrasyon `ai-panel/5dc90be5-3-1`)
+## Ne bitti (Faz 1: kasa kontratı, artık `main`'de)
 
+- **Faz 1 `main`'de.** Bu bir yarıştı; sadece en iyi dal (`ai-panel/5dc90be5-3-1`) `main`'e alındı (fast-forward, çakışma yok, geçmiş yeniden yazılmadı). Kaybeden yarış dalları (`1-1`, `1-3`, `1-4`, `1-5`) bilerek alınmadı; iyi testleri zaten taşındı.
+- Birleştirmeden sonra `main` üzerinde tekrar çalıştırıldı: `scripts/verify.sh` **OK** (74 kontrat testi, 64 uygulama testi, lint, typecheck, build) ve `scripts/verify.sh e2e` **OK** (devnet 12/12 adım).
 - Önce `main` kontrol edildi: Faz 0'ın bütün çıktıları yerinde.
 - Yarışın kazananı `ai-panel/5dc90be5-1-2` seçildi; diğer çözümlerdeki iyi testler (`ai-panel/5dc90be5-2-1`) ve bağımsız güvenlik incelemesi (`ai-panel/5dc90be5-2-2`) bu dalda birleştirildi.
 - Önce `docs/CONTRACT_INTERFACE.md` güncellendi, sonra kod yazıldı. İncelemede kabul edilen bulgular uygulandı:
@@ -23,15 +25,16 @@ Son güncelleme: 2026-11-29 (Faz 1 kasa kontratı, port edilen testler, bağıms
 
 ## Ne takıldı
 
-- **Sepolia:** Deploy edilmedi. Hesap hazır ama bakiyesi hâlâ 0; faucet CAPTCHA istiyor. Adımlar aşağıda, 2. maddede.
+- **Sepolia:** Deploy edilmedi. Hesap hazır ama bakiyesi hâlâ 0 (birleştirmeden sonra tekrar bakıldı); faucet CAPTCHA istiyor. Adımlar aşağıda, 2. maddede.
 - **Uygulama tarafında küçük işler (Faz 2):** `app/src/lib/contract/names.ts` yeni görünümleri ve `RequestWithdrawn` olayını aldı; `NOT_IMPLEMENTED` silinmeli ve arayüz `is_pending` göstermeden önce `Forming` aşamasını kontrol etmeli.
 - Mainnet'e hiçbir şey gönderilmedi, gerçek para kullanılmadı.
 
 ## Sabah yapılacaklar
 
-### 1. `main`'e göz atın (PR artık gerekmiyor)
-- Faz 0 doğrudan `main`'e birleşti. Bu yüzden eski nottaki `gh pr create` adımı artık geçerli değil.
-- Neyin eklendiğini görmek için: `git log --oneline 89254e3..main` ve `git diff --stat 89254e3 main`.
+### 1. `main`'e göz atın (PR gerekmiyor)
+- Faz 0 ve Faz 1 doğrudan `main`'e birleşti.
+- Faz 1'de neyin eklendiğini görmek için: `git pull`, sonra `git log --oneline 10a18e8..main` ve `git diff --stat 10a18e8 main`.
+- En önemli dosyalar: `contracts/src/circle_vault.cairo` (kasa), `contracts/tests/` (testler), `docs/reviews/F1-vault-review.md` (güvenlik incelemesi).
 - Özet ve test sonuçları `docs/STATUS.md`'nin en üstünde.
 
 ### 2. Sepolia test parası, sonra deploy
@@ -92,7 +95,8 @@ Son güncelleme: 2026-11-29 (Faz 1 kasa kontratı, port edilen testler, bağıms
 - `docs/RAMPS.md` içindeki `UNVERIFIED` satırlar: Due, Ramp Network, Alchemy Pay, Transak, MoonPay, borsalarda Starknet USDC ağı.
 
 ## Dallar
-- Faz 0'ın tamamı `main`'de. `ai-panel/*` dallarının hepsi artık eski; isterseniz sonra silebilirsiniz, şart değil.
+- Faz 0 ve Faz 1'in tamamı `main`'de. `ai-panel/*` dallarının hepsi artık eski; isterseniz sonra silebilirsiniz, şart değil.
+- Faz 1 dalları (`ai-panel/5dc90be5-*`) sadece bu bilgisayarda; GitHub'a gönderilmedi. İçeriğin kazanan kısmı `main`'de.
 - `ai-panel/f0-a-tooling` ve `ai-panel/eae63fec-4-2` sadece bu bilgisayarda vardı. İçerikleri `main`'de.
 
 ## Bilgi: kapanan konu
