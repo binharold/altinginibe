@@ -1,235 +1,117 @@
-# Sabah notu · 30 Kasım 2026 (R8 bitti)
+# Sabah notu · 30 Kasım 2026
 
-Bu dosya sizin tek rehberiniz. Teknik bilgi gerekmez: komutları olduğu gibi kopyalayıp yapıştırın.
-Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "Terminal" yazın → Enter).
+Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
-## R8 bitti (ikinci inceleme raporunuz)
+## Şu anki durum
 
-Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) istediğiniz maddeler önce koddan kontrol edildi, sonra düzeltildi. Her maddenin durumu İngilizce olarak [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) dosyasında. Kontratlara (`contracts/`) **dokunulmadı**. Bütün R8 işi (1.-5. tur) `main`'e birleştirildi (aşağıda "Son adım").
-
-**Son adım (bu gece):**
-
-- R8'in bütün dalları `main`'e **çakışmasız** birleştirildi. Son tur dalı (`5-1`) öncekilerin hepsini zaten içeriyordu; `5-2` sadece bir rapor dosyası ekledi ([reviews/R8-round5-clock-scan.md](reviews/R8-round5-clock-scan.md)).
-- Birleştirmeden sonra istediğiniz 5 madde koddan tek tek yeniden kontrol edildi (A-1, A-2, A-3, A-4, A-7). Hepsi kodda var. Paymaster vekili silinmedi; README notu duruyor.
-- `main` üzerinde testler yeniden çalıştırıldı: **RESULT: OK** (76 kontrat testi, 53 dosyada 702 uygulama testi, lint, tip kontrolü, build, 22 CI betiği testi). Kontratlara (`contracts/`) dokunulmadı.
-- Eskiden bazen başarısız olan test 20 kez çalıştırıldı: **20'si de geçti**. Bütün testler ileri tarihlerde (2 Şubat ve 1 Temmuz 2027) de çalıştırıldı: hepsi geçti.
-- **GitHub durumu:** aşağıdaki "GitHub'a gönderim" satırına bakın.
-
-**R8'de toplam ne düzeldi:**
-
-- **Çıkış kuralları kontratla aynı:** Çıkış ekranı artık kontratın kullandığı saate (zincir saati) ve son tarihlere göre hesap yapıyor. Ek süre içinde bile borcu eksik göstermiyor; kontratın reddedeceği bir çıkışı "olur" diye göstermiyor. Onaydan hemen önce çember yeniden okunuyor.
-- **Bekleyen istek okumaları sınırlı:** Katılma isteği sorguları 20'şerli parçalar hâlinde gidiyor ve toplam sayı sınırlı. Yüzlerce sahte istek sayfayı kilitleyemez; okunamayan istek olursa organizatör "liste eksik olabilir" uyarısı görüyor.
-- **İmza saati en çok 30 saniye ileri:** Sunucu, en çok 30 saniye ileri tarihli imzayı kabul ediyor. Telefonun saati ileri olsa bile uygulama sunucunun saatini öğrenip imzayı ona göre atıyor.
-- **Doğrulanmış isim, doğrulanmamışı geçer:** Doğrulanmış imza, aynı adresin doğrulanmamış kaydını her zaman geçiyor. Başka bir adresin doğrulanmamış kaydı da gerçek bir üyenin ismini tutamıyor. "Doğrulanmış" sadece organizatör, üye veya katılma isteği gönderen adreslere veriliyor.
-- **Ağ hatası "geçersiz" sayılmıyor:** İmza kontrolünde ağ hatası olursa sunucu 503 ("sonra tekrar dene") diyor, kullanıcıyı "imza geçersiz" diye reddetmiyor; uygulama tekrar deniyor.
-- **"Refresh session" (Oturumu yenile) düğmesi:** Oturumun yenilenmesi gerekirse bu düğme çıkıyor. Başarısız işlem kendiliğinden tekrar gönderilmiyor.
-- **Başlat düğmesi 24 saat kuralı:** İlk ödeme tarihine 24 saatten az kaldıysa "Başlat" düğmesi kapalı ve nedeni yazıyor.
-- **README paymaster notu:** "Şu an Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif" notu eklendi. Paymaster kodu silinmedi (mainnet ve STRK20 için duruyor).
-
-**Son turda (5. tur) yapılanlar:**
-
-- Bir test, telefonun gerçek saatine göre bazen (yaklaşık 3 denemede 1) başarısız oluyordu. Bekleme süresi artık uygulamanın kendi saatinden hesaplanıyor. Test arka arkaya 20 kez çalıştırıldı, 20'si de geçti.
-- Çıkış testi gerçek tarihe bağlıydı ve 2027 Şubat'ta bozulacaktı. Tarih test içinde sabitlendi. Kilitli sıradaki üyenin çıkamadığını gösteren yeni bir test eklendi.
-- Bütün testler ileri tarihlerde de çalıştırıldı (2 Ocak, 2 Şubat, 2 Mart ve 1 Temmuz 2027). Sadece bir test tarihe bağlıydı, o da düzeltildi. Şimdi dört tarihte de testlerin hepsi geçiyor. Ürün kodunda tarih hatası bulunmadı.
-- Başka bir adres, katılmadan önce sizin ismini doğrulanmamış olarak kaptıysa, katılma artık durmuyor. Uygulama isim listesine bakıyor; ismi tutan herkes doğrulanmamışsa katılma isteğini gönderiyor, sonra doğrulanmış kayıt o sahte kaydı siliyor. İsim doğrulanmış biri tarafından tutuluyorsa veya liste okunamıyorsa, eskisi gibi "isim alınmış" hatası çıkıyor.
-- Başka hesapların yaptığı 5 çapraz inceleme dosyası bu dala eklendi (`docs/reviews/R8-xreview-*.md`, `docs/reviews/R8-round3-xreview-*.md`).
-- **Testler:** `scripts/verify.sh` sonucu `RESULT: OK`: 76 kontrat testi geçti (0 hata), 702 uygulama testi (53 dosya) geçti, lint, tip kontrolü, build ve CI betiği testleri (22) geçti. Her yeni test, düzeltme geri alınınca başarısız oluyor (kontrol edildi).
-- **Not:** Demo modundaki örnek çemberin tarihleri sabit (1 Ocak, 1 Şubat, 1 Mart 2027). 1 Mart 2027'den sonra demoda bütün tarihler geçmiş görünür. Gerçek zincir modunu etkilemez; değiştirilmedi.
-- **Dikkat:** "Doğrulanmış" rozeti gerçek kimlik değildir; sadece adresin bu çembere zincirde bağlı olduğunu gösterir. Sırayı onaylamadan önce üyeler birbirini tanımalı.
-
-**Hâlâ açık (bu turda istenmedi):** "İsmimi doğrula" düğmesi; A-5 (tam CSP hâlâ "rapor" modunda); A-6 (istatistik önbelleği Redis'e taşınmadı); A-8 (paymaster kota/zaman aşımı; vekil pasif); F-2, F-3, F-4. Ayrıntı: yanıt dosyasının 2. bölümü.
-
-**Küçük tarih notları (sadece test ve demo, para riski yok):** 5-2 raporu üç yerde ileride sorun çıkarabilecek sabit tarih buldu: demo modundaki bir başlatma testi (2027-04-05), Sepolia okuma testi (`e2e/sepolia-read.sepolia.ts`, sabit son tarihler) ve demo çemberinde 2 Şubat 2027'den sonra ödemelerin "geç" görünmesi. Gerçek zincir modunu etkilemiyor; bu turda istenmediği için değiştirilmedi.
-
-**GitHub'a gönderim:** `main` GitHub'a gönderildi (zorla gönderim yok). GitHub'daki otomatik testler (CI) üç bölümde de **yeşil**, hiç uyarı yok: https://github.com/binharold/altinginibe/actions/runs/46310458662
+- Her şey `main` dalında ve GitHub'da; otomatik testler (CI) üç bölümde de **yeşil**: https://github.com/binharold/altinginibe/actions/runs/46310458662
+- Testler (`scripts/verify.sh`): **RESULT: OK** — 76 kontrat testi, 53 dosyada 702 uygulama testi, lint, tip kontrolü, build ve 22 CI betiği testi geçti.
+- R7 ve R8 inceleme bulguları düzeltildi: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
+- Kontratlara (`contracts/`) dokunulmadı; Sepolia kontratları ve 1. tur testi aynen duruyor (2 dk 14 sn demo videosu: `demo-output/demo-final.mp4`).
+- Eski tur notları: [archive/MORNING-history.md](archive/MORNING-history.md)
+- Belgeler sadeleşti: biten tur notları `docs/archive/` klasörüne taşındı, hiçbir şey silinmedi; güvenlik inceleme raporları `docs/reviews/` altında duruyor.
 
 ## Sabah yapılacaklar
 
-1. **Telefonda passkey testi (Sepolia):** Telefonda siteyi açın → **Sign in with passkey** → bir çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** ile test USDC alın → ödeme yapın. Her adımda işlem ücreti (gas) istenmediğini kontrol edin. Ayrıca: oturum yenileme gerekirse **Refresh session** düğmesi çıkıyor mu ve ilk tarihe 24 saatten az kalan bir çemberde **Start** düğmesi kapalı mı, bakın. Ayrıntı: aşağıda "2. Telefonda passkey testi". Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
-2. **Netlify kurulumu ve başlık taklidi testi:** Netlify'ı kurun (aşağıda 3. madde). Sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin. Ajan, sahte başlıklarla ülke engelinin atlatılamadığını kontrol eder.
-3. **Avukat soruları:** [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) dosyasındaki sorular (özellikle 5. bölüm: "kurallarla yönetilen kasa" ve ülke engeli). Aşağıda 4. madde.
-4. **Dış insan güvenlik denetimi:** Bugüne kadar sadece yapay zeka hesapları birbirini çapraz inceledi. Mainnet'ten önce insan bir güvenlik firması kontratları denetlemeli (aşağıda 5. madde).
-5. **Sepolia 2. tur:** 30 Kasım 08:42 ile 8 Aralık 08:42 (İstanbul saati) arasında `cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume` çalıştırın veya ajana "Sepolia 2. turu bitir" deyin (aşağıda 1. madde).
+1. **Telefonda passkey testi (Sepolia):** Siteyi açın → **Sign in with passkey** → çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** → ödeme yapın; gas istenmediğini, gerekirse **Refresh session** düğmesini ve ilk tarihe 24 saatten az kalınca **Start** düğmesinin kapalı olduğunu kontrol edin (aşağıda 2. madde). Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
+2. **Netlify + başlık taklidi testi:** Netlify'ı kurun (3. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
+3. **Avukat soruları:** [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölümü gösterin (4. madde).
+4. **Dış insan güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firması kontratları denetlemeli (5. madde).
+5. **Sepolia 2. tur:** 30 Kasım 08:42 – 8 Aralık 08:42 (İstanbul) arasında `cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume` çalıştırın veya ajana "Sepolia 2. turu bitir" deyin (1. madde).
 
-Ayrıca (eskiden kalan): bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
-
-## Önceki tur (R7: ilk denetim raporunuzun düzeltmeleri)
-
-**Son adım (bu gece):** R7'nin bütün dalları `main`'e çakışmasız birleştirildi ve testler `main` üzerinde yeniden çalıştırıldı: **RESULT: OK**. Kontratlara (`contracts/`) yine dokunulmadı. GitHub'a gönderim ve CI sonucu aşağıda, "GitHub durumu" satırında.
-
-Raporunuzdaki ([reviews/R7-owner-audit.tr.md](reviews/R7-owner-audit.tr.md)) her bulgu önce koddan kontrol edildi. Her bulgunun durumu İngilizce olarak [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) dosyasında. Kontratlara (`contracts/`) **hiç dokunulmadı**; Sepolia'daki kontratlar aynen duruyor.
-
-- **Paymaster kapısı:** İşlem ücretini ödeyen servise (paymaster) artık kullanıcının gönderdiği ham istek gitmiyor. Sunucu isteği kontrol ediyor, sadece izin verilen çember işlemlerinden yeni bir istek kuruyor. Bilinmeyen alan veya izinsiz işlem (ör. başka yere token gönderme) reddediliyor.
-- **Passkey oturumu:** Parmak izi/yüz ile giriş yaptığınızda oturum, cihazın bildiği bütün çemberleri (en çok 4) kapsıyor. Yeni çember kurunca veya katılınca oturum kendiliğinden yenileniyor.
-- **Hız sınırları:** Çember bilgisi kaydeden ve paymaster adresleri, kişi (IP) ve çember başına sınırlı. Sınırlar Redis'te ortak tutuluyor; Redis yoksa sunucunun kendi belleğine düşüyor. İmza kontrolü ağ hatasında artık "kabul" değil "red" diyor. Doğrulanmamış isimlerin ayrı ve düşük bir sınırı var.
-- **Güvenlik başlıkları:** Sitenin başka sitelerin içine gömülmesi engellendi; tarayıcı güvenlik ayarları (HSTS, nosniff, Referrer-Policy, Permissions-Policy) eklendi. Tam içerik politikası (CSP) passkey'i bozmasın diye şimdilik sadece "rapor" modunda. Ülke engeli muafiyeti sadece sitenin resim/dosya parçalarıyla sınırlandı.
-- **Benzersiz isimler, rozetler, uyarılar:** Aynı çemberde aynı isim iki kez kullanılamıyor. Onay ekranlarında her ismin yanında kısa adres ve "Verified/Unverified" rozeti var. Onaydan önce "Bu kişiyi tanıyor musun?" uyarısı çıkıyor. Doğrulanmamış biri sıranın başındaysa ayrıca uyarı çıkıyor.
-- **İsim doğrulama daha güvenli (son tur):** Bir çemberi sadece açmak artık asla imza istemiyor. Katıldıktan sonraki isim doğrulama arka planda çalışıyor; takılsa bile katılma işlemi tamamlanıyor. Bu sırada hesap değişirse yanlış hesapla imza atılmıyor.
-- **Sıra düzenleme ve iptal:** Organizatör çember kurulma aşamasındayken ödeme sırasını yukarı/aşağı taşıyabiliyor, tarih seçebiliyor, yeniden önerebiliyor ve çemberi iptal edebiliyor.
-- **Hatırlatmalar:** Ödeme için takvime ekleme dosyası (.ics) ve WhatsApp hatırlatma linki var.
-- **"Get test USDC" düğmesi:** Sepolia test ağında sahte USDC almak için. Gerçek ağda (mainnet) asla görünmüyor.
-- **İstatistik sayfası (`/stats`):** Zincirden okunan sadece toplam sayılar (çember, ödeme, ödenen pot, kasalardan çıkan USDC). Çember veya üye listesi yok. Aynı tura ait ikinci ödeme artık iki pot sayılmıyor. Veri gelmeden "Sepolia" yazmıyor. Sayfada bu sayıların ekibin ve herkesin test çemberlerini de içerdiği, yani kullanıcı sayısı değil "hareket sayısı" olduğu yazıyor.
-- **Geçmiş taraması uyarısı:** Bir çemberde çok fazla olay birikirse uygulama bunu sessizce saklamıyor, "geçmiş eksik olabilir" uyarısı gösteriyor. Hatalı bir sunucu aynı sayfayı tekrar tekrar gönderirse istatistikler şişmiyor.
-- **Dokümanlar:** Kişisel Mac yolları temizlendi, kök dizine MIT LICENSE eklendi. Hibe taslağındaki sayılar son testlerden yeniden alındı. "Independent review" ifadesi "farklı yapay zeka hesaplarının çapraz incelemesi; henüz dış insan denetimi yok" olarak düzeltildi. Kasanın kurallarla yönetilmesi tercihi ve riskler (T-1, T-3, T-4, T-6) anlatıldı. Avukat soruları eklendi.
-- **Testlerin hepsi geçiyor:** 76 kontrat testi, 598 uygulama testi (45 dosya), CI betiği için 22 test. Sonuç: `RESULT: OK`. Her düzeltme kendi testiyle geldi; her düzeltme bir kez geri alınıp testin gerçekten hata yakaladığı kontrol edildi.
-- **Birleştirmede ayrıca kontrol edildi:** Yasak listedeki gerçek (native) USDC adresi Circle'ın resmi adres tablosundakiyle birebir aynı. GitHub Actions'ın sabitlendiği dört commit kodu, resmi sürüm etiketleriyle birebir aynı.
-- **Telefonda denenmedi.** Bu düzeltmeler kodda ve testlerde doğrulandı; gerçek telefonda ve canlı AVNU ile henüz denenmedi (aşağıda 2. madde).
-- **GitHub durumu:** R7 işi `main`'e birleştirildi ve GitHub'a gönderildi (zorla gönderim yok). GitHub'daki otomatik testler (CI) üç bölümde de **yeşil**: https://github.com/binharold/altinginibe/actions/runs/46283328697. Orada görünen 2 küçük "kullanılmayan satır" uyarısı da temizlendi.
-- Önceden bitenler hâlâ geçerli: kontratlar Sepolia test ağında kurulu ve 1. tur baştan sona denendi (para doğru kişiye gitti); GitHub CI açık ve yeşil (https://github.com/binharold/altinginibe/actions); Netlify desteği `main`'de; 2 dk 14 sn'lik demo videosu bilgisayarda: `demo-output/demo-final.mp4` (GitHub'a gönderilmez).
+> **Hatırlatma:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
 
 ## Sizin yapmanız gerekenler
 
-Her maddede tam komut veya link var.
-
 ### 1. Sepolia 2. turu bitirin · **hibe için gerekli** · ~2 dakika
-
-Bu adım sadece belli bir aralıkta yapılabilir:
-
-- **Açılış:** 30 Kasım 2026, 08:42 (İstanbul)
-- **Son an:** 8 Aralık 2026, 08:42'den önce (İstanbul). Kaçarsa test baştan yapılmalı.
-
-Bu saatten sonra bir ajana **"Sepolia 2. turu bitir"** demeniz yeterli. İsterseniz kendiniz de çalıştırabilirsiniz:
-
+- **Pencere:** 30 Kasım 2026, 08:42 – 8 Aralık 2026, 08:42'den önce (İstanbul). Kaçarsa test baştan yapılır.
+- Ajana **"Sepolia 2. turu bitir"** deyin veya Terminal'de çalıştırın:
 ```bash
 cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 ```
-
-- **Başarı:** son satırda `PASS sepolia-e2e --resume: phase Completed, vault balance 0` yazar.
-- Erken çalıştırırsanız "Round 2 is not open yet" yazar ve hiçbir şey göndermez. Zararı yok, sonra tekrar deneyin.
-- **Sonra ajana:** "Sepolia 2. tur bitti, sonucu STATUS'a ve hibe taslağına yaz."
+- **Başarı:** `PASS sepolia-e2e --resume: phase Completed, vault balance 0` (erken çalıştırırsanız "Round 2 is not open yet" yazar, zararı yok). **Sonra ajana:** "Sepolia 2. tur bitti, sonucu STATUS'a ve hibe taslağına yaz."
 
 ### 2. Telefonda passkey testi · ~20 dakika · Netlify'dan (3. madde) sonra
-
-Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Hem **iPhone (Safari)** hem **Android (Chrome)** ile deneyin. Kontrol listesi (İngilizce): [reviews/R7-xreview-passkey.md → Owner Checklist](reviews/R7-xreview-passkey.md#needs-a-real-phone-test-owner-checklist).
-
-- Netlify adresinizi (`https://<ad>.netlify.app`) telefonda açın → **Sign in with passkey** → bir Cartridge kullanıcı adı seçin.
-- Sırayla deneyin: çember kur, ikinci telefonla davet linkinden katıl, "Get test USDC", ödeme yap, 5. çember.
-- **Başarı:** her adım ek ücret (gas) istemeden tamamlanır; katılan kişinin isminin yanında **Verified** rozeti çıkar.
-- **Sonra ajana:** "Passkey testini yaptım, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz. Konsolda CSP uyarısı var mı bak."
+- **iPhone (Safari)** ve **Android (Chrome)** ile deneyin. Kontrol listesi: [reviews/R7-xreview-passkey.md → Owner Checklist](reviews/R7-xreview-passkey.md#needs-a-real-phone-test-owner-checklist).
+- `https://<ad>.netlify.app` → **Sign in with passkey** → Cartridge kullanıcı adı seçin → çember kur, ikinci telefonla davet linkinden katıl, "Get test USDC", ödeme yap, 5. çember.
+- **Başarı:** gas istenmez; katılanın isminin yanında **Verified** rozeti çıkar. **Sonra ajana:** "Passkey testini yaptım, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz. Konsolda CSP uyarısı var mı bak."
 
 ### 3. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika
-
-Uygulamayı internette yayınlar. Ayrıntılı İngilizce rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın.** Kredi kartı isteyen bir ekran çıkarsa durun ve o adımı atlayın.
-
-**`PAYMASTER_API_KEY` girmeyin.** Şu an Cartridge kendi sponsorluğunu kullanıyor ve `/api/paymaster` pasif (R8). Anahtar ancak hesap başına kota, zaman aşımı ve `no-store` eklendikten sonra (R8 A-8), ve önce `PAYMASTER_FORWARDER_ADDRESS` (AVNU'dan) girilerek açılır.
-
-1. **Ücretsiz Netlify hesabı açın:** https://app.netlify.com/signup adresine gidin. GitHub hesabınızla kaydolun ve **Free** (ücretsiz) planı seçin.
-2. **GitHub deposunu bağlayın:** Netlify panelinde **Add new site** (veya **Add new project**) → **Import from Git** (Git'ten aktar) → **GitHub** yolunu izleyin. İzin ekranını onaylayın, `binharold/altinginibe` deposunu ve **`main`** dalını (branch) seçin.
-   - Depo listede yoksa **Configure Netlify on GitHub**'a tıklayın → **Only select repositories** → `binharold/altinginibe` → **Save**. (Bu izni sonra https://github.com/settings/installations adresinden değiştirebilirsiniz.)
-3. **Derleme (build) ayarlarına dokunmayın:** Depodaki `netlify.toml` dosyası klasörü (`app`), derleme komutunu (`npm run build`), yayın klasörünü (`.next`), Node 22 sürümünü ve ülke engelini (`country-gate`) otomatik ayarlar. Ekranda gelen ayarları değiştirmeyin.
-4. **Ücretsiz Upstash Redis veritabanı açın** (çember adlarını, saat dilimlerini ve davet kodu özetlerini saklar; Netlify sunucularında kalıcı disk yoktur):
-   - https://console.upstash.com adresine gidin ve GitHub (veya Google / e-posta) ile kaydolun.
-   - **Redis** sekmesinde **+ Create Database**'e basın. Ad olarak örneğin `altinginibe` yazın, size yakın bir bölge seçin, **Free** (ücretsiz) planı seçip oluşturun.
-   - Veritabanı sayfasında **Connect** → **REST** sekmesini açın. `UPSTASH_REDIS_REST_URL` ve `UPSTASH_REDIS_REST_TOKEN` değerlerini kopyalayın ("Read Only" yani salt okunur olanı değil, normal token'ı alın).
-5. **Ortam değişkenlerini (environment variables) Netlify'a girin:** Site ayarlarında **Environment variables** → **Add a variable** bölümünü açın. Ücretsiz planda kapsam (scope) seçimi yoktur; eklediğiniz her değişken tüm kapsamlar için geçerli olur. Bu değerleri **asla** `netlify.toml` dosyasına yazmayın.
-
-   **Genel ayarlar (gizli değil, tarayıcıya gider):**
-   - `NEXT_PUBLIC_WALLET_MODE` = `starkzap` — Cüzdan giriş modu (passkey ile giriş). Sabit değer.
-   - `NEXT_PUBLIC_STARKNET_NETWORK` = `sepolia` — Starknet test ağı. Sabit değer.
-   - `NEXT_PUBLIC_STARKNET_RPC_URL` = `https://api.zan.top/public/starknet-sepolia/rpc/v0_10` — Uygulamanın Starknet test ağına bağlandığı genel sunucu adresi. Değer [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
-   - `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS` = `0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83` — Çemberleri kuran fabrika kontratının Sepolia adresi. Değer [STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
-   - `NEXT_PUBLIC_USDC_TOKEN_ADDRESS` = `0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0` — Test ağı sahte USDC (MockUSDC) kontrat adresi. Değer [STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
-   - `NEXT_PUBLIC_VAULT_CLASS_HASH` = `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f` — Kasa kontratının doğrulanan kod özeti (sahte kontratlı davetleri engeller). Değer [STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
-   - `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK` = `18866511` — Fabrika kontratının kurulduğu blok numarası (yoksa bekleyen katılma istekleri ve geç ödeme geçmişi görünmez). Değer [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
-   - `NEXT_PUBLIC_APP_URL` = `https://<ad>.netlify.app` — Davet linklerinin başına yazılan kendi site adresiniz (`https://` ile başlar, sonunda `/` olmaz). Değer Netlify'ın sitenize verdiği adrestir (ilk yayından sonra netleşir; sonradan eklerseniz veya değiştirirseniz 6. adımdaki önbellekli yeniden yayını yapın).
-
-   **Yalnızca sunucu ayarları (gizli; başına ASLA `NEXT_PUBLIC_` koymayın):**
-   - `UPSTASH_REDIS_REST_URL` — Upstash Redis adresi (`https://...`). Değer 4. adımda Upstash'tan kopyaladığınız REST URL.
-   - `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis erişim anahtarı (normal token). Değer 4. adımda Upstash'tan kopyaladığınız REST Token.
-   - `PAYMASTER_FORWARDER_ADDRESS` *(paymaster kullanacaksanız önce bu)* — AVNU'nun Sepolia "forwarder" kontrat adresi. **Sadece AVNU'nun resmi kaynağından** alın. Bu ayar yokken imzalı sponsorlu işlemler bilerek reddedilir (güvenli taraf).
-   - `PAYMASTER_API_KEY` *(isteğe bağlı, en son)* — Gassız işlem (paymaster: işlem ücretini kullanıcı yerine ödeyen servis) anahtarı. **Şimdilik girmeyin** (R8 A-8: önce hesap başına kota gelmeli; sonra da `PAYMASTER_FORWARDER_ADDRESS` olmadan girmeyin). Boş bırakın, uygulama onsuz çalışır.
-   - `PAYMASTER_URL` *(isteğe bağlı)* — Paymaster sunucu adresi. Paymaster sağlayıcınızdan gelir; yoksa boş bırakın.
-
-   *Not:* `BLOCKED_COUNTRIES` boş bırakılırsa Hindistan (`IN`), Gana (`GH`) ve Güney Afrika (`ZA`) varsayılan olarak engellenir. `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV`, `ALLOW_MOCK_IN_PRODUCTION` ve `GEO_MISSING_POLICY` ayarlarını Netlify'a eklemeyin.
-
-6. **Yayınlayın (Deploy):** **Deploy** düğmesine basın. İlk yayından sonra `NEXT_PUBLIC_APP_URL` gibi `NEXT_PUBLIC_` ile başlayan bir değişken eklediyseniz veya değiştirdiyseniz **Deploys** → **Trigger deploy** → **Clear cache and deploy** (önbelleği temizle ve yayınla) seçeneğini kullanın.
-7. **İlk yayından sonra kontrol listesi:**
-   - **(a) İzinli ülkeden normal açılış:** Engelli olmayan bir ülkeden ana sayfa (`/`) ve bir davet `/join` linki normal açılır (`/blocked` sayfasına yönlenmez). Test çemberi kontrolü: `https://<ad>.netlify.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` adresinde **25 USDC/week** görünür. Davet linkleri `https://<ad>.netlify.app` ile başlar ve çember oluştururken `metadata store not configured` hatası çıkmaz.
-   - **(b) Engel sayfası:** `/blocked` adresi doğrudan açıldığında sorunsuz yüklenir.
-   - **(c) İsteğe bağlı VPN (farklı ülkeden bağlanma aracı) kontrolü:** VPN ile Hindistan (`IN`), Gana (`GH`) veya Güney Afrika (`ZA`) seçtiğinizde sayfalar `/blocked` adresine yönlenir ve `/api/paymaster` adresi `451` (bölgesel engel) kodu döner.
-   - **(d) Herkes `/blocked` sayfasına yönleniyorsa:** Yayının en güncel `main` dalından yapıldığını ve yayının **Edge Functions** (uç işlevler) listesinde `country-gate` işlevinin göründüğünü kontrol edin. (`GEO_MISSING_POLICY` ayarını değiştirmeyin; ayrıntı: [DEPLOY.md → Troubleshooting](DEPLOY.md#troubleshooting).)
-   - **(e) Gassız (sponsorlu) işlemler herkes için `429` (çok fazla istek) hatası veriyorsa:** Netlify panelinde **Logs → Functions** (Günlükler → İşlevler) ekranını açın ve `[paymaster] Netlify edge meta header is not bound to this request` yazısını arayın. Bu yazı görünüyorsa uç işlev (edge) ile sunucunun istek kimlikleri birbirinden farklı demektir; bunu düzeltilecek bir hata olarak not alıp ajana bildirin. (Bilgisayardaki testte bu yazı çıktı, ama sebebi Netlify'ın yerel aracı. Gerçek sitede çıkıp çıkmadığı ancak yayından sonra görülür.)
-   - **(g) Güvenlik başlıkları (her biri tam bir kez görünmeli):** Terminal'de şunu çalıştırın:
-
+Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın**; kredi kartı isteyen ekran çıkarsa durun. **`PAYMASTER_API_KEY` girmeyin** (Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif; anahtar ancak R8 A-8 kota/zaman aşımı/`no-store` sonrası ve önce `PAYMASTER_FORWARDER_ADDRESS` girilerek açılır).
+1. **Netlify:** https://app.netlify.com/signup → GitHub ile **Free** plan. **Add new site** → **Import from Git** → **GitHub** → `binharold/altinginibe` ve **`main`**. (Listede yoksa **Configure Netlify on GitHub** → **Only select repositories** → `binharold/altinginibe` → **Save**; izin yönetimi: https://github.com/settings/installations.)
+2. **Build ayarlarına dokunmayın:** `netlify.toml` klasörü (`app`), komutu (`npm run build`), yayını (`.next`), Node 22'yi ve ülke engelini (`country-gate`) otomatik ayarlar.
+3. **Upstash Redis (Free):** https://console.upstash.com → **Redis** → **+ Create Database** (örn. `altinginibe`, **Free**) → **Connect** → **REST** → `UPSTASH_REDIS_REST_URL` ve normal (Read Only olmayan) `UPSTASH_REDIS_REST_TOKEN` değerlerini kopyalayın.
+4. **Ortam değişkenleri (Environment variables → Add a variable; asla `netlify.toml`'a yazmayın):**
+   - `NEXT_PUBLIC_WALLET_MODE` = `starkzap`
+   - `NEXT_PUBLIC_STARKNET_NETWORK` = `sepolia`
+   - `NEXT_PUBLIC_STARKNET_RPC_URL` = `https://api.zan.top/public/starknet-sepolia/rpc/v0_10` ([DEPLOY.md](DEPLOY.md#3-environment-variables))
+   - `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS` = `0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83` ([STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables))
+   - `NEXT_PUBLIC_USDC_TOKEN_ADDRESS` = `0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0` ([STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables))
+   - `NEXT_PUBLIC_VAULT_CLASS_HASH` = `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f` ([STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables))
+   - `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK` = `18866511` ([DEPLOY.md](DEPLOY.md#3-environment-variables))
+   - `NEXT_PUBLIC_APP_URL` = `https://<ad>.netlify.app` (sonunda `/` yok; sonradan eklerseniz 5. adımdaki önbellekli yayını yapın)
+   - *Yalnızca sunucu (gizli, asla `NEXT_PUBLIC_` eklemeyin):* `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`; isteğe bağlı: `PAYMASTER_FORWARDER_ADDRESS` (sadece AVNU'nun resmi kaynağından; yokken imzalı sponsorlu işlemler bilerek reddedilir), `PAYMASTER_API_KEY` (**şimdilik boş bırakın** — R8 A-8), `PAYMASTER_URL` (boş bırakın).
+   - *Not:* `BLOCKED_COUNTRIES` boşken Hindistan (`IN`), Gana (`GH`), Güney Afrika (`ZA`) engellenir. `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV`, `ALLOW_MOCK_IN_PRODUCTION` ve `GEO_MISSING_POLICY` eklemeyin.
+5. **Deploy:** **Deploy**'a basın. `NEXT_PUBLIC_*` değiştirirseniz **Deploys** → **Trigger deploy** → **Clear cache and deploy**.
+6. **Yayın sonrası kontrol:**
+   - **(a)** İzinli ülkeden `/` ve `/join` normal açılır; `https://<ad>.netlify.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` adresinde **25 USDC/week** görünür; davet linkleri `https://<ad>.netlify.app` ile başlar ve `metadata store not configured` hatası çıkmaz.
+   - **(b)** `/blocked` doğrudan açılır. **(c)** *(İsteğe bağlı VPN)* `IN`/`GH`/`ZA` seçilince `/blocked`'a yönlenir, `/api/paymaster` `451` döner.
+   - **(d)** Herkes `/blocked` görüyorsa `main` dalından yayınlandığını ve **Edge Functions** altında `country-gate` olduğunu kontrol edin (`GEO_MISSING_POLICY` değiştirmeyin; [DEPLOY.md → Troubleshooting](DEPLOY.md#troubleshooting)).
+   - **(e)** Sponsorlu işlemler herkeste `429` verirse **Logs → Functions** içinde `[paymaster] Netlify edge meta header is not bound to this request` arayıp çıkarsa ajana bildirin.
+   - **(g)** Güvenlik başlıkları (her satır tam **bir kez** çıkmalı; iki kez çıkarsa ajana söyleyin):
      ```bash
      curl -sI https://<ad>.netlify.app/ | grep -iE '^(x-frame-options|x-content-type-options|referrer-policy|strict-transport-security|permissions-policy|content-security-policy(-report-only)?):'
      ```
-
-     Her satır **bir kez** çıkmalı. Aynı satır iki kez çıkarsa ajana söyleyin.
-   - **(f) İsteğe bağlı:** Terminal'de `curl -s -i -X POST -H 'content-type: application/json' --data '{}' https://<ad>.netlify.app/api/circles/0x0123abc/view | head -5` çalıştırın. İlk satırda `404` görünmeli. Altta JSON da çıksa HTML de çıksa sorun yok. Hangisini gördüğünüzü ajana söyleyin.
-
+   - **(f)** *(İsteğe bağlı)* `curl -s -i -X POST -H 'content-type: application/json' --data '{}' https://<ad>.netlify.app/api/circles/0x0123abc/view | head -5` → ilk satır `404` olmalı (JSON veya HTML çıkabilir, hangisi olduğunu ajana söyleyin).
 - **Sonra ajana:** "Netlify adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
 
 ### 4. Avukat · hibeden önce önerilir
-
-[LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) dosyasının **5. bölümünü** bir avukata gösterin. Üç ana soru:
-
-- **T-1:** Çemberden çıkan veya ödemeyi kesen kişinin yol açtığı kayıp kimde kalır?
-- **Ülke engeli yeterli mi?** Hindistan, Gana ve Güney Afrika engelli; bu liste yasal açıdan yeterli mi?
-- **Kurallarla yönetilen kasa:** RFP "organizatörün tuttuğu kasa" diyor; bizde kasayı kontrattaki kurallar yönetiyor, organizatör sadece izin verilen adımları atıyor. Bu fark hukuken bir şey değiştirir mi?
+[LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) **5. bölümünü** gösterin: **T-1** (çıkan/ödemeyi kesen kişinin kaybı kimde kalır?), **ülke engeli** (IN/GH/ZA yeterli mi?) ve **kurallarla yönetilen kasa** (RFP "organizatörün tuttuğu kasa" diyor; bizde kasa kurallarla yönetiliyor, fark doğurur mu?).
 
 ### 5. Dış güvenlik denetimi · **mainnet'ten önce şart**
-
-Şimdiye kadarki incelemeler farklı yapay zeka hesaplarının çapraz incelemeleri; **henüz insan bir dış denetim yok.** Kontratta admin anahtarı olmadığı için hatalar sonradan düzeltilemez. Gerçek parayla (mainnet) çalışmadan önce bağımsız bir güvenlik firmasına kontratları denetletin. Teklif almadan hibe bütçesine rakam yazmayın.
+Bugüne kadar sadece farklı yapay zeka hesapları çapraz inceleme yaptı; **insan dış denetim yok**. Admin anahtarı olmadığı için kontrat hataları geri alınamaz. Mainnet'ten önce bağımsız bir güvenlik firmasına denetletin; teklif almadan hibe bütçesine rakam yazmayın.
 
 ### 6. Hibe alanları, repo görünürlüğü, eski commit bilgileri · ~1 saat
-
-- **Hibe `[OWNER]` alanları:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içinde `[OWNER: ...]` yazan yerleri doldurun (açıklama aşağıdaki tabloda). Başvuruyu **siz** gönderirsiniz.
-- **Repo görünürlüğü:** repo şu an gizli. **MIT LICENSE artık kök dizinde**, kişisel yollar temizlendi. Açıp açmamak sizin kararınız; ayarı siz değiştirirsiniz. Açmadan önce bir ajana "gizli bilgi taraması yap" deyin.
-- **Eski commit bilgileri (D-7):** eski commit'lerde yazar adı/e-posta bilgisi duruyor. Silmek için geçmişin yeniden yazılması ve zorla gönderim (force-push) gerekir; ajanlar bunu yapamaz. Repoyu açmadan önce bunu bırakıp bırakmayacağınıza karar verin.
+- **[GRANT_DRAFT.md](GRANT_DRAFT.md):** `[OWNER: ...]` alanlarını doldurun (aşağıdaki tablo); başvuruyu **siz** gönderirsiniz.
+- **Repo görünürlüğü:** Şu an gizli; **MIT LICENSE** kök dizinde, kişisel yollar temizlendi. Açmadan önce ajana "gizli bilgi taraması yap" deyin.
+- **Eski commit bilgileri (D-7):** Eski commit'lerde yazar adı/e-posta duruyor; silmek geçmişi yeniden yazma ve force-push gerektirir (ajanlar yapamaz). Açmadan önce karar verin.
 - **Sonra ajana:** "Hibe taslağındaki OWNER alanlarını doldurdum, tutarlılığı kontrol et."
 
 ## Hibe formunda sizin dolduracağınız alanlar
-
-Resmî sayfa: https://www.starknet.io/grants/seed-grants/ (29 Kasım 2026'da okundu). Sayfada yazanlar:
-
-- En fazla **25.000 $**, **STRK** olarak ödenir. En düşük tutar yazmıyor.
-- MVP veya prototip olmalı. Önümüzdeki **3 ay** için net bir plan istenir.
-- **Kimlik doğrulama (KYC/KYB) zorunlu.**
-- Starknet topluluğunda yer almak (hackathon, builder programı vb.) değerlendirmede artı.
-- Sonuç yaklaşık **4 hafta** içinde. Son başvuru tarihi yok.
-- Başvuru formu linki: https://tinyurl.com/starknet-seed-grants. Bu kısa link açılmadı; formun soruları **doğrulanmadı**. Ödemenin taksitli olup olmadığı sayfada yazmıyor.
-
-Aşağıdaki "öneri"ler sadece fikirdir, gerçek bilgi değildir. Kendi durumunuza göre değiştirin.
+Resmî sayfa: https://www.starknet.io/grants/seed-grants/ (29 Kasım 2026) — en fazla **25.000 $** (**STRK**), MVP/prototip + **3 aylık** net plan, **KYC/KYB zorunlu**, sonuç ~**4 hafta**, son tarih yok. Form linki https://tinyurl.com/starknet-seed-grants açılmadı (sorular doğrulanmadı). Aşağıdaki öneriler sadece fikirdir:
 
 | Alan (GRANT_DRAFT.md) | Ne demek | Ne yapılabilir |
 |---|---|---|
-| §2 pazar kaynağı | Kullanıcı sayısı veya pazar büyüklüğü için kaynak | **Boş bırakılabilir.** Elinizde linkli güvenilir kaynak yoksa satırı silin. |
-| §4 demo video linki | Videonun internetteki adresi | **Öneri:** videoyu YouTube'a "Liste dışı" (unlisted) yükleyip linki koyun. Yüklemezseniz satırı silin. |
-| §7 dış denetim (audit) | Kontratların dışarıdan bir güvenlik firmasına incelettirilip incelettirilmeyeceği | **Öneri:** "Not decided yet; we will request quotes during month 1." |
-| §7 repo erişimi | Değerlendiriciler kodu nasıl görecek | **Öneri:** repoyu herkese açın (aşağıya bakın). Sonra bu alanı repo linkiyle değiştirin. |
-| §7 hukuk hedefi | Kaç ülke çifti için avukat görüşü alınacak | **Öneri:** 1 (ör. UK ↔ Pakistan). Bütçe ayırmayacaksanız "documented status" kısmı yeter. |
-| §7 pilot çember ve üye sayısı | Test ağında kaç gerçek grubun deneyeceği | **Öneri:** sadece gerçekten tanıdığınız grupları sayın (ör. 2 çember). Bu bir hedeftir, sonuç gibi yazılmaz. |
+| §2 pazar kaynağı | Kullanıcı/pazar büyüklüğü kaynağı | **Boş bırakılabilir**; güvenilir linkli kaynak yoksa satırı silin. |
+| §4 demo video linki | Videonun internetteki adresi | **Öneri:** YouTube'a "Liste dışı" (unlisted) yükleyin; yoksa satırı silin. |
+| §7 dış denetim (audit) | Dış güvenlik firması incelemesi | **Öneri:** "Not decided yet; we will request quotes during month 1." |
+| §7 repo erişimi | Değerlendiriciler kodu nasıl görür | **Öneri:** Repoyu açıp repo linkini yazın. |
+| §7 hukuk hedefi | Kaç ülke çifti için avukat görüşü | **Öneri:** 1 (ör. UK ↔ Pakistan); bütçe yoksa "documented status" yeter. |
+| §7 pilot çember ve üye sayısı | Test ağında deneyecek gerçek grup | **Öneri:** Sadece tanıdığınız grupları yazın (ör. 2 çember — hedef olarak). |
 | §7 web sitesi | Dokümanlar için site | **Boş bırakılabilir** (dokümanlar repoda). |
-| §8 toplam tutar | İstenen para | En fazla 25.000 $ (STRK). **Öneri:** alt kalemlerin toplamı kadar isteyin; tahmin değil, gerçek fiyat teklifine dayanın. |
-| §8 mühendislik | Geliştirme emeği | Kendi saat ücretinize ve 3 aylık plana göre siz belirleyin. |
-| §8 güvenlik | Denetim hazırlığı | Bir firmadan teklif almadan rakam yazmayın. Yoksa 0 yazılabilir. |
-| §8 hukuk | Avukat ücreti | Teklif yoksa 0 yazılabilir veya satır silinir. |
-| §8 altyapı | Sunucu, veritabanı, test telefonu | Şu an her şey ücretsiz planda. **Öneri:** sadece gerçekten alacağınız bir test telefonu varsa yazın. |
-| §8 pilot, tasarım, çeviri | Kullanıcılarla çalışma ve çeviri | Gerçek bir planınız yoksa 0 yazılabilir. |
-| §11 ekip | Kim yapıyor, deneyimi, profil linki (LinkedIn/GitHub) | **Doldurulmalı.** Sayfa ekip deneyimini soruyor. |
-| §11 Starknet topluluğu | Hackathon veya builder programına katılım | Yoksa dürüstçe "none yet" yazın; bu satır **boş bırakılabilir**. |
-| §11 iletişim | Vakfın size ulaşacağı e-posta veya Telegram | **Doldurulmalı.** |
+| §8 toplam tutar | İstenen para (≤ 25.000 $ STRK) | **Öneri:** Gerçek tekliflere dayanan alt kalemlerin toplamı. |
+| §8 mühendislik | Geliştirme emeği | Saat ücretinize ve 3 aylık plana göre siz belirleyin. |
+| §8 güvenlik | Denetim hazırlığı | Teklif almadan rakam yazmayın (yoksa 0). |
+| §8 hukuk | Avukat ücreti | Teklif yoksa 0 veya satırı silin. |
+| §8 altyapı | Sunucu, veritabanı, test telefonu | Her şey ücretsiz planda; sadece alacağınız test telefonu varsa yazın. |
+| §8 pilot, tasarım, çeviri | Kullanıcı çalışması ve çeviri | Gerçek plan yoksa 0 yazılabilir. |
+| §11 ekip | Kim yapıyor, deneyim, profil linki | **Doldurulmalı** (LinkedIn/GitHub). |
+| §11 Starknet topluluğu | Hackathon / builder programı | Yoksa "none yet" yazın (**boş bırakılabilir**). |
+| §11 iletişim | E-posta veya Telegram | **Doldurulmalı.** |
 
 ## Marka
-
-Aday adlar [PLAN.md §9](PLAN.md)'da: Rondo, Orbita, Kinloop, Turnwise, Sava (hiçbiri henüz marka/alan adı kontrolünden geçmedi). **Öneri:** başvuruyu çalışma adıyla (`altinginibe`) yapın, markayı sonra seçin.
+Aday adlar [PLAN.md §9](PLAN.md)'da: Rondo, Orbita, Kinloop, Turnwise, Sava (marka/alan adı kontrolü yapılmadı). **Öneri:** başvuruyu `altinginibe` ile yapın, markayı sonra seçin.
 
 ## Uygulamayı tek komutla deneyin
-
 ```bash
 cd ~/Desktop/altinginibe && scripts/demo.sh
 ```
-
-Yerel test ağını açar, örnek çemberleri kurar ve uygulamayı http://127.0.0.1:3000 adresinde başlatır. Kapatmak için `Ctrl + C`.
+Yerel test ağını açar, örnek çemberleri kurar ve http://127.0.0.1:3000 adresinde başlatır (`Ctrl + C` ile kapanır).
 
 ## Açık kalan işler
-
-Hiçbiri acil değil; para kaybı riski yok. Ayrıntılar ve gerekçeler İngilizce olarak [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) dosyasında.
-
-- **"Verify my name" (ismimi doğrula) düğmesi** sonraya kaldı. Şimdilik ismi doğrulanmamış kalan kişide **Unverified** rozeti ve "tanıyor musun?" uyarısı görünür; bu güvenli taraf.
-- **Davet spamı (XR4-1):** biri çembere çok sayıda sahte katılma isteği gönderirse ödeme geçmişinin bir kısmı (geç ödeme, potun gönderilip gönderilmediği) "bilinmiyor" görünebilir. Para, "kim ödedi" bilgisi ve borç tutarları etkilenmez; uygulama yanlış bir "ödendi/ödenmedi" göstermez. Uygulama tarafında bir iyileştirme (taramayı ikiye bölmek) mümkün, ama Sepolia 2. turunun hemen öncesinde incelenmemiş yeni kod eklememek için sonraya bırakıldı. Spamı tamamen engellemek kontrat değişikliği istiyor.
-- **Canlı AVNU testi** yapılmadı; `PAYMASTER_API_KEY` gerekiyor (3. madde).
-- Birkaç küçük test/kalite iyileştirmesi sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
-- E-posta ile giriş kapalı kalıyor. Bugünkü e-posta seçenekleri imzayı bizim sunucumuz üzerinden atıyor; bu "para bizde durmaz" kuralına aykırı. Passkey girişi kuralı karşılıyor.
-- CI kaydında 4 "eski sürüm" satırı (`npm warn deprecated`) kalıyor; kaynağı Cartridge ve ESLint kütüphaneleri. Testleri etkilemez. Starkzap Cartridge 0.14'ü destekleyince ajana "Cartridge 0.14'e geç ve passkey girişini test et" deyin.
+Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
+- **"Verify my name" düğmesi** ve R8'de istenmeyenler (A-5 tam CSP "rapor" modunda, A-6 istatistik önbelleği, A-8 paymaster kota/zaman aşımı, F-2..F-4) sonraya kaldı; doğrulanmamış kişide **Unverified** rozeti ve uyarı çıkar.
+- **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme kontrat değişikliği ister.
+- **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 3. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
+- **E-posta ile giriş** kapalı kalıyor (mevcut seçenekler imzayı sunucumuzdan atar, "para bizde durmaz" kuralına aykırı; passkey kuralı karşılar).
+- CI'daki 4 `npm warn deprecated` uyarısı (Cartridge/ESLint) testleri etkilemez; Starkzap Cartridge 0.14'ü destekleyince ajana "Cartridge 0.14'e geç ve passkey girişini test et" deyin.
