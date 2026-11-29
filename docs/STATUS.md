@@ -1,28 +1,30 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 3 integration branch `ai-panel/2efaa880-2-2`: contract hardening, Playwright browser E2E, README/demo/grant draft merged and verified; not yet on `main`; Sepolia still unfunded). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 3 final: all open docs/script findings applied on `ai-panel/2efaa880-3-1` and merged to `main`; Sepolia still unfunded). Update this file when a workstream finishes.
 
-## Phase 3: quality and grant file (integration branch `ai-panel/2efaa880-2-2`, 2026-11-29)
+## Phase 3: quality and grant file (final, on `main`, 2026-11-29)
 
-Not merged to `main` and not pushed yet. Branch = `main` (`86f29aa`) + `ai-panel/2efaa880-1-2` (contract hardening, F3-SEC) + `ai-panel/2efaa880-1-1` (Playwright E2E) + `ai-panel/2efaa880-1-3` (README, `docs/DEMO_SCRIPT.md`, `scripts/demo.sh`) + `ai-panel/2efaa880-1-4` (`docs/GRANT_DRAFT.md`). All four merges were conflict-free.
+Branch chain: `main` (`86f29aa`) + `ai-panel/2efaa880-1-2` (contract hardening, F3-SEC) + `ai-panel/2efaa880-1-1` (Playwright E2E) + `ai-panel/2efaa880-1-3` (README, `docs/DEMO_SCRIPT.md`, `scripts/demo.sh`) + `ai-panel/2efaa880-1-4` (`docs/GRANT_DRAFT.md`) → `ai-panel/2efaa880-2-2` (integration) → `ai-panel/2efaa880-3-1` (F3-FINAL: both cross-check reports + their findings) → `main`.
 
-- **Contract security review** (different account than the contract authors): [reviews/F3-contract-security-review.md](reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low (F3C-01..03, fixed, no ABI change), 2 Info (F3C-04/05, open client/deployment items). Fix cross-check: `docs/reviews/F3-fix-crosscheck.md` (pending, separate worker).
+- **Contract security review** (different account than the contract authors): [reviews/F3-contract-security-review.md](reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low (F3C-01..03, fixed, no ABI change), 2 Info (F3C-04/05, open client/deployment items).
+- **Fix cross-check** ([reviews/F3-fix-crosscheck.md](reviews/F3-fix-crosscheck.md), different account than the fix author): **MERGE OK**, no important findings, all nine gas measurements reproduced. XC-01 (interface wording for the factory fast-fail) fixed in `docs/CONTRACT_INTERFACE.md`; XC-02 (stronger factory salt-0 test in `contracts/tests/scaffold.cairo`) **in progress** by another worker; XC-03/04 doc nits fixed.
+- **Docs/demo/E2E fact-check** ([reviews/F3-docs-crosscheck.md](reviews/F3-docs-crosscheck.md)): DX-01..DX-13 applied (DX-05 was already fixed in `1a6313a`). README and grant draft now say which red lines are enforced on-chain, at the app/edge proxy, or by absence of code; invite-code wording is exact (kept out of URLs/Referer, sent in the JSON POST body, server stores only the SHA-256 hash); demo script uses `Confirm order & dates (v4)`; `scripts/demo.sh` also checks `sncast`/`python3`, detects a busy app port with `lsof` (curl exit ≠ 7 fallback) and backs up/restores an existing `app/.env.development.local`; `app/playwright.config.ts` also requires `NEXT_PUBLIC_STARKNET_NETWORK=devnet` and an RPC hostname of `127.0.0.1`; `scripts/verify.sh` exports `OFFCHAIN_SEED_FILE=""` for the browser target.
 - **Browser E2E** (`app/e2e/circle.spec.ts`): one Chromium test on a fresh local devnet — organizer creates a 3-person circle, shares the invite (WhatsApp/Telegram/SMS links checked), two members join in separate browser contexts, organizer approves, proposes order and dates, all three confirm, start, two contributions, pot released to the first recipient in the same transaction as the last contribution; balances and vault balance checked on-chain.
-- **Integration fixes:** `scripts/verify.sh e2e` now still runs smoke/deploy/demo-seed/app integration when the Chromium binary is missing and only SKIPs the Playwright step (`browser` SKIPs entirely; other launch failures FAIL); `scripts/demo.sh` checks for `jq` and `curl`; `docs/CONTRACT_INTERFACE.md` describes the factory `INVALID_CONFIG` fast-fail; class hashes updated below.
 
-Class hashes after Phase 3 (Scarb 2.22.0, dev profile, measured with `sncast utils class-hash` on this branch): CircleVault `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f`, CircleFactory `0x03e20c2a8dd2c53ffe25cf550c410dd5bb0adb608f07ddae839d4694c17eb1a4`, MockUSDC `0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190` (unchanged). Gas table changes: see [notes/f3-contracts.md](notes/f3-contracts.md).
+Class hashes after Phase 3 (Scarb 2.22.0, `sncast utils class-hash`, reproduced by the fix cross-check): CircleVault `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f`, CircleFactory `0x03e20c2a8dd2c53ffe25cf550c410dd5bb0adb608f07ddae839d4694c17eb1a4`, MockUSDC `0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190` (unchanged). Gas table: [notes/f3-contracts.md](notes/f3-contracts.md).
 
-Checks run on this branch (F3-INT, macOS arm64, after `scripts/setup.sh`):
+Checks run on `ai-panel/2efaa880-3-1` (F3-FINAL, macOS arm64):
 
 | Command | Result |
 |---|---|
-| `scripts/verify.sh` | RESULT: OK (17 s). fmt, build, snforge **76 passed, 0 failed, 0 ignored**; app lint, typecheck, Vitest **14 files, 136 tests passed**, build PASS |
-| `scripts/verify.sh e2e` | RESULT: OK (46 s). `devnet-smoke.sh` 12/12 PASS, `deploy-testnet.sh` PASS, `demo-seed.sh` PASS, app devnet integration `3 passed, 1 skipped` (2 files: 1 passed, 1 skipped), Playwright Chromium `1 passed (16.9s)` |
-| `scripts/verify.sh browser` | RESULT: OK (24 s). `deploy-testnet.sh` PASS, Playwright Chromium `1 passed (21.6s)` |
-| `PLAYWRIGHT_BROWSERS_PATH=<empty dir> scripts/verify.sh e2e` (Chromium missing) | RESULT: OK (28 s). smoke, deploy, demo-seed, app integration PASS; `e2e: Playwright Chromium` SKIP |
-| `PLAYWRIGHT_BROWSERS_PATH=<empty dir> scripts/verify.sh browser` | RESULT: OK, single SKIP line (Chromium missing) |
+| `scripts/verify.sh` | RESULT: OK (15 s). fmt, build, snforge **76 passed, 0 failed, 0 ignored**; app lint, typecheck, Vitest **14 files, 136 tests passed**, build PASS |
+| `scripts/verify.sh e2e` | RESULT: OK (47 s). `devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh` PASS; app devnet integration `3 passed, 1 skipped`; Playwright Chromium `1 passed (16.8s)` |
+| `scripts/verify.sh browser` | RESULT: OK (25 s). `deploy-testnet.sh` PASS, Playwright Chromium `1 passed (21.8s)` |
 | `shellcheck scripts/*.sh` | exit 0, no findings |
-| `DEVNET_PORT=5073 DEMO_APP_PORT=3073 scripts/demo.sh`, real Ctrl-C through a pty | `GET /` → 200 after 10.2 s, `GET /create` → 200; Ctrl-C exit code 130 after 2.0 s; ports 5073 and 3073 no longer listening; no leftover devnet/Next.js process; self-created `app/.env.development.local` removed; its `devnet-up.*` temp dir in `~/.altinginibe-secrets/` removed |
+| Playwright guard (`npx playwright test --list`) | network `sepolia` → rejected; RPC `https://example.com/rpc` → rejected; devnet + `127.0.0.1` → 1 test listed |
+| `DEVNET_PORT=5091 DEMO_APP_PORT=3091 scripts/demo.sh` with a dummy `app/.env.development.local` | ready after ~11 s; `GET /` → 200, `GET /create` → 200; second run on busy port 3091 → `ERROR: A service is already listening`; after SIGTERM ports 5091/3091 free, dummy env file restored byte-identical (same SHA-1), no `demo.*`/`devnet-up.*` left in `~/.altinginibe-secrets/`; dummy file then removed |
+
+Main merge and the checks on `main` are recorded in `docs/MORNING.md` ("Dallar").
 
 - Sepolia: still **not deployed** (deployer unfunded; no transaction sent). Mainnet: never.
 

@@ -8,17 +8,17 @@ An organizer creates a circle with fixed rules (member capacity, USDC per round,
 
 ## Product red lines & enforcement
 
-Every rule from the RFP is enforced in code rather than policy alone:
+How the MVP enforces or upholds each RFP red line (some rules are enforced on-chain, some at the web-app proxy layer, and some by deliberate omission of prohibited features):
 
-| # | Red line | How it is enforced | Key files |
+| # | Red line | How it is enforced or upheld | Key files |
 |---|---|---|---|
 | 1 | **No custody** — no admin key, no backdoor, no upgrade, no sweep/rescue | `CircleVault` has no owner, admin, upgrade, pause, sweep, or rescue functions; funds move only via `contribute`, `release_payout`, and `pay_arrears`. The app backend never holds keys or signs for user accounts. | `contracts/src/circle_vault.cairo`, `contracts/src/circle_factory.cairo`, `app/src/lib/wallets/starkzapWallet.ts`, `app/src/lib/wallets/session.ts` |
-| 2 | **Flat software fee** (MVP: free; never a percentage of the pot) | The vault takes 0% fee and conserves exact contributions (`assert_conserved`). The UI states that the MVP is free and any future fee is flat, never a percentage of the pot. | `contracts/src/circle_vault.cairo`, `contracts/tests/common.cairo`, `app/messages/en.json` |
+| 2 | **Flat software fee** (MVP: free; never a percentage of the pot) | MVP is free: the vault contains no fee logic and conserves exact contributions (`assert_conserved`). Keeping any future fee flat (never a percentage of the pot) is a product policy commitment stated in the UI and docs. | `contracts/src/circle_vault.cairo`, `contracts/tests/common.cairo`, `app/messages/en.json` |
 | 3 | **Fixed payout order up front** — no lottery, no randomness | The organizer proposes the order and explicit per-round deadlines (`set_payout_order`); every approved member must call `confirm_order(order_version)` on-chain before `start()` succeeds. No VRF or randomness exists. | `contracts/src/circle_vault.cairo`, `app/src/components/FormingConfirmationPanel.tsx`, `app/src/lib/schedule.ts` |
-| 4 | **Invite-only** — no public listing, search, or matching | Joining requires `request_join` and organizer `approve_member`. Off-chain invite codes live in URL fragments (`#t=...`, never sent in HTTP requests) and `/api/circles` has no list or search endpoint. | `contracts/src/circle_vault.cairo`, `app/src/app/api/circles/route.ts`, `app/src/components/InviteView.tsx`, `app/src/app/join/[id]/page.tsx` |
-| 5 | **No bidding / auction** for early payout | Neither the contract interface nor the vault has any bidding, auction, or dynamic slot-reordering mechanism. | `docs/CONTRACT_INTERFACE.md`, `contracts/src/circle_vault.cairo` |
-| 6 | **No yield or interest** (no Vesu, Endur, or convertible points/credit) | The vault interacts only with the circle's fixed ERC-20 token and never deposits into external yield protocols or issues points/credit. | `contracts/src/circle_vault.cairo`, `contracts/tests/common.cairo` |
-| 7 | **Country blocking** — India (`IN`), Ghana (`GH`), South Africa (`ZA`) blocked by default, configurable | Request proxy blocks `IN`, `GH`, `ZA` by default (overridable via `BLOCKED_COUNTRIES`), redirects page requests to `/blocked`, returns HTTP `451` on `/api/*`, trusts `x-vercel-ip-country` only on Vercel, and fails closed in production when the header is missing. | `app/src/lib/countryBlock.ts`, `app/src/lib/countryGate.ts`, `app/src/proxy.ts`, `app/src/app/blocked/page.tsx` |
+| 4 | **Invite-only** — no public listing, search, or matching | Joining requires `request_join` and organizer `approve_member`. Off-chain invite codes live in URL fragments (`#t=...`, never sent in page URLs, query strings, or `Referer` headers; the client sends the code in the JSON POST body to `/api/circles/[vault]/view` and `/claims`, and the server stores only its SHA-256 hash). `/api/circles` has no list or search endpoint. | `contracts/src/circle_vault.cairo`, `app/src/app/api/circles/route.ts`, `app/src/components/InviteView.tsx`, `app/src/app/join/[id]/page.tsx` |
+| 5 | **No bidding / auction** for early payout | Holds because no such code exists: neither the contract interface nor the vault has any bidding, auction, or dynamic slot-reordering mechanism. | `docs/CONTRACT_INTERFACE.md`, `contracts/src/circle_vault.cairo` |
+| 6 | **No yield or interest** (no Vesu, Endur, or convertible points/credit) | Holds because no such code exists: the vault interacts only with the circle's fixed ERC-20 token and never deposits into external yield protocols or issues points/credit. | `contracts/src/circle_vault.cairo`, `contracts/tests/common.cairo` |
+| 7 | **Country blocking** — India (`IN`), Ghana (`GH`), South Africa (`ZA`) blocked by default, configurable | App/edge proxy only (contracts are permissionless on-chain). Request proxy blocks `IN`, `GH`, `ZA` by default (overridable via `BLOCKED_COUNTRIES`), redirects page requests to `/blocked`, returns HTTP `451` on `/api/*`, trusts `x-vercel-ip-country` only on Vercel, and fails closed in production when the header is missing. | `app/src/lib/countryBlock.ts`, `app/src/lib/countryGate.ts`, `app/src/proxy.ts`, `app/src/app/blocked/page.tsx` |
 
 ## Architecture
 
@@ -39,7 +39,7 @@ Every rule from the RFP is enforced in code rather than policy alone:
 scripts/setup.sh
 ```
 
-Installs pinned Cairo/Starknet tools (`scarb`, `snforge`, `sncast`, `starknet-devnet 0.12.0`) into user-local directories (no `sudo`), runs `npm ci` in `app/`, and installs the Playwright Chromium headless shell used by the browser test.
+Installs pinned Cairo/Starknet tools (`scarb`, `snforge`, `sncast`, `universal-sierra-compiler`, `starknet-devnet 0.12.0`) into user-local directories (no `sudo`), runs `npm ci` in `app/`, and installs the Playwright Chromium headless shell used by the browser test.
 
 ### 2. Run the one-command local demo (devnet only)
 
@@ -80,6 +80,9 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture and product decision log |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Local devnet and Sepolia deployment & demo-seeding guide |
 | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | 2–3 minute demo video script and recording checklist |
+| [docs/GRANT_DRAFT.md](docs/GRANT_DRAFT.md) | Starknet Foundation Seed Grant application draft (owner fills `[OWNER: ...]` placeholders and submits) |
+| [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) | Phase 3 contract fix cross-check (`MERGE OK`) |
+| [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md) | Phase 3 docs, demo and E2E fact-check |
 | [docs/RAMPS.md](docs/RAMPS.md) | On/off-ramp research and USDC issuer-control notes |
 | [docs/LEGAL_QUESTIONS.md](docs/LEGAL_QUESTIONS.md) | Open legal and regulatory questions for counsel |
 | [docs/MORNING.md](docs/MORNING.md) | Owner handoff and manual follow-up steps (Turkish) |
@@ -93,7 +96,7 @@ Facts from [docs/STATUS.md](docs/STATUS.md) (Phase 3 integration branch, measure
 - **Web app:** `npm run lint`, `npm run typecheck`, `npm test` (**136 unit tests across 14 files passed**), and `npm run build` pass.
 - **Devnet E2E:** `scripts/verify.sh e2e` passes (`devnet-smoke.sh` 12/12, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, and Playwright Chromium).
 - **Browser golden path (Playwright, `scripts/verify.sh browser`):** on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction. **1 passed.**
-- **Security reviews (Phase 3):** [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low fixed without ABI change, 2 Info open. Fix cross-check: [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) (**pending**).
+- **Security reviews (Phase 3):** [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low fixed without ABI change, 2 Info open. Fix cross-check ([docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md)): **`MERGE OK`**, no important findings; XC-01 (interface wording) fixed, XC-02 (stronger factory salt-0 test) in progress, XC-03/04 doc nits fixed. Docs fact-check: [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md).
 - **Sepolia:** **Not deployed yet** — deployer account `circle-f0` (`0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30`) has `0` test STRK because the official faucet requires a CAPTCHA.
 - **Mainnet:** Never deployed (forbidden by project rules).
 - **Email sign-in:** Disabled (`coming soon`) until a non-custodial signer option is approved; passkey sign-in via Starkzap + Cartridge Controller is used on testnet.
@@ -113,7 +116,8 @@ Because vaults have **no admin key and no upgradeability**, contract bugs are ir
   - [docs/reviews/F2-app-review.md](docs/reviews/F2-app-review.md) — Phase 2 app integration review
   - [docs/reviews/F2-fix-crosscheck.md](docs/reviews/F2-fix-crosscheck.md) — Phase 2 review-fix cross-check
   - [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — Phase 3 independent contract security review
-  - [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) — Phase 3 fix cross-check (pending)
+  - [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) — Phase 3 fix cross-check (`MERGE OK`; XC-02 test in progress)
+  - [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md) — Phase 3 docs, demo and E2E fact-check (findings applied)
 
 ## License
 

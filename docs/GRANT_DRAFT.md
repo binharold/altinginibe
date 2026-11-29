@@ -2,7 +2,7 @@
 
 > **Status: DRAFT for the owner to review and edit. The owner submits it personally; agents never do.**
 > Working name: `altinginibe` (final brand pending, see `docs/PLAN.md` section 9).
-> Facts are as of 2026-11-29 and come from `docs/STATUS.md` on the Phase 3 integration branch (`ai-panel/2efaa880-2-2`, based on `main` `86f29aa`; update the reference once it is on `main`). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
+> Facts are as of 2026-11-29 and come from `docs/STATUS.md` on the Phase 3 integration branch (merged to `main` on 2026-11-29). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
 > Placeholders: `[OWNER: ...]` must be filled in by the owner before submission.
 
 ## About the program (what this draft is written for)
@@ -39,17 +39,17 @@ We do not cite market-size or user numbers; we have no reputable source with a U
 
 ## 3. Solution and RFP fit
 
-| RFP requirement / red line (AGENTS.md) | How it is enforced | Where |
+| RFP requirement / red line (AGENTS.md) | How it is enforced or upheld | Where |
 |---|---|---|
 | Never hold or move the money, and never be able to (red line 1) | One vault per circle. Factory and vault have no owner, admin, backup signer, upgrade, pause, withdrawal, rescue or sweep. Payouts go only to the scheduled recipient. | `contracts/src/circle_factory.cairo`, `contracts/src/circle_vault.cairo`, `docs/CONTRACT_INTERFACE.md` (Trust boundary) |
 | Operator, backend and API keys never sign for users | Paymaster key is a server-only env var (`PAYMASTER_API_KEY`, `PAYMASTER_URL`); the paymaster only sponsors calls the user signed, against a chain-backed allowlist. | `app/src/lib/paymasterHandler.ts`, `app/src/lib/paymasterPolicy.ts`, `docs/DECISIONS.md` (D11) |
-| Flat software fee, never a % of the pot (red line 2) | MVP is free. The contracts contain no fee logic at all; pot = contribution × payers. | `docs/DECISIONS.md` (fees), `contracts/src/circle_vault.cairo` |
+| Flat software fee, never a % of the pot (red line 2) | MVP is free. The contracts contain no fee logic at all; round total = contribution × payers (0% fee; total funds conserved across payouts and C-01 netted arrears). | `docs/DECISIONS.md` (fees), `contracts/src/circle_vault.cairo` |
 | Group fixes payout order up front; platform never picks (red line 3) | Organizer proposes order and dates (`set_payout_order`); every approved member calls `confirm_order`; `start` requires all confirmations; order and dates are immutable after start. No randomness anywhere. | `contracts/src/circle_vault.cairo`, `contracts/tests/forming.cairo`, `contracts/tests/schedule.cairo` |
 | Invite-only; no listing, search, matching or advertising (red line 4) | Invite links shared via WhatsApp/Telegram/SMS. Factory exposes `is_circle(vault)` lookup only, no enumeration. Metadata API has no list or search route; reads need the invite code. | `app/src/lib/share.ts`, `app/src/app/api/circles/`, `contracts/src/circle_factory.cairo` |
 | No bidding circles (red line 5) | No auction or discount-for-early-payout function exists in the contract or app. | `contracts/src/interfaces.cairo` |
 | No yield; no sellable credits or play money (red line 6) | No DeFi, lending or staking integration; no points system. Money sits idle in the vault until payout. | `contracts/`, `app/` (no such code) |
-| Block countries that license the organizer: IN, GH, ZA, configurable (red line 7) | Edge country gate reads the host's IP-country header; `BLOCKED_COUNTRIES` env var, default `IN,GH,ZA`; fails closed in production when the header is missing (unless `GEO_MISSING_POLICY=allow`). | `app/src/proxy.ts`, `app/src/lib/countryGate.ts`, `app/src/lib/countryBlock.ts` |
-| Rules on-chain: schedule, order, late payment, exit, automatic payout | `contribute` (late flag within 24 h grace), `settle_round`, `release_payout` bundled with the last payment, `pay_arrears`, `leave` with exit rules. | `contracts/src/circle_vault.cairo`, `docs/CONTRACT_INTERFACE.md` |
+| Block countries that license the organizer: IN, GH, ZA, configurable (red line 7) | App/edge-level only (contracts are permissionless on-chain). Edge country gate reads the host's IP-country header; `BLOCKED_COUNTRIES` env var, default `IN,GH,ZA`; fails closed in production when the header is missing (unless `GEO_MISSING_POLICY=allow`). | `app/src/proxy.ts`, `app/src/lib/countryGate.ts`, `app/src/lib/countryBlock.ts` |
+| Rules on-chain: schedule, order, late payment, exit, automatic payout | `contribute` (late flag within 24 h grace), `settle_round`, `release_payout` (optimistically bundled by the app in the last payer's multicall, with independent permissionless retry), `pay_arrears`, `leave` with exit rules. | `contracts/src/circle_vault.cairo`, `docs/CONTRACT_INTERFACE.md` |
 | Email or passkey, never a seed phrase or gas fee | Passkey via Cartridge Controller (key stays on the device), gasless via paymaster; local test wallet fallback on devnet. **Email sign-in is still disabled** pending a non-custodial option (see Risks). | `app/src/lib/wallets/`, `docs/DECISIONS.md` (signer) |
 | Licensed companies handle bank ↔ digital dollar and identity checks | Ramps stay external and non-custodial; per-country research. | `docs/RAMPS.md` |
 | Second mode: lock savings until a chosen date | Planned for the next version (section 12). | `docs/PLAN.md` section 8 |
@@ -61,13 +61,13 @@ All facts below are from `docs/STATUS.md` (Phase 3 section), measured 2026-11-29
 
 - **Contracts:** `CircleFactory` plus one `CircleVault` per circle, Cairo (Scarb 2.22.0, OpenZeppelin Cairo 4.0.1). All lifecycle functions are implemented: join requests and approval, order proposal and confirmation, start, contribute, settle, release payout, arrears, exit, cancel. No admin, upgrade, pause or sweep.
 - **Contract tests:** **76 snforge tests, all passing**, covering the required scenarios: late payment, non-payment, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal/settlement, reentrancy, rounding, final-round close, plus USDC pause/blocklist behaviour and gas at the 30-member maximum.
-- **App:** Next.js mobile-first PWA with Tailwind and i18n (English now). Wired to the contracts; passkey wallet (Starkzap SDK + Cartridge Controller) and a local devnet wallet; paymaster route; invite links; country gate; time zones shown in each viewer's local zone. **136 app unit tests passing.**
+- **App:** Next.js mobile-first PWA with Tailwind and i18n (English now). Wired to the contracts; passkey wallet (Starkzap SDK + Cartridge Controller; wired and unit-tested, pending live Sepolia test) and a local devnet wallet; paymaster route; invite links; country gate; time zones shown in each viewer's local zone. **136 app unit tests passing.**
 - **Devnet end-to-end:** `scripts/verify.sh e2e` runs a full lifecycle smoke test on a local starknet-devnet (12/12 steps), deploys the factory, seeds demo circles (forming, active, completed) with mock USDC, runs the app's devnet integration tests and the browser test. All PASS.
 - **Browser end-to-end (Playwright, Chromium):** one golden-path test on a fresh local devnet: the organizer creates a 3-person circle and shares the invite, two members join in separate browser sessions, the organizer approves them and proposes order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the pot to the first recipient in the same transaction (balances checked on-chain). 1 test, passing.
 - **One-command local demo:** `scripts/demo.sh` starts a local devnet with three demo circles and the app.
 - **Independent reviews** by a different account than the author: F0 (contract skeleton and interface; app), F1 (vault and tests: 0 high, 0 medium), F2 (app, with all important findings fixed and cross-checked), F3 (contract security review: 0 high, 0 medium, 3 low fixed with no interface change, 2 informational items open). Reports in `docs/reviews/`.
 - **Sepolia: NOT deployed yet.** A deployer account exists but is unfunded (the faucet needs a CAPTCHA, an owner step).
-- **Pending:** an independent cross-check of the Phase 3 contract fixes (`docs/reviews/F3-fix-crosscheck.md`). `[OWNER: add its result and the repo links before submitting.]`
+- **Phase 3 fix cross-check** (`docs/reviews/F3-fix-crosscheck.md`, different account than the fix author): **MERGE OK**, no important findings; all nine published gas measurements reproduced. XC-01 (interface wording) fixed, XC-02 (stronger factory salt-0 test) in progress, XC-03/04 doc nits fixed. `[OWNER: add the repo links before submitting.]`
 
 ## 5. Architecture
 
@@ -92,7 +92,7 @@ Starknet (devnet → Sepolia; never mainnet in this plan)
 ## 6. Security model
 
 - **No admin key.** Nobody, including us, can pause, upgrade, redirect or sweep a vault. The other side of this is that contract bugs cannot be patched after deployment. So the contracts are kept small, tested heavily, and every contract change is reviewed by a different account than its author.
-- **Reviews so far:** F0, F1, F2 and the Phase 3 contract security review (`docs/reviews/F3-contract-security-review.md`: 0 high, 0 medium; 3 low fixed; 2 informational items open: client-side checks and verifying real USDC behaviour on the target network). Cross-check of the Phase 3 fixes: pending.
+- **Reviews so far:** F0, F1, F2 and the Phase 3 contract security review (`docs/reviews/F3-contract-security-review.md`: 0 high, 0 medium; 3 low fixed; 2 informational items open: client-side checks and verifying real USDC behaviour on the target network). Cross-check of the Phase 3 fixes (`docs/reviews/F3-fix-crosscheck.md`): MERGE OK, no important findings; XC-01 fixed, XC-02 test in progress, XC-03/04 doc nits fixed.
 - **Token safety:** reentrancy lock on every path, exact balance-delta checks, exact single-contribution approvals (never unlimited), atomic rollback on any token failure.
 - **USDC issuer controls (C-04):** real USDC can pause and blocklist. A pause only delays. A blocklisted recipient's pot stays in the vault with no redirect, by design; other rounds keep going. A blocklisted vault freezes everything in it. The app discloses this before a member joins.
 - **"What if the recipient runs?"** In the MVP this is handled by **social trust**: circles are invite-only groups of people who already know each other, and the app shows the group who has paid and who is late. For later versions we will evaluate options that are **neither debt nor interest** (each needs legal review; from `docs/reviews/F0-contracts-review.md`): a refundable commitment deposit held in the vault, a payout holdback (self-escrow), group-decided order by trust, vouching without liability, a non-transferable completion record shown only with consent, smaller/shorter circles by default, and arrears visible inside the group. Rejected: credit lines, loans, insurance, interest, collateral with yield, public credit scores.

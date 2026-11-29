@@ -1,7 +1,18 @@
 import { defineConfig } from "@playwright/test";
 
+function isLocalRpc(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    return new URL(url).hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
+// Fail fast before booting Next.js: this suite must only ever talk to a local devnet.
 if (process.env.NEXT_PUBLIC_WALLET_MODE !== "devnet" ||
-    !process.env.METADATA_FILE || !process.env.NEXT_PUBLIC_STARKNET_RPC_URL) {
+    process.env.NEXT_PUBLIC_STARKNET_NETWORK !== "devnet" ||
+    !process.env.METADATA_FILE || !isLocalRpc(process.env.NEXT_PUBLIC_STARKNET_RPC_URL)) {
   throw new Error("Run scripts/verify.sh browser to provision the local chain and temporary metadata file.");
 }
 

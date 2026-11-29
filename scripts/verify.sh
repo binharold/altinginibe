@@ -237,7 +237,7 @@ verify_e2e() {
     NEXT_PUBLIC_VAULT_CLASS_HASH=$(jq -er '.vault_class' "$deploy_manifest")
     export NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS NEXT_PUBLIC_USDC_TOKEN_ADDRESS NEXT_PUBLIC_VAULT_CLASS_HASH
     export METADATA_STORE=file METADATA_FILE="$E2E_TMP/metadata.json" GEO_MISSING_POLICY=allow
-    unset OFFCHAIN_SEED_FILE
+    export OFFCHAIN_SEED_FILE=""
     if [[ $TARGET == e2e ]]; then
       run "e2e: scripts/demo-seed.sh" "$ROOT" \
         env DEVNET_PORT="$port" DEPLOY_MANIFEST="$deploy_manifest" DEMO_MANIFEST="$demo_manifest" \

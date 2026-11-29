@@ -12,7 +12,7 @@
 
 ## Gas Table Changes (`contracts/tests/gas.cairo`, 30 members, Sierra gas)
 
-| Benchmark | Before (`86f29aa`) | After (`F3C-02` cache) | Delta |
+| Benchmark | Before (`86f29aa`) | After (`edcda0c`: F3C-01 settlement guard + F3C-02 cache) | Delta |
 |---|---:|---:|---:|
 | `settle_round(15) + drain 15 full rounds + 225 nettings + Completed` | 166,658,920 | 137,425,530 | -29,233,390 (-17.5%) |
 | `settle_round(1) + drain 29 full rounds + 29 nettings + Completed` | 105,258,530 | 101,353,240 | -3,905,290 (-3.7%) |
@@ -23,5 +23,7 @@
 | `leave recomputing 28 future rounds` | 4,650,060 | 4,650,060 | 0 |
 | `contribute closing a 29-payer round` | 3,366,380 | 3,366,480 | +100 |
 | `release_payout(29 x max u128)` | 1,843,050 | 1,843,050 | 0 |
+
+The after column includes both fixes. The F3C-02 cache lowers gas, while the F3C-01 settlement guard adds gas: per the isolated revert measurements in `docs/reviews/F3-fix-crosscheck.md` (XC-03), the guard alone adds 63,260 Sierra gas to the first row (137,362,270 without it), so the cache alone saves 29,296,650 there.
 
 All benchmarks remain well below the 500,000,000 Sierra gas test budget (max 27.5%).

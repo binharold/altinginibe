@@ -54,13 +54,30 @@ command -v node >/dev/null 2>&1 || die "node is missing (run scripts/setup.sh)"
 command -v npm >/dev/null 2>&1 || die "npm is missing (run scripts/setup.sh)"
 command -v jq >/dev/null 2>&1 || die "jq is missing (install jq, e.g. brew install jq)"
 command -v curl >/dev/null 2>&1 || die "curl is missing (install curl)"
+for cmd in sncast python3; do
+    command -v "$cmd" >/dev/null 2>&1 || die "$cmd is missing (run scripts/setup.sh)"
+done
 [[ -d $ROOT/app/node_modules ]] || die "app/node_modules is missing (run scripts/setup.sh)"
 
 export NO_PROXY="127.0.0.1,${NO_PROXY:-}"
 export no_proxy="127.0.0.1,${no_proxy:-}"
 
 app_url="http://127.0.0.1:$app_port"
-if curl -q -fsS --max-time 1 "$app_url/" >/dev/null 2>&1; then
+# Any listener counts as busy: lsof LISTEN check when available, otherwise any
+# curl result other than exit 7 (connection refused) means something answers.
+port_busy=0
+if command -v lsof >/dev/null 2>&1; then
+    if lsof -nP -iTCP:"$app_port" -sTCP:LISTEN >/dev/null 2>&1; then
+        port_busy=1
+    fi
+else
+    curl_status=0
+    curl -q -sS --max-time 1 -o /dev/null "$app_url/" >/dev/null 2>&1 || curl_status=$?
+    if [[ $curl_status != 7 ]]; then
+        port_busy=1
+    fi
+fi
+if [[ $port_busy == 1 ]]; then
     die "A service is already listening on $app_url. Stop it first or set DEMO_APP_PORT."
 fi
 
@@ -76,6 +93,10 @@ mkdir -p "$secrets_dir"
 chmod 700 "$secrets_dir"
 demo_tmp=$(mktemp -d "$secrets_dir/demo.XXXXXXXX")
 chmod 700 "$demo_tmp"
+app_env_backup="$demo_tmp/env.bak"
+if [[ $had_app_env == 1 ]]; then
+    cp -p -- "$app_env" "$app_env_backup"
+fi
 
 devnet_pid=""
 devnet_run_dir=""
@@ -114,6 +135,8 @@ cleanup() {
     fi
     if [[ $had_app_env == 0 && -f $app_env ]]; then
         rm -f -- "$app_env"
+    elif [[ $had_app_env == 1 && -f $app_env_backup ]]; then
+        cp -p -- "$app_env_backup" "$app_env"
     fi
     if [[ -d $demo_tmp ]]; then
         rm -rf -- "$demo_tmp"
