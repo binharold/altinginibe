@@ -13,6 +13,15 @@ export const ERC20_ENTRYPOINTS = {
   transferFrom: "transfer_from",
 } as const;
 
+/**
+ * Test-only MockUSDC entrypoints (contracts/src/mocks/mock_usdc.cairo).
+ * Kept separate from ERC20_ENTRYPOINTS so the server paymaster's selector map
+ * never includes or sponsors mint.
+ */
+export const MOCK_TOKEN_ENTRYPOINTS = {
+  mint: "mint",
+} as const;
+
 export const FACTORY_ENTRYPOINTS = {
   // Views
   vaultClassHash: "vault_class_hash",

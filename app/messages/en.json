@@ -123,7 +123,44 @@
     "unknownAddress": "Unknown address {address}",
     "unverifiedName": "{name} (unverified)",
     "proposeWindowHint": "Start within a day after everyone confirms, or propose again.",
-    "pendingRequestsUnavailable": "Join requests can't be listed right now: this app can't read the circle's event history. Waiting requests may exist. The app operator needs to set the event start block (NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK)."
+    "pendingRequestsUnavailable": "Join requests can't be listed right now: this app can't read the circle's event history. Waiting requests may exist. The app operator needs to set the event start block (NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK).",
+    "verifiedBadge": "Verified",
+    "unverifiedBadge": "Unverified",
+    "verifiedTitle": "Display name verified by wallet signature.",
+    "unverifiedUnverifiableTitle": "Account was not deployed yet when this name was submitted, so the signature could not be checked on-chain.",
+    "unverifiedSeedTitle": "Demo or seeded display name (not signature-verified).",
+    "unverifiedUnknownTitle": "Display name has not been verified by a wallet signature.",
+    "tapToRevealAddress": "Tap to show or hide full address",
+    "approvalIdentityWarning": "Do you know this person? Check by phone before approving.",
+    "confirmIdentityWarning": "Do you know everyone in this order?",
+    "slotOneUnverifiedProposeWarning": "Warning: Slot #1 (first payout) belongs to an unverified member. Confirm their identity and address by phone before proposing this order.",
+    "slotOneUnverifiedConfirmWarning": "Warning: Slot #1 (first payout) belongs to an unverified member. Make sure you know them and checked their address before confirming.",
+    "organizerLateSlotHint": "Tip: organizers often take a later payout slot so other members receive the pot first.",
+    "editOrderButton": "Edit order & dates",
+    "cancelEditButton": "Cancel editing",
+    "reproposeOrderButton": "Re-propose order & dates",
+    "reproposeResetNote": "Proposing a new order or schedule resets every member's confirmation. Everyone will need to confirm again.",
+    "moveUpAria": "Move {name} up",
+    "moveDownAria": "Move {name} down",
+    "roundDateLabel": "Round #{round} date ({timezone})",
+    "roundTimeLabel": "Round #{round} time ({timezone})",
+    "viewerLocalTime": "Your local time: {date}",
+    "circleHomeTime": "Circle time ({timezone}): {date}",
+    "autofillDatesButton": "Fill later rounds from #1",
+    "resetDatesButton": "Reset to suggested dates",
+    "firstDeadlineCloseWarning": "First deadline is close — {countdown} left before the 24-hour start cutoff.",
+    "firstDeadlineExpiredWarning": "The 24-hour start cutoff for round #1 has passed. Propose updated dates before starting.",
+    "validationCountError": "Set one deadline for each approved member.",
+    "validationInvalidDateError": "Round #{round} needs a valid date and time.",
+    "validationNotIncreasingError": "Round #{round} must be strictly after round #{prev}.",
+    "validationFirstTooSoonError": "Round #1 must be at least 24 hours after start.",
+    "validationFirstTooFarError": "Round #1 is too far out for a {period} circle.",
+    "validationSpacingError": "Round #{round} is outside the allowed {period} spacing from round #{prev}.",
+    "cancelCircleButton": "Cancel circle",
+    "cancelDialogTitle": "Cancel this circle?",
+    "cancelDialogBody": "Cancelling permanently moves this circle to the Cancelled state during Forming. No funds have been collected yet, and a cancelled circle can never be started or reopened.",
+    "cancelDialogConfirm": "Yes, cancel circle",
+    "cancelDialogKeep": "Keep circle"
   },
   "create": {
     "title": "Create a savings circle",
@@ -153,7 +190,12 @@
     "organizerJoinsLabel": "I also save in this circle (I request and approve my own spot)",
     "chainMembersNote": "Members join with your invite link. You set the payout order once everyone has joined.",
     "creating": "Creating circle…",
-    "signInFirst": "Sign in first to create a circle."
+    "signInFirst": "Sign in first to create a circle.",
+    "sessionApprovalRequired": "Approve your passkey session for this new circle to finish joining.",
+    "sessionApprovalHint": "Your circle is live on-chain. Approve the updated passkey session so you can request and approve your own spot without gas.",
+    "approveSessionAndJoin": "Approve session & join circle",
+    "approvingSession": "Approving session…",
+    "openInviteInstead": "Go to invite link"
   },
   "invite": {
     "title": "Invite your group",
@@ -204,7 +246,9 @@
     "continueDevnet": "Join with the local test wallet",
     "signInFirst": "Sign in to request to join.",
     "alreadyMember": "You are already in this circle.",
-    "requestFailed": "Your request could not be sent."
+    "requestFailed": "Your request could not be sent.",
+    "nameTaken": "That name is already used in this circle. Please pick another name (for example, add an initial).",
+    "sessionApprovalRequired": "Please approve your passkey session for this circle and tap the button again."
   },
   "blocked": {
     "title": "Not available in your region",
@@ -228,7 +272,11 @@
     "cartridgeUnavailable": "Passkey sign-in is unavailable right now. The app is read-only until you can sign in.",
     "fallbackDevnet": "Passkey sign-in is not available on a local devnet; using the local test wallet instead.",
     "gaslessBadge": "No gas fees",
-    "signInRequired": "Sign in to continue."
+    "signInRequired": "Sign in to continue.",
+    "getTestUsdc": "Get test USDC",
+    "gettingTestUsdc": "Minting 1,000 test USDC…",
+    "gotTestUsdc": "1,000 test USDC added to your wallet.",
+    "testUsdcFailed": "Could not mint test USDC. Try again."
   },
   "tx": {
     "pending": "Transaction pending…",

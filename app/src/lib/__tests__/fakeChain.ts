@@ -50,7 +50,8 @@ export class FakeChain implements ChainRpc {
 
   async getClassHashAt(address: string): Promise<string> {
     const found = this.classHashes.get(normalizeFelt(address));
-    if (!found) throw new Error("Contract not found");
+    // Same shape as starknet.js RpcError for JSON-RPC error 20 (CONTRACT_NOT_FOUND).
+    if (!found) throw Object.assign(new Error("20: Contract not found"), { code: 20 });
     return found;
   }
 

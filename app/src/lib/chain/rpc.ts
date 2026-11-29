@@ -43,6 +43,21 @@ export interface ChainRpc {
   getChainId(): Promise<string>;
 }
 
+/** Starknet JSON-RPC error code CONTRACT_NOT_FOUND (starknet.js `RpcError.isType("CONTRACT_NOT_FOUND")`). */
+export const RPC_CONTRACT_NOT_FOUND = 20;
+
+/**
+ * True only when the node answered with JSON-RPC error 20 (CONTRACT_NOT_FOUND), i.e. no
+ * contract is deployed at the address. starknet.js throws `RpcError` whose `code` getter
+ * returns `baseError.code`; withChainGuard passes errors through unchanged. Network
+ * failures, timeouts, chain-id mismatches and any other RPC error return false.
+ */
+export function isContractNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; baseError?: { code?: unknown } };
+  return e.code === RPC_CONTRACT_NOT_FOUND || e.baseError?.code === RPC_CONTRACT_NOT_FOUND;
+}
+
 export function selectorOf(name: string): string {
   return normalizeFelt(hash.getSelectorFromName(name));
 }

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { securityHeaders } from "../securityHeaders";
 import { extractTrustedCountryHeader } from "../countryBlock";
 import { handleCountryGate } from "../countryGate";
 import {
@@ -165,6 +166,10 @@ describe("Netlify edge function gate (context.geo)", () => {
         noEnv
       );
       expect(api.status).toBe(451);
+      for (const [key, value] of Object.entries(securityHeaders())) {
+        expect(page.headers.get(key)).toBe(value);
+        expect(api.headers.get(key)).toBe(value);
+      }
       expect(await api.json()).toEqual({ error: "Service unavailable in your region." });
       expect(forwarded).toHaveLength(0);
     }

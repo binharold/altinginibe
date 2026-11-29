@@ -115,4 +115,25 @@ describe("HttpMetadataClient with a host-replaced HTML error page (F1)", () => {
       message: "Not found.",
     });
   });
+
+  it("carries the server's NAME_TAKEN code on MetadataError (O-2) and ignores unknown codes", async () => {
+    const client = new HttpMetadataClient();
+    mockFetch(() => json(409, { error: "Name already taken in this circle.", code: "NAME_TAKEN" }));
+    const err = await claimError(client);
+    expect(err).toMatchObject({ status: 409, code: "NAME_TAKEN", message: "Name already taken in this circle." });
+
+    mockFetch(() => json(409, { error: "Stale or replayed signature.", code: "SOMETHING_ELSE" }));
+    expect((await claimError(client)).code).toBeUndefined();
+    mockFetch(() => json(409, { error: "Stale or replayed signature." }));
+    expect((await claimError(client)).code).toBeUndefined();
+
+    mockFetch(() => json(409, { error: "Name already taken in this circle.", code: "NAME_TAKEN" }));
+    await expect(client.register({} as never)).rejects.toMatchObject({ code: "NAME_TAKEN" });
+  });
+
+  it("maps a 429 with no JSON body to the rate-limit message", async () => {
+    const client = new HttpMetadataClient();
+    mockFetch(() => new Response("", { status: 429, headers: { "retry-after": "30" } }));
+    expect((await claimError(client)).message).toBe("Too many requests. Try again later.");
+  });
 });

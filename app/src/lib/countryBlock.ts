@@ -6,6 +6,7 @@ import {
   readNetlifyEdgeMeta,
   runtimeEnv,
 } from "./hostingPlatform.ts";
+import { securityHeaders } from "./securityHeaders.ts";
 
 export const DEFAULT_BLOCKED_COUNTRIES = "IN,GH,ZA";
 
@@ -117,7 +118,8 @@ export function isCountryBlocked(
 export function isExemptFromCountryBlock(pathname: string): boolean {
   return (
     pathname === "/blocked" ||
-    pathname.startsWith("/_next") ||
+    pathname.startsWith("/_next/static/") ||
+    pathname === "/_next/image" ||
     pathname.startsWith("/icons") ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/sw.js" ||
@@ -148,9 +150,12 @@ export function blockedWebResponse(requestUrl: string): Response {
   if (url.pathname.startsWith("/api/")) {
     return new Response(JSON.stringify({ error: BLOCKED_API_ERROR }), {
       status: 451,
-      headers: { "content-type": "application/json" },
+      headers: { ...securityHeaders(), "content-type": "application/json" },
     });
   }
   const target = new URL("/blocked", url);
-  return new Response(null, { status: 307, headers: { location: target.toString() } });
+  return new Response(null, {
+    status: 307,
+    headers: { ...securityHeaders(), location: target.toString() },
+  });
 }

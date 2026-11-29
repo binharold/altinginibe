@@ -10,6 +10,7 @@ import {
   buildContributeMulticall,
   buildCreateCircleCall,
   buildLeaveCall,
+  buildMockMintCall,
   buildPayArrearsMulticall,
   buildRejectRequestCall,
   buildReleasePayoutCall,
@@ -18,9 +19,11 @@ import {
   buildSetPayoutOrderCall,
   buildSettleRoundCall,
   buildStartCall,
+  TEST_USDC_MINT_AMOUNT,
   type ContractCall,
 } from "../contract/callBuilder";
 import { CONTRACT_EVENTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
+import { canMintTestUsdc } from "../wallets/starkzapWallet";
 import { MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, parseUsdcAmount } from "../dates";
 import { generateInviteCode, validateCircleName } from "../mock";
 import {
@@ -79,6 +82,12 @@ export interface StarknetCircleServiceDeps {
    * replay slot before going ahead anyway (R6-03). Default SLOT_WAIT_TIMEOUT_MS.
    */
   slotWaitTimeoutMs?: number;
+  /**
+   * Optional hook called after a new vault is created and before vault writes
+   * (request_join / approve_member) so passkey session policies can include the
+   * brand-new vault address (U-1). No-op on devnet or when omitted.
+   */
+  ensureSessionCovers?: (vault: Address) => Promise<void>;
 }
 
 /** Default cap on waiting for a stuck earlier write in the same replay slot (R6-03). */
@@ -211,6 +220,7 @@ export class StarknetCircleService implements CircleService {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly slotWaitTimeoutMs: number;
+  private readonly ensureSessionCovers?: (vault: Address) => Promise<void>;
   private chainIdCache: string | null = null;
   /** Last issued_at per server replay slot (organizer per vault, claim per vault+member). */
   private readonly lastIssuedAt = new Map<string, number>();
@@ -227,6 +237,7 @@ export class StarknetCircleService implements CircleService {
     this.sleep =
       deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.slotWaitTimeoutMs = deps.slotWaitTimeoutMs ?? SLOT_WAIT_TIMEOUT_MS;
+    this.ensureSessionCovers = deps.ensureSessionCovers;
   }
 
   // ------------------------------------------------------------------ reads
@@ -750,6 +761,9 @@ export class StarknetCircleService implements CircleService {
     );
 
     if (input.organizerIsMember !== false) {
+      // Refresh passkey session policies so request_join & approve_member on the
+      // brand-new vault are covered (U-1). No-op on devnet or when already covered.
+      await this.ensureSessionCovers?.(vault);
       // The organizer joins through the same on-chain request/approval as everyone else.
       await this.send("requestJoin", [buildRequestJoinCall(vault)], organizerAddress);
       await this.send(
@@ -759,6 +773,23 @@ export class StarknetCircleService implements CircleService {
       );
     }
     return this.readDetails(vault);
+  }
+
+  /**
+   * Mints fixed test USDC (MockUSDC) to the connected account.
+   * Allowed ONLY on devnet or Sepolia when the token is not mainnet USDC.
+   */
+  async mintTestUsdc(amountBaseUnits: bigint = TEST_USDC_MINT_AMOUNT): Promise<ChainReceipt> {
+    if (!canMintTestUsdc(this.config)) {
+      throw new Error("Test USDC minting is only available on devnet and Sepolia.");
+    }
+    const signer = this.requireSigner();
+    const recipient = normalizeFelt(signer.address);
+    return this.send(
+      "mint",
+      [buildMockMintCall(this.config.tokenAddress, recipient, amountBaseUnits)],
+      signer.address
+    );
   }
 
   /** Registers a display name for the connected account under a valid invite code. */

@@ -2,6 +2,7 @@ import { handleAddInviteCode } from "@/lib/metadata/handlers";
 import {
   decodeVaultParam,
   getMetadataDeps,
+  limitMetadataRequest,
   methodNotAllowed,
   notConfigured,
   readJsonBody,
@@ -19,10 +20,13 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ vault: string }> }
 ) {
+  const { vault } = await params;
+  const decoded = decodeVaultParam(vault);
+  const limited = await limitMetadataRequest(request, "write", decoded);
+  if (limited) return limited;
   const deps = await getMetadataDeps();
   if (!deps) return notConfigured();
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
-  const { vault } = await params;
-  return respond(() => handleAddInviteCode(decodeVaultParam(vault), body, deps));
+  return respond(() => handleAddInviteCode(decoded, body, deps));
 }
