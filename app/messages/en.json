@@ -119,6 +119,8 @@
     "removeButton": "Remove",
     "startCircleButton": "Start circle",
     "startDisabledHint": "Start stays disabled until every approved member confirms the current order and dates.",
+    "startDisabledTooFarHint": "Round #1 deadline is too far out for this schedule. Propose updated dates before starting.",
+    "startDisabledScheduleHint": "The proposed dates are outside the allowed schedule window. Propose updated dates before starting.",
     "membershipResetNote": "Approving or removing a member clears the proposed order and resets all confirmations.",
     "mockPersonaLabel": "Acting as (mock preview)",
     "unknownRequestsTitle": "{count} request(s) from unknown addresses",
@@ -283,7 +285,10 @@
     "getTestUsdc": "Get test USDC",
     "gettingTestUsdc": "Minting 1,000 test USDC…",
     "gotTestUsdc": "1,000 test USDC added to your wallet.",
-    "testUsdcFailed": "Could not mint test USDC. Try again."
+    "testUsdcFailed": "Could not mint test USDC. Try again.",
+    "refreshSessionButton": "Refresh session",
+    "refreshingSession": "Refreshing session…",
+    "sessionRefreshedNotice": "Session refreshed. Tap the action again to continue."
   },
   "tx": {
     "pending": "Transaction pending…",
