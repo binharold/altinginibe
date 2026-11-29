@@ -2,6 +2,12 @@
 
 Last updated: 2026-11-29.
 
+## Round 3 — Netlify deploy guide, decisions and proxy robustness (in progress)
+
+- **Netlify proxy robustness fix:** in progress on a separate branch.
+- **Docs and deploy guide synced** (branch `ai-panel/973520a9-3-2`): root `.gitignore` (added `.netlify/`), [DECISIONS.md](DECISIONS.md) (4 Netlify hosting lines: request-ID binding and custom server path, default `onError = fail`, proxy always deferring to `country-gate` with unbound header affecting only paymaster rate-limit bucketing, Free-plan all-scopes env vars), [DEPLOY.md](DEPLOY.md#netlify-free-plan--free-upstash-redis) (Netlify as main hosting path, [After the first Netlify deploy](DEPLOY.md#after-the-first-netlify-deploy) checklist, Vercel kept as alternative), [MORNING.md](MORNING.md) (plain-Turkish numbered Netlify + Upstash guide, post-deploy checklist, Node 24 CI note), and this file.
+- **Pending:** merge into `main` (with the Netlify proxy robustness fix and the CI Node 24 update) and a hosted CI check on `main`.
+
 ## CI — GitHub Actions enabled, first run green
 
 - **Workflow:** `.github/workflows/ci.yml` (published by `scripts/enable-ci.sh` as a fast-forward of `main`; byte-identical to `scripts/ci/github-ci.yml`, which stays the template and must be kept in sync).
@@ -10,10 +16,17 @@ Last updated: 2026-11-29.
   - App (Next.js): **success** (Node 22, `npm ci`, lint/typecheck/test/build).
   - Shell scripts: **success** (`bash -n` + `shellcheck scripts/*.sh`).
 - **Preflight (local, before publishing):** shellcheck 0.11.0 reported no findings; `scripts/verify.sh` contracts/app paths have no macOS-only constructs; action inputs (`tool-versions`, `scarb-lock`) are valid for the pinned action majors. No script or template change was needed. `scripts/verify.sh`: **RESULT: OK**; `scripts/tests/enable-ci.test.sh`: all PASS.
-- **Annotations (non-blocking):** GitHub warns that `actions/checkout@v4` and `actions/setup-node@v4` target the deprecated Node 20 runtime (forced to Node 24); lint warns on 2 unused params in `app/src/lib/metadata/storeConfig.ts` (existing, 0 errors).
+- **Annotations — resolved on branch, pending merge to `main`:** CI now uses `actions/checkout@v7` and `actions/setup-node@v7` (Node 24 runtime); the no-lockfile setup-node step sets `package-manager-cache: false`; the app itself stays on Node 22. `setup-scarb@v1` already runs on node24 and `setup-snfoundry@v4` is a composite action. Green run on branch `ai-panel/973520a9-1-1`: https://github.com/binharold/altinginibe/actions/runs/46255124086 (zero annotations for Contracts and Shell scripts). The 2 lint warnings in `app/src/lib/metadata/storeConfig.ts` are fixed on the Netlify hosting branch. Both changes reach `main` with the next merge round.
 - **Flake fixed after enabling CI:** a local `verify.sh` run after the docs commit failed `R6-03: a write that never settles blocks its slot only up to the cap` (5 s timeout, 1 of 6 full-suite runs). Same root cause as the `r6ChainFixes` flake (WebCrypto hash before slot entry → either caller may get the hanging request). Test-only fix in `app/src/lib/__tests__/r6ChainReview.test.ts`: 30/30 isolated, 10/10 full-suite runs, `scripts/verify.sh` **RESULT: OK**.
 - All earlier "CI staged, not active" / "`workflow` scope missing" lines below are **resolved** by this section.
 - **Closing step (2026-11-29 13:51 Europe/Istanbul):** branch `ai-panel/e216f019-1-1` was already on `main` as a fast-forward (tip `2aff567` = `main` = `origin/main`), so no merge commit was needed. `.github/workflows/ci.yml` is still byte-identical to `scripts/ci/github-ci.yml`. Own run on `main`: `scripts/verify.sh` **RESULT: OK** (snforge **76 passed / 0 failed**; app lint 0 errors / 2 warnings, typecheck, vitest **24 files / 245 tests passed**, build; enable-ci tests **21 PASS**). Latest hosted run on `2aff567`: https://github.com/binharold/altinginibe/actions/runs/46254032823 — **success** (Contracts, App, Shell scripts). All 3 hosted runs so far (`857a248`, `7fe9752`, `2aff567`) succeeded.
+
+## Netlify hosting support (branch, pending independent review and merge)
+
+- **Branches:** `ai-panel/973520a9-1-2` (app code: edge country gate `app/netlify/edge-functions/country-gate.ts`, Netlify detection, metadata store and paymaster client IP) and `ai-panel/973520a9-1-3` (owner guide in [DEPLOY.md](DEPLOY.md#netlify-free-plan--free-upstash-redis)). Design and sources: [notes/netlify-hosting.md](notes/netlify-hosting.md).
+- **Config:** repo-root `netlify.toml` — `base = "app"`, `command = "npm run build"`, `publish = ".next"`, `NODE_VERSION = "22"`, edge function `country-gate` on `/*` (static assets excluded). No secrets in the file.
+- **Local check only:** `netlify-cli build --offline` passes (with and without the adapter added for the test). `netlify-cli serve` could not start locally, so the edge gate is covered by unit tests, not by a live HTTP run. **No real Netlify deploy yet** (needs the owner's account; see [MORNING.md](MORNING.md)).
+- **Pending:** independent security review of the Netlify code (in progress), then merge to `main`. Netlify becomes the main publishing path; Vercel stays an option.
 
 ## Closing step — every round branch is on `main`
 

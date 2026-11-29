@@ -123,7 +123,85 @@ scripts/sepolia-e2e.sh --resume  # round 2, once it has opened
 - **`--resume`:** if the latest block is before round 2's opening, it prints the opening time in UTC and Europe/Istanbul and exits 0 without sending anything. Otherwise the organizer pays round 2 the same way, and the script asserts the member's exact gain, phase `Completed`, `current_round = 0` and vault balance 0. If the run comes after round 2 closes (deadline + 24 h), it stops with an error.
 - **State:** every transaction hash, the vault, the deadlines and the balances before and after go to the gitignored `contracts/target/deployments/sepolia-e2e.json`. Each write is saved as `pending` before sending; after an interruption, check the receipt and record or clear the step as above. Reruns skip recorded steps, and finished phases are re-verified read-only. The organizer must hold at least 20 STRK and the member at least 0.2 STRK before any write.
 
+## Netlify (free plan) + free Upstash Redis
+
+Main hosting path for the testnet app; [Vercel](#vercel--free-redis-store-off-chain-metadata) remains an alternative. Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
+
+The repo-root `netlify.toml` sets the base directory (`base = "app"`), the build command (`npm run build`), the publish directory (`.next`, relative to `app`), Node 22 (`NODE_VERSION = "22"`) and the edge function `country-gate` (`app/netlify/edge-functions/country-gate.ts`) on `/*`, which enforces the country block. Netlify installs the Next.js adapter (OpenNext, automatic for Next.js 13.5+) by itself, so there is no `[[plugins]]` entry. The app detects Netlify by itself; there is no platform variable to set. Do not change the build settings Netlify shows on import.
+
+### 1. Netlify account and project
+
+1. Open https://app.netlify.com/signup and sign up with your GitHub account. Choose the **Free** plan (300 credits/month with a hard limit; "You'll never be charged for the Free plan").
+2. In the dashboard choose **Add new project** → **Import a Git repository** → **GitHub**, follow the authorization prompts, and pick `binharold/altinginibe`.
+   - If the repo is not in the list, select **Configure Netlify on GitHub** and grant the Netlify GitHub App access to `binharold/altinginibe` ("Only select repositories" is enough). Access can be changed later at https://github.com/settings/installations. ([Repository permissions](https://docs.netlify.com/build/git-workflows/repo-permissions-linking/))
+3. Keep the detected settings (they come from `netlify.toml`) and deploy. The first deploy runs without the variables below and shows a mock or read-only app; that is expected. The project gets an address `https://<name>.netlify.app`; you can change `<name>` in the project settings.
+
+### 2. Free Upstash Redis (off-chain metadata store)
+
+Circle names, home time zones, invite-code hashes and display names live off-chain. Netlify functions have no persistent disk, so the app needs a Redis REST store there. Design: `docs/notes/metadata-store.md`.
+
+1. Open https://console.upstash.com and sign up (GitHub, Google, Amazon or email).
+2. On the **Redis** tab, click **+ Create Database**. Enter a name (for example `altinginibe`), pick a primary region close to your users, click **Next**, select the **Free** plan, and create it. The free plan allows one database (250 MB, 500K commands per month).
+3. Open the database → **Connect** section → **REST** tab. Copy `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (the standard token, not the read-only one).
+
+### 3. Environment variables
+
+In Netlify: **Project configuration** → **Environment variables** → **Add a variable**. Add each variable for all deploy contexts and leave **All scopes**. On the Free plan you cannot choose scopes: every variable applies to All scopes (Builds, Functions, Runtime, Post processing); scope selection is a Pro-and-above feature. Both Builds and Functions are needed: `NEXT_PUBLIC_*` values are compiled into the browser bundle at build time, and the server-only values are read by functions at request time. Do not put these in `netlify.toml`: variables declared there only get the Builds and Post processing scopes.
+
+Public values for the current Sepolia deployment (not secrets; same values as [Sepolia deployment](../README.md#sepolia-deployment), `app/.env.example` and `docs/STATUS.md`):
+
+```dotenv
+NEXT_PUBLIC_WALLET_MODE=starkzap
+NEXT_PUBLIC_STARKNET_NETWORK=sepolia
+NEXT_PUBLIC_STARKNET_RPC_URL=https://api.zan.top/public/starknet-sepolia/rpc/v0_10
+NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83
+NEXT_PUBLIC_USDC_TOKEN_ADDRESS=0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0
+NEXT_PUBLIC_VAULT_CLASS_HASH=0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f
+NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511
+NEXT_PUBLIC_APP_URL=https://<name>.netlify.app
+```
+
+`NEXT_PUBLIC_APP_URL` is your own project address from step 1, with `https://` and no trailing slash. It is used to build invite links.
+
+Server-only values (never prefix with `NEXT_PUBLIC_`; Netlify can mark them as secret):
+
+```dotenv
+UPSTASH_REDIS_REST_URL=<REST URL from Upstash>
+UPSTASH_REDIS_REST_TOKEN=<REST token from Upstash>
+# Optional: gasless sponsorship through /api/paymaster
+PAYMASTER_API_KEY=<paymaster key>
+PAYMASTER_URL=<paymaster endpoint>
+```
+
+Leave `BLOCKED_COUNTRIES` unset to keep the default `IN,GH,ZA`. If you set it (or `GEO_MISSING_POLICY`), use **All scopes** so both the edge function and the server functions see it. Do not set `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV` or `ALLOW_MOCK_IN_PRODUCTION` on Netlify.
+
+### 4. Redeploy and check
+
+Environment variable changes only take effect after a new build. Go to **Deploys** → **Trigger deploy** and choose the option that clears the cache and deploys (shown as "Clear cache and deploy"). Always use the cleared-cache option after changing any `NEXT_PUBLIC_*` value, because those values are baked into the build.
+
+Success check: `https://<name>.netlify.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` shows the demo circle with **25 USDC/week**. Creating a circle and saving its name should then succeed.
+
+### After the first Netlify deploy
+
+Check each item after the first real deploy:
+
+- **(a) Allowed country:** from an allowed country, the home page (`/`) and an invite `/join` link load normally (not `/blocked`). Invite links use your `https://<name>.netlify.app` address (from `NEXT_PUBLIC_APP_URL`), and creating a circle does not show `metadata store not configured`.
+- **(b) Blocked page:** `/blocked` loads cleanly.
+- **(c) Optional VPN check (`IN`, `GH` or `ZA`):** with a VPN exit in India, Ghana or South Africa, pages redirect to `/blocked` and `/api/paymaster` returns HTTP `451`.
+- **(d) If everyone is redirected to `/blocked`:** check that the deploy is from the latest `main` and that `country-gate` appears in the deploy's Edge Functions list. Do not work around this with `GEO_MISSING_POLICY=allow`.
+- **(e) If gasless (sponsored) transactions return HTTP `429` for everyone:** open **Netlify → Logs → Functions** and look for the text `[paymaster] Netlify edge meta header is not bound to this request`; it means the edge and server request IDs differ — record it as a bug to fix.
+
+### Troubleshooting
+
+- **Everyone lands on `/blocked`.** The country block fails closed in production when no trusted geo data is present. On Netlify the `country-gate` edge function reads Netlify's own geo data; see [notes/netlify-hosting.md](notes/netlify-hosting.md) for how it is detected and which data is trusted. Check that the site is deployed from this repo with `netlify.toml` (not a manual upload of a build folder) and that the deploy log lists `country-gate`. Do not "fix" it with `GEO_MISSING_POLICY=allow`: that would let blocked countries through whenever geo data is missing. Visitors from `IN`, `GH` and `ZA` (or the `BLOCKED_COUNTRIES` list) are blocked on purpose; a VPN exit in one of those countries is blocked too.
+- **HTTP 503 `metadata store not configured`.** On Netlify, metadata writes need a complete Upstash pair. Check that both `UPSTASH_REDIS_REST_URL` (starting with `https://`) and `UPSTASH_REDIS_REST_TOKEN` are set, have no extra spaces or quotes, are not prefixed with `NEXT_PUBLIC_`, and are saved with **All scopes** (which includes Functions). Then trigger a new deploy. The app never falls back to an ephemeral file on Netlify.
+- **Paymaster 503 (`/api/paymaster`).** Sponsorship is off unless both `PAYMASTER_API_KEY` and `PAYMASTER_URL` are set as server-only variables; `GET /api/paymaster` then reports `{ "sponsored": false }`. Set both and redeploy. Requests over the per-client or overall rate limit are refused too; wait a minute and retry. Details: [Paymaster sponsorship](#paymaster-sponsorship-apipaymaster) and [notes/netlify-hosting.md](notes/netlify-hosting.md).
+- **App shows old addresses or mock mode.** A `NEXT_PUBLIC_*` value changed but the build cache was reused. Use **Trigger deploy** → clear cache and deploy.
+- **"history unavailable" for join requests, late flags or payouts.** `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` is missing; add it and clear cache and deploy.
+
 ## Vercel + free Redis store (off-chain metadata)
+
+Alternative to [Netlify](#netlify-free-plan--free-upstash-redis); the app supports both hosts.
 
 Circle names, home time zones, invite-code hashes and display names live off-chain. Locally they go to `app/.data/circles.json`; on Vercel that file is not persistent, so the app needs a Redis REST store there. Design: `docs/notes/metadata-store.md`.
 
@@ -148,7 +226,9 @@ Server-proxied gasless sponsorship requires two server-only variables (never pre
 
 **On Vercel (`VERCEL === "1"`):** `/api/paymaster` trusts a single valid IP from Vercel's overwritten `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent) to enforce a per-client rate limit (30 requests / 60 s) alongside an overall sponsor cap (120 requests / 60 s). Both the per-client limiter and the overall cap are **in-memory per process**. Missing, multi-value, or invalid IP headers fall back to a shared bucket.
 
-**Off Vercel (self-hosted / local):** Because all clients off Vercel share one process-wide bucket (so one client could exhaust quota for others), `/api/paymaster` refuses sponsorship with HTTP 503 by default and `GET /api/paymaster` reports `{ "sponsored": false }`. Local devnet mode pays fees from predeployed accounts and does not use `/api/paymaster`.
+**On Netlify (detected automatically):** `/api/paymaster` also enforces a per-client rate limit, keyed on a client identity that Netlify supplies, alongside the same overall cap. Which data is trusted: [notes/netlify-hosting.md](notes/netlify-hosting.md).
+
+**Off Vercel and Netlify (self-hosted / local):** Because all clients there share one process-wide bucket (so one client could exhaust quota for others), `/api/paymaster` refuses sponsorship with HTTP 503 by default and `GET /api/paymaster` reports `{ "sponsored": false }`. Local devnet mode pays fees from predeployed accounts and does not use `/api/paymaster`.
 
 To test `/api/paymaster` locally off Vercel, set the server-only opt-in (never `NEXT_PUBLIC_`):
 
