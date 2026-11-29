@@ -133,3 +133,4 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | tests | C-11 placeholders replaced by real tests; a test-only `TestToken` (pause, blocklist, false return, short/extra/no-op delta, armed reentry) is deployed directly, never through the factory.
 - 2026-11-29 | tests | Gas budget per heavy call = 500,000,000 Sierra gas, half of the smallest `execute_max_sierra_gas` (1,000,000,000) found in the versioned constants inside snforge 0.65 / starknet-devnet 0.12.
 - 2026-11-29 | networks | Sepolia still unfunded (read-only `balanceOf` = 0 on 2026-11-29); deploy skipped, devnet used end to end.
+- 2026-11-29 | tests | Ported candidates that repeat an existing 1-2 test (1-3 `empty_round_settles_at_zero`, `full_three_member_circle_pays_everyone_exactly`) only as their unique assertions inside the existing test, not as new tests.

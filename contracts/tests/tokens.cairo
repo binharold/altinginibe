@@ -7,8 +7,8 @@ use savings_circle::mocks::test_token::{
     MODE_SHORT,
 };
 use crate::common::{
-    C, Env, FUNDS, active_full, bal, cheat, closes, control, err, m, opens, pay, pay_all, release,
-    settle, warp,
+    C, Env, FUNDS, active_full, assert_conserved, bal, cheat, closes, control, err, m, opens, pay,
+    pay_all, release, settle, warp,
 };
 
 const REENTRANT: felt252 = 'ReentrancyGuard: reentrant call';
@@ -71,6 +71,7 @@ fn false_return_raises_token_failed_on_every_path() {
     assert_eq!(err(e.safe.pay_arrears(1)), 'TOKEN_FAILED');
     assert_eq!(snap(@e), before);
     assert!(!e.vault.has_paid(2, m(1)));
+    assert_conserved(@e);
 }
 
 #[test]
@@ -93,6 +94,7 @@ fn wrong_deltas_raise_bad_amount_on_every_path() {
     e.vault.pay_arrears(1);
     release(@e, 1);
     assert_eq!(bal(@e, m(1)), FUNDS + 2 * c256());
+    assert_conserved(@e);
 }
 
 fn arm(e: @Env, selector: felt252, round: felt252) {
@@ -115,6 +117,7 @@ fn reentry_from_transfer_from_during_contribute_is_blocked() {
         cheat(@e, m(2));
         assert_eq!(err(e.safe.contribute(1)), REENTRANT);
         assert_eq!(snap(@e), before);
+        assert_conserved(@e);
     }
 }
 
@@ -132,6 +135,7 @@ fn reentry_from_transfer_during_release_is_blocked() {
     control(@e).set_reentry(e.token, selector!("total_supply"), array![]);
     release(@e, 1);
     assert_eq!(bal(@e, m(1)), FUNDS + 2 * c256());
+    assert_conserved(@e);
 }
 
 #[test]
@@ -143,6 +147,46 @@ fn reentry_during_arrears_is_blocked() {
     cheat(@e, m(3));
     assert_eq!(err(e.safe.pay_arrears(1)), REENTRANT);
     assert_eq!(snap(@e), before);
+    assert_conserved(@e);
+}
+
+// Source: ai-panel/5dc90be5-1-4 (MODE_REENTER_IN_BALANCE_OF). The vault reads balances
+// before moving tokens; a token that re-enters from that first balance_of read must hit
+// the guard on every money path, and the whole call must roll back.
+#[test]
+#[feature("safe_dispatcher")]
+fn reentry_from_balance_of_snapshot_is_blocked_on_every_path() {
+    let e = with_arrears();
+    let before = snap(@e);
+    let calls = array![
+        (m(1), selector!("contribute"), 2_u16), (m(1), selector!("release_payout"), 1),
+        (m(3), selector!("pay_arrears"), 1),
+    ];
+    for call in calls {
+        let (who, sel, round) = call;
+        control(@e).set_balance_of_reentry(e.vault.contract_address, sel, array![round.into()]);
+        cheat(@e, who);
+        let result = if sel == selector!("contribute") {
+            e.safe.contribute(round)
+        } else if sel == selector!("release_payout") {
+            e.safe.release_payout(round)
+        } else {
+            e.safe.pay_arrears(round)
+        };
+        assert_eq!(err(result), REENTRANT);
+        control(@e).clear_balance_of_reentry();
+        assert_eq!(snap(@e), before);
+        assert!(!e.vault.has_paid(2, m(1)));
+        assert_eq!(e.vault.round_info(2).total, 0);
+        assert_conserved(@e);
+    }
+    // Disarmed, every path works again.
+    pay(@e, m(1), 2);
+    release(@e, 1);
+    cheat(@e, m(3));
+    e.vault.pay_arrears(1);
+    assert_eq!(bal(@e, m(1)), FUNDS - c256() + 2 * c256());
+    assert_conserved(@e);
 }
 
 #[test]
@@ -168,6 +212,7 @@ fn pause_only_delays_and_settlement_needs_no_token() {
     cheat(@e, m(1));
     e.vault.pay_arrears(2);
     assert_eq!(bal(@e, m(2)), FUNDS - c256() + c256());
+    assert_conserved(@e);
 }
 
 #[test]
@@ -193,6 +238,7 @@ fn blocked_recipient_keeps_credit_and_others_progress() {
     release(@e, 2);
     assert_eq!(bal(@e, m(2)), FUNDS - c256() + c256());
     assert_eq!(bal(@e, e.vault.contract_address), c256());
+    assert_conserved(@e);
 }
 
 #[test]
@@ -206,4 +252,5 @@ fn blocked_vault_freezes_everything() {
     warp(opens(2));
     assert_eq!(err(e.safe.contribute(2)), 'BLOCKED');
     assert_eq!(bal(@e, e.vault.contract_address), 2 * c256());
+    assert_conserved(@e);
 }

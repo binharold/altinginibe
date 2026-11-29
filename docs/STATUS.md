@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 1 vault contract, branch `ai-panel/5dc90be5-1-2`). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 1 vault contract, branch `ai-panel/5dc90be5-1-2`; test merge on `ai-panel/5dc90be5-2-1`). Update this file when a workstream finishes.
 
 ## Phase 1: vault contract (branch `ai-panel/5dc90be5-1-2`, not merged)
 
@@ -10,7 +10,7 @@ Phase 0 outputs were checked on `main` first (factory, vault skeleton, spec, 12 
 |---|---|
 | Spec first | `docs/CONTRACT_INTERFACE.md` updated before code: C-01 netting rule, C-03 views `order_hash()` / `proposed_schedule()`, C-04 "Issuer controls", C-06 swap-and-pop roster, C-07 `RequestWithdrawn`, check order. ABI otherwise unchanged. |
 | Vault | All 13 lifecycle writes implemented in `contracts/src/circle_vault.cairo`; no owner, admin, upgrade, pause, sweep or rescue. Factory unchanged. `NOT_IMPLEMENTED` removed. |
-| Tests | 68 snforge tests, 0 ignored: `forming` 12, `schedule` 7, `rounds` 18, `exits` 6, `tokens` 8, `gas` 5, `scaffold` 12. Test token `contracts/src/mocks/test_token.cairo` (pause, blocklist, false return, wrong deltas, reentry). |
+| Tests | 72 snforge tests, 0 ignored: `forming` 12, `schedule` 7, `rounds` 19, `exits` 8, `tokens` 9, `gas` 5, `scaffold` 12. Test token `contracts/src/mocks/test_token.cairo` (pause, blocklist, false return, wrong deltas, reentry from transfer and from `balance_of`). `common::assert_conserved` checks vault balance == Σ(settled ? payout_owed : total) (+ explicit untracked surplus). |
 | Devnet E2E | `scripts/devnet-smoke.sh` now runs the full lifecycle with 3 funded devnet accounts: 12/12 steps PASS (about 4 s). |
 | Sepolia | Deployer `circle-f0` `0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30` exists; STRK balance 0 (read-only check 2026-11-29); `deploy-testnet.sh --sepolia` exits with "Unfunded. No transactions submitted." **Not deployed.** |
 | Independent review | **Pending.** AGENTS.md requires a different account to review `contracts/` before merge. |
@@ -23,14 +23,28 @@ Required scenarios → tests:
 | Non-payment | `rounds::non_payment_then_arrears_go_directly_to_the_recipient`, `rounds::settle_rules_empty_partial_and_out_of_order`, `exits::two_overlapping_exits_keep_never_paid_debts` |
 | Recipient stops paying after payout | `rounds::recipient_stops_paying_after_payout` |
 | Defaulter collects before paying (C-01) | `rounds::c01_defaulter_pot_is_reduced_by_their_unpaid_rounds`, `rounds::c01_netting_is_capped_by_the_pot`, `rounds::release_can_repeat_after_netting_grows_an_earlier_round` |
-| Exit | `exits::*` (6), `forming::every_roster_change_bumps_version_and_clears_order` |
+| Exit | `exits::*` (8), `forming::every_roster_change_bumps_version_and_clears_order` |
 | Double payment | `rounds::double_payment_and_ineligible_payers`, `tokens::*` (arrears `ALREADY_PAID`) |
 | Wrong amount | `rounds::wrong_amount_is_impossible_and_shortfalls_revert_atomically`, `rounds::insufficient_balance_reverts_without_state_change`, `tokens::wrong_deltas_raise_bad_amount_on_every_path`, `tokens::false_return_raises_token_failed_on_every_path` |
 | Out-of-order withdrawal / settlement | `rounds::release_goes_to_the_fixed_recipient_and_cannot_repeat`, `rounds::next_round_paid_during_grace_waits_for_the_head`, `rounds::settle_rules_empty_partial_and_out_of_order` |
-| Reentrancy | `tokens::reentry_from_transfer_from_during_contribute_is_blocked` (5 entrypoints), `tokens::reentry_from_transfer_during_release_is_blocked`, `tokens::reentry_during_arrears_is_blocked` |
+| Reentrancy | `tokens::reentry_from_transfer_from_during_contribute_is_blocked` (5 entrypoints), `tokens::reentry_from_transfer_during_release_is_blocked`, `tokens::reentry_during_arrears_is_blocked`, `tokens::reentry_from_balance_of_snapshot_is_blocked_on_every_path` |
 | Rounding | `rounds::rounding_one_base_unit`, `rounds::rounding_max_u128_contribution`, `gas::rounding_max_u128_times_29_payers` |
 | Final-round close | `rounds::three_member_happy_path_completes_once`, `rounds::final_round_close_and_post_completion_calls`, `exits::two_overlapping_exits_keep_never_paid_debts` (completion by skip) |
+| Untracked direct transfer | `rounds::delayed_settlement_across_openings_and_unsolicited_direct_transfer` |
 | Pause / blocklist (C-04) | `tokens::pause_only_delays_and_settlement_needs_no_token`, `tokens::blocked_recipient_keeps_credit_and_others_progress`, `tokens::blocked_vault_freezes_everything` |
+
+Tests added from the losing Phase 1 branches (branch `ai-panel/5dc90be5-2-1`, 68 → 72):
+
+| Test | Source branch |
+|---|---|
+| `common::assert_conserved` general invariant Σ(settled ? payout_owed : total), now also called after money moves in `tokens`, `rounds`, `exits` | `ai-panel/5dc90be5-1-3` |
+| `rounds::delayed_settlement_across_openings_and_unsolicited_direct_transfer` (+ `assert_conserved_with_surplus`, `transfer_direct`) | `ai-panel/5dc90be5-1-4` |
+| `tokens::reentry_from_balance_of_snapshot_is_blocked_on_every_path` (contribute, release_payout, pay_arrears) | `ai-panel/5dc90be5-1-4` (`MODE_REENTER_IN_BALANCE_OF`) |
+| `exits::active_exit_drains_forfeited_head_without_closing_unopened_payable_round` | `ai-panel/5dc90be5-1-5` |
+| `exits::exit_keeps_debts_for_already_open_rounds` | `ai-panel/5dc90be5-1-3` |
+| Extra assertions only (near-duplicates): `empty_round_settles_at_zero` → `rounds::settle_rules_empty_partial_and_out_of_order`; `full_three_member_circle_pays_everyone_exactly` → `rounds::final_round_close_and_post_completion_calls` | `ai-panel/5dc90be5-1-3` |
+
+No added test exposed a vault bug (0 ignored). 1-5's release-time netting tests were not ported (different design).
 
 Gas at 30 members (C-08), measured per call with `get_available_gas` in `tests/gas.cairo`; each must stay below 500,000,000 (half of the smallest `execute_max_sierra_gas`, 1,000,000,000, in the versioned constants shipped with snforge 0.65 / devnet 0.12):
 
@@ -48,13 +62,13 @@ Class hashes (Scarb 2.22.0, dev profile, this branch): CircleFactory `0x025146eb
 
 | Command (2026-11-29, this branch) | Result |
 |---|---|
-| `scripts/verify.sh all` | RESULT: OK (11 s). fmt, build, snforge (68 passed, 0 failed, 0 ignored); app lint, typecheck, tests, build PASS |
-| `scripts/verify.sh e2e` | RESULT: OK, devnet smoke 12/12 PASS |
+| `scripts/verify.sh all` | RESULT: OK (12 s, branch `ai-panel/5dc90be5-2-1`). fmt, build, snforge (72 passed, 0 failed, 0 ignored); app lint, typecheck, tests (10 files, 64 passed), build PASS |
+| `scripts/verify.sh e2e` | RESULT: OK, devnet smoke 12/12 PASS (re-run on `ai-panel/5dc90be5-2-1`) |
 | `DEVNET_PORT=5061 scripts/deploy-testnet.sh` (local devnet, seed 42) | exit 0; factory and `is_circle(vault) == true` verified (throwaway node) |
 | `scripts/deploy-testnet.sh --sepolia` | exit 0, balance 0, no transactions |
 | `shellcheck scripts/*.sh` | no findings |
 
-Follow-ups outside `contracts/` (not done here, folder split): `app/src/lib/contract/names.ts` should add `order_hash`, `proposed_schedule`, `RequestWithdrawn` and drop `NOT_IMPLEMENTED`; the app should show the expected pot after exits (C-12) and the net pot after C-01 netting.
+Follow-ups outside `contracts/`: `app/src/lib/contract/names.ts` now has `order_hash`, `proposed_schedule`, `RequestWithdrawn` (done on `ai-panel/5dc90be5-2-1`); it should still drop `NOT_IMPLEMENTED`; the app should show the expected pot after exits (C-12) and the net pot after C-01 netting.
 
 
 ## Phase 0 on `main` (2026-11-29)

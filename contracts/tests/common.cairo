@@ -85,6 +85,13 @@ pub fn fund(e: @Env, who: ContractAddress, amount: u256) {
     stop_cheat_caller_address(*e.token);
 }
 
+// A plain ERC-20 transfer to the vault that bypasses every vault entrypoint.
+pub fn transfer_direct(e: @Env, from: ContractAddress, amount: u256) {
+    start_cheat_caller_address(*e.token, from);
+    IERC20Dispatcher { contract_address: *e.token }.transfer(*e.vault.contract_address, amount);
+    stop_cheat_caller_address(*e.token);
+}
+
 pub fn approve_exact(e: @Env, who: ContractAddress, amount: u256) {
     start_cheat_caller_address(*e.token, who);
     IERC20Dispatcher { contract_address: *e.token }.approve(*e.vault.contract_address, amount);
@@ -241,7 +248,28 @@ pub fn sum_owed(e: @Env) -> u256 {
     sum
 }
 
-// Vault balance equals the sum of outstanding payouts (no untracked transfers in tests).
+// Conservation invariant: the vault holds exactly the collections of rounds that are
+// not settled yet plus the outstanding payouts of settled rounds. Holds at every
+// point, including while open rounds carry funds.
+pub fn tracked_funds(e: @Env) -> u256 {
+    let mut sum = 0;
+    for r in 1..(*e.vault).size() + 1 {
+        let info = (*e.vault).round_info(r);
+        sum += if info.settled {
+            info.payout_owed
+        } else {
+            info.total
+        };
+    }
+    sum
+}
+
 pub fn assert_conserved(e: @Env) {
-    assert_eq!(bal(e, *e.vault.contract_address), sum_owed(e));
+    assert_conserved_with_surplus(e, 0);
+}
+
+// Same invariant when `surplus` tokens were sent to the vault directly (untracked).
+// Such tokens never enter any round and stay in the vault forever (no sweep).
+pub fn assert_conserved_with_surplus(e: @Env, surplus: u256) {
+    assert_eq!(bal(e, *e.vault.contract_address), tracked_funds(e) + surplus);
 }

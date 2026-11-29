@@ -18,6 +18,12 @@ pub trait ITestTokenControl<T> {
     fn set_reentry(
         ref self: T, target: ContractAddress, selector: felt252, calldata: Array<felt252>,
     );
+    // While armed, every balance_of call first calls `target.selector(calldata)`. A view
+    // cannot disarm itself, so tests disarm with `clear_balance_of_reentry`.
+    fn set_balance_of_reentry(
+        ref self: T, target: ContractAddress, selector: felt252, calldata: Array<felt252>,
+    );
+    fn clear_balance_of_reentry(ref self: T);
 }
 
 #[starknet::contract]
@@ -26,7 +32,7 @@ pub mod TestToken {
     use openzeppelin::interfaces::erc20::IERC20;
     use starknet::storage::{
         Map, MutableVecTrait, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
-        StoragePointerWriteAccess, Vec,
+        StoragePointerWriteAccess, Vec, VecTrait,
     };
     use starknet::syscalls::call_contract_syscall;
     use starknet::{ContractAddress, SyscallResultTrait, get_caller_address};
@@ -41,6 +47,7 @@ pub mod TestToken {
         blocked: Map<ContractAddress, bool>,
         mode: u8,
         reenter_armed: bool,
+        reenter_in_balance_of: bool,
         reenter_target: ContractAddress,
         reenter_selector: felt252,
         reenter_calldata: Vec<felt252>,
@@ -55,6 +62,10 @@ pub mod TestToken {
             return;
         }
         self.reenter_armed.write(false);
+        reenter(@self);
+    }
+
+    fn reenter(self: @ContractState) {
         let mut calldata = array![];
         for i in 0..self.reenter_calldata.len() {
             calldata.append(self.reenter_calldata.at(i).read());
@@ -63,6 +74,20 @@ pub mod TestToken {
             self.reenter_target.read(), self.reenter_selector.read(), calldata.span(),
         )
             .unwrap_syscall();
+    }
+
+    fn store_call(
+        ref self: ContractState,
+        target: ContractAddress,
+        selector: felt252,
+        calldata: Array<felt252>,
+    ) {
+        self.reenter_target.write(target);
+        self.reenter_selector.write(selector);
+        while self.reenter_calldata.pop().is_some() {}
+        for felt in calldata {
+            self.reenter_calldata.push(felt);
+        }
     }
 
     fn move_balance(
@@ -98,6 +123,9 @@ pub mod TestToken {
             self.supply.read()
         }
         fn balance_of(self: @ContractState, account: ContractAddress) -> u256 {
+            if self.reenter_in_balance_of.read() {
+                reenter(self);
+            }
             self.balances.read(account)
         }
         fn allowance(
@@ -149,12 +177,19 @@ pub mod TestToken {
             calldata: Array<felt252>,
         ) {
             self.reenter_armed.write(true);
-            self.reenter_target.write(target);
-            self.reenter_selector.write(selector);
-            while self.reenter_calldata.pop().is_some() {}
-            for felt in calldata {
-                self.reenter_calldata.push(felt);
-            }
+            store_call(ref self, target, selector, calldata);
+        }
+        fn set_balance_of_reentry(
+            ref self: ContractState,
+            target: ContractAddress,
+            selector: felt252,
+            calldata: Array<felt252>,
+        ) {
+            self.reenter_in_balance_of.write(true);
+            store_call(ref self, target, selector, calldata);
+        }
+        fn clear_balance_of_reentry(ref self: ContractState) {
+            self.reenter_in_balance_of.write(false);
         }
     }
 }

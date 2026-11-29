@@ -5,8 +5,9 @@ use savings_circle::interfaces::{
 };
 use snforge_std::{EventSpyAssertionsTrait, EventSpyTrait, spy_events};
 use crate::common::{
-    C, FUNDS, active, active_full, approve_exact, assert_conserved, bal, cheat, closes, deadline,
-    err, m, opens, outsider, pay, pay_all, pay_all_except, release, settle, sum_owed, warp,
+    C, FUNDS, active, active_full, approve_exact, assert_conserved, assert_conserved_with_surplus,
+    bal, cheat, closes, deadline, err, fund, m, opens, outsider, pay, pay_all, pay_all_except,
+    release, settle, sum_owed, transfer_direct, warp,
 };
 
 fn c256() -> u256 {
@@ -205,6 +206,63 @@ fn delayed_settlement_across_several_openings() {
     assert_conserved(@e);
 }
 
+// Source: ai-panel/5dc90be5-1-4. Rounds 1 and 2 are never settled on time, round 3 is
+// fully paid while the cursor is still at 1, and a stranger sends tokens to the vault
+// directly. The untracked transfer must not touch totals, payers, payouts or settlement.
+#[test]
+#[feature("safe_dispatcher")]
+fn delayed_settlement_across_openings_and_unsolicited_direct_transfer() {
+    let e = active(3);
+    let surplus = 5 * c256();
+    fund(@e, outsider(), surplus);
+    transfer_direct(@e, outsider(), surplus);
+    assert_eq!(bal(@e, e.vault.contract_address), surplus);
+    for r in 1..4_u16 {
+        let info = e.vault.round_info(r);
+        assert_eq!(info.total, 0);
+        assert_eq!(info.payers, 0);
+        assert_eq!(info.payout_owed, 0);
+        assert!(!info.settled);
+    }
+    assert_conserved_with_surplus(@e, surplus);
+    // Round 3 opens at deadline(2); m(1) and m(2) fill it while round 1 is still the head.
+    warp(deadline(2) + 10);
+    pay(@e, m(1), 3);
+    pay(@e, m(2), 3);
+    assert_eq!(e.vault.current_round(), 1);
+    let r3 = e.vault.round_info(3);
+    assert_eq!(r3.payers, r3.required_payers);
+    assert_eq!(r3.total, 2 * c256());
+    assert!(!r3.settled);
+    assert_conserved_with_surplus(@e, surplus);
+    // Round 1 settles empty; round 2 (unpaid) blocks the cursor.
+    warp(closes(2));
+    settle(@e, 1);
+    assert_eq!(e.vault.current_round(), 2);
+    assert_eq!(e.vault.payout_owed(1), 0);
+    assert!(!e.vault.round_info(3).settled);
+    assert_conserved_with_surplus(@e, surplus);
+    // Round 2 settles empty and the already-funded round 3 closes in the same call.
+    settle(@e, 2);
+    assert_eq!(e.vault.phase(), Phase::Completed);
+    assert_eq!(e.vault.current_round(), 0);
+    // m(3) owed rounds 1 and 2: C-01 nets c to each from the round-3 pot.
+    assert_eq!(e.vault.payout_owed(3), 0);
+    assert_eq!(e.vault.payout_owed(1), c256());
+    assert_eq!(e.vault.payout_owed(2), c256());
+    assert_eq!(e.vault.round_info(3).total, 2 * c256()); // surplus never counted
+    assert_conserved_with_surplus(@e, surplus);
+    release(@e, 1);
+    release(@e, 2);
+    cheat(@e, outsider());
+    assert_eq!(err(e.safe.release_payout(3)), 'NOTHING_OWED');
+    assert_eq!(bal(@e, m(1)), FUNDS);
+    assert_eq!(bal(@e, m(2)), FUNDS);
+    // The surplus stays in the vault: no sweep, no payout inflation.
+    assert_eq!(bal(@e, e.vault.contract_address), surplus);
+    assert_conserved_with_surplus(@e, surplus);
+}
+
 #[test]
 #[feature("safe_dispatcher")]
 fn settle_rules_empty_partial_and_out_of_order() {
@@ -232,8 +290,13 @@ fn settle_rules_empty_partial_and_out_of_order() {
     assert_eq!(err(e.safe.release_payout(1)), 'NOTHING_OWED');
     assert_eq!(err(e.safe.settle_round(1)), 'WRONG_ROUND');
     assert_eq!(e.vault.current_round(), 2);
+    assert_eq!(e.vault.round_info(1).total, 0);
     // Round 2 opened at deadline(1) and is partial until closes(2).
     assert_eq!(err(e.safe.settle_round(2)), 'TOO_EARLY');
+    // Round 2 is still payable after the empty round 1 (from 1-3 empty_round_settles_at_zero).
+    pay(@e, m(1), 2);
+    assert_eq!(e.vault.round_info(2).payers, 1);
+    assert_conserved(@e);
 }
 
 #[test]
@@ -292,6 +355,7 @@ fn non_payment_then_arrears_go_directly_to_the_recipient() {
     assert_eq!(err(e.safe.pay_arrears(1)), 'BAD_MEMBER'); // never owes themselves
     cheat(@e, outsider());
     assert_eq!(err(e.safe.pay_arrears(1)), 'BAD_MEMBER');
+    assert_conserved(@e);
 }
 
 #[test]
@@ -305,6 +369,7 @@ fn recipient_stops_paying_after_payout() {
     pay_all_except(@e, 2, array![1].span());
     warp(opens(3));
     pay_all_except(@e, 3, array![1].span());
+    assert_conserved(@e); // rounds 2 and 3 hold collections while unsettled
     warp(closes(3));
     settle(@e, 2);
     assert_eq!(e.vault.phase(), Phase::Active);
@@ -473,9 +538,13 @@ fn final_round_close_and_post_completion_calls() {
     assert_eq!(err(e.safe.contribute(2)), 'WRONG_PHASE');
     assert_eq!(err(e.safe.settle_round(2)), 'WRONG_PHASE');
     assert_eq!(err(e.safe.leave()), 'WRONG_PHASE');
+    // A fully paid round has no arrears (from 1-3 full_three_member_circle_pays_everyone_exactly).
+    assert_eq!(err(e.safe.pay_arrears(2)), 'ALREADY_PAID');
+    assert_conserved(@e);
     // Release still works after completion.
     release(@e, 1);
     release(@e, 2);
     assert_eq!(bal(@e, m(1)), FUNDS);
     assert_eq!(bal(@e, m(2)), FUNDS);
+    assert_conserved(@e);
 }

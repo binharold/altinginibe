@@ -6,7 +6,7 @@ use savings_circle::interfaces::{
 use snforge_std::{EventSpyAssertionsTrait, EventSpyTrait, spy_events};
 use crate::common::{
     C, FUNDS, active, addr, assert_conserved, bal, cheat, closes, deadline, err, forming, m, opens,
-    pay, pay_all, release, settle, warp,
+    outsider, pay, pay_all, release, settle, warp,
 };
 
 fn c256() -> u256 {
@@ -133,6 +133,7 @@ fn exit_of_the_head_slot_skips_it_at_once() {
     assert!(e.vault.round_info(2).settled);
     assert_eq!(e.vault.current_round(), 3);
     assert_eq!(e.vault.required_payers(3), 1);
+    assert_conserved(@e);
     warp(opens(3));
     pay(@e, m(1), 3);
     assert_eq!(e.vault.phase(), Phase::Completed);
@@ -201,5 +202,73 @@ fn exited_member_netting_never_targets_forfeited_rounds() {
     pay(@e, m(1), 3);
     assert_eq!(e.vault.payout_owed(3), c256());
     assert_eq!(e.vault.phase(), Phase::Completed);
+    assert_conserved(@e);
+}
+
+// Source: ai-panel/5dc90be5-1-5. Draining a forfeited head must stop at the next round
+// when that round has not opened yet, even though it is payable and needs one payer.
+#[test]
+#[feature("safe_dispatcher")]
+fn active_exit_drains_forfeited_head_without_closing_unopened_payable_round() {
+    let e = active(3);
+    pay_all(@e, 1); // settles at T0; cursor moves to round 2, which opens at deadline(1)
+    assert_eq!(e.vault.current_round(), 2);
+    cheat(@e, m(2));
+    e.vault.leave();
+    let r2 = e.vault.round_info(2);
+    assert!(r2.forfeited);
+    assert!(r2.settled);
+    assert_eq!(r2.payout_owed, 0);
+    assert_eq!(e.vault.current_round(), 3);
+    assert_eq!(e.vault.phase(), Phase::Active);
+    let r3 = e.vault.round_info(3);
+    assert!(!r3.settled);
+    assert_eq!(r3.required_payers, 1);
+    assert_eq!(r3.payers, 0);
+    // Round 3 is still closed for payments and for settlement.
+    cheat(@e, m(1));
+    assert_eq!(err(e.safe.contribute(3)), 'TOO_EARLY');
+    cheat(@e, outsider());
+    assert_eq!(err(e.safe.settle_round(3)), 'TOO_EARLY');
+    assert_conserved(@e);
+    warp(opens(3));
+    pay(@e, m(1), 3);
+    assert_eq!(e.vault.phase(), Phase::Completed);
+    assert_eq!(e.vault.payout_owed(3), c256());
+    assert_conserved(@e);
+}
+
+// Source: ai-panel/5dc90be5-1-3. Leaving while round 2 is already open keeps the debts
+// for rounds 1 and 2; only rounds from 3 on stop needing the leaver.
+#[test]
+#[feature("safe_dispatcher")]
+fn exit_keeps_debts_for_already_open_rounds() {
+    let e = active(4);
+    warp(opens(2) + 1); // round 1 in grace, round 2 open
+    pay(@e, m(1), 2);
+    cheat(@e, m(4));
+    e.vault.leave();
+    assert_eq!(e.vault.exit_round(m(4)), 3);
+    assert!(e.vault.owes(1, m(4)));
+    assert!(e.vault.owes(2, m(4)));
+    assert!(!e.vault.owes(3, m(4)));
+    assert_eq!(e.vault.required_payers(1), 3);
+    assert_eq!(e.vault.required_payers(2), 3);
+    assert_eq!(e.vault.required_payers(3), 2);
+    assert!(e.vault.round_info(4).forfeited);
+    // The leaver can still pay round 2 while it is open...
+    pay(@e, m(4), 2);
+    assert_conserved(@e); // round 2 holds 2c while unsettled
+    // ...but not round 3, which no longer counts them.
+    warp(opens(3));
+    cheat(@e, m(4));
+    assert_eq!(err(e.safe.contribute(3)), 'BAD_MEMBER');
+    // Round 1 settles empty; the leaver pays its arrears straight to the recipient.
+    settle(@e, 1);
+    assert!(e.vault.owes(1, m(4)));
+    cheat(@e, m(4));
+    e.vault.pay_arrears(1);
+    assert!(!e.vault.owes(1, m(4)));
+    assert_eq!(bal(@e, m(1)), FUNDS - c256() + c256());
     assert_conserved(@e);
 }
