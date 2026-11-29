@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { getWalletConfig } from "@/lib/wallet";
+import { NavInvite } from "./navInvite";
 import { TxStatusToast } from "./TxStatusToast";
 import { WalletBar } from "./WalletBar";
 
@@ -11,6 +13,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const t = useTranslations("nav");
   const walletConfig = getWalletConfig();
+
+  const [main, setMain] = useState<HTMLElement | null>(null);
 
   const isMinimalRoute = pathname === "/blocked";
 
@@ -21,16 +25,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-
-  const navItems = [
-    { href: "/", label: t("home"), active: pathname === "/" },
-    { href: "/create", label: t("create"), active: pathname === "/create" },
-    {
-      href: "/invite",
-      label: t("invite"),
-      active: pathname.startsWith("/invite"),
-    },
-  ];
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col bg-slate-50">
@@ -67,34 +61,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="pb-bottom-nav safe-x flex-1 pt-5">{children}</main>
+      <main ref={setMain} className="pb-bottom-nav safe-x flex-1 pt-5">{children}</main>
       <TxStatusToast />
 
       <nav
         aria-label={t("brand")}
         className="bottom-nav fixed bottom-0 left-1/2 z-20 w-full max-w-md -translate-x-1/2 border-t border-slate-200 bg-white/95 backdrop-blur"
       >
-        <div className="bottom-nav-row grid grid-cols-3">
-          {navItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex h-full flex-col items-center justify-center text-xs font-semibold transition-colors ${
-                item.active
-                  ? "text-teal-700"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <span>{item.label}</span>
-              <span
-                className={`mt-1 h-1 w-6 rounded-full ${
-                  item.active ? "bg-teal-700" : "bg-transparent"
-                }`}
-              />
-            </Link>
-          ))}
+        <div className="bottom-nav-row grid grid-flow-col auto-cols-fr">
+          <NavLink href="/" active={pathname === "/"}>{t("home")}</NavLink>
+          <NavLink href="/create" active={pathname === "/create"}>{t("create")}</NavLink>
+          <NavInvite main={main} pathname={pathname}>
+            {href => <NavLink href={href} active={pathname.startsWith("/invite")}>{t("invite")}</NavLink>}
+          </NavInvite>
         </div>
       </nav>
     </div>
+  );
+}
+
+function NavLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className={`flex h-full flex-col items-center justify-center text-xs font-semibold transition-colors ${active ? "text-teal-700" : "text-slate-500 hover:text-slate-800"}`}
+    >
+      <span>{children}</span>
+      <span className={`mt-1 h-1 w-6 rounded-full ${active ? "bg-teal-700" : "bg-transparent"}`} />
+    </Link>
   );
 }
