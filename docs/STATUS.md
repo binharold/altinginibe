@@ -1,6 +1,14 @@
 # STATUS
 
-Last updated: 2026-11-29.
+Last updated: 2026-11-30.
+
+## R8 — done (round 5, final tree on branch `ai-panel/eff16823-5-1`, not on `main` yet)
+
+- **Base:** fast-forward to `ai-panel/eff16823-4-1`, then the five doc-only cross-review branches merged (`r8-xreview-chain-metadata`, `r8-xreview-leave`, `r8-xreview-start-session`, `r8-xreview-round3-client`, `r8-xreview-round3-leave`), no conflicts.
+- **Fixed:** F4 (issued_at wait on the injected clock; burst test file run 20 times in a loop: 20/20 passed), S-2 (mock leave test pinned + after-d2 refusal case), F3 client (join continues past another address's unverified name squat; verified/seed holder or unreadable list keeps 409). Tests: `r8Round3ChainClient.test.ts`, `r8LeaveRules.test.ts`, `r8Round5NameSquatJoin.test.ts`.
+- **Clock scan** (whole vitest suite, only `Date` faked): 2027-01-02, 2027-02-02, 2027-03-02, 2027-07-01 all **53 files / 702 tests passed** after pinning one more test (`mockService.test.ts`, broke from 2027-02-02). No product bug found; demo seed dates noted in the response doc.
+- **Verify:** `scripts/verify.sh` **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. e2e not run. `contracts/` unchanged.
+- Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) section 5. Not pushed, not merged into `main`.
 
 ## R8 rounds 3 + 4 — cross-review follow-ups (branch `ai-panel/eff16823-4-1`, not on `main` yet)
 

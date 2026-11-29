@@ -1,48 +1,45 @@
-# Sabah notu · 29 Kasım 2026 (R8 güncellemesi)
+# Sabah notu · 30 Kasım 2026 (R8 bitti)
 
 Bu dosya sizin tek rehberiniz. Teknik bilgi gerekmez: komutları olduğu gibi kopyalayıp yapıştırın.
 Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "Terminal" yazın → Enter).
 
-## Bu gece biten (R8: ikinci inceleme raporunuz)
+## R8 bitti (ikinci inceleme raporunuz)
 
-Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) istediğiniz maddeler önce koddan kontrol edildi, sonra düzeltildi. Her maddenin durumu İngilizce olarak [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) dosyasında. Kontratlara (`contracts/`) **dokunulmadı**. Bütün R8 işi (1., 2., 3. ve 4. tur) şimdi tek bir dalda: `ai-panel/eff16823-4-1`. **Henüz `main`'e birleştirilmedi** ve GitHub'a gönderilmedi; bunu 5. tur yapacak.
+Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) istediğiniz maddeler önce koddan kontrol edildi, sonra düzeltildi. Her maddenin durumu İngilizce olarak [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) dosyasında. Kontratlara (`contracts/`) **dokunulmadı**. Bütün R8 işi (1.-5. tur) tek bir dalda: `ai-panel/eff16823-5-1`. **Henüz `main`'e birleştirilmedi ve GitHub'a gönderilmedi.**
 
-- **A-1 (çıkış ekranı):** Çıkış ekranı artık kontratla aynı hesabı yapıyor (zincir saati ve son tarihler). Ek süre içinde bile borcu eksik göstermiyor, kontratın reddedeceği bir çıkışı "olur" diye göstermiyor.
-- **A-2 (sahte katılma istekleri):** Bekleyen istek sorguları 20'şerli parçalar hâlinde gidiyor; davet kaydı olmayan yabancı adresler en çok 20 ile sınırlı. Yüzlerce sahte istek sayfayı kilitleyemez.
-- **A-3 (isim kayıtları):** İmzadaki ileri saat en çok 30 saniye. Doğrulanmış imza, aynı adresin doğrulanmamış kaydını her zaman geçiyor. "Doğrulanmış" rozeti sadece organizatöre, üyeye veya katılma isteği gönderene veriliyor.
-- **A-4 (imza kontrolü):** Ağ hatasında kullanıcı artık "imza geçersiz" diye reddedilmiyor; sunucu "sonra tekrar dene" (503) diyor ve uygulama tekrar deniyor.
-- **A-7 (oturum ve Başlat):** Oturumun yenilenmesi gerekirse "Refresh session" (Oturumu yenile) düğmesi çıkıyor. İlk ödeme tarihine 24 saatten az kaldıysa "Başlat" düğmesi kapalı ve nedeni yazıyor.
-- **README notu:** "Şu an Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif" notu eklendi. Paymaster kodu silinmedi (mainnet ve STRK20 için duruyor).
-- **3. tur (çapraz incelemenin bulduğu eksikler):**
-  - Sınır yüzünden okunmayan katılma istekleri artık sessizce kaybolmuyor; organizatör "liste eksik olabilir" uyarısı görüyor. İsim kaydı olan bekleyen istekler de en çok 64 ile sınırlı.
-  - Katılımdan sonra isim doğrulama daha uzun ve sabırlı tekrar deniyor (4 deneme, toplam 44 saniye).
-  - Telefonun saati ileri olsa bile uygulama artık sunucunun saatini öğrenip imzayı ona göre atıyor.
-  - Başka bir adresin doğrulanmamış kaydı artık gerçek bir üyenin ismini tutamıyor: doğrulanmış üye o ismi alınca doğrulanmamış kayıt siliniyor.
-  - Çıkış ekranı: onaydan hemen önce çember yeniden okunuyor; borç veya çıkış turu değiştiyse kullanıcıdan tekrar onay isteniyor.
-  - Başlat düğmesi: 24 saat uyarıları sadece gerçek zincir modunda çıkıyor; oturum yenilenirken düğmeler kapalı.
-- **4. tur (küçük ekler):** Çember henüz kurulma aşamasındayken (tur yokken) "geçmiş eksik" uyarısı artık "geç ödeme / pot ödemesi bilinmiyor" demiyor; o aşamaya uygun "bazı katılma istekleri eksik olabilir" yazıyor. Repoda kişisel Mac yolu yok; bunu kontrol eden bir test eklendi.
-- **Testler:** 76 kontrat testi ve 688 uygulama testi (52 dosya) geçiyor. Sonuç: `RESULT: OK`. Her düzeltme kendi testiyle geldi.
-- **Dikkat:** "Doğrulanmış" rozeti sadece o adresin bu çembere zincirde bağlı olduğunu (organizatör, üye veya katılma isteği gönderen) gösterir. Gerçek kimlik değildir. Sırayı onaylamadan önce üyeler birbirini tanımalı.
+**R8'de toplam ne düzeldi:**
 
-**Hâlâ açık (bu turda istenmedi):**
+- **Çıkış kuralları kontratla aynı:** Çıkış ekranı artık kontratın kullandığı saate (zincir saati) ve son tarihlere göre hesap yapıyor. Ek süre içinde bile borcu eksik göstermiyor; kontratın reddedeceği bir çıkışı "olur" diye göstermiyor. Onaydan hemen önce çember yeniden okunuyor.
+- **Bekleyen istek okumaları sınırlı:** Katılma isteği sorguları 20'şerli parçalar hâlinde gidiyor ve toplam sayı sınırlı. Yüzlerce sahte istek sayfayı kilitleyemez; okunamayan istek olursa organizatör "liste eksik olabilir" uyarısı görüyor.
+- **İmza saati en çok 30 saniye ileri:** Sunucu, en çok 30 saniye ileri tarihli imzayı kabul ediyor. Telefonun saati ileri olsa bile uygulama sunucunun saatini öğrenip imzayı ona göre atıyor.
+- **Doğrulanmış isim, doğrulanmamışı geçer:** Doğrulanmış imza, aynı adresin doğrulanmamış kaydını her zaman geçiyor. Başka bir adresin doğrulanmamış kaydı da gerçek bir üyenin ismini tutamıyor. "Doğrulanmış" sadece organizatör, üye veya katılma isteği gönderen adreslere veriliyor.
+- **Ağ hatası "geçersiz" sayılmıyor:** İmza kontrolünde ağ hatası olursa sunucu 503 ("sonra tekrar dene") diyor, kullanıcıyı "imza geçersiz" diye reddetmiyor; uygulama tekrar deniyor.
+- **"Refresh session" (Oturumu yenile) düğmesi:** Oturumun yenilenmesi gerekirse bu düğme çıkıyor. Başarısız işlem kendiliğinden tekrar gönderilmiyor.
+- **Başlat düğmesi 24 saat kuralı:** İlk ödeme tarihine 24 saatten az kaldıysa "Başlat" düğmesi kapalı ve nedeni yazıyor.
+- **README paymaster notu:** "Şu an Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif" notu eklendi. Paymaster kodu silinmedi (mainnet ve STRK20 için duruyor).
 
-- **"İsmimi doğrula" düğmesi:** Eklenmedi (bu turda arayüz işi yoktu). İsim, katılma isteğinden sonra arka planda doğrulanıyor.
-- **A-5:** Tam güvenlik politikası (CSP) hâlâ sadece "rapor" modunda. Önce telefonda passkey testi geçmeli.
-- **A-6:** İstatistik sayfasının önbelleği sunucu belleğinde; Redis'e taşınmadı.
-- **A-8:** Paymaster'da hesap başına kota, zaman aşımı ve `no-store` yok. Vekil pasif olduğu için bekliyor; README'de şartlar yazılı.
-- **F-2** (Vercel desteğini kaldırmak), **F-3** (doküman yığınını arşivlemek, `SECURITY.md`), **F-4** (demo/mock katmanı) sonraya kaldı.
-- **Çapraz inceleme:** 3. tur düzeltmelerini başka hesaplar ayrıca inceliyor; sonuçları `docs/reviews/` altına yazılacak.
+**Son turda (5. tur) yapılanlar:**
+
+- Bir test, telefonun gerçek saatine göre bazen (yaklaşık 3 denemede 1) başarısız oluyordu. Bekleme süresi artık uygulamanın kendi saatinden hesaplanıyor. Test arka arkaya 20 kez çalıştırıldı, 20'si de geçti.
+- Çıkış testi gerçek tarihe bağlıydı ve 2027 Şubat'ta bozulacaktı. Tarih test içinde sabitlendi. Kilitli sıradaki üyenin çıkamadığını gösteren yeni bir test eklendi.
+- Bütün testler ileri tarihlerde de çalıştırıldı (2 Ocak, 2 Şubat, 2 Mart ve 1 Temmuz 2027). Sadece bir test tarihe bağlıydı, o da düzeltildi. Şimdi dört tarihte de testlerin hepsi geçiyor. Ürün kodunda tarih hatası bulunmadı.
+- Başka bir adres, katılmadan önce sizin ismini doğrulanmamış olarak kaptıysa, katılma artık durmuyor. Uygulama isim listesine bakıyor; ismi tutan herkes doğrulanmamışsa katılma isteğini gönderiyor, sonra doğrulanmış kayıt o sahte kaydı siliyor. İsim doğrulanmış biri tarafından tutuluyorsa veya liste okunamıyorsa, eskisi gibi "isim alınmış" hatası çıkıyor.
+- Başka hesapların yaptığı 5 çapraz inceleme dosyası bu dala eklendi (`docs/reviews/R8-xreview-*.md`, `docs/reviews/R8-round3-xreview-*.md`).
+- **Testler:** `scripts/verify.sh` sonucu `RESULT: OK`: 76 kontrat testi geçti (0 hata), 702 uygulama testi (53 dosya) geçti, lint, tip kontrolü, build ve CI betiği testleri (22) geçti. Her yeni test, düzeltme geri alınınca başarısız oluyor (kontrol edildi).
+- **Not:** Demo modundaki örnek çemberin tarihleri sabit (1 Ocak, 1 Şubat, 1 Mart 2027). 1 Mart 2027'den sonra demoda bütün tarihler geçmiş görünür. Gerçek zincir modunu etkilemez; değiştirilmedi.
+- **Dikkat:** "Doğrulanmış" rozeti gerçek kimlik değildir; sadece adresin bu çembere zincirde bağlı olduğunu gösterir. Sırayı onaylamadan önce üyeler birbirini tanımalı.
+
+**Hâlâ açık (bu turda istenmedi):** "İsmimi doğrula" düğmesi; A-5 (tam CSP hâlâ "rapor" modunda); A-6 (istatistik önbelleği Redis'e taşınmadı); A-8 (paymaster kota/zaman aşımı; vekil pasif); F-2, F-3, F-4. Ayrıntı: yanıt dosyasının 2. bölümü.
 
 ## Sabah yapılacaklar
 
-1. **Telefonda passkey testi (Sepolia, Cartridge):** Telefonda siteyi açın → **Sign in with passkey** → bir çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** ile test USDC alın → ödeme yapın. Her adımda **işlem ücreti (gas) istenmediğini** kontrol edin. Ayrıntılı liste: aşağıda "2. Telefonda passkey testi". Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
-2. **Sepolia 2. tur:** 30 Kasım 08:42 ile 8 Aralık 08:42 (İstanbul saati) arasında `cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume` çalıştırın veya ajana "Sepolia 2. turu bitir" deyin (aşağıda 1. madde).
-3. **GitHub PAT:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden hemen iptal edin (**Delete** / **Revoke**).
-4. **Canlı Netlify linki ve N-2 denemesi:** Netlify'ı kurun (aşağıda 3. madde). Sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin. Ajan, engelli bir ülkeyi veya başka bir IP'yi taklit eden sahte başlıklarla iki istek gönderip ülke engelinin atlatılamadığını kontrol eder.
-5. **Avukat:** "Kurallarla yönetilen kasa" ile RFP'nin "organizatörün tuttuğu kasa" farkı ve ülke engelinin yeterli olup olmadığı. Sorular: [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölüm (aşağıda 4. madde).
-6. **Dış güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firmasına kontratları denetletin (aşağıda 5. madde).
-7. **Telefon saati otomatik kalsın:** Telefonun saati **otomatik** (ağdan) ayarlı olsun. İsim kaydı en çok 30 saniye ileri saati kabul ediyor. Uygulama artık sunucu saatini öğreniyor, ama ilk istekte saat 10 saniyeden fazla ileriyse isim kaydı yine 401 hatası verebilir.
-8. **Repo public olduğu gün:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki "private today" satırını güncelleyin (veya ajana "repo public oldu, hibe taslağını güncelle" deyin).
+1. **Telefonda passkey testi (Sepolia):** Telefonda siteyi açın → **Sign in with passkey** → bir çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** ile test USDC alın → ödeme yapın. Her adımda işlem ücreti (gas) istenmediğini kontrol edin. Ayrıca: oturum yenileme gerekirse **Refresh session** düğmesi çıkıyor mu ve ilk tarihe 24 saatten az kalan bir çemberde **Start** düğmesi kapalı mı, bakın. Ayrıntı: aşağıda "2. Telefonda passkey testi". Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
+2. **Netlify kurulumu ve başlık taklidi testi:** Netlify'ı kurun (aşağıda 3. madde). Sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin. Ajan, sahte başlıklarla ülke engelinin atlatılamadığını kontrol eder.
+3. **Avukat soruları:** [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) dosyasındaki sorular (özellikle 5. bölüm: "kurallarla yönetilen kasa" ve ülke engeli). Aşağıda 4. madde.
+4. **Dış insan güvenlik denetimi:** Bugüne kadar sadece yapay zeka hesapları birbirini çapraz inceledi. Mainnet'ten önce insan bir güvenlik firması kontratları denetlemeli (aşağıda 5. madde).
+5. **Sepolia 2. tur:** 30 Kasım 08:42 ile 8 Aralık 08:42 (İstanbul saati) arasında `cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume` çalıştırın veya ajana "Sepolia 2. turu bitir" deyin (aşağıda 1. madde).
+
+Ayrıca (eskiden kalan): bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
 
 ## Önceki tur (R7: ilk denetim raporunuzun düzeltmeleri)
 
