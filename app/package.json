@@ -9,7 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:devnet": "vitest run --config vitest.devnet.config.ts"
+    "test:devnet": "node scripts/test-devnet.mjs"
   },
   "dependencies": {
     "@cartridge/controller": "0.13.16",
