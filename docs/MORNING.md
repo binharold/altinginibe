@@ -7,10 +7,12 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 - **Netlify ile yayın artık `main` dalında.** Uygulama Netlify'da çalışmaya hazır, ülke engeli de dahil. Netlify'da ülke engelini tek başına uç işlev (`country-gate`) uyguluyor.
 - **Bağımsız güvenlik incelemesi yapıldı:** [reviews/R4-netlify-gate-review.md](reviews/R4-netlify-gate-review.md). 6 kontrolün 5'i sorunsuz. 1 hata bulundu ve düzeltildi: uygulama hem Vercel hem Netlify işaretiyle çalışırsa ülke engeli devre dışı kalıyordu. Artık bu durumda da engel çalışıyor. Bunun için yeni bir test eklendi.
-- **GitHub'daki "eski sürüm" (Node 20) uyarısı düzeltildi:** CI (otomatik test) adımları Node 24'e geçti ve bu değişiklik artık `main`'de. Uygulamanın kendisi Node 22 ile çalışmaya devam ediyor.
+- **GitHub'daki "eski sürüm" (Node 20) uyarısı düzeltildi ve kontrol edildi:** CI (otomatik test) adımları Node 24'e geçti ve bu değişiklik `main`'de. Ajan GitHub'a kendisi baktı: eski çalışmada "Node.js 20 is deprecated" uyarısı vardı. `main` üzerindeki son çalışmada uyarı sayısı 0, üç işin hepsinde: https://github.com/binharold/altinginibe/actions/runs/46259493306. Uygulamanın kendisi Node 22 ile çalışmaya devam ediyor.
+- **Netlify için son düzeltme (F1):** Netlify'da yanlış davet koduyla isim kaydı yapılınca ekranda anlamsız bir "Claim failed" hatası çıkabiliyordu. Sebebi şu: Netlify, sunucunun "bulunamadı" cevabını kendi HTML sayfasıyla değiştiriyor. Artık uygulama cevabın durum kodunu okuyor ve doğru mesajı ("Not found.") gösteriyor. Bunun için 9 yeni test eklendi.
+- **Netlify bilgisayarda denendi:** Netlify'ın kendi aracıyla ülke taklit edilerek test yapıldı. ABD ve Türkiye'den site açılıyor. Hindistan, Gana ve Güney Afrika `/blocked` sayfasına yönleniyor, API `451` dönüyor. Sahte başlık göndermek engeli aşmıyor. Ayrıntılar: [notes/netlify-local-smoke.md](notes/netlify-local-smoke.md).
 - **Test sırasındaki küçük uyarılar da giderildi:** test ayar dosyasının adı değişti (`vitest.config.mts`), artık test çıktısında uyarı yok. Kod kontrolünde (lint) de uyarı yok.
-- **Testlerin hepsi geçiyor:** 76 kontrat testi, 273 uygulama testi (25 dosya), CI betiği için 21 test. Sonuç: `RESULT: OK`.
-- **GitHub CI yeşil:** `main` üzerindeki çalışma başarılı: https://github.com/binharold/altinginibe/actions/runs/46259314585. Kontrat, uygulama ve betik işlerinin üçü de geçti. GitHub'ın uyarı notu (annotation) sayısı 0, yani "Node 20 eskidi" uyarısı artık çıkmıyor.
+- **Testlerin hepsi geçiyor:** 76 kontrat testi, 282 uygulama testi (26 dosya), CI betiği için 21 test. Sonuç: `RESULT: OK`.
+- **GitHub CI yeşil:** `main` üzerindeki çalışmalar başarılı. Kontrat, uygulama ve betik işlerinin üçü de geçti. GitHub'ın uyarı notu (annotation) sayısı 0.
 - Kontratlar Starknet **test ağında (Sepolia)** kurulu. 1. tur baştan sona denendi ve para doğru kişiye gitti.
 - Hesapta 197,75 test STRK var. Ek fona gerek yok.
 - 2 dk 14 sn'lik demo videosu bilgisayarda hazır: `demo-output/demo-final.mp4` (GitHub'a gönderilmez).
@@ -42,7 +44,7 @@ cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 İzni verdiniz, ajan CI'ı açtı. GitHub artık her gönderimde testleri kendisi çalıştırıyor. Kontratlar, uygulama ve betik kontrolleri her çalışmada geçti. Sizin yapmanız gereken bir şey yok.
 
 - İlk çalışma: https://github.com/binharold/altinginibe/actions/runs/46253588143
-- Son çalışma: https://github.com/binharold/altinginibe/actions/runs/46254032823
+- Uyarısız son çalışma: https://github.com/binharold/altinginibe/actions/runs/46259493306
 - Bütün çalışmaları buradan görebilirsiniz: https://github.com/binharold/altinginibe/actions
 
 ### 3. Telefonda passkey ile girişi deneyin · ~15 dakika
@@ -94,7 +96,8 @@ Uygulamayı internette yayınlar. **Netlify ana yayın yoludur**; Vercel seçene
    - **(b) Engel sayfası:** `/blocked` adresi doğrudan açıldığında sorunsuz yüklenir.
    - **(c) İsteğe bağlı VPN (farklı ülkeden bağlanma aracı) kontrolü:** VPN ile Hindistan (`IN`), Gana (`GH`) veya Güney Afrika (`ZA`) seçtiğinizde sayfalar `/blocked` adresine yönlenir ve `/api/paymaster` adresi `451` (bölgesel engel) kodu döner.
    - **(d) Herkes `/blocked` sayfasına yönleniyorsa:** Yayının en güncel `main` dalından yapıldığını ve yayının **Edge Functions** (uç işlevler) listesinde `country-gate` işlevinin göründüğünü kontrol edin. (`GEO_MISSING_POLICY` ayarını değiştirmeyin; ayrıntı: [DEPLOY.md → Troubleshooting](DEPLOY.md#troubleshooting).)
-   - **(e) Gassız (sponsorlu) işlemler herkes için `429` (çok fazla istek) hatası veriyorsa:** Netlify panelinde **Logs → Functions** (Günlükler → İşlevler) ekranını açın ve `[paymaster] Netlify edge meta header is not bound to this request` yazısını arayın. Bu yazı görünüyorsa uç işlev (edge) ile sunucunun istek kimlikleri birbirinden farklı demektir; bunu düzeltilecek bir hata olarak not alıp ajana bildirin.
+   - **(e) Gassız (sponsorlu) işlemler herkes için `429` (çok fazla istek) hatası veriyorsa:** Netlify panelinde **Logs → Functions** (Günlükler → İşlevler) ekranını açın ve `[paymaster] Netlify edge meta header is not bound to this request` yazısını arayın. Bu yazı görünüyorsa uç işlev (edge) ile sunucunun istek kimlikleri birbirinden farklı demektir; bunu düzeltilecek bir hata olarak not alıp ajana bildirin. (Bilgisayardaki testte bu yazı çıktı, ama sebebi Netlify'ın yerel aracı. Gerçek sitede çıkıp çıkmadığı ancak yayından sonra görülür.)
+   - **(f) İsteğe bağlı:** Terminal'de `curl -s -i -X POST -H 'content-type: application/json' --data '{}' https://<ad>.netlify.app/api/circles/0x0123abc/view | head -5` çalıştırın. İlk satırda `404` görünmeli. Altta JSON da çıksa HTML de çıksa sorun yok. Hangisini gördüğünüzü ajana söyleyin.
 
 - **Sonra ajana:** "Netlify adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
 
@@ -177,5 +180,7 @@ Hiçbiri acil değil; para kaybı riski yok.
 - Üç küçük iyileştirme sonraya bırakıldı (R6-07, R6-08, N-01): çok nadir bir zamanlama durumunda isim kaydının bir kez reddedilmesi, bozuk bir sunucunun geçmiş taramasını yavaşlatabilmesi ve alttaki "Invite" sekmesinin görünürlük kontrolünün daha sağlam yazılması.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
 - CI açık ve bütün çalışmalar yeşil (2. madde, tamamlandı).
-- Kurulum kaydında bazı kütüphaneler için "eski sürüm" (`npm warn deprecated`) satırları görünüyor (ör. `starknet@8`, `eslint@9`). Bunlar GitHub uyarısı değil ve testleri etkilemiyor. Güncellemek için kütüphane yükseltmesi gerekiyor; bu iş ayrıca yapılacak.
-- Netlify'da gerçek yayın henüz yapılmadı (sizin hesabınız gerekiyor, 4. madde). İlk yayından sonra kontrol listesini (4. madde, 7. adım) uygulayın.
+- CI kaydının içinde, "Install dependencies" adımında 4 "eski sürüm" (`npm warn deprecated`) satırı kalıyor: `starknet@8`, `eslint@9`, `axios-retry`, `@safe-global/...`. Bunlar GitHub'ın uyarı kutusunda görünmez, sadece kaydı açınca görünür. Testleri ve Netlify yayınını etkilemez. Şu an düzeltilemiyor, çünkü engel bizim dışımızda:
+  - `starknet@8` ve diğer ikisi passkey girişi için kullanılan Cartridge kütüphanesinden geliyor. Cartridge'in yeni sürümü (0.14) bunları kaldırıyor, ama giriş kütüphanesi Starkzap henüz bu sürümü desteklemiyor. `npm audit`'in gösterdiği 13 "yüksek" güvenlik notu da aynı yerden geliyor. Starkzap güncellenince ajana "Cartridge 0.14'e geç ve passkey girişini test et" deyin.
+  - `eslint@9`: Next.js'in kod kontrol eklentileri henüz ESLint 10'u desteklemiyor. Zorla yükseltmek kontrolü bozabilir. Destek gelince yükseltilecek.
+- Netlify'da gerçek yayın henüz yapılmadı (sizin hesabınız gerekiyor, 4. madde). Ayarlar hazır, ekrandaki derleme ayarlarına dokunmayın. İlk yayından sonra kontrol listesini (4. madde, 7. adım) uygulayın.

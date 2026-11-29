@@ -118,9 +118,17 @@ the CLI proxy to the server function, the function sees a different id, so
 bucket. Whether real Netlify keeps `x-nf-request-id` identical between the edge and the server
 function **cannot be verified locally**. Check it on the first real deploy (below).
 
-## Findings (not fixed)
+## Findings
 
 ### F1. JSON 404 from `/view` and `/claims` becomes the HTML not-found page under the Netlify adapter
+
+**Status (round 5): handled in the client.** `HttpMetadataClient` (`app/src/lib/metadata/client.ts`)
+now falls back to a status-based message when the body has no JSON `error` (404 → `"Not found."`,
+plus 413/429/451/503), so `claim()` no longer shows the generic `"Claim failed"` for this case.
+`view()` already returned `null` on any 404. Tests: `app/src/lib/__tests__/httpMetadataClient.test.ts`.
+The adapter source (`@netlify/plugin-nextjs@5.16.9`) has no code that rewrites a route's 404
+body, so the root cause is not identified; whether real Netlify does the same is checked once
+after the first deploy (DEPLOY.md, post-deploy item (f)).
 
 Repro (US serve from step 2, no Upstash variables):
 

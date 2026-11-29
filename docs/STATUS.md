@@ -2,6 +2,16 @@
 
 Last updated: 2026-11-29.
 
+## Round 5 — closing step: Netlify smoke notes merged, F1 handled, GitHub warning check
+
+- **Merged** `ai-panel/973520a9-4-2` (local Netlify production-like smoke test, [notes/netlify-local-smoke.md](notes/netlify-local-smoke.md)) into `main`. Docs only; its own 3-1+3-2 merge (`d02cafd`) has the same tree as `main`'s `8a9b826`, so no conflict. `ai-panel/973520a9-4-1` was already `main` (`f6b435c`); `-4-3` was research only (no file changes). Every `ai-panel/973520a9-*` branch is now an ancestor of `main`.
+- **GitHub "old version" warning — confirmed gone (own `gh` check):** the run before the Node 24 move (https://github.com/binharold/altinginibe/actions/runs/46254394790) had the annotation `Node.js 20 is deprecated … actions/checkout@v4, actions/setup-node@v4`. The latest `main` run (https://github.com/binharold/altinginibe/actions/runs/46259493306, `f6b435c`) has **0 annotations** in all 3 jobs (App, Contracts, Shell scripts).
+- **F1 fixed in the client:** `app/src/lib/metadata/client.ts` maps the status code (404/413/429/451/503) to a message when the body has no JSON `error`, so the Netlify adapter's HTML not-found page no longer turns a 404 claim into a generic "Claim failed". New test file `app/src/lib/__tests__/httpMetadataClient.test.ts` (9 tests). Root cause not found in the adapter source (`@netlify/plugin-nextjs@5.16.9`); DEPLOY.md post-deploy item (f) checks it once on the real site.
+- **Smoke test result (from 4-2):** with `netlify serve --geo=mock`, US/TR get 200, IN/GH/ZA get 307 → `/blocked` on pages and 451 on `/api/*`, `/blocked` and static assets load everywhere, forged hand-off headers change nothing. Edge order confirmed: adapter middleware, then `country-gate`.
+- **Left as is (blocked upstream, see DECISIONS.md):** `npm warn deprecated` log lines in `npm ci` (not GitHub annotations). `starknet@8.9.2`, `axios-retry`, `@safe-global/safe-gateway-typescript-sdk` and all 13 high `npm audit` findings come only through `@cartridge/controller@0.13.16`; 0.14.x fixes them but `starkzap@4.0.1` (latest) requires `^0.13.13`. ESLint 10 is blocked by the peer ranges of `eslint-plugin-react` / `-import` / `-jsx-a11y` under `eslint-config-next@16.4.6`.
+- **Verify:** `scripts/verify.sh` **RESULT: OK** — snforge **76 passed / 0 failed**; app lint, typecheck, vitest **26 files / 282 tests passed**, build; enable-ci tests **21 PASS**.
+- **Netlify:** config ready on `main` (`netlify.toml`, edge function `country-gate`). **No real Netlify deploy yet** (needs the owner's account; steps in [MORNING.md](MORNING.md) item 4, checks in [DEPLOY.md → After the first Netlify deploy](DEPLOY.md#after-the-first-netlify-deploy)).
+
 ## Round 4 — Netlify gate review, merge to `main`, CI without Node 20 warnings
 
 - **Merged** `ai-panel/973520a9-3-1` (`68ffa3c`, proxy always defers to the Netlify edge gate) and `ai-panel/973520a9-3-2` (`3b1417f`, Netlify owner guide) into `ai-panel/973520a9-4-1`. No conflicts. This also brings the Node 24 CI actions (`actions/checkout@v7`, `actions/setup-node@v7`) and the storeConfig lint fix to `main`.
@@ -29,7 +39,7 @@ Last updated: 2026-11-29.
 
 - **Branches:** `ai-panel/973520a9-1-2` (app code: edge country gate `app/netlify/edge-functions/country-gate.ts`, Netlify detection, metadata store and paymaster client IP) and `ai-panel/973520a9-1-3` (owner guide in [DEPLOY.md](DEPLOY.md#netlify-free-plan--free-upstash-redis)). Design and sources: [notes/netlify-hosting.md](notes/netlify-hosting.md).
 - **Config:** repo-root `netlify.toml` — `base = "app"`, `command = "npm run build"`, `publish = ".next"`, `NODE_VERSION = "22"`, edge function `country-gate` on `/*` (static assets excluded). No secrets in the file.
-- **Local check only:** `netlify-cli build --offline` passes (with and without the adapter added for the test). `netlify-cli serve` could not start locally, so the edge gate is covered by unit tests, not by a live HTTP run. **No real Netlify deploy yet** (needs the owner's account; see [MORNING.md](MORNING.md)).
+- **Local check only:** `netlify-cli build --offline` passes (with and without the adapter added for the test). Round 5 also ran `netlify serve --offline --geo=mock` in a scratch copy (local-only workarounds listed in [notes/netlify-local-smoke.md](notes/netlify-local-smoke.md)); all gate checks passed. **No real Netlify deploy yet** (needs the owner's account; see [MORNING.md](MORNING.md)).
 - **Done in round 4:** independent review ([reviews/R4-netlify-gate-review.md](reviews/R4-netlify-gate-review.md)) and merge to `main`. Netlify is the main publishing path; Vercel stays an option.
 
 ## Closing step — every round branch is on `main`

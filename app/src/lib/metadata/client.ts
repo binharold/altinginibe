@@ -7,6 +7,28 @@ import {
   type RegisterCircleBody,
 } from "./types";
 
+/**
+ * Messages used when an error response has no JSON `error` field. Some hosts replace the
+ * route's JSON error body: the Netlify Next.js adapter was seen serving the HTML not-found
+ * page for a JSON 404 (docs/notes/netlify-local-smoke.md, F1). The status code still
+ * arrives, so the client keeps the server's meaning instead of a generic failure.
+ */
+const STATUS_MESSAGES: Readonly<Record<number, string>> = {
+  404: "Not found.",
+  413: "Body too large.",
+  429: "Too many requests. Try again later.",
+  // Same text as BLOCKED_API_ERROR (countryBlock.ts, server-side; a test keeps them equal).
+  451: "Service unavailable in your region.",
+  503: "Circle metadata is temporarily unavailable.",
+};
+
+/** Server message if the body carries one, else a status-based message, else the fallback. */
+export function metadataErrorMessage(status: number, json: unknown, fallback: string): string {
+  const error = json && typeof json === "object" ? (json as { error?: unknown }).error : undefined;
+  if (typeof error === "string" && error.trim()) return error;
+  return STATUS_MESSAGES[status] ?? fallback;
+}
+
 /** Browser client for the /api/circles routes (same origin by default). */
 export class HttpMetadataClient implements CircleMetadataClient {
   constructor(private readonly baseUrl = "") {}
@@ -18,13 +40,16 @@ export class HttpMetadataClient implements CircleMetadataClient {
       body: JSON.stringify(body),
       cache: "no-store",
     });
+    // A non-JSON body (for example an HTML error page from the host) parses to {}.
     const json = (await res.json().catch(() => ({}))) as T;
     return { status: res.status, json };
   }
 
   async register(body: RegisterCircleBody): Promise<void> {
     const { status, json } = await this.post<{ error?: string }>("/api/circles", body);
-    if (status !== 200) throw new MetadataError(status, json.error ?? "Register failed");
+    if (status !== 200) {
+      throw new MetadataError(status, metadataErrorMessage(status, json, "Register failed"));
+    }
   }
 
   async view(vault: string, inviteCode: string): Promise<CircleMetadataView | null> {
@@ -33,7 +58,9 @@ export class HttpMetadataClient implements CircleMetadataClient {
       { inviteCode }
     );
     if (status === 404) return null;
-    if (status !== 200) throw new MetadataError(status, json.error ?? "View failed");
+    if (status !== 200) {
+      throw new MetadataError(status, metadataErrorMessage(status, json, "View failed"));
+    }
     return json;
   }
 
@@ -42,7 +69,9 @@ export class HttpMetadataClient implements CircleMetadataClient {
       `/api/circles/${encodeURIComponent(vault)}/claims`,
       body
     );
-    if (status !== 200) throw new MetadataError(status, json.error ?? "Claim failed");
+    if (status !== 200) {
+      throw new MetadataError(status, metadataErrorMessage(status, json, "Claim failed"));
+    }
     return { verified: Boolean(json.verified) };
   }
 
@@ -51,6 +80,8 @@ export class HttpMetadataClient implements CircleMetadataClient {
       `/api/circles/${encodeURIComponent(vault)}/codes`,
       body
     );
-    if (status !== 200) throw new MetadataError(status, json.error ?? "Adding the invite code failed");
+    if (status !== 200) {
+      throw new MetadataError(status, metadataErrorMessage(status, json, "Adding the invite code failed"));
+    }
   }
 }

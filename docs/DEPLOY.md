@@ -190,6 +190,7 @@ Check each item after the first real deploy:
 - **(c) Optional VPN check (`IN`, `GH` or `ZA`):** with a VPN exit in India, Ghana or South Africa, pages redirect to `/blocked` and `/api/paymaster` returns HTTP `451`.
 - **(d) If everyone is redirected to `/blocked`:** check that the deploy is from the latest `main` and that `country-gate` appears in the deploy's Edge Functions list. Do not work around this with `GEO_MISSING_POLICY=allow`.
 - **(e) If gasless (sponsored) transactions return HTTP `429` for everyone:** open **Netlify → Logs → Functions** and look for the text `[paymaster] Netlify edge meta header is not bound to this request`; it means the edge and server request IDs differ — record it as a bug to fix.
+- **(f) Optional API 404 check:** `curl -s -i -X POST -H 'content-type: application/json' --data '{}' https://<name>.netlify.app/api/circles/0x0123abc/view | head -5` returns HTTP `404`. A JSON body (`{"error":"Not found."}`) or the HTML not-found page are both fine: the app reads the status code, so a wrong invite is still handled as "not found" (finding F1 in [notes/netlify-local-smoke.md](notes/netlify-local-smoke.md)). Record which one you saw.
 
 ### Troubleshooting
 
