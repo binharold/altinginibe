@@ -6,9 +6,15 @@
  * never during SSR or the Next.js build.
  */
 import { stark, type TypedData } from "starknet";
-import type { ChainConfig } from "../chain/config";
+import { normalizeFelt, type ChainConfig } from "../chain/config";
 import type { CircleSigner } from "../chain/signer";
-import { ERC20_ENTRYPOINTS, FACTORY_ENTRYPOINTS, VAULT_WRITE_ENTRYPOINTS } from "../contract/names";
+import {
+  ERC20_ENTRYPOINTS,
+  FACTORY_ENTRYPOINTS,
+  MOCK_TOKEN_ENTRYPOINTS,
+  VAULT_WRITE_ENTRYPOINTS,
+} from "../contract/names";
+import { isForbiddenMainnetToken, isMainnetIdentifier } from "../contract/network";
 
 export interface SessionPolicy {
   target: string;
@@ -16,21 +22,76 @@ export interface SessionPolicy {
 }
 
 /**
+ * Maximum number of circle vaults included in a single Cartridge Controller
+ * session policy set. @cartridge/controller 0.13.x serializes initial policies
+ * into the KeychainIFrame URL query string (`?policies=...`, double-encoded).
+ * At 13 write methods per vault, 4 vaults + 3 base policies (55 policies) yield
+ * a ~7.1 KB URL (safely under common 8 KB proxy/browser URL limits), whereas 5
+ * vaults exceed 8 KB (~8.4 KB). Callers pass the active/target vault first so
+ * it is always covered.
+ */
+export const MAX_SESSION_VAULTS = 4;
+
+/**
+ * Returns true ONLY when the active chain config targets devnet or Sepolia and
+ * the configured token is not the forbidden mainnet USDC address.
+ */
+export function canMintTestUsdc(
+  config: { network?: string | null; tokenAddress?: string | null } | null
+): boolean {
+  if (!config || !config.network || !config.tokenAddress) return false;
+  if (isMainnetIdentifier(config.network)) return false;
+  if (config.network !== "sepolia" && config.network !== "devnet") return false;
+  if (isForbiddenMainnetToken(config.tokenAddress)) return false;
+  return true;
+}
+
+/** Deduplicates, normalizes, and caps vault addresses while preserving priority order. */
+export function normalizeSessionVaults(
+  vaults: readonly string[],
+  limit: number = MAX_SESSION_VAULTS
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of vaults) {
+    if (!raw) continue;
+    let norm: string;
+    try {
+      norm = normalizeFelt(raw);
+    } catch {
+      continue;
+    }
+    if (!seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+      if (out.length >= limit) break;
+    }
+  }
+  return out;
+}
+
+/**
  * Session policies requested at connect time: factory.create_circle, exact
- * token approve, and every vault write entrypoint for the vaults this device
- * already knows. A brand-new vault's address is unknown until create_circle
- * confirms, so the app reconnects with that one vault added (user re-approves)
- * instead of asking for a wildcard policy. See docs/DECISIONS.md (F2-A).
+ * token approve, MockUSDC mint on Sepolia only, and every vault write
+ * entrypoint for up to MAX_SESSION_VAULTS known vaults. A brand-new vault's
+ * address is unknown until create_circle confirms, so the app updates the
+ * session with that vault added instead of asking for a wildcard policy.
+ * See docs/DECISIONS.md (F2-A) and docs/notes/r7-passkey-session.md.
  */
 export function buildSessionPolicies(
-  config: Pick<ChainConfig, "factoryAddress" | "tokenAddress">,
+  config: Pick<ChainConfig, "factoryAddress" | "tokenAddress"> & {
+    network?: ChainConfig["network"];
+  },
   vaults: readonly string[]
 ): SessionPolicy[] {
   const policies: SessionPolicy[] = [
     { target: config.factoryAddress, method: FACTORY_ENTRYPOINTS.createCircle },
     { target: config.tokenAddress, method: ERC20_ENTRYPOINTS.approve },
   ];
-  const unique = Array.from(new Set(vaults.map((v) => v.toLowerCase())));
+  if (config.network === "sepolia" && !isForbiddenMainnetToken(config.tokenAddress)) {
+    policies.push({ target: config.tokenAddress, method: MOCK_TOKEN_ENTRYPOINTS.mint });
+  }
+  const unique = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
   for (const vault of unique) {
     for (const method of Object.values(VAULT_WRITE_ENTRYPOINTS)) {
       policies.push({ target: vault, method });
@@ -65,9 +126,24 @@ export function controllerRpcUrl(config: Pick<ChainConfig, "network" | "rpcUrl">
   return config.rpcUrl;
 }
 
+interface CartridgeControllerLike {
+  updateSession?: (options?: {
+    policies?: unknown;
+    preset?: string;
+  }) => Promise<{ code?: string } | undefined>;
+}
+
 export interface StarkzapConnection {
   signer: CircleSigner;
   vaults: string[];
+  covers(vault: string): boolean;
+  /**
+   * Updates the active Cartridge session policies in-place via Controller.updateSession
+   * (opens the Cartridge approval iframe without disconnecting). Returns "unsupported"
+   * if the underlying controller does not expose updateSession; throws if the user
+   * cancels or the update fails.
+   */
+  updatePolicies(vaults: readonly string[]): Promise<"updated" | "unsupported">;
   disconnect(): Promise<void>;
 }
 
@@ -98,7 +174,8 @@ export async function connectStarkzapCartridge(
     // Cartridge strategy below uses Cartridge's own policy sponsorship instead.
     paymaster: { nodeUrl: `${window.location.origin}/api/paymaster` },
   });
-  const policies = buildSessionPolicies(config, vaults);
+  let coveredVaults = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
+  const policies = buildSessionPolicies(config, coveredVaults);
   const wallet = await sdk.connectCartridge({
     policies,
     feeMode: { type: "paymaster" },
@@ -114,9 +191,39 @@ export async function connectStarkzapCartridge(
       return stark.formatSignature(await wallet.signMessage(typedData));
     },
   };
-  return {
+
+  const connection: StarkzapConnection = {
     signer,
-    vaults: Array.from(new Set(vaults.map((v) => v.toLowerCase()))),
+    vaults: [...coveredVaults],
+    covers(vault: string) {
+      try {
+        return coveredVaults.includes(normalizeFelt(vault));
+      } catch {
+        return false;
+      }
+    },
+    async updatePolicies(nextVaults: readonly string[]) {
+      const controller = (
+        wallet as unknown as { getController?: () => CartridgeControllerLike | undefined }
+      ).getController?.();
+      if (!controller || typeof controller.updateSession !== "function") {
+        return "unsupported";
+      }
+      const normalized = normalizeSessionVaults(nextVaults, MAX_SESSION_VAULTS);
+      const nextPolicies = buildSessionPolicies(config, normalized);
+      const { toSessionPolicies } = await import("@cartridge/controller");
+      const reply = await controller.updateSession({
+        policies: toSessionPolicies(nextPolicies),
+      });
+      // @cartridge/controller 0.13.x catches errors inside updateSession and returns undefined.
+      if (!reply || reply.code !== "SUCCESS") {
+        throw new Error("Cartridge session update was cancelled or failed.");
+      }
+      coveredVaults = normalized;
+      connection.vaults = [...coveredVaults];
+      return "updated";
+    },
     disconnect: () => wallet.disconnect(),
   };
+  return connection;
 }

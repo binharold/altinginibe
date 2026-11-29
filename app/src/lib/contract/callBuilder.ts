@@ -3,6 +3,7 @@ import {
   CONTRACT_CONSTANTS,
   ERC20_ENTRYPOINTS,
   FACTORY_ENTRYPOINTS,
+  MOCK_TOKEN_ENTRYPOINTS,
   PERIOD_KIND_ENUM,
   VAULT_ENTRYPOINTS,
 } from "./names";
@@ -82,6 +83,31 @@ export function splitU256(value: bigint): [string, string] {
 
 export function combineU256(low: string, high: string): bigint {
   return (BigInt(high) << BigInt(128)) + BigInt(low);
+}
+
+/** Fixed test faucet mint amount: 1,000 mUSDC (6 decimals). */
+export const TEST_USDC_MINT_AMOUNT = BigInt("1000000000");
+
+/**
+ * Builds MockUSDC mint(recipient: ContractAddress, amount: u256) for testnets
+ * (devnet and Sepolia). Uses MOCK_TOKEN_ENTRYPOINTS.mint so ERC20_ENTRYPOINTS
+ * and paymaster selector maps stay unchanged.
+ */
+export function buildMockMintCall(
+  tokenAddress: Address,
+  recipient: Address,
+  amountBaseUnits: bigint | string = TEST_USDC_MINT_AMOUNT
+): ContractCall {
+  assertNonEmptyAddress(tokenAddress, "tokenAddress");
+  assertNonEmptyAddress(recipient, "recipient");
+  const exactAmount = parsePositiveU256(amountBaseUnits, "mint amount");
+  const [low, high] = splitU256(exactAmount);
+
+  return {
+    contractAddress: tokenAddress,
+    entrypoint: MOCK_TOKEN_ENTRYPOINTS.mint,
+    calldata: [recipient, low, high],
+  };
 }
 
 /**

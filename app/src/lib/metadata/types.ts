@@ -85,10 +85,18 @@ export interface CircleMetadataClient {
   addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void>;
 }
 
+/** Machine-readable error codes the server may attach to an error response. */
+export type MetadataErrorCode = "NAME_TAKEN";
+
+/** 409 body when a display name is already used in the circle (O-2). */
+export const NAME_TAKEN_ERROR = "Name already taken in this circle.";
+
 export class MetadataError extends Error {
   constructor(
     public readonly status: number,
-    message: string
+    message: string,
+    /** Set when the server's JSON carried a known `code` (e.g. "NAME_TAKEN"). */
+    public readonly code?: MetadataErrorCode
   ) {
     super(message);
     this.name = "MetadataError";

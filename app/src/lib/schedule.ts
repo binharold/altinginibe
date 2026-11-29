@@ -371,3 +371,200 @@ export function generateProposalDeadlines(
     localTime,
   });
 }
+
+/**
+ * Warn the organizer when fewer than 12 hours remain before the contract's
+ * 24-hour minimum lead time (`first_deadline - now >= 86400`) expires.
+ */
+export const FIRST_DEADLINE_CLOSE_WARNING_SECONDS =
+  12 * CONTRACT_CONSTANTS.SECONDS_PER_HOUR;
+
+export type ProposalScheduleIssueCode =
+  | "count"
+  | "invalidTimestamp"
+  | "notIncreasing"
+  | "firstTooSoon"
+  | "firstTooFar"
+  | "spacing";
+
+export interface ProposalScheduleIssue {
+  code: ProposalScheduleIssueCode;
+  /** 1-based round number where the issue occurs, if round-specific. */
+  round?: number;
+  message: string;
+}
+
+export interface ProposalScheduleValidation {
+  valid: boolean;
+  issues: ProposalScheduleIssue[];
+  /**
+   * Seconds remaining before `start()` would reject `deadlines[0]` for being
+   * less than 24h away (`deadlines[0] - 86400 - nowSeconds`). Negative if
+   * already past the start cutoff; null if there is no valid first deadline.
+   */
+  startWindowRemainingSeconds: number | null;
+  /** True when the schedule is valid but the start cutoff is close. */
+  firstDeadlineClose: boolean;
+}
+
+/**
+ * Converts a UTC Unix timestamp (seconds) into civil date (`YYYY-MM-DD`) and
+ * wall-clock time (`HH:MM`) strings in `timeZone`.
+ */
+export function unixSecondsToZonedDateTimeStrings(
+  unixSeconds: number,
+  timeZone: string
+): { date: string; time: string } {
+  const parts = getZonedParts(unixSeconds * 1000, timeZone);
+  const date = `${String(parts.year).padStart(4, "0")}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+  const time = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+  return { date, time };
+}
+
+/**
+ * Parses civil date (`YYYY-MM-DD`) and wall-clock time (`HH:MM`) in `timeZone`
+ * into a UTC Unix timestamp (seconds), or returns `null` if invalid.
+ */
+export function zonedDateTimeStringsToUnixSeconds(
+  dateStr: string,
+  timeStr: string,
+  timeZone: string
+): number | null {
+  try {
+    const civil = parseCivilDate(dateStr);
+    const time = parseLocalTime(timeStr);
+    const ts = zonedDateTimeToUnixSeconds(civil, time, timeZone);
+    return Number.isSafeInteger(ts) && ts > 0 ? ts : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates organizer-edited proposal deadlines against `docs/CONTRACT_INTERFACE.md`:
+ * - Count equals `expectedCount` and is within `[MIN_MEMBERS, MAX_MEMBERS]`.
+ * - Every deadline is a positive integer timestamp.
+ * - Deadlines are strictly increasing.
+ * - First deadline is at least 24h after `nowSeconds` (`FIRST_DEADLINE_MIN_SECONDS`)
+ *   and at most one maximum period spacing after `nowSeconds`.
+ * - Each subsequent spacing is within `[min, max]` for `periodKind`.
+ */
+export function validateProposalDeadlines(
+  deadlines: readonly number[],
+  options: {
+    expectedCount: number;
+    periodKind: PeriodKind;
+    nowSeconds: number;
+    closeWarningThresholdSeconds?: number;
+  }
+): ProposalScheduleValidation {
+  const {
+    expectedCount,
+    periodKind,
+    nowSeconds,
+    closeWarningThresholdSeconds = FIRST_DEADLINE_CLOSE_WARNING_SECONDS,
+  } = options;
+  const issues: ProposalScheduleIssue[] = [];
+
+  if (
+    expectedCount < CONTRACT_CONSTANTS.MIN_MEMBERS ||
+    expectedCount > CONTRACT_CONSTANTS.MAX_MEMBERS ||
+    deadlines.length !== expectedCount
+  ) {
+    issues.push({
+      code: "count",
+      message: `Expected ${expectedCount} deadlines (between ${CONTRACT_CONSTANTS.MIN_MEMBERS} and ${CONTRACT_CONSTANTS.MAX_MEMBERS}), got ${deadlines.length}.`,
+    });
+  }
+
+  for (let i = 0; i < deadlines.length; i += 1) {
+    const d = deadlines[i];
+    if (!Number.isSafeInteger(d) || d <= 0) {
+      issues.push({
+        code: "invalidTimestamp",
+        round: i + 1,
+        message: `Round ${i + 1} deadline is invalid.`,
+      });
+    }
+  }
+
+  if (issues.length > 0) {
+    return {
+      valid: false,
+      issues,
+      startWindowRemainingSeconds: null,
+      firstDeadlineClose: false,
+    };
+  }
+
+  const { min, max } = getSpacingBounds(periodKind);
+  const firstDelta = deadlines[0] - nowSeconds;
+  const startWindowRemainingSeconds =
+    firstDelta - CONTRACT_CONSTANTS.FIRST_DEADLINE_MIN_SECONDS;
+
+  if (firstDelta < CONTRACT_CONSTANTS.FIRST_DEADLINE_MIN_SECONDS) {
+    issues.push({
+      code: "firstTooSoon",
+      round: 1,
+      message: "Round 1 deadline must be at least 24 hours after start.",
+    });
+  } else if (firstDelta > max) {
+    issues.push({
+      code: "firstTooFar",
+      round: 1,
+      message: `Round 1 deadline cannot be more than ${periodKind === "Weekly" ? "7 days + 1 hour" : "31 days + 1 hour"} away.`,
+    });
+  }
+
+  for (let i = 1; i < deadlines.length; i += 1) {
+    const spacing = deadlines[i] - deadlines[i - 1];
+    if (spacing <= 0) {
+      issues.push({
+        code: "notIncreasing",
+        round: i + 1,
+        message: `Round ${i + 1} deadline must be strictly after round ${i}.`,
+      });
+    } else if (spacing < min || spacing > max) {
+      issues.push({
+        code: "spacing",
+        round: i + 1,
+        message: `Round ${i + 1} spacing is outside the allowed ${periodKind.toLowerCase()} window.`,
+      });
+    }
+  }
+
+  const valid = issues.length === 0;
+  const firstDeadlineClose =
+    valid && startWindowRemainingSeconds <= closeWarningThresholdSeconds;
+
+  return {
+    valid,
+    issues,
+    startWindowRemainingSeconds,
+    firstDeadlineClose,
+  };
+}
+
+/**
+ * Formats a non-negative duration in seconds into a concise countdown label
+ * (e.g. "2d 3h", "5h 30m", "45m", "< 1m").
+ */
+export function formatCountdown(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return "0m";
+  }
+  if (seconds < 60) {
+    return "< 1m";
+  }
+  const totalMinutes = Math.floor(seconds / 60);
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
+}

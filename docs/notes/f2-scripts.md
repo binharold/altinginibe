@@ -52,7 +52,7 @@ Unfunded. Fund this address at https://starknet-faucet.vercel.app/ and rerun. No
 
 ```text
 Starting starknet-devnet 0.12.0 on 127.0.0.1:5081 (seed 42, 10 accounts)...
-   Compiling savings_circle v0.1.0 (/Users/akay/.ai-panel/worktrees/16786e4e-1-2/contracts/Scarb.toml)
+   Compiling savings_circle v0.1.0 (contracts/Scarb.toml)
     Finished `dev` profile target(s) in 2 seconds
 Verified factory.token()=0x0576a0c76ba8fc8e907b9e9106b1c3bc2e92cb099b6dca2f90fbeb7394aae147 and factory.is_circle(0x3c5bcdb80b55adbf6bf107b7188976f1320e05cb80f5d5a7cca5fc7b5e6dce7)=true
 Factory 0x0672a8f7635454129da2fe8d53c99a78404d97d0bd06b0dddffcac71172a32b0. Deployment saved in contracts/target/deployments/devnet.json.
@@ -64,9 +64,9 @@ Verifying forming circle (0x777b96d11999e131d0ac8d75d6dfd82dcb13c8633a7b65026c08
 Verifying active circle (0x2b7d38413560b85f346a83e156c742f043f2820a1e216f4ab30465bf5b30afa)...
 Verifying completed circle (0x73f7287a1128e8ef390e6f3b630ff0e2bdcbe9598e5c52c7a22f3df26ecc863)...
 Verifying MockUSDC balances for accounts 0..7...
-PASS demo-seed: manifest written to /Users/akay/.ai-panel/worktrees/16786e4e-1-2/contracts/target/deployments/demo-devnet.json
-Wrote /Users/akay/.ai-panel/worktrees/16786e4e-1-2/contracts/target/deployments/devnet.env
-Wrote /Users/akay/.ai-panel/worktrees/16786e4e-1-2/app/.env.development.local
+PASS demo-seed: manifest written to contracts/target/deployments/demo-devnet.json
+Wrote contracts/target/deployments/devnet.env
+Wrote app/.env.development.local
 ```
 
 Idempotent rerun on the same node:
@@ -77,7 +77,7 @@ Existing demo manifest matches live devnet. Verifying state (no-op)...
 Verifying forming circle (0x777b96d11999e131d0ac8d75d6dfd82dcb13c8633a7b65026c08422fdb7d75c)...
 Verifying active circle (0x2b7d38413560b85f346a83e156c742f043f2820a1e216f4ab30465bf5b30afa)...
 Verifying completed circle (0x73f7287a1128e8ef390e6f3b630ff0e2bdcbe9598e5c52c7a22f3df26ecc863)...
-PASS demo-seed (no-op, already seeded): /Users/akay/.ai-panel/worktrees/16786e4e-1-2/contracts/target/deployments/demo-devnet.json
+PASS demo-seed (no-op, already seeded): contracts/target/deployments/demo-devnet.json
 ```
 
 ### 4. `bash scripts/verify.sh e2e`
