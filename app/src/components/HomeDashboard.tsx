@@ -7,8 +7,8 @@ import { useEffect, useState } from "react";
 import {
   computeActivePotBaseUnits,
   formatLocalDate,
-  formatLocalDateTime,
   formatLocalDateWithZone,
+  formatDeadlineForViewer,
   formatLocalMonth,
   formatUsdcAmount,
   getExplicitRoundDeadline,
@@ -117,7 +117,8 @@ export function HomeDashboard() {
     (m) => m.status === "approved"
   ).length;
   const amountUsdc = formatUsdcAmount(circle.contribution);
-  // Dates are shown in the circle's home timezone so every member sees the same day.
+  // Contract instants are shown in the VIEWER's local zone (the label says "your
+  // local time"); the circle's home-zone wall time is added when it differs (F2-REV).
   const homeTz = circle.homeTimezone;
 
   const userSlot = getMemberSlot(circle, user.address);
@@ -126,11 +127,11 @@ export function HomeDashboard() {
 
   const userPayoutMonth =
     userPayoutDeadline !== null
-      ? formatLocalMonth(userPayoutDeadline, "en-US", homeTz)
+      ? formatLocalMonth(userPayoutDeadline, "en-US")
       : tHome("emptyPayout");
   const userPayoutExactDate =
     userPayoutDeadline !== null
-      ? formatLocalDateWithZone(userPayoutDeadline, "en-US", homeTz)
+      ? formatLocalDateWithZone(userPayoutDeadline, "en-US")
       : null;
 
   const summaryLine = tHome("summaryLine", {
@@ -153,8 +154,9 @@ export function HomeDashboard() {
     (isActiveRound
       ? getExplicitRoundDeadline(circle.deadlines, circle.currentRound)
       : null);
-  const formattedDeadline =
-    roundDeadline !== null ? formatLocalDateTime(roundDeadline, "en-US", homeTz) : null;
+  const deadlineView =
+    roundDeadline !== null ? formatDeadlineForViewer(roundDeadline, homeTz) : null;
+  const formattedDeadline = deadlineView?.local ?? null;
 
   // Pot: before settlement the gross collectable amount (required payers x contribution,
   // which already excludes exited members, C-12); after settlement the contract's net
@@ -306,7 +308,9 @@ export function HomeDashboard() {
           )}
         </div>
         <div className="mt-1 text-[11px] text-teal-200">
-          {tHome("homeTimezoneLabel", { timezone: homeTz })}
+          {deadlineView?.home
+            ? tHome("circleTimeLabel", { date: deadlineView.home })
+            : tHome("homeTimezoneLabel", { timezone: homeTz })}
         </div>
 
         {isActiveRound && !userHasLeft && (
@@ -498,7 +502,7 @@ export function HomeDashboard() {
                       <p className="text-xs text-slate-500">
                         {tHome("payoutSlot", { slot: index + 1 })}
                         {circle.deadlines[index]
-                          ? ` · ${formatLocalDate(circle.deadlines[index], "en-US", homeTz)}`
+                          ? ` · ${formatLocalDate(circle.deadlines[index], "en-US")}`
                           : ""}
                       </p>
                     </div>

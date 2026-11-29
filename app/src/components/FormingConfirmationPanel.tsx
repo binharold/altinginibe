@@ -34,7 +34,6 @@ export function FormingConfirmationPanel({
   const chainMode = isChainMode();
 
   const { circle, members } = details;
-  const homeTz = circle.homeTimezone;
   const approvedMembers = members.filter((m) => m.status === "approved");
   // Chain mode: only requests matched to an issued invite claim are surfaced by
   // name; anything else collapses under "unknown address" (reject still works).
@@ -210,7 +209,7 @@ export function FormingConfirmationPanel({
                 </p>
                 {deadline && (
                   <p className="text-xs text-slate-500">
-                    {tHome("deadlineLabel")}: {formatLocalDateTime(deadline, "en-US", homeTz)}
+                    {tHome("deadlineLabel")}: {formatLocalDateTime(deadline, "en-US")}
                   </p>
                 )}
               </div>

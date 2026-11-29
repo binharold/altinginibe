@@ -5,7 +5,10 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { formatUsdcAmount } from "@/lib/dates";
 import { DEFAULT_CIRCLE_ID } from "@/lib/mock";
-import { getCircleService, isChainMode } from "@/lib/services";
+import { CircleTxError } from "@/lib/chain/errors";
+import { normalizeFelt } from "@/lib/chain/config";
+import { getChainCircleService, getCircleService, isChainMode } from "@/lib/services";
+import { useWallet } from "@/lib/wallets/useWallet";
 import {
   buildSmsShareUrl,
   buildTelegramShareUrl,
@@ -23,6 +26,12 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const [origin, setOrigin] = useState<string | undefined>(undefined);
   const [webShareAvailable, setWebShareAvailable] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Chain mode, organizer on a device without the invite code (device-bound invites).
+  const [codelessCircle, setCodelessCircle] = useState<CircleDetails | null>(null);
+  const [addingCode, setAddingCode] = useState(false);
+  const [addCodeError, setAddCodeError] = useState<string | null>(null);
+  const wallet = useWallet();
+  const tErr = useTranslations("txErrors");
 
   useEffect(() => {
     let active = true;
@@ -47,6 +56,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
       // Chain mode: an invite can only be shared from the device that holds its code.
       if (!resolved || !resolved.circle.inviteCode) {
         if (active) {
+          setCodelessCircle(chain && resolved ? resolved : null);
           setNotFound(true);
           setDetails(null);
         }
@@ -62,6 +72,49 @@ export function InviteView({ circleId }: { circleId?: string }) {
       active = false;
     };
   }, [circleId]);
+
+  const isOrganizerHere =
+    codelessCircle !== null &&
+    wallet.address !== null &&
+    normalizeFelt(wallet.address) === normalizeFelt(codelessCircle.circle.organizer);
+
+  async function handleAddDeviceCode() {
+    if (!codelessCircle || addingCode) return;
+    setAddingCode(true);
+    setAddCodeError(null);
+    try {
+      const updated = await getChainCircleService().addDeviceInviteCode(codelessCircle.circle.vaultAddress);
+      setCodelessCircle(null);
+      setNotFound(false);
+      setDetails(updated);
+    } catch (err) {
+      setAddCodeError(err instanceof CircleTxError ? tErr(err.key) : t("addDeviceCodeFailed"));
+    } finally {
+      setAddingCode(false);
+    }
+  }
+
+  if (notFound && isOrganizerHere) {
+    return (
+      <section className="rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+        <h1 className="text-lg font-semibold text-slate-900">{t("deviceCodeTitle")}</h1>
+        <p className="mt-2 text-sm text-slate-600">{t("deviceCodeBody")}</p>
+        <button
+          type="button"
+          onClick={handleAddDeviceCode}
+          disabled={addingCode}
+          className="mt-4 inline-block rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+        >
+          {addingCode ? tCommon("loading") : t("addDeviceCodeButton")}
+        </button>
+        {addCodeError && (
+          <p role="alert" className="mt-3 text-sm text-rose-700">
+            {addCodeError}
+          </p>
+        )}
+      </section>
+    );
+  }
 
   if (notFound) {
     return (
