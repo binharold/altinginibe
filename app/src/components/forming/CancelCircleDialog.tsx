@@ -30,9 +30,14 @@ export function CancelCircleDialog({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role="alertdialog"
       aria-labelledby="cancel-circle-dialog-title"
+      aria-describedby="cancel-circle-dialog-body"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !busy) {
+          setOpen(false);
+        }
+      }}
       className="space-y-3 rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-xs text-slate-800"
     >
       <h3
@@ -41,7 +46,9 @@ export function CancelCircleDialog({
       >
         {t("cancelDialogTitle")}
       </h3>
-      <p className="leading-relaxed text-slate-700">{t("cancelDialogBody")}</p>
+      <p id="cancel-circle-dialog-body" className="leading-relaxed text-slate-700">
+        {t("cancelDialogBody")}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"

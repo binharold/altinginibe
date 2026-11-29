@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Member } from "@/lib/types";
 import { formatShortAddress, getMemberVerificationInfo } from "./formingModel";
 
@@ -13,6 +13,7 @@ interface MemberIdentityBadgeProps {
 export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps) {
   const t = useTranslations("forming");
   const [expanded, setExpanded] = useState(false);
+  const fullAddrId = useId();
 
   const shortAddr = formatShortAddress(member.address);
   const { verified, source } = getMemberVerificationInfo(member);
@@ -49,14 +50,21 @@ export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps
           onClick={() => setExpanded((prev) => !prev)}
           title={member.address}
           aria-expanded={expanded}
-          aria-label={t("tapToRevealAddress")}
+          aria-controls={fullAddrId}
+          aria-label={t("tapToRevealAddressAria", {
+            name: member.displayName,
+            address: shortAddr,
+          })}
           className="rounded font-mono text-[11px] text-slate-500 underline decoration-dotted underline-offset-2 hover:text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
         >
           {shortAddr}
         </button>
       </div>
       {expanded && (
-        <p className="mt-1 break-all rounded bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-700">
+        <p
+          id={fullAddrId}
+          className="mt-1 break-all rounded bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-700"
+        >
           {member.address}
         </p>
       )}
