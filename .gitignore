@@ -43,6 +43,7 @@ dump.json
 .vscode/
 *.swp
 .claude/settings.local.json
+.netlify/
 __pycache__/
 venv/
 .venv/

@@ -2,6 +2,12 @@
 
 Last updated: 2026-11-29.
 
+## Round 3 — Netlify deploy guide, decisions and proxy robustness (in progress)
+
+- **Netlify proxy robustness fix:** in progress on a separate branch.
+- **Docs and deploy guide synced** (branch `ai-panel/973520a9-3-2`): root `.gitignore` (added `.netlify/`), [DECISIONS.md](DECISIONS.md) (4 Netlify hosting lines: request-ID binding and custom server path, default `onError = fail`, proxy always deferring to `country-gate` with unbound header affecting only paymaster rate-limit bucketing, Free-plan all-scopes env vars), [DEPLOY.md](DEPLOY.md#netlify-free-plan--free-upstash-redis) (Netlify as main hosting path, [After the first Netlify deploy](DEPLOY.md#after-the-first-netlify-deploy) checklist, Vercel kept as alternative), [MORNING.md](MORNING.md) (plain-Turkish numbered Netlify + Upstash guide, post-deploy checklist, Node 24 CI note), and this file.
+- **Pending:** merge into `main` (with the Netlify proxy robustness fix and the CI Node 24 update) and a hosted CI check on `main`.
+
 ## CI — GitHub Actions enabled, first run green
 
 - **Workflow:** `.github/workflows/ci.yml` (published by `scripts/enable-ci.sh` as a fast-forward of `main`; byte-identical to `scripts/ci/github-ci.yml`, which stays the template and must be kept in sync).

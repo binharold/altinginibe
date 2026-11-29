@@ -226,3 +226,7 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | hosting | Netlify without a complete Upstash/KV Redis pair → metadata store `unconfigured` (HTTP 503 on writes), never the ephemeral file store.
 - 2026-11-29 | hosting | `BLOCKED_COUNTRIES` / `GEO_MISSING_POLICY` (if set) must reach the Functions scope so both the edge function and the server functions see them; on the Netlify Free plan that is automatic with **All scopes**.
 - 2026-11-29 | hosting | Netlify Free plan has no env var scope selection (Pro and above): the guide says leave **All scopes**; secrets are never put in `netlify.toml` (variables there do not reach functions and would be committed).
+- 2026-11-29 | hosting | Netlify edge gate binds its meta header to the Netlify request ID; the Next.js server handler uses a custom path and is not reachable at `/.netlify/functions/*` (prevents direct server bypass and spoofed hand-off headers).
+- 2026-11-29 | hosting | Netlify edge function `onError` is left at the default `fail` (fail closed so edge errors never bypass the regional gate).
+- 2026-11-29 | hosting | On Netlify the Next.js proxy (`app/src/proxy.ts`) always defers to the `country-gate` edge function, which is the only country gate there; an unbound edge meta header only moves the paymaster to the shared rate-limit bucket and never blocks pages.
+- 2026-11-29 | hosting | Netlify free plan: environment variables are set in the site UI and apply to all scopes (no scope selection).

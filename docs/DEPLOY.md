@@ -125,7 +125,7 @@ scripts/sepolia-e2e.sh --resume  # round 2, once it has opened
 
 ## Netlify (free plan) + free Upstash Redis
 
-Recommended host for the testnet app. Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
+Main hosting path for the testnet app; [Vercel](#vercel--free-redis-store-off-chain-metadata) remains an alternative. Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
 
 The repo-root `netlify.toml` sets the base directory (`base = "app"`), the build command (`npm run build`), the publish directory (`.next`, relative to `app`), Node 22 (`NODE_VERSION = "22"`) and the edge function `country-gate` (`app/netlify/edge-functions/country-gate.ts`) on `/*`, which enforces the country block. Netlify installs the Next.js adapter (OpenNext, automatic for Next.js 13.5+) by itself, so there is no `[[plugins]]` entry. The app detects Netlify by itself; there is no platform variable to set. Do not change the build settings Netlify shows on import.
 
@@ -181,12 +181,15 @@ Environment variable changes only take effect after a new build. Go to **Deploys
 
 Success check: `https://<name>.netlify.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` shows the demo circle with **25 USDC/week**. Creating a circle and saving its name should then succeed.
 
-After the first real deploy, also check:
+### After the first Netlify deploy
 
-- The site opens from an allowed country without a redirect to `/blocked`.
-- The deploy log lists the `country-gate` edge function and the Next.js handlers (`Next.js Middleware Handler` / server handler).
-- Invite links use your `https://<name>.netlify.app` address (from `NEXT_PUBLIC_APP_URL`).
-- Creating a circle does not show `metadata store not configured`.
+Check each item after the first real deploy:
+
+- **(a) Allowed country:** from an allowed country, the home page (`/`) and an invite `/join` link load normally (not `/blocked`). Invite links use your `https://<name>.netlify.app` address (from `NEXT_PUBLIC_APP_URL`), and creating a circle does not show `metadata store not configured`.
+- **(b) Blocked page:** `/blocked` loads cleanly.
+- **(c) Optional VPN check (`IN`, `GH` or `ZA`):** with a VPN exit in India, Ghana or South Africa, pages redirect to `/blocked` and `/api/paymaster` returns HTTP `451`.
+- **(d) If everyone is redirected to `/blocked`:** check that the deploy is from the latest `main` and that `country-gate` appears in the deploy's Edge Functions list. Do not work around this with `GEO_MISSING_POLICY=allow`.
+- **(e) If gasless (sponsored) transactions return HTTP `429` for everyone:** open **Netlify → Logs → Functions** and look for the text `[paymaster] Netlify edge meta header is not bound to this request`; it means the edge and server request IDs differ — record it as a bug to fix.
 
 ### Troubleshooting
 
