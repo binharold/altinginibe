@@ -9,13 +9,14 @@ Son güncelleme: 2026-11-29. Faz 3 bitti ve `main`'e birleştirildi. Bu dosya sa
 - **Faz 2 (uygulama kontrata bağlandı):** Telefona uygun web uygulaması: çember kurma, davet linki (WhatsApp/Telegram/SMS), katılma, ödeme sırasını onaylama, başlatma, ödeme ve pot ödemesi. Passkey girişi (Cartridge), yerel test cüzdanı, ülke engelleme (Hindistan, Gana, Güney Afrika), saat dilimi doğru gösterimi. Bağımsız inceleme yapıldı, bulgular düzeltildi.
 - **Faz 3 (kalite ve hibe dosyası):**
   - **Güvenlik incelemesi:** Kontratı yazmayan bir hesap inceledi (`docs/reviews/F3-contract-security-review.md`). Sonuç: 0 yüksek, 0 orta risk. 3 düşük bulgu düzeltildi (arayüz değişmedi), 2 bilgi notu açık.
-  - **Düzeltmelerin çapraz kontrolü** (`docs/reviews/F3-fix-crosscheck.md`, başka bir hesap): **MERGE OK**, önemli bulgu yok. XC-01 (arayüz dokümanındaki cümle) düzeltildi. XC-02 (factory için daha sıkı bir test) başka bir işçide, **devam ediyor**. XC-03/04 (küçük doküman notları) düzeltildi.
+  - **Düzeltmelerin çapraz kontrolü** (`docs/reviews/F3-fix-crosscheck.md`, başka bir hesap): **MERGE OK**, önemli bulgu yok. XC-01 (arayüz dokümanındaki cümle) düzeltildi. XC-02 (factory için daha sıkı bir test) **kapandı**: testi yazan hesaptan (codex) farklı bir hesap inceledi, sonuç MERGE OK (`docs/reviews/F3-xc02-review.md`). Kontratı bilerek bozunca test kırıldı, geri alınca geçti; yani test gerçekten işe yarıyor.
+  - **DX-05** (Chromium yokken `verify.sh e2e`'nin yanlışlıkla "geçti" demesi) düzeltmesi ayrıca bağımsız olarak doğrulandı (`docs/reviews/F3-dx05-check.md`). XC-03/04 (küçük doküman notları) düzeltildi.
   - **Doküman/demo doğruluk kontrolü** (`docs/reviews/F3-docs-crosscheck.md`): bütün bulgular uygulandı. README ve hibe taslağı artık abartmıyor (hangi kural kontratta, hangisi sadece web katmanında, hangisi "o kod hiç yok" diye geçerli, açıkça yazıyor). Davet kodu cümlesi düzeltildi (kod adres çubuğunda görünmez ama sunucuya POST içinde gider; sunucu sadece SHA-256 özetini saklar). Demo senaryosundaki düğme adı `v4` oldu. `scripts/demo.sh` artık eksik araçları baştan söylüyor, dolu portu yakalıyor ve önceden var olan `app/.env.development.local` dosyanızı geri koyuyor. Tarayıcı testi yalnızca yerel test ağında açılıyor.
   - **Tarayıcı testi (Playwright):** Gerçek bir Chromium tarayıcısında baştan sona akış: çember kur, davet et, iki kişi katılsın, sıra onayı, başlat, iki ödeme, pot ilk kişiye gitsin. Geçiyor.
   - **Belgeler:** İngilizce `README.md`, 2-3 dakikalık demo video senaryosu (`docs/DEMO_SCRIPT.md`), hibe başvuru taslağı (`docs/GRANT_DRAFT.md`, uydurma rakam yok; boş yerler `[OWNER: ...]` ile işaretli).
 - **Test sonuçları (kendi ölçümüm, 2026-11-29):**
-  - `scripts/verify.sh`: **OK** — 76 kontrat testi, 136 uygulama testi geçti; lint, typecheck, build tamam.
-  - `scripts/verify.sh e2e`: **OK** — devnet duman testi, deploy, demo verisi, uygulama devnet testi (3 geçti, 1 atlandı) ve Chromium testi geçti.
+  - `scripts/verify.sh`: **OK** — 76 kontrat testi, 136 uygulama testi geçti; lint, typecheck, build tamam. (XC-02 birleştirildikten sonra tekrar ölçüldü, sonuç aynı.)
+  - `scripts/verify.sh e2e`: **OK** — devnet duman testi, deploy, demo verisi, uygulama devnet testi (3 geçti, 1 atlandı) ve Chromium testi geçti. (XC-02 sonrası tekrar geçti.)
   - `scripts/verify.sh browser`: **OK** — Chromium testi geçti.
   - `shellcheck scripts/*.sh`: temiz.
   - `scripts/demo.sh` 5091/3091 portlarında: ana sayfa 200 döndü; dolu port doğru yakalandı; kapanınca portlar boşaldı ve önceden var olan env dosyası aynen geri kondu.
@@ -54,11 +55,7 @@ Testleri çalıştırmak için:
 
 ## Sabah yapılacaklar
 
-### 1. `main`'i GitHub'a gönderin (henüz gitmediyse)
-- Repo klasöründe: `git fetch origin && git log --oneline origin/main..main`
-- Çıktı boş değilse: `git push origin main` (asla `--force` kullanmayın). Giriş hatası verirse önce `gh auth login` yapın.
-
-### 2. Sepolia test parası, sonra deploy ve demo verisi
+### 1. Sepolia test parası, sonra deploy ve demo verisi
 - Deployer hesap ADRESİ: `0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30` (anahtar sadece `~/.altinginibe-secrets/` altında; kimseyle paylaşmayın).
 - Adımlar:
   1. https://starknet-faucet.vercel.app/ açın. CAPTCHA'yı çözün. GitHub ile giriş isteğe bağlı (girerseniz daha çok STRK veriyor).
@@ -67,7 +64,7 @@ Testleri çalıştırmak için:
   4. Repo klasöründe: `./scripts/deploy-testnet.sh --sepolia`, ardından `./scripts/demo-seed.sh --sepolia`.
   5. Çıkan adresler `contracts/target/deployments/sepolia.json` içinde olur; bunları `docs/STATUS.md`'ye yazın (veya bana söyleyin).
 
-### 3. Gerçek tarayıcıda passkey testi (Sepolia)
+### 2. Gerçek tarayıcıda passkey testi (Sepolia)
 - Sepolia deploy'undan sonra:
   1. `app/.env.local` içine yazın (adresler `contracts/target/deployments/sepolia.json` dosyasından):
      - `NEXT_PUBLIC_WALLET_MODE=starkzap`
@@ -80,43 +77,43 @@ Testleri çalıştırmak için:
   3. "Sign in with passkey" düğmesine basıp bir çember kurmayı deneyin.
 - Dokümanlar: https://docs.starknet.io/build/starkzap/integrations/cartridge-controller ve https://docs.cartridge.gg/controller/overview
 
-### 4. CI'yı açın (bunu siz yaparsınız)
+### 3. CI'yı açın (bunu siz yaparsınız)
 - GitHub oturumunda `workflow` izni yok; CI dosyası geçici olarak `scripts/ci/github-ci.yml` içinde.
   1. `gh auth refresh -s workflow` (tarayıcı açılır, onaylayın). Doküman: https://cli.github.com/manual/gh_auth_refresh
   2. Repo klasöründe `main` dalında: `git pull && mkdir -p .github/workflows && git mv scripts/ci/github-ci.yml .github/workflows/ci.yml && git commit -m "ci: enable GitHub Actions workflow" && git push`
   3. Kontrol: https://github.com/binharold/altinginibe/actions
 
-### 5. Vercel için ücretsiz kalıcı veri deposu
+### 4. Vercel için ücretsiz kalıcı veri deposu
 - Davet bilgileri (çember adı, saat dilimi, davet kodu özeti, görünen adlar) yerelde `app/.data/circles.json` dosyasında durur; Vercel'de bu dosya kalıcı değildir.
 - Yayından önce **ücretsiz** bir kalıcı depo (ör. ücretsiz katman KV/Redis veya Postgres) seçin. Ücretli servis veya kredi kartı yok.
 - Yayın: https://vercel.com/new → `binharold/altinginibe` → Root Directory: `app`. Ortam değişkenleri `app/.env.example` ile aynı olmalı (`BLOCKED_COUNTRIES=IN,GH,ZA` dahil; `NEXT_PUBLIC_USDC_TOKEN_ADDRESS` her zaman MockUSDC). Adresi `docs/STATUS.md`'ye yazın.
 
-### 6. Hibe taslağı (sadece siz gönderebilirsiniz)
+### 5. Hibe taslağı (sadece siz gönderebilirsiniz)
 - `docs/GRANT_DRAFT.md` içindeki bütün `[OWNER: ...]` yerlerini doldurun (tutarlar, hedefler, ekip, iletişim, repo linki). Bölüm 13'teki kontrol listesine bakın.
 - **Yeni kilometre taşı maddesini onaylayın:** 1. ay altında "dış güvenlik denetimi (external audit) talebi hazırlamak" maddesi var. Yapılıp yapılmayacağına ve kiminle yapılacağına siz karar verin (`[OWNER: decide whether and with whom]`); istemezseniz maddeyi silin.
 - Program sayfasının linki ve kaynaklar: `docs/GRANT_DRAFT.md` ("About the program" bölümü) ve `docs/notes/f3-grant.md`.
 - KYC/KYB (kimlik ve şirket doğrulaması) için hazır olun.
 
-### 7. Demo videosunu kaydedin
+### 6. Demo videosunu kaydedin
 - `scripts/demo.sh` çalıştırın ve `docs/DEMO_SCRIPT.md` senaryosunu sahne sahne izleyin (yaklaşık 2:40).
 - Videoyu yükledikten sonra linkini `docs/GRANT_DRAFT.md`'ye ekleyin.
 
-### 8. İsteğe bağlı: AVNU paymaster anahtarı (sadece sunucu)
+### 7. İsteğe bağlı: AVNU paymaster anahtarı (sadece sunucu)
 - Cartridge yolu kendi paymaster'ını kullanır; AVNU anahtarı zorunlu değil.
 - İsterseniz: https://portal.avnu.fi adresinden anahtar alın (kredi kartı isterse durun).
 - Anahtarı **repoya değil**, sadece `app/.env.local` ve Vercel'e yazın:
   - `PAYMASTER_API_KEY=<anahtar>` (başına asla `NEXT_PUBLIC_` koymayın)
   - `PAYMASTER_URL=https://sepolia.paymaster.avnu.fi`
 
-### 9. Repo görünürlüğü ve lisans (karar sizin)
+### 8. Repo görünürlüğü ve lisans (karar sizin)
 - Repo şu an **özel (private)**. Hibe değerlendiricilerinin kodu görebilmesi için ya repoyu herkese açın ya da onlara erişim verin. Bu kararı siz verin; ajanlar GitHub ayarlarına dokunmaz.
 - Repoda henüz `LICENSE` dosyası yok (README'de "to be decided by the owner" yazıyor). Kontratların başkaları tarafından kullanılmasını istiyorsanız bir açık kaynak lisansı seçin.
 
-### 10. Marka adı
+### 9. Marka adı
 - Adaylar `docs/PLAN.md` bölüm 9'da: Rondo, Orbita, Kinloop, Turnwise, Sava. Ön taramada (`docs/research/R4_CHECKS.md`) en temiz aday **Turnwise**.
 - Resmi marka taraması yapılmadı. Örnek: https://branddb.wipo.int , https://www.gov.uk/search-for-trademark , https://tmsearch.uspto.gov
 
-### 11. Diğer (öncekiden kalan, hâlâ geçerli)
+### 10. Diğer (öncekiden kalan, hâlâ geçerli)
 - **E-posta ile giriş** kapalı: anahtarı kimin tuttuğu netleşmeden açılmamalı (https://docs.cartridge.gg/controller/signer-management).
 - **Avukata sorular:** [docs/LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md). Sadece siz gönderebilirsiniz.
 - **Ramp kontrolleri:** `docs/RAMPS.md` içindeki `UNVERIFIED` satırlar giriş/KYC istiyor.
@@ -126,5 +123,5 @@ Testleri çalıştırmak için:
 ## Dallar
 
 - Faz 0, 1, 2 ve 3 `main`'de. Faz 3 zinciri: `ai-panel/2efaa880-1-1`, `1-2`, `1-3`, `1-4` → `ai-panel/2efaa880-2-2` (birleştirme) → `ai-panel/2efaa880-3-1` (çapraz kontrol bulguları) → `main`.
-- Faz 2 bitişinde GitHub'a `0d0d1d9` gönderilmişti. Faz 3'ün gönderilip gönderilmediğini "Sabah yapılacaklar" 1. maddedeki komutla kontrol edin.
-- Açık iş: XC-02 testi (`contracts/tests/scaffold.cairo`) başka bir işçinin dalında; bittiğinde ayrı bir hesap inceleyip `main`'e almalı.
+- Faz 3 `main`'e alındı ve GitHub'a gönderildi. Son adım `ai-panel/2efaa880-4-1` (XC-02 testi + inceleme + DX-05 raporu) da `main`'e alınıp gönderildi; "push" için sizin bir şey yapmanız gerekmiyor.
+- Açık XC-02 işi kalmadı.

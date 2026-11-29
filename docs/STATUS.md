@@ -1,13 +1,27 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 3 final: all open docs/script findings applied on `ai-panel/2efaa880-3-1` and merged to `main`; Sepolia still unfunded). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 3 final: XC-02 closed and reviewed, DX-05 independently confirmed, merged on `ai-panel/2efaa880-4-1` and pushed to `main`; Sepolia still unfunded). Update this file when a workstream finishes.
+
+## Phase 3 closing step: XC-02 review and DX-05 confirmation (2026-11-29)
+
+Branch `ai-panel/2efaa880-4-1` = `main` (`98b62a0`) + cherry-picked `4398d32` (codex, salt-0 factory test) + `ee60aa9` (DX-05 check report) + this review.
+
+- **XC-02 closed and reviewed** ([reviews/F3-xc02-review.md](reviews/F3-xc02-review.md), reviewer account differs from the author account codex): **MERGE OK**, no changes. The test computes the salt-0 vault address independently (OZ `calculate_contract_address_from_deploy_syscall`, same calldata layout, deployer = factory) and asserts that the four rejected calls emit 0 events. Mutation check: with the first salt set to 1, `snforge test factory_create_circle_rejects_invalid_config_without_side_effects` **FAILS**; with `contracts/src/` restored it **PASSES**. No contract source change was committed.
+- **DX-05 independently confirmed** ([reviews/F3-dx05-check.md](reviews/F3-dx05-check.md)): `scripts/verify.sh e2e` still runs the devnet steps when Chromium is missing and does not false-pass.
+
+Checks run on `ai-panel/2efaa880-4-1` (macOS arm64):
+
+| Command | Result |
+|---|---|
+| `scripts/verify.sh` | RESULT: OK (~17 s). fmt, build, snforge **76 passed, 0 failed, 0 ignored**; app lint, typecheck, Vitest **14 files, 136 tests passed**, build PASS |
+| `scripts/verify.sh e2e` | RESULT: OK (~47 s). `devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh` PASS; app devnet integration `3 passed, 1 skipped`; Playwright Chromium `1 passed (17.5s)` |
 
 ## Phase 3: quality and grant file (final, on `main`, 2026-11-29)
 
 Branch chain: `main` (`86f29aa`) + `ai-panel/2efaa880-1-2` (contract hardening, F3-SEC) + `ai-panel/2efaa880-1-1` (Playwright E2E) + `ai-panel/2efaa880-1-3` (README, `docs/DEMO_SCRIPT.md`, `scripts/demo.sh`) + `ai-panel/2efaa880-1-4` (`docs/GRANT_DRAFT.md`) → `ai-panel/2efaa880-2-2` (integration) → `ai-panel/2efaa880-3-1` (F3-FINAL: both cross-check reports + their findings) → `main`.
 
 - **Contract security review** (different account than the contract authors): [reviews/F3-contract-security-review.md](reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low (F3C-01..03, fixed, no ABI change), 2 Info (F3C-04/05, open client/deployment items).
-- **Fix cross-check** ([reviews/F3-fix-crosscheck.md](reviews/F3-fix-crosscheck.md), different account than the fix author): **MERGE OK**, no important findings, all nine gas measurements reproduced. XC-01 (interface wording for the factory fast-fail) fixed in `docs/CONTRACT_INTERFACE.md`; XC-02 (stronger factory salt-0 test in `contracts/tests/scaffold.cairo`) **in progress** by another worker; XC-03/04 doc nits fixed.
+- **Fix cross-check** ([reviews/F3-fix-crosscheck.md](reviews/F3-fix-crosscheck.md), different account than the fix author): **MERGE OK**, no important findings, all nine gas measurements reproduced. XC-01 (interface wording for the factory fast-fail) fixed in `docs/CONTRACT_INTERFACE.md`; XC-02 (stronger factory salt-0 test in `contracts/tests/scaffold.cairo`) **closed**, see below; XC-03/04 doc nits fixed.
 - **Docs/demo/E2E fact-check** ([reviews/F3-docs-crosscheck.md](reviews/F3-docs-crosscheck.md)): DX-01..DX-13 applied (DX-05 was already fixed in `1a6313a`). README and grant draft now say which red lines are enforced on-chain, at the app/edge proxy, or by absence of code; invite-code wording is exact (kept out of URLs/Referer, sent in the JSON POST body, server stores only the SHA-256 hash); demo script uses `Confirm order & dates (v4)`; `scripts/demo.sh` also checks `sncast`/`python3`, detects a busy app port with `lsof` (curl exit ≠ 7 fallback) and backs up/restores an existing `app/.env.development.local`; `app/playwright.config.ts` also requires `NEXT_PUBLIC_STARKNET_NETWORK=devnet` and an RPC hostname of `127.0.0.1`; `scripts/verify.sh` exports `OFFCHAIN_SEED_FILE=""` for the browser target.
 - **Browser E2E** (`app/e2e/circle.spec.ts`): one Chromium test on a fresh local devnet — organizer creates a 3-person circle, shares the invite (WhatsApp/Telegram/SMS links checked), two members join in separate browser contexts, organizer approves, proposes order and dates, all three confirm, start, two contributions, pot released to the first recipient in the same transaction as the last contribution; balances and vault balance checked on-chain.
 
