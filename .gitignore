@@ -51,3 +51,4 @@ venv/
 # --- App off-chain metadata dev store (never committed) ---
 app/.data/
 demo-output/
+.enable-ci-test.*/

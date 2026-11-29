@@ -5,7 +5,9 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 ## Ne bitti
 
-- Uygulama ve kontratlar çalışıyor. 76 kontrat testi, 226 uygulama testi ve 14 CI betiği testi hazır.
+- **Her şey `main` dalında ve GitHub'da.** Son tur (6. tur incelemeleri ve düzeltmeleri) birleştirildi.
+- Uygulama ve kontratlar çalışıyor. Testlerin hepsi geçiyor: 76 kontrat testi, 245 uygulama testi, CI betiği için 21 test.
+- Ara sıra kendiliğinden düşen bir test vardı. Sebebi bulundu (testin beklentisi yanlıştı, uygulamada hata yok) ve düzeltildi: 20 denemede 20'si geçti.
 - Kontratlar Starknet **test ağında (Sepolia)** kurulu. 1. tur baştan sona denendi ve para doğru kişiye gitti.
 - Hesapta 197,75 test STRK var. Ek fona gerek yok.
 - 2 dk 14 sn'lik demo videosu bilgisayarda hazır: `demo-output/demo-final.mp4` (GitHub'a gönderilmez).
@@ -15,7 +17,24 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 Her maddede tam komut veya link var.
 
-### 1. Otomatik testleri (CI) GitHub'da açın · ~10 dakika
+### 1. Sepolia 2. turu bitirin · **hibe için gerekli** · ~2 dakika
+
+Bu adım sadece belli bir aralıkta yapılabilir:
+
+- **Açılış:** 30 Kasım 2026, 08:42 (İstanbul)
+- **Son an:** 8 Aralık 2026, 08:42'den önce (İstanbul). Kaçarsa test baştan yapılmalı.
+
+Bu saatten sonra bir ajana **"Sepolia 2. turu bitir"** demeniz yeterli. İsterseniz kendiniz de çalıştırabilirsiniz:
+
+```bash
+cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
+```
+
+- **Başarı:** son satırda `PASS sepolia-e2e --resume: phase Completed, vault balance 0` yazar.
+- Erken çalıştırırsanız "Round 2 is not open yet" yazar ve hiçbir şey göndermez. Zararı yok, sonra tekrar deneyin.
+- **Sonra ajana:** "Sepolia 2. tur bitti, sonucu STATUS'a ve hibe taslağına yaz."
+
+### 2. Otomatik testleri (CI) GitHub'da açın · ~10 dakika
 
 GitHub girişinize `workflow` izni eklemek için şunu çalıştırın ve tarayıcıda onaylayın:
 
@@ -25,24 +44,14 @@ gh auth refresh -h github.com -s workflow
 
 Onaydan sonra bir ajana **"CI'ı aç"** deyin. İsterseniz kendiniz de yapabilirsiniz:
 
-Temiz bir `main` dalında `scripts/enable-ci.sh` çalıştırın. Betik testleri çalıştırır ve yalnızca CI dosyasını yayımlar. GitHub izninin kapsamı okunamıyorsa gönderimi dener. İzin hatasında ekrandaki Git mesajına bakın. Betik kullandığınız giriş için izin yenileme komutu önerirse çalıştırın ve yeniden deneyin. Gönderim reddedilirse hazırlanan commit bilgisayarınızda saklanır. Uzakta farklı bir CI dosyası varsa önce dosyaları karşılaştırın. Başarılı olunca yerel dalı eşitlemek için ekranda gösterilen adımları izleyin.
-
-### 2. Sepolia 2. turu bitirin · **hibe için gerekli** · ~2 dakika
-
-Bu adım sadece belli bir aralıkta yapılabilir:
-
-- **Açılış:** 30 Kasım 2026, 08:42 (İstanbul)
-- **Son an:** 8 Aralık 2026, 08:42'den önce (İstanbul). Kaçarsa test baştan yapılmalı.
-
-Bu saatten sonra bir ajana **"Sepolia 2. turu bitir"** deyin veya kendiniz çalıştırın:
-
-```bash
-cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
-```
-
-- **Başarı:** son satırda `PASS sepolia-e2e --resume: phase Completed, vault balance 0` yazar.
-- Erken çalıştırırsanız "Round 2 is not open yet" yazar ve hiçbir şey göndermez. Zararı yok, sonra tekrar deneyin.
-- **Sonra ajana:** "Sepolia 2. tur bitti, sonucu STATUS'a ve hibe taslağına yaz."
+CI'yi açmak için: Terminal'de proje klasöründe `git switch main` ve ardından
+`scripts/enable-ci.sh` çalıştırın. Betik önce GitHub'daki son `main`'i indirir, tüm testleri
+geçici bir kopyada çalıştırır (birkaç dakika sürebilir) ve yalnızca CI dosyasını yayımlar.
+Sizin dosyalarınıza ve yerel `main`'inize dokunmaz. Sonunda ya `DONE:` ya da `STOP:` satırı
+görürsünüz. `STOP:` satırı ne yapmanız gerektiğini tek komutla söyler (ör. `gh auth login`,
+`gh auth refresh -h github.com -s workflow`, `git pull --ff-only origin main`). O komutu
+çalıştırıp betiği yeniden başlatın. "Workflow mismatch" görürseniz GitHub'da zaten farklı bir
+CI dosyası var demektir. Hiçbir şey değişmemiştir; bir inceleyiciye gösterin.
 
 ### 3. Telefonda passkey ile girişi deneyin · ~15 dakika
 
@@ -155,7 +164,9 @@ Yerel test ağını açar, örnek çemberleri kurar ve uygulamayı http://127.0.
 
 ## Açık kalan küçük işler
 
-- Alttaki menüdeki "Invite" sekmesi düzeltildi ve incelendi (R4-09): artık sadece çemberi kuran kişi, çember henüz başlamamışken görüyor; yüklenirken, okuma hatasında, çıkış yapıldığında ve çember başladıktan sonra gizleniyor.
+Hiçbiri acil değil; para kaybı riski yok.
+
 - E-posta ile giriş kapalı kalıyor. Bugünkü e-posta seçenekleri imzayı bizim sunucumuz üzerinden atıyor; bu "para bizde durmaz" kuralına aykırı. Kuralda "e-posta **veya** passkey" yazıyor, passkey girişi bunu karşılıyor ve çalışıyor.
+- Üç küçük iyileştirme sonraya bırakıldı (R6-07, R6-08, N-01): çok nadir bir zamanlama durumunda isim kaydının bir kez reddedilmesi, bozuk bir sunucunun geçmiş taramasını yavaşlatabilmesi ve alttaki "Invite" sekmesinin görünürlük kontrolünün daha sağlam yazılması.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
-- CI dosyası hazır ama GitHub'da kapalı (1. madde).
+- CI dosyası hazır ama GitHub'da kapalı (2. madde).

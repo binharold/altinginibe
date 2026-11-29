@@ -548,22 +548,28 @@ describe("R5-C-03: issued_at never runs past the server freshness window", () =>
         if (arrivals.length === 1) {
           // The first write is slow; without serialization the second would land first.
           return new Promise((resolve) => {
-            release = () => resolve({ verified: true });
+            release = () => resolve({ verified: true, issuedAt: body.issuedAt } as never);
           });
         }
-        return Promise.resolve({ verified: true });
+        return Promise.resolve({ verified: true, issuedAt: body.issuedAt });
       },
     });
-    const order: string[] = [];
-    const first = svc.claimName(VAULT, "Bob").then(() => order.push("first"));
-    const second = svc.claimName(VAULT, "Bob").then(() => order.push("second"));
+    // claimName hashes the invite code with WebCrypto before it enters the slot,
+    // so which overlapping caller takes the slot first is not defined. The
+    // invariant is per slot: the write that carried the earlier issued_at
+    // completes before the next one is even sent. Track completions by issued_at.
+    const order: number[] = [];
+    const record = (r: { verified: boolean }) =>
+      order.push((r as { verified: boolean; issuedAt: number }).issuedAt);
+    const first = svc.claimName(VAULT, "Bob").then(record);
+    const second = svc.claimName(VAULT, "Bob").then(record);
     for (let i = 0; i < 20 && release === null; i += 1) await Promise.resolve();
     await new Promise((r) => setTimeout(r, 10));
     expect(arrivals).toEqual([NOW]); // second waits for the first
     (release as unknown as () => void)();
     await Promise.all([first, second]);
     expect(arrivals).toEqual([NOW, NOW + 1]);
-    expect(order).toEqual(["first", "second"]);
+    expect(order).toEqual([NOW, NOW + 1]);
   });
 
   it("a failed write does not block the slot, and the next write still gets a fresh value", async () => {
@@ -574,14 +580,21 @@ describe("R5-C-03: issued_at never runs past the server freshness window", () =>
       onClaim: async (body) => {
         arrivals.push(body.issuedAt);
         if (arrivals.length === 1) throw new Error("401");
-        return { verified: true };
+        return { verified: true, issuedAt: body.issuedAt } as never;
       },
     });
     const results = await Promise.allSettled([
       svc.claimName(VAULT, "Bob"),
       svc.claimName(VAULT, "Bob"),
     ]);
-    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled"]);
+    // Which caller takes the slot first depends on the WebCrypto hash that runs
+    // before the slot, so check by issued_at rather than by call order.
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const ok = results.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<{
+      verified: boolean;
+      issuedAt?: number;
+    }>;
+    expect(ok.value.issuedAt).toBe(NOW + 1);
     expect(arrivals).toEqual([NOW, NOW + 1]);
   });
 });

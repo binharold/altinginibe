@@ -3,7 +3,7 @@
 #
 # Usage: scripts/verify.sh [all|contracts|app|e2e|browser]   (default: all)
 #
-#   all        contracts + app (fast, no devnet; used by CI)
+#   all        contracts + app + offline script tests (fast, no devnet; used by CI)
 #   e2e        smoke, deployment, demo seed, app integration and Chromium on devnet
 #   browser    fresh local deployment and Chromium golden path
 #
@@ -255,10 +255,26 @@ verify_e2e() {
   cleanup_e2e
 }
 
+# ---------------------------------------------------------------- scripts
+# Offline tests for scripts/enable-ci.sh (R6-E-07): stubbed gh, file:// git
+# remotes, a self-deleting temp dir; no network and no real verify.sh run.
+verify_scripts() {
+  if [ ! -f "$ROOT/scripts/tests/enable-ci.test.sh" ]; then
+    skip "scripts: enable-ci tests (scripts/tests/enable-ci.test.sh not found)"
+    return
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    skip "scripts: enable-ci tests (jq not installed)"
+    return
+  fi
+  run "scripts: enable-ci tests" "$ROOT" bash scripts/tests/enable-ci.test.sh
+}
+
 START=$(date +%s)
 if [[ $TARGET == e2e || $TARGET == browser ]]; then verify_e2e; fi
 if [ "$TARGET" = all ] || [ "$TARGET" = contracts ]; then verify_contracts; fi
 if [ "$TARGET" = all ] || [ "$TARGET" = app ]; then verify_app; fi
+if [ "$TARGET" = all ]; then verify_scripts; fi
 END=$(date +%s)
 
 printf '\n================ verify summary (%ss) ================\n' "$((END - START))"

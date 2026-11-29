@@ -2,7 +2,27 @@
 
 Last updated: 2026-11-29.
 
-## Round 6 integration (branch `ai-panel/47b5a601-4-1`, not yet on `main`)
+## Round 6 final integration — merged on `main` and pushed (branch `ai-panel/47b5a601-5-1`)
+
+- Octopus-merged on top of `1ef5fe8`, **0 conflicts**: `ai-panel/47b5a601-4-1` (docs sync), `-4-2` (independent R6 chain review + fixes, [reviews/R6-chain-fixes-review.md](reviews/R6-chain-fixes-review.md)), `-4-3` (R6 paymaster review + fixes, [reviews/R6-paymaster-review.md](reviews/R6-paymaster-review.md)), `-4-4` (enable-ci review + hardening, [reviews/R6-enable-ci-review.md](reviews/R6-enable-ci-review.md)), `-4-5` (deterministic Redis concurrency test + read-only Sepolia check, [notes/r6-sepolia-readcheck.md](notes/r6-sepolia-readcheck.md)). All of these contain 3-1..3-4 (round 5/6 fixes R5-C-01..C-09). `contracts/` unchanged by this step; no Sepolia transactions.
+- **`r6ChainFixes.test.ts` flake fixed (test-only).** Root cause: `claimName` awaits `sha256Hex` (WebCrypto `crypto.subtle.digest`, thread pool) *before* it enters the replay slot, so two overlapping callers can take the slot in either order. The server still always received writes in issued_at order (`arrivals` was always `[NOW, NOW + 1]`); only "the caller labelled first finishes first" was asserted, which is not an invariant. Both affected tests (serialization and "a failed write does not block the slot") now assert by issued_at: arrival order strict, completion order `[NOW, NOW + 1]`, and the fulfilled write carries `NOW + 1`. Reproduced 1/20 before; **20/20** isolated runs pass after.
+- **`scripts/verify.sh` (`all`)** now also runs `scripts/tests/enable-ci.test.sh` as `scripts: enable-ci tests` (R6-E-07; offline, ~12 s; SKIP without jq). `.gitignore` ignores its `.enable-ci-test.*/` temp dir.
+- `docs/DECISIONS.md`: added the ready-made lines from the R6 chain, paymaster and enable-ci reviews, plus the flake fix and the verify step.
+- **Verification (own runs on this branch):**
+  - `scripts/verify.sh`: **RESULT: OK** — scarb fmt/build, snforge **76 passed / 0 failed / 0 ignored**; app lint (0 errors, 2 warnings), typecheck, vitest **24 files / 245 tests passed**, build; scripts: enable-ci tests **21 passed / 0 failed**.
+  - `npm --prefix app test -- --run` ×3: **24/24 files, 245/245 tests** each run.
+  - `npx vitest run src/lib/__tests__/r6ChainFixes.test.ts` ×20: **20/20** (18 tests each).
+  - `DEVNET_PORT=53301 scripts/verify.sh e2e`: **RESULT: OK (48 s)** — devnet-smoke (14 PASS lines), deploy-testnet, demo-seed, app devnet integration (**3 passed, 1 skipped**), Playwright Chromium **1 passed**. Regenerated `docs/assets/safe-area-iphone-390x844.png` restored.
+  - `bash scripts/tests/enable-ci.test.sh`: **21 passed / 0 failed**.
+  - Secret check of `1ef5fe8..HEAD`: no `.env*`, key, keystore or account JSON files; no private key or `PAYMASTER_API_KEY` values in the diff.
+- **Open low-priority items:**
+  - **R6-07** (low): an organizer who is not a member and claims a name via their own invite in the same second as a register/add_code can get HTTP 409 (separate client slots, shared server counter). Normal flow never calls `claimName` for the organizer.
+  - **R6-08** (info): a compromised metadata server could send `fromBlock = 1` and force a slow near-full event scan on Sepolia (nothing hidden).
+  - **N-01** (low): bottom-nav `Invite` visibility relies on a DOM link scan.
+  - **X-02** stays open on purpose.
+- **Owner-only:** Sepolia round 2 (window 2026-11-30 08:42:01 → before 2026-12-08 08:42:01 Istanbul), CI (`gh auth refresh -h github.com -s workflow`), passkey on a phone, Vercel + free Upstash, `[OWNER]` fields in `docs/GRANT_DRAFT.md`, repo visibility / license / brand.
+
+## Round 6 integration (branch `ai-panel/47b5a601-4-1`; superseded by the final integration above)
 
 - Octopus-merged `ai-panel/47b5a601-3-1`, `ai-panel/47b5a601-3-2`, `ai-panel/47b5a601-3-3`, `ai-panel/47b5a601-3-4` on top of `ai-panel/47b5a601-2-1`, **0 conflicts**. No contract changes, no Sepolia transactions.
 - **R5-C-01..C-09 fixed and merged:**
@@ -23,7 +43,7 @@ Last updated: 2026-11-29.
   - **Independent reviews of 3-1, 3-2, and 3-3** running on separate branches this round.
   - **X-02** stays open on purpose.
 
-## Round 5 integration (branch `ai-panel/47b5a601-2-1`, not yet on `main`)
+## Round 5 integration (branch `ai-panel/47b5a601-2-1`; now on `main` via the final integration above)
 
 - Merged onto `main` (`1ef5fe8`) with `--no-ff` in order, **no conflicts**: 1-1 (`997a570`) as `146e435`, 1-2 (`260a614`) as `c44c017`, 1-3 (`9b30ca4`) as `28b8cbe`, 1-4 (`ccbb051`) as `13e000b`, 1-5 (`085ac6c`) as `bc8808c`. App and contract code from these branches unchanged here; the branches are under independent review this round. `contracts/` unchanged.
   - **1-1 (R4-09):** fixed — bottom-nav `Invite` now appears only for the connected organizer of a circle in the `Forming` phase (hidden while loading, on read errors, when signed out, and after start; `app/src/lib/navInvite.ts`, `app/src/components/navInvite.tsx`, `AppShell.tsx`), plus unit and Playwright checks. Independent review: `merge OK` ([reviews/R5-navinvite-review.md](reviews/R5-navinvite-review.md)).
