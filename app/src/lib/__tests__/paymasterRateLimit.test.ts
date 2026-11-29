@@ -17,6 +17,7 @@ import {
   InMemoryRateLimiter,
   type PaymasterPolicyDeps,
 } from "../paymasterPolicy";
+import { buildBody, CREATE_CIRCLE } from "./fixtures/snip29";
 
 const deps: PaymasterPolicyDeps = {
   factoryAddress: FIXTURE_FACTORY_ADDRESS,
@@ -33,20 +34,7 @@ function makeValidRequest(headers: Record<string, string> = {}): Request {
       "content-type": "application/json",
       ...headers,
     },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "paymaster_buildTransaction",
-      params: {
-        calls: [
-          {
-            contractAddress: FIXTURE_FACTORY_ADDRESS,
-            entrypoint: "create_circle",
-            calldata: ["5", "100000000", "1"],
-          },
-        ],
-      },
-    }),
+    body: JSON.stringify(buildBody(CREATE_CIRCLE())),
   });
 }
 
@@ -395,5 +383,33 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
     expect(r2.status).toBe(200);
     expect(r3.status).toBe(429);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("R7 D-1: InMemoryRateLimiter stays bounded", () => {
+  it("prunes expired buckets once per window so the map does not grow forever", () => {
+    const limiter = new InMemoryRateLimiter(2, 1_000);
+    for (let i = 0; i < 500; i += 1) limiter.check(`ip-${i}`, 0);
+    expect(limiter.size).toBe(500);
+    // Next window: every old bucket has expired and is dropped.
+    limiter.check("fresh", 1_000);
+    expect(limiter.size).toBe(1);
+  });
+
+  it("caps tracked keys and evicts the oldest bucket first", () => {
+    const limiter = new InMemoryRateLimiter(1, 60_000, 3);
+    for (const key of ["a", "b", "c", "d"]) expect(limiter.check(key, 0)).toBe(true);
+    expect(limiter.size).toBe(3);
+    // "a" was evicted (fresh bucket); "d" is still limited.
+    expect(limiter.check("d", 1)).toBe(false);
+    expect(limiter.check("a", 1)).toBe(true);
+  });
+
+  it("still enforces the limit inside a window and renews after it", () => {
+    const limiter = new InMemoryRateLimiter(2, 1_000);
+    expect(limiter.check("k", 0)).toBe(true);
+    expect(limiter.check("k", 10)).toBe(true);
+    expect(limiter.check("k", 20)).toBe(false);
+    expect(limiter.check("k", 1_000)).toBe(true);
   });
 });

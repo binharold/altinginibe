@@ -6,6 +6,7 @@ import { readVaultContribution, verifyVaultPin } from "./chain/vaultPin";
 import {
   resolveFactoryAddress,
   resolveTestnetUsdcAddress,
+  SN_SEPOLIA_CHAIN_ID,
 } from "./contract/network";
 import {
   isNetlifyRuntime,
@@ -46,6 +47,20 @@ function getPaymasterUrl(env: Env = process.env): string | null {
 }
 
 export const SHARED_RATE_LIMIT_KEY = "shared";
+
+const HEX_ADDRESS = /^0x[0-9a-fA-F]{1,64}$/;
+
+/**
+ * Server-only `PAYMASTER_FORWARDER_ADDRESS`: comma-separated SNIP-9 Caller
+ * addresses the paymaster uses (AVNU sets Caller to its forwarder contract).
+ * Malformed entries are dropped; with none configured only ANY_CALLER passes.
+ */
+export function readPaymasterForwarders(env: Env = process.env): string[] {
+  return (env.PAYMASTER_FORWARDER_ADDRESS ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => HEX_ADDRESS.test(v) && BigInt(v) !== BigInt(0));
+}
 
 /**
  * Detects Vercel deployment using the exact same platform marker as the country gate
@@ -145,6 +160,8 @@ export function createChainPolicyDeps(config: ChainConfig, rpc: ChainRpc): Payma
   return {
     factoryAddress: config.factoryAddress,
     usdcTokenAddress: config.tokenAddress,
+    // Sepolia, and starknet-devnet's default chain id, are both SN_SEPOLIA.
+    chainId: SN_SEPOLIA_CHAIN_ID,
     isCircle: async (vault) =>
       (await verifyVaultPin(rpc, config, vault).catch(() => ({ ok: false }))).ok,
     getVaultContribution: (vault) => readVaultContribution(rpc, vault).catch(() => null),
@@ -173,15 +190,21 @@ export function getDefaultPolicyDeps(
       return {
         factoryAddress: "0x0",
         usdcTokenAddress: "0x0",
+        chainId: SN_SEPOLIA_CHAIN_ID,
         isCircle: async () => false,
         getVaultContribution: async () => null,
       };
     }
-    return createChainPolicyDeps(config, createGuardedChainRpc(config));
+    return {
+      ...createChainPolicyDeps(config, createGuardedChainRpc(config)),
+      outsideExecutionCallers: readPaymasterForwarders(env),
+    };
   }
   return {
     factoryAddress: resolveFactoryAddress(),
     usdcTokenAddress: resolveTestnetUsdcAddress(),
+    chainId: SN_SEPOLIA_CHAIN_ID,
+    outsideExecutionCallers: readPaymasterForwarders(env),
     isCircle: (vault) => circleService.isCircle(vault),
     getVaultContribution: async (vault) => {
       const details = await circleService.getCircle(vault);
@@ -264,7 +287,7 @@ export async function handlePaymasterPost(
   }
 
   const validation = await validatePaymasterRequest(parsedBody, deps);
-  if (!validation.allowed) {
+  if (!validation.allowed || !validation.upstreamBody) {
     return NextResponse.json(
       { error: validation.reason ?? "Request rejected by paymaster policy." },
       { status: validation.status ?? 403 }
@@ -294,7 +317,9 @@ export async function handlePaymasterPost(
         "content-type": "application/json",
         "x-paymaster-api-key": apiKey,
       },
-      body: JSON.stringify(parsedBody),
+      // R7 Y-1: only the body rebuilt from validated fields goes upstream, never
+      // the client's parsed JSON (which may carry unvalidated decoy fields).
+      body: JSON.stringify(validation.upstreamBody),
     });
 
     if (!upstreamResponse.ok) {
