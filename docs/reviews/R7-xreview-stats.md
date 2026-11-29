@@ -224,5 +224,5 @@ D-6 work covers). The rest are Low or Nit.
 - First run: `FAIL app: node_modules missing`. The fresh worktree had no `node_modules`, so this
   was an environment problem, not a code problem. Fixed with `npm ci` in `app/`.
 - Second run: **RESULT: OK** (37 s). Contracts: `scarb fmt --check`, `scarb build` and
-  `snforge test` (76 passed) all pass. App: lint, typecheck, `npm test` (39 test files passed)
+  `snforge test` (76 passed) all pass. App: lint, typecheck, `npm test` (39 files, 525 tests passed)
   and build all pass. `scripts` enable-ci tests pass.
