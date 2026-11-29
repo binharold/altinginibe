@@ -2,6 +2,25 @@
 
 Last updated: 2026-11-29.
 
+## Round 4 merge on main (4-2, 4-3, 4-4) — final integration
+
+- Merged with `--no-ff` in order, **no conflicts**: 4-2 (`5989d8d`, independent review R4 + fixes of 3-2 home gating and 3-3 Redis store) as `dda892b`; 4-3 (`7c408e9`, iOS safe areas with `viewport-fit=cover`) as `52e78c8`; 4-4 (`69aaeee`, README, DEMO_SCRIPT, GRANT_DRAFT) as `4679fad`. `contracts/` unchanged.
+- Merge-caused fix (`0f301e2`): 4-3's safe-area check required a visible button or link in `main`, but after 4-2 (R4-01) the organizer of an Active circle before the round opens has none (no Invite, no Pay). `app/e2e/safeArea.ts` now checks the last action only if one exists; the "last content block ends above the bottom nav" check always runs. Screenshot `docs/assets/safe-area-iphone-390x844.png` regenerated.
+- `docs/DECISIONS.md`: added the 3 proposed lines from `docs/reviews/R4-app-review.md`.
+- `docs/DEMO_SCRIPT.md`: labels checked against `app/messages/en.json`; added the closed-round notice and "Invite members only for the organizer while Forming". `scripts/make-demo-video.sh` parser output unchanged (7 scenes, 0:00–2:14).
+- `app/next.config.ts`: `devIndicators: false` (dev-only); the Next.js "N" badge no longer appears in demo frames.
+- `scripts/verify.sh`: `RESULT: OK` — scarb fmt/build, snforge **76 passed / 0 failed**, app lint, typecheck, vitest **19 files / 183 tests passed**, build.
+- `scripts/verify.sh browser`: `RESULT: OK` — deploy-testnet.sh, Playwright Chromium **1 passed** (includes the safe-area check, Chromium CDP inset emulation 390×844, 47/34 px; not a real iPhone).
+- Demo video regenerated locally (git-ignored `demo-output/`): `demo-final.mp4` 390×844, H.264 + AAC, 134.37 s; frames at 10 s, 75 s, 120 s checked (captions readable, no "N" badge).
+- Secret scan of `c29fd9a..HEAD`: no `.env`, key, keystore or account file; only public Sepolia contract addresses.
+- CI: `gh auth status` token scopes are `gist, read:org, repo` (no `workflow`), so `scripts/ci/github-ci.yml` stays staged.
+- Read-only Sepolia check: STRK `balanceOf` for `circle-f0` at block 18869268 (2026-11-29 05:49 UTC) = `0xab864be3b31568820` = **197.754394699185424416 STRK**. No transaction sent; `--resume` not run (round 2 opens 2026-11-30 08:42:01 Europe/Istanbul).
+- **Open items:**
+  - **R4-09** (bottom-nav `Invite` tab visible to everyone): not fixed. `AppShell.tsx` has no circle data; gating it like `homeActions.canInvite` needs AppShell to load the circle (new data fetching), which is out of scope for this round.
+  - Sepolia round 2: window 2026-11-30 08:42:01 → before 2026-12-08 08:42:01 Istanbul. Not automatic: the owner runs `scripts/sepolia-e2e.sh --resume` in the deployment checkout or asks an agent to do it.
+  - Owner-only: `gh auth refresh -h github.com -s workflow` (CI), device passkey test on Sepolia, Vercel + Upstash (`docs/DEPLOY.md`), `[OWNER]` fields in `docs/GRANT_DRAFT.md`, repo visibility, license and brand.
+- Push: one normal `git push origin main` attempt follows this commit; if it fails, the exact error is recorded below.
+
 ## Phase 3 merge on main (3-2, 3-3, 3-4)
 
 - Merged with `--no-ff`, no conflicts: 3-2 (`839f156`, home actions gated on wallet, membership and round opening) as `2eec6b6`; 3-3 (`a354bec`, Redis REST metadata store for Vercel, file store stays default) as `e7a7aec`; 3-4 (`5d32e9c`, captioned + narrated demo video builder) as `1b30d29`. No merge-caused fixes were needed; `contracts/` unchanged.

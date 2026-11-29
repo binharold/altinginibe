@@ -1,23 +1,36 @@
 # Sabah notu · 29 Kasım 2026
 
-**Sepolia fonu yeterli, başka bir şey yapmanıza gerek yok.** Bugün 08:36 İstanbul saatinde salt okunur kontrol yaptık: `circle-f0` hesabında **197,754394699185424416 test STRK** var. İşlem gönderilmedi.
+## Ne bitti
 
-Ana dala alınan üç iş:
+- Son üç iş ana dala alındı:
+  - **4-2:** Ana ekran ve sunucu tarafı bağımsız olarak incelendi, bulunan hatalar düzeltildi. Örneğin "Invite members" artık sadece çember kurulurken organizatöre görünüyor. Süresi geçen dönemde de "Pay" yerine "kapandı" uyarısı çıkıyor.
+  - **4-3:** iPhone çentiği ve alt çubuk uyumu eklendi.
+  - **4-4:** README, demo senaryosu ve hibe taslağı güncellendi.
+- Tüm testler geçti: 76 kontrat testi, 183 uygulama testi ve tarayıcıda baştan sona çalışan test.
+- Demo videosu yeniden üretildi: `demo-output/demo-final.mp4` (yaklaşık 2 dk 14 sn, altyazılı ve sesli). Bu klasör GitHub'a gönderilmez.
+- Sepolia hesabı `circle-f0`'da **197,75 test STRK** var. Ek fona gerek yok.
 
-- **3-2:** Ana ekrandaki düğmeler artık giriş, üyelik ve dönem açılışına göre değişiyor ("Sign in to pay", "Payments open …").
-- **3-3:** Vercel'de çember bilgilerini saklamak için ücretsiz Redis desteği. Yerelde eskisi gibi dosya kullanılıyor.
-- **3-4:** Altyazılı ve sesli demo videosu üreten betik.
+## Uygulamayı tek komutla deneyin
 
-Tüm testler geçti (kontrat, uygulama, tarayıcı, yerel uçtan uca test).
+```bash
+scripts/demo.sh
+```
 
-**Demo videosu:** proje klasöründe `demo-output/demo-final.mp4` (yaklaşık 2 dakika 14 saniye, altyazılı ve sesli). Sessiz sürüm `demo-output/demo-captions-only.mp4`, altyazı dosyası `demo-output/demo-final.srt`. Bu klasör GitHub'a gönderilmez.
+Komut yerel test ağını açar ve örnek çemberleri kurar. Ardından uygulamayı http://127.0.0.1:3000 adresinde başlatır. Kapatmak için Ctrl+C'ye basın.
 
-**İkinci tur** 30 Kasım saat 08:42 (İstanbul) itibarıyla açılıyor. Ajanlar tamamlayacak; sizin bir şey yapmanız gerekmiyor.
+## Sepolia 2. tur
 
-## Sabah yapılacaklar
+- Açılış **30 Kasım 08:42**, kapanış **8 Aralık 08:42** (İstanbul saati).
+- Bu iş kendiliğinden yapılmaz. Bu aralıkta bir ajana **"Sepolia 2. turu bitir"** deyin ya da `scripts/sepolia-e2e.sh --resume` komutunu kendiniz çalıştırın.
 
-- CI için terminalde `gh auth refresh -h github.com -s workflow` çalıştırın ve tarayıcıda onaylayın. Gerisini ajanlar yapacak.
-- Telefonunuzda Sepolia uygulamasında **Sign in with passkey** ile girişi deneyin. [Adımlar](notes/sepolia-passkey-and-ui.md#3-owners-passkey-test-on-sepolia--exact-env-lines)
-- Vercel hesabı açın ve ücretsiz Upstash Redis bağlayın. [Vercel](https://vercel.com/new) · [Upstash](https://vercel.com/marketplace/upstash) · [Adımlar](DEPLOY.md#vercel--free-redis-store-off-chain-metadata)
-- Hibe taslağındaki `[OWNER: ...]` alanlarını doldurun. [Hibe taslağı](GRANT_DRAFT.md)
-- Repo görünürlüğüne, lisansa ve marka adına karar verin. [Marka adayları](PLAN.md)
+## Sadece sizin yapabilecekleriniz
+
+- **CI (otomatik testler):** Terminalde `gh auth refresh -h github.com -s workflow` komutunu çalıştırın ve tarayıcıda onaylayın. Şu an bu izin yok, bu yüzden CI kapalı.
+- **Passkey denemesi:** Telefonda Sepolia uygulamasında **Sign in with passkey** ile giriş yapmayı deneyin. [Adımlar](notes/sepolia-passkey-and-ui.md#3-owners-passkey-test-on-sepolia--exact-env-lines)
+- **Yayına alma:** Vercel'i ve ücretsiz Upstash Redis'i kurun. [Adımlar](DEPLOY.md#vercel--free-redis-store-off-chain-metadata)
+- **Hibe taslağı:** `[OWNER: ...]` alanlarını doldurun. [Hibe taslağı](GRANT_DRAFT.md)
+- **Kararlar:** Repo görünürlüğü, lisans ve marka adı. [Marka adayları](PLAN.md)
+
+## Açık kalan küçük iş
+
+- Alttaki menüde "Invite" sekmesi hâlâ herkese görünüyor (R4-09). Bunu düzeltmek için menünün çember bilgisini yüklemesi gerekiyor, bu turda yapılmadı. Ana ekrandaki davet düğmesi zaten doğru şekilde gizleniyor.
