@@ -11,8 +11,10 @@ import {
   reorderList,
 } from "@/components/forming/formingModel";
 import { CONTRACT_CONSTANTS } from "../contract/names";
+import { formatDeadlineForViewer } from "../dates";
 import {
   formatCountdown,
+  generateDeadlines,
   generateProposalDeadlines,
   unixSecondsToZonedDateTimeStrings,
   validateProposalDeadlines,
@@ -184,6 +186,143 @@ describe("U-2: proposal deadline helpers and validation (including 24h rule & co
     );
     expect(badSpacing.valid).toBe(false);
     expect(badSpacing.issues.some((i) => i.code === "spacing")).toBe(true);
+  });
+
+  it("enforces exact inclusive weekly [7d-1h, 7d+1h] and monthly [28d-1h, 31d+1h] bounds", () => {
+    const day = CONTRACT_CONSTANTS.SECONDS_PER_DAY;
+    const first = NOW + 2 * day;
+
+    // Weekly inclusive bounds
+    const wMin = CONTRACT_CONSTANTS.WEEKLY_MIN_SPACING_SECONDS;
+    const wMax = CONTRACT_CONSTANTS.WEEKLY_MAX_SPACING_SECONDS;
+    expect(
+      validateProposalDeadlines([first, first + wMin], {
+        expectedCount: 2,
+        periodKind: "Weekly",
+        nowSeconds: NOW,
+      }).valid
+    ).toBe(true);
+    expect(
+      validateProposalDeadlines([first, first + wMax], {
+        expectedCount: 2,
+        periodKind: "Weekly",
+        nowSeconds: NOW,
+      }).valid
+    ).toBe(true);
+    expect(
+      validateProposalDeadlines([first, first + wMin - 1], {
+        expectedCount: 2,
+        periodKind: "Weekly",
+        nowSeconds: NOW,
+      }).issues.some((i) => i.code === "spacing")
+    ).toBe(true);
+    expect(
+      validateProposalDeadlines([first, first + wMax + 1], {
+        expectedCount: 2,
+        periodKind: "Weekly",
+        nowSeconds: NOW,
+      }).issues.some((i) => i.code === "spacing")
+    ).toBe(true);
+
+    // Monthly inclusive bounds
+    const mMin = CONTRACT_CONSTANTS.MONTHLY_MIN_SPACING_SECONDS;
+    const mMax = CONTRACT_CONSTANTS.MONTHLY_MAX_SPACING_SECONDS;
+    expect(
+      validateProposalDeadlines([first, first + mMin], {
+        expectedCount: 2,
+        periodKind: "Monthly",
+        nowSeconds: NOW,
+      }).valid
+    ).toBe(true);
+    expect(
+      validateProposalDeadlines([first, first + mMax], {
+        expectedCount: 2,
+        periodKind: "Monthly",
+        nowSeconds: NOW,
+      }).valid
+    ).toBe(true);
+    expect(
+      validateProposalDeadlines([first, first + mMin - 1], {
+        expectedCount: 2,
+        periodKind: "Monthly",
+        nowSeconds: NOW,
+      }).issues.some((i) => i.code === "spacing")
+    ).toBe(true);
+    expect(
+      validateProposalDeadlines([first, first + mMax + 1], {
+        expectedCount: 2,
+        periodKind: "Monthly",
+        nowSeconds: NOW,
+      }).issues.some((i) => i.code === "spacing")
+    ).toBe(true);
+  });
+
+  it("handles DST spring-forward and fall-back transitions cleanly in homeTimezone and viewer local time", () => {
+    // Europe/London spring forward: 2027-03-28 01:00 UTC (GMT -> BST)
+    const londonSpringNow = Date.UTC(2027, 2, 18, 12, 0, 0) / 1000;
+    const londonSpringDeadlines = generateDeadlines({
+      periodKind: "Weekly",
+      roundCount: 3,
+      homeTimezone: "Europe/London",
+      firstDeadlineDate: "2027-03-22",
+      localTime: "12:00",
+    });
+    expect(londonSpringDeadlines[1] - londonSpringDeadlines[0]).toBe(
+      CONTRACT_CONSTANTS.WEEKLY_MIN_SPACING_SECONDS
+    );
+    expect(
+      validateProposalDeadlines(londonSpringDeadlines, {
+        expectedCount: 3,
+        periodKind: "Weekly",
+        nowSeconds: londonSpringNow,
+      }).valid
+    ).toBe(true);
+    for (const ts of londonSpringDeadlines) {
+      const { date, time } = unixSecondsToZonedDateTimeStrings(ts, "Europe/London");
+      expect(time).toBe("12:00");
+      expect(zonedDateTimeStringsToUnixSeconds(date, time, "Europe/London")).toBe(ts);
+    }
+    // Viewer in Asia/Karachi sees both viewer local time and circle home time across BST
+    const bstView = formatDeadlineForViewer(
+      londonSpringDeadlines[1],
+      "Europe/London",
+      "Asia/Karachi",
+      "en-US"
+    );
+    expect(bstView.local).toContain("4:00 PM");
+    expect(bstView.home).toContain("12:00 PM");
+
+    // America/New_York fall back: 2027-11-07 06:00 UTC (EDT -> EST)
+    const nyFallNow = Date.UTC(2027, 9, 28, 12, 0, 0) / 1000;
+    const nyFallDeadlines = generateDeadlines({
+      periodKind: "Weekly",
+      roundCount: 3,
+      homeTimezone: "America/New_York",
+      firstDeadlineDate: "2027-11-01",
+      localTime: "10:00",
+    });
+    expect(nyFallDeadlines[1] - nyFallDeadlines[0]).toBe(
+      CONTRACT_CONSTANTS.WEEKLY_MAX_SPACING_SECONDS
+    );
+    expect(
+      validateProposalDeadlines(nyFallDeadlines, {
+        expectedCount: 3,
+        periodKind: "Weekly",
+        nowSeconds: nyFallNow,
+      }).valid
+    ).toBe(true);
+    for (const ts of nyFallDeadlines) {
+      const { date, time } = unixSecondsToZonedDateTimeStrings(ts, "America/New_York");
+      expect(time).toBe("10:00");
+      expect(zonedDateTimeStringsToUnixSeconds(date, time, "America/New_York")).toBe(ts);
+    }
+
+    // Spring-forward nonexistent gap hour (2027-03-14 02:30 in America/New_York) shifts forward past gap
+    const gapTs = zonedDateTimeStringsToUnixSeconds("2027-03-14", "02:30", "America/New_York");
+    expect(gapTs).not.toBeNull();
+    const gapParts = unixSecondsToZonedDateTimeStrings(gapTs!, "America/New_York");
+    expect(gapParts.date).toBe("2027-03-14");
+    expect(gapParts.time).toBe("03:30");
   });
 
   it("formats countdown durations cleanly", () => {
