@@ -300,3 +300,6 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | ui | R8 A-7: on `SessionRefreshError`, show an explicit Refresh session button that calls `ensureSessionCovers(vault)`, and never auto-retry the failed action.
 - 2026-11-29 | ui | R8 A-7: in chain mode, Start is gated on `validateProposalDeadlines` and on `startWindowRemainingSeconds >= 120 s`, re-evaluated every 30 s. Mock mode is gated only on `canStartCircle`.
 - 2026-11-29 | paymaster | R8 F-1: keep `/api/paymaster` for mainnet, non-Cartridge wallets and STRK20; it is passive under Cartridge sponsorship.
+- 2026-11-29 | ui | R8 round 4: in Forming, a truncated event scan shows a Forming-specific notice (`home.historyTruncatedFormingBody`: some join requests may be missing) instead of the late-flag / payout-release text, which only applies once rounds exist.
+- 2026-11-29 | metadata | R8 F3: a verified (on-chain linked) claim deletes another address's unverified claim on the same display name; verified and seed holders still block with 409, unverified writers never evict.
+- 2026-11-29 | metadata | R8 F4: the client signs `issued_at` on the server clock (offset from the `X-Server-Time` header, validated and clamped) so the 30 s future skew holds on a fast device; without an offset it uses the device clock.

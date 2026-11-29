@@ -60,9 +60,38 @@ Response to the owner's second review `docs/reviews/R8-owner-review.tr.md` (Turk
 | Organizer-signed (SRC-6) invites | Deferred | Contract change. |
 | Contract-level country block | Deferred | IP block only; direct contract access stays open. |
 
+## 4. Round 3 (cross-review follow-ups) — integrated in round 4
+
+- **Branch:** `ai-panel/eff16823-4-1`, from `d1d6777` (round-2 integration). `--no-ff` merges in this order: `ai-panel/eff16823-3-1` (`608c493`), `ai-panel/eff16823-3-2` (`6f29bc6`), `ai-panel/eff16823-3-3` (`332fa2f`). **No conflicts**; the three branches change disjoint files. `scripts/verify.sh` was green after the merges and again after the follow-ups (numbers in `docs/STATUS.md`). `contracts/` unchanged.
+- The IDs F1-F6, S-1, S-2, N-1, N-2 and Start nits 1-4 come from the round-2 cross-reviews of this branch.
+
+| ID | Status | Code | Test |
+|---|---|---|---|
+| F1 join requesters dropped by the `is_pending` caps were silent | **Fixed** (`608c493`) | Dropped requesters (also when metadata is unavailable) set `eventHistoryTruncated`, so the organizer sees the "may be incomplete" notice. | `r8Round3ChainClient.test.ts` |
+| F2 verified re-claim gave up too early | **Fixed** (`608c493`) | Backoff 2/5/12/25 s (four attempts, 44 s). | `r8Round3ChainClient.test.ts` |
+| F3 another address's unverified claim could hold a real member's name | **Fixed** (`6f29bc6`) | `nameConflict()` in `handleClaim`/`handleRegister`: a verified (on-chain linked) writer deletes other addresses' unverified claims on the same display name inside the atomic store update, before the cap checks. Verified and seed holders still get 409 `NAME_TAKEN`; unverified writers never evict. This closes the A-3 "remaining part" deferred in round 2 (orphan claims still expire by TTL only). | `r8NameSquat.test.ts` |
+| F4 a fast device clock could break the 30 s future skew | **Fixed** (`608c493`) | Metadata responses carry `X-Server-Time`; `HttpMetadataClient` keeps a validated, clamped server-minus-device offset and the service signs `issued_at` on the server clock when the offset is known. | `r8Round3ChainClient.test.ts` |
+| F5 claimed `is_pending` candidates were unbounded | **Fixed** (`608c493`) | Capped at `MAX_CLAIMED_PENDING_CHECKS = 64` (= server `MAX_CLAIMS_PER_CIRCLE`). | `r8Round3ChainClient.test.ts` |
+| F6 `checkFreshness` was needlessly async | **Fixed** (`6f29bc6`) | Now synchronous. | existing freshness tests |
+| S-1 leave impact could be stale when the user confirmed | **Fixed** (`332fa2f`) | `estimateChainNowSeconds` extrapolates `chainTime` by elapsed wall time (max with wall clock); HomeDashboard re-reads the circle before `leave()` and asks again if `allowed`, remaining debt or exit round changed (`leaveImpactMatchesConfirmed`, `confirmLeaveWithFreshCheck`). | `r8LeaveRules.test.ts`, `r8Round3Ui.test.ts` |
+| S-2 leave tests depended on the real clock | **Fixed** (`332fa2f`) | Fake timers pinned; wall-ahead `max` branch tested. | `r8LeaveRules.test.ts` |
+| N-1 missing deadline handling differed from Cairo storage | **Fixed** (`332fa2f`) | `leaveRoundK` treats a missing deadline as 0 (passed), as unset Cairo storage reads. | `r8LeaveRules.test.ts` |
+| N-2 misleading `LEAVE_SAFETY_MARGIN_SECONDS` comment | **Fixed** (`332fa2f`) | Comment reworded. | — (comment) |
+| Start nit 1 24 h cutoff banners shown in mock mode | **Fixed** (`332fa2f`) | `getStartWindowBanner` shows them only in chain mode. | `r8StartAndSession.test.ts` |
+| Start nit 2 actions clickable while the session refreshes | **Fixed** (`332fa2f`) | Action buttons disabled while `refreshingSession` is true. | `r8Round3Ui.test.ts` |
+| Start nit 3 no test that Refresh session never auto-retries a write | **Fixed** (`332fa2f`) | UI wiring assertions: `handleRefreshSession` only calls `ensureSessionCovers`. | `r8Round3Ui.test.ts` |
+| Start nit 4 Start window used a stale snapshot time | **Fixed** (`332fa2f`) | Snapshot fetch wall time kept in component state for HomeDashboard and FormingConfirmationPanel. | `r8LeaveRules.test.ts`, `r8Round3Ui.test.ts` |
+| "Verify my name" button | **Deferred** | UI not in scope this round. A name becomes verified through the background re-claim after `request_join`. | — |
+| Follow-up (a) Forming truncated-history text | **Fixed** (round 4) | In Forming, a truncated scan shows `home.historyTruncatedFormingBody` (no late-flag / payout-release wording before rounds exist), chosen by `eventHistoryNoticeBodyKey` in `circleRules.ts`. Active/Completed keep `historyTruncatedBody`. | `r8Round4FollowUps.test.ts` |
+| Follow-up (b) clock hint type duplicated | **Fixed** (round 4) | `serverOffsetSeconds?()` is now an optional member of `CircleMetadataClient` (`app/src/lib/metadata/types.ts`); the local `ServerClockHint` type is gone. Fakes without it still compile. | `r8Round4FollowUps.test.ts` |
+| Follow-up (c) personal machine paths | **Checked, none found** | `grep -rn '/Users/'` over `app/`, `docs/`, `scripts/`, `README.md` finds only `/Users/<user-name>/` placeholders in the R7 audit files. A new test now fails on any `/Users/<real-name>` path. | `r8Round4FollowUps.test.ts` |
+
+- **R7 test changed:** `3-2` changed one assertion in `app/src/lib/__tests__/metadataApi.test.ts:293`. It encoded the old behaviour (a *verified* claimant blocked by an unverified squat), which F3 deliberately reverses. The line now checks that an *unverified* claimant still gets 409 for a squatted name, so the R7 O-2 guarantee (unverified writers cannot take a used name) stays tested.
+- **Remaining risk:** "verified" only means the address is bound on-chain to this circle (organizer, or `request_join` / member). It is **not** a real identity: any account that knows the vault address can call `request_join` (the contract does not check the invite) and then hold a verified name until the organizer declines it. Members still have to recognise each other socially before confirming the order.
+
 ## Known risk
 
-A device clock more than about 10 s fast gets 401 on name claims: the client lets `issued_at` lead its own clock by up to 20 s and the server accepts at most 30 s in the future.
+A device clock more than about 10 s fast gets 401 on name claims: the client lets `issued_at` lead its own clock by up to 20 s and the server accepts at most 30 s in the future. Since round 3 (F4) the client signs on the server clock once a metadata response has carried `X-Server-Time`, so this only affects a write made before any metadata response.
 
 ## Cross-review
 

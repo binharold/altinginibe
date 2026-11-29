@@ -2,6 +2,13 @@
 
 Last updated: 2026-11-29.
 
+## R8 rounds 3 + 4 — cross-review follow-ups (branch `ai-panel/eff16823-4-1`, not on `main` yet)
+
+- **Merged** onto `d1d6777` (round-2 integration) with `--no-ff`, no conflicts: `ai-panel/eff16823-3-1` (`608c493`: F1, F2, F4, F5), `ai-panel/eff16823-3-2` (`6f29bc6`: F3, F6), `ai-panel/eff16823-3-3` (`332fa2f`: S-1, S-2, N-1, N-2, Start nits 1-4). Verify after the merges: RESULT: OK.
+- **Round-4 follow-ups:** Forming-specific truncated-history text; `serverOffsetSeconds?()` moved to the shared `CircleMetadataClient` interface; `/Users/` path check (none found, now guarded by a test). Tests: `app/src/lib/__tests__/r8Round4FollowUps.test.ts`.
+- **Verify on this branch:** **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **52 files / 688 tests passed**, lint, typecheck, build, enable-ci tests PASS. e2e not run. `contracts/` unchanged.
+- **Deferred:** "Verify my name" button (UI not in scope). Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) section 4. Round 5 merges this branch into `main`.
+
 ## R8 — owner review fixes (branch `ai-panel/eff16823-2-1-r8-integrate`, not on `main` yet)
 
 - **Merged** (base `main` `0a381e0`, `--no-ff`, no conflicts): owner review copy `2c31a81` (`docs/reviews/R8-owner-review.tr.md`, byte-identical to the main-checkout file, checked with `cmp`), then `ai-panel/eff16823-1-1` (A-1), `ai-panel/eff16823-1-2` (A-2/A-3/A-4), `ai-panel/eff16823-1-3` (A-7 + README note). Merged commit `ff0c3b8`.

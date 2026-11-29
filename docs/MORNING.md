@@ -5,7 +5,7 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 ## Bu gece biten (R8: ikinci inceleme raporunuz)
 
-Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) istediğiniz maddeler önce koddan kontrol edildi, sonra düzeltildi. Her maddenin durumu İngilizce olarak [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) dosyasında. Kontratlara (`contracts/`) **dokunulmadı**. İş ayrı bir dalda (`ai-panel/eff16823-2-1-r8-integrate`); henüz `main`'e birleştirilmedi ve GitHub'a gönderilmedi.
+Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) istediğiniz maddeler önce koddan kontrol edildi, sonra düzeltildi. Her maddenin durumu İngilizce olarak [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) dosyasında. Kontratlara (`contracts/`) **dokunulmadı**. Bütün R8 işi (1., 2., 3. ve 4. tur) şimdi tek bir dalda: `ai-panel/eff16823-4-1`. **Henüz `main`'e birleştirilmedi** ve GitHub'a gönderilmedi; bunu 5. tur yapacak.
 
 - **A-1 (çıkış ekranı):** Çıkış ekranı artık kontratla aynı hesabı yapıyor (zincir saati ve son tarihler). Ek süre içinde bile borcu eksik göstermiyor, kontratın reddedeceği bir çıkışı "olur" diye göstermiyor.
 - **A-2 (sahte katılma istekleri):** Bekleyen istek sorguları 20'şerli parçalar hâlinde gidiyor; davet kaydı olmayan yabancı adresler en çok 20 ile sınırlı. Yüzlerce sahte istek sayfayı kilitleyemez.
@@ -13,16 +13,25 @@ Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) i
 - **A-4 (imza kontrolü):** Ağ hatasında kullanıcı artık "imza geçersiz" diye reddedilmiyor; sunucu "sonra tekrar dene" (503) diyor ve uygulama tekrar deniyor.
 - **A-7 (oturum ve Başlat):** Oturumun yenilenmesi gerekirse "Refresh session" (Oturumu yenile) düğmesi çıkıyor. İlk ödeme tarihine 24 saatten az kaldıysa "Başlat" düğmesi kapalı ve nedeni yazıyor.
 - **README notu:** "Şu an Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif" notu eklendi. Paymaster kodu silinmedi (mainnet ve STRK20 için duruyor).
-- **Testler:** 76 kontrat testi ve 642 uygulama testi (48 dosya) geçiyor. Sonuç: `RESULT: OK`. Her düzeltme kendi testiyle geldi.
+- **3. tur (çapraz incelemenin bulduğu eksikler):**
+  - Sınır yüzünden okunmayan katılma istekleri artık sessizce kaybolmuyor; organizatör "liste eksik olabilir" uyarısı görüyor. İsim kaydı olan bekleyen istekler de en çok 64 ile sınırlı.
+  - Katılımdan sonra isim doğrulama daha uzun ve sabırlı tekrar deniyor (4 deneme, toplam 44 saniye).
+  - Telefonun saati ileri olsa bile uygulama artık sunucunun saatini öğrenip imzayı ona göre atıyor.
+  - Başka bir adresin doğrulanmamış kaydı artık gerçek bir üyenin ismini tutamıyor: doğrulanmış üye o ismi alınca doğrulanmamış kayıt siliniyor.
+  - Çıkış ekranı: onaydan hemen önce çember yeniden okunuyor; borç veya çıkış turu değiştiyse kullanıcıdan tekrar onay isteniyor.
+  - Başlat düğmesi: 24 saat uyarıları sadece gerçek zincir modunda çıkıyor; oturum yenilenirken düğmeler kapalı.
+- **4. tur (küçük ekler):** Çember henüz kurulma aşamasındayken (tur yokken) "geçmiş eksik" uyarısı artık "geç ödeme / pot ödemesi bilinmiyor" demiyor; o aşamaya uygun "bazı katılma istekleri eksik olabilir" yazıyor. Repoda kişisel Mac yolu yok; bunu kontrol eden bir test eklendi.
+- **Testler:** 76 kontrat testi ve 688 uygulama testi (52 dosya) geçiyor. Sonuç: `RESULT: OK`. Her düzeltme kendi testiyle geldi.
+- **Dikkat:** "Doğrulanmış" rozeti sadece o adresin bu çembere zincirde bağlı olduğunu (organizatör, üye veya katılma isteği gönderen) gösterir. Gerçek kimlik değildir. Sırayı onaylamadan önce üyeler birbirini tanımalı.
 
 **Hâlâ açık (bu turda istenmedi):**
 
-- **A-3 kalan kısım:** Başka bir adresin doğrulanmamış kaydı, gerçek bir üyenin ismini en çok 1 saat tutabiliyor (süre dolunca yeniden alınabiliyor). Bir çemberde aynı anda en çok 10 doğrulanmamış kayıt olabiliyor. Üye şimdilik başka bir isim seçebilir.
+- **"İsmimi doğrula" düğmesi:** Eklenmedi (bu turda arayüz işi yoktu). İsim, katılma isteğinden sonra arka planda doğrulanıyor.
 - **A-5:** Tam güvenlik politikası (CSP) hâlâ sadece "rapor" modunda. Önce telefonda passkey testi geçmeli.
 - **A-6:** İstatistik sayfasının önbelleği sunucu belleğinde; Redis'e taşınmadı.
 - **A-8:** Paymaster'da hesap başına kota, zaman aşımı ve `no-store` yok. Vekil pasif olduğu için bekliyor; README'de şartlar yazılı.
 - **F-2** (Vercel desteğini kaldırmak), **F-3** (doküman yığınını arşivlemek, `SECURITY.md`), **F-4** (demo/mock katmanı) sonraya kaldı.
-- **Çapraz inceleme** (başka bir hesabın bu düzeltmeleri kontrol etmesi) 3. turda bitecek.
+- **Çapraz inceleme:** 3. tur düzeltmelerini başka hesaplar ayrıca inceliyor; sonuçları `docs/reviews/` altına yazılacak.
 
 ## Sabah yapılacaklar
 
@@ -32,7 +41,7 @@ Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) i
 4. **Canlı Netlify linki ve N-2 denemesi:** Netlify'ı kurun (aşağıda 3. madde). Sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin. Ajan, engelli bir ülkeyi veya başka bir IP'yi taklit eden sahte başlıklarla iki istek gönderip ülke engelinin atlatılamadığını kontrol eder.
 5. **Avukat:** "Kurallarla yönetilen kasa" ile RFP'nin "organizatörün tuttuğu kasa" farkı ve ülke engelinin yeterli olup olmadığı. Sorular: [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölüm (aşağıda 4. madde).
 6. **Dış güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firmasına kontratları denetletin (aşağıda 5. madde).
-7. **Telefon saati otomatik kalsın:** Telefonun saati **otomatik** (ağdan) ayarlı olsun. İsim kaydı en çok 30 saniye ileri saati kabul ediyor; saat 10 saniyeden fazla ileriyse isim kaydı 401 hatası verebilir.
+7. **Telefon saati otomatik kalsın:** Telefonun saati **otomatik** (ağdan) ayarlı olsun. İsim kaydı en çok 30 saniye ileri saati kabul ediyor. Uygulama artık sunucu saatini öğreniyor, ama ilk istekte saat 10 saniyeden fazla ileriyse isim kaydı yine 401 hatası verebilir.
 8. **Repo public olduğu gün:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki "private today" satırını güncelleyin (veya ajana "repo public oldu, hibe taslağını güncelle" deyin).
 
 ## Önceki tur (R7: ilk denetim raporunuzun düzeltmeleri)
