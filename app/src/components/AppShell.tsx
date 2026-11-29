@@ -74,6 +74,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <NavInvite main={main} pathname={pathname}>
             {href => <NavLink href={href} active={pathname.startsWith("/invite")}>{t("invite")}</NavLink>}
           </NavInvite>
+          <NavLink href="/stats" active={pathname === "/stats"}>{t("stats")}</NavLink>
         </div>
       </nav>
     </div>

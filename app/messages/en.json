@@ -8,6 +8,7 @@
     "home": "Circle",
     "create": "Create",
     "invite": "Invite",
+    "stats": "Stats",
     "mockWalletBadge": "Simulated",
     "simulatedBanner": "Simulated mode — no real on-chain transactions.",
     "gaslessBadge": "No gas fees"
@@ -346,5 +347,29 @@
     "whatsappReminderButton": "WhatsApp reminder",
     "calendarDownloaded": "Calendar reminder (.ics) downloaded.",
     "privacyNote": "Generated locally in your browser — no server, no email, and no invite code or member list included."
+  },
+  "stats": {
+    "title": "Public testnet stats",
+    "subtitle": "Aggregate on-chain totals only. Circles remain invite-only — no circle names, member lists, or addresses are shown.",
+    "sepoliaBadge": "Starknet Sepolia testnet · test tokens, not real money",
+    "devnetBadge": "Starknet local devnet · test tokens, not real money",
+    "loading": "Loading on-chain totals…",
+    "testnetOnlyTitle": "Available on testnet only",
+    "testnetOnlyBody": "Public stats read directly from Starknet testnet events. In simulated mode or without a configured factory, no numbers are shown.",
+    "errorTitle": "Could not load on-chain stats",
+    "errorBody": "The Starknet network could not be reached right now. No numbers are shown when on-chain reads fail.",
+    "retryButton": "Try again",
+    "asOfLine": "As of block {block} · {time}",
+    "partialNotice": "Scan limit reached — totals shown below are lower bounds (at least the numbers displayed).",
+    "atLeast": "at least {value}",
+    "circlesCreatedLabel": "Circles created",
+    "circlesLifecycleDetail": "{started} started · {completed} completed",
+    "paymentsMadeLabel": "Payments made",
+    "paymentsBreakdownDetail": "{contributions} contributions · {arrears} arrears",
+    "potsPaidOutLabel": "Pots paid out",
+    "totalPaidOutLabel": "Total paid out",
+    "usdcValue": "{amount} USDC",
+    "howComputedTitle": "How these numbers are computed",
+    "howComputedBody": "Totals are read directly from on-chain events emitted by the pinned factory and its registered vaults: CircleCreated counts circles, Contributed plus ArrearsPaid counts payments made, and PayoutReleased counts pots paid out and their exact 6-decimal USDC sum. Events from other contracts are ignored, and no per-circle data or addresses are collected or displayed."
   }
 }
