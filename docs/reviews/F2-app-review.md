@@ -84,7 +84,7 @@ The 4 important findings and 4 of the minor ones are fixed. Each fix has at leas
 | Same, with a devnet build, `next start -p 3093` and `APP_BASE_URL=http://127.0.0.1:3093` | `Test Files 2 passed (2)`, `Tests 4 passed (4)`; `POST /api/circles/0x1/codes` (bad signature) → 401; wrong-code view → 404 `Not found.`; 0 server log lines containing "error"; the store file was mode `-rw-------` with 0 `inviteCode"` keys |
 | Sepolia build with canary paymaster values | `exit=0`; 0 matches for the canaries, the paymaster env names, `private_key` and the devnet RPC method names in `.next/static` |
 
-The final `scripts/verify.sh` run after the F2R-08 commit and this file is recorded in the report to the owner.
+Final runs on the last commit (all fixes and this file): `scripts/verify.sh` gave `PASS` for all 7 steps (snforge `Tests: 74 passed, 0 failed, 0 ignored, 0 filtered out`, app `Tests 136 passed (136)`), `RESULT: OK`. `scripts/verify.sh e2e` gave `PASS` for all 4 e2e steps (app devnet integration `Tests 3 passed | 1 skipped (4)`), `RESULT: OK`.
 
 Sepolia: no end-to-end run in this task. Deployment and funding belong to the scripts worker, and the reviewer only touched `app/**`.
 
