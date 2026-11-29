@@ -17,7 +17,7 @@ import {
 export interface NetlifyEdgeContext {
   geo?: { country?: { code?: string } };
   ip?: string;
-  /** Documented Netlify request ID; the same value reaches functions as `x-nf-request-id`. */
+  /** Documented Netlify request ID (fallback only; the `x-nf-request-id` header is preferred). */
   requestId?: string;
   next(request: Request): Promise<Response>;
 }
@@ -55,12 +55,16 @@ export async function handleNetlifyEdgeRequest(
 
   const headers = new Headers(request.headers);
   headers.delete(NETLIFY_EDGE_META_HEADER);
-  // Bind to the platform request ID the server will see as `x-nf-request-id`. When Netlify's
-  // documented `context.requestId` is available it must match that header; otherwise no meta is
-  // sent (the server then treats geo/IP as missing: shared paymaster bucket).
-  const requestID = request.headers.get(NETLIFY_REQUEST_ID_HEADER)?.trim();
-  const platformID = typeof context.requestId === "string" ? context.requestId.trim() : "";
-  if (requestID && (!platformID || platformID === requestID)) {
+  // Bind to the `x-nf-request-id` request header: that is the value the server handler compares
+  // against (same as the adapter's own `x-next-request-meta`, which is bound to the header on both
+  // sides). `context.requestId` is only a fallback when the header is missing; it is not required
+  // to equal the header, because that check adds no security (the binding only matters if the edge
+  // function is bypassed, and this function always strips client copies) and a format difference
+  // would silently push every client into the shared paymaster bucket.
+  const requestID =
+    request.headers.get(NETLIFY_REQUEST_ID_HEADER)?.trim() ||
+    (typeof context.requestId === "string" ? context.requestId.trim() : "");
+  if (requestID) {
     const meta: NetlifyEdgeMeta = {
       requestID,
       country: country ?? "",

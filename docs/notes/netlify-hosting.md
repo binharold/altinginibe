@@ -80,9 +80,10 @@ Sources were read on this date. Adapter source was read from the published npm p
    `x-nf-request-id` it sees. This is the same trick the adapter uses for `x-next-request-meta`
    (`edge-runtime/lib/private-request-meta.ts`: "A client can't predict that id, so it can't forge a
    header the server handler will accept").
-3. `src/proxy.ts` (via `countryGate.ts`) on Netlify: when that header is absent (the normal case,
-   because the proxy runs first) it defers to the edge gate; when present it is evaluated and a
-   forged/malformed one fails closed. Off Netlify and off Vercel no geo header is trusted.
+3. `src/proxy.ts` (via `countryGate.ts`) on Netlify **always defers** (`NextResponse.next()`),
+   whether the edge meta header is absent, forged, unbound or valid. The edge function is the only
+   country gate on Netlify (see "Proxy update" below). Vercel and self-hosted behaviour are
+   unchanged; off Netlify and off Vercel no geo header is trusted.
 4. Metadata store: Netlify marker + no complete Redis pair → `unconfigured` (503 on writes), like
    Vercel. Upstash Redis REST stays the persistent store.
 5. Paymaster: on Netlify the rate-limit bucket is the edge meta `ip` (single valid IPv4/IPv6 only,
@@ -117,6 +118,7 @@ Sources were read on this date. Adapter source was read from the published npm p
 - Undocumented `x-nf-geo` / `x-country` / `x-nf-client-connection-ip` headers are not trusted; geo and IP come only from the documented `context.geo` / `context.ip` in our own edge function.
 - On Netlify the regional gate is enforced by `netlify/edge-functions/country-gate.ts`, because the adapter runs the Next.js proxy first and Next 16 gives it no geo; the proxy defers when the edge meta header is absent.
 - Edge→server hand-off header `x-altinginibe-netlify-edge` is bound to `x-nf-request-id` (same pattern as the adapter's `x-next-request-meta`).
+- (Superseded the earlier "proxy evaluates a present meta header and fails closed" rule.) On Netlify the Next.js proxy always defers; the `country-gate` edge function is the only country gate.
 - `netlify.toml` sets `publish = ".next"` (otherwise the adapter fails locally with "publish directory cannot be the same as the base directory"); no `[[plugins]]` entry, following Netlify's "don't pin" advice.
 - `tsconfig.json` enables `allowImportingTsExtensions` so shared gate code can use `.ts` import paths that Deno (edge) requires.
 - Netlify without a complete Upstash/KV Redis pair → metadata store `unconfigured` (503), never the ephemeral file store.
@@ -185,3 +187,89 @@ loops; also a local artifact.
 - From an allowed country: pages 200, `/api/paymaster` GET 200.
 - If paymaster requests get 429 for everyone, Netlify is not forwarding the same `x-nf-request-id`
   to functions and every client shares one rate-limit bucket (fail closed, but degraded).
+
+## Proxy update: always defer on Netlify (2026-11-29)
+
+### Problem
+
+`handleCountryGate` deferred only when the edge meta header was absent and **failed closed** when
+it was present but not bound to `x-nf-request-id`. In local `netlify dev` the origin received a
+different `x-nf-request-id` than the edge function saw, so allowed-country pages went to
+`/blocked`. If the same mismatch ever happens in production, the whole site is blocked for
+everyone. The check added no security: anyone able to bypass the edge function could simply omit
+the header, and on the normal path the edge function has already blocked IN/GH/ZA/missing geo and
+stripped client copies of the header.
+
+### Research (read-only, 2026-11-29)
+
+Adapter: `@netlify/plugin-nextjs@5.16.9` (npm `latest`; `gitHead`
+`28b7c83533b6e30aeab466b855f85a60cc41be5e` of github.com/opennextjs/opennextjs-netlify). Line
+numbers refer to the published npm tarball files; source files are the matching `src/**/*.ts` at
+that commit.
+
+**(a) Where a Next 16 `proxy.ts` (Node.js runtime) runs on Netlify** — as a **framework edge
+function before user edge functions**, not inside the server handler.
+- `dist/build/functions/edge.js:145` `NODE_MIDDLEWARE_NAME = "node-middleware"`;
+  `:261-267` a `functions-config-manifest` `"/_middleware"` entry (Node.js proxy) becomes an edge
+  handler with `runtime: "nodejs"`; `:236-243` declares it as `"Next.js Middleware Handler"` with a
+  `generator` field in the framework manifest (`writeEdgeManifest`). Function name prefix
+  `___netlify-edge-handler` (`dist/build/plugin-context.js:26`).
+- The server handler never runs it: `dist/build/content/server.js:293-315`
+  (`replaceFunctionsConfigManifest`) rewrites every `/_middleware` matcher to `regexp: "(?!.*)"`,
+  commented "this is meant to disable actually running middleware in the server handler" (the same
+  for edge-runtime middleware at `:268-281`).
+- Order: https://docs.netlify.com/build/edge-functions/declarations/ — "framework-generated edge
+  functions run before user-created edge functions"; step 1 "Edge functions your framework
+  generates and declares for the path in a configuration file", step 2 "Edge functions you declare
+  for the path in `netlify.toml`". Our `country-gate` is declared in `netlify.toml`, so it runs
+  right after the proxy. Consequence: on the normal path the proxy never sees our meta header; a
+  copy it does see came from the client.
+
+**(b) Same `x-nf-request-id` in the server handler as in the user edge function?** — the adapter
+**assumes yes**, Netlify docs **do not say**.
+- `edge-runtime/lib/private-request-meta.ts:1-6`: "`requestID` has to match the
+  platform-generated `x-nf-request-id` the server handler sees". The edge side sets it from the
+  request header (`edge-runtime/lib/response.ts:233-236`, `InternalHeaders.NFRequestID` =
+  `'x-nf-request-id'` in `edge-runtime/lib/headers.ts:3`), and the server compares with its own
+  request header (`dist/run/headers.js:14-24` `getRequestMeta`). The server request context also
+  takes its ID from that header (`dist/run/handlers/request-context.cjs:129`).
+- `context.requestId` is documented in both APIs only as "A string containing the Netlify request
+  ID." (https://docs.netlify.com/build/edge-functions/api/ ,
+  https://docs.netlify.com/build/functions/api/). Neither page mentions `x-nf-request-id` or says
+  the value is shared between edge function and function. The adapter only uses
+  `context.requestId` for tracing (`dist/build/templates/handler.tmpl.js:20`).
+- **Change:** `netlifyEdgeGate.ts` now binds the meta to the `x-nf-request-id` **request header**
+  (what the server compares against, exactly like the adapter), and uses `context.requestId` only
+  as a fallback when the header is missing. It no longer requires the two to be equal: that check
+  added no security and a pure format difference would have pushed every client into the shared
+  paymaster bucket. Client copies of the meta header are still always deleted.
+
+**(c) Can clients set/override `x-nf-request-id`?** — **not documented.** The Edge Functions API
+says "Netlify doesn't add specific headers to edge function requests" and points to `context`
+instead; no page we read mentions the header. The adapter's comment ("A client can't predict that
+id") implies Netlify generates it, but that is the adapter's claim, not Netlify documentation.
+Locally, `netlify dev` replaced a client `x-nf-request-id: FORGED` with its own ID (earlier review).
+This no longer matters for the country gate (the proxy ignores the header on Netlify). For the
+paymaster a forged ID can only make a client's own meta unbound → shared bucket (fail closed).
+
+### New behaviour
+
+- `src/lib/countryGate.ts`: `isNetlifyRuntime(env)` → always `NextResponse.next()`. Vercel and
+  self-hosted are unchanged.
+- `netlify/edge-functions/country-gate.ts` (logic `src/lib/netlifyEdgeGate.ts`) unchanged in
+  strength: blocks IN, GH, ZA (`BLOCKED_COUNTRIES`), fails closed on missing/invalid geo unless
+  `GEO_MISSING_POLICY=allow`, 307 `/blocked` for pages and 451 JSON for `/api/*`, strips client
+  meta.
+- Paymaster: per-IP bucket only from request-bound meta; forged/unbound meta → shared bucket, and
+  `console.warn("[paymaster] Netlify edge meta header is not bound to this request; using the
+  shared rate-limit bucket")` once per process (no header values or IPs logged).
+- `netlify.toml`: unchanged (research did not require a change).
+
+### Still unverified until the first real Netlify deploy
+
+- That production edge functions and the server handler see the same `x-nf-request-id` (only the
+  adapter's own design relies on it). If not, the paymaster warning above appears once in the
+  function logs and every client shares one rate-limit bucket; pages are not affected any more.
+- That Netlify overwrites a client-supplied `x-nf-request-id` in production.
+- That the deploy log lists `Next.js Middleware Handler` before `country-gate`, and that an
+  allowed country gets 200 pages while IN/GH/ZA get 307 `/blocked` / 451 on `/api/*`.

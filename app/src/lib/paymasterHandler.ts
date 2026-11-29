@@ -10,6 +10,7 @@ import {
 import {
   isNetlifyRuntime,
   isVercelRuntime,
+  NETLIFY_EDGE_META_HEADER,
   readNetlifyEdgeMeta,
   runtimeEnv,
 } from "./hostingPlatform";
@@ -63,6 +64,23 @@ export function isRunningOnNetlify(env: Env = runtimeEnv()): boolean {
   return isNetlifyRuntime(env);
 }
 
+export const UNBOUND_NETLIFY_META_WARNING =
+  "[paymaster] Netlify edge meta header is not bound to this request; using the shared rate-limit bucket";
+
+let unboundNetlifyMetaWarned = false;
+
+/** Logs once per process. Never logs header values or IPs. */
+function warnUnboundNetlifyMetaOnce(): void {
+  if (unboundNetlifyMetaWarned) return;
+  unboundNetlifyMetaWarned = true;
+  console.warn(UNBOUND_NETLIFY_META_WARNING);
+}
+
+/** Test-only: re-arms the once-per-process warning. */
+export function resetUnboundNetlifyMetaWarning(): void {
+  unboundNetlifyMetaWarned = false;
+}
+
 /**
  * Validates that a header contains exactly one IPv4 or IPv6 address.
  * Comma-separated multi-value headers and malformed values return null.
@@ -85,7 +103,8 @@ function parseSingleIp(raw: string | null): string | null {
  *   comma-separated multi-value, or invalid values fall back to `SHARED_RATE_LIMIT_KEY`.
  * - On Netlify (build-time marker): uses only the client IP our Netlify edge function copied
  *   from the platform's `context.ip` into the request-bound meta header. Forged, unbound,
- *   multi-value or invalid values fall back to `SHARED_RATE_LIMIT_KEY`.
+ *   multi-value or invalid values fall back to `SHARED_RATE_LIMIT_KEY`; a present but unbound
+ *   meta header also logs one warning per process.
  * - Elsewhere: ignores all client-supplied forwarding headers and fails closed into
  *   `SHARED_RATE_LIMIT_KEY`.
  */
@@ -94,7 +113,11 @@ export function getPaymasterClientKey(
   env: Env = runtimeEnv()
 ): string {
   if (isRunningOnNetlify(env) && !isRunningOnVercel(env)) {
-    return parseSingleIp(readNetlifyEdgeMeta(request.headers)?.ip ?? null) ?? SHARED_RATE_LIMIT_KEY;
+    const meta = readNetlifyEdgeMeta(request.headers);
+    if (!meta && request.headers.get(NETLIFY_EDGE_META_HEADER) !== null) {
+      warnUnboundNetlifyMetaOnce();
+    }
+    return parseSingleIp(meta?.ip ?? null) ?? SHARED_RATE_LIMIT_KEY;
   }
   if (!isRunningOnVercel(env)) {
     return SHARED_RATE_LIMIT_KEY;
