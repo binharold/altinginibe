@@ -22,8 +22,10 @@ import {
   isRoundRecipient,
 } from "@/lib/mock";
 import { loadCircleForHome } from "@/lib/circleLoad";
+import { getHomeActions } from "@/lib/homeActions";
 import { getCircleService } from "@/lib/services";
 import type { CircleDetails } from "@/lib/types";
+import { connectCartridge } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 
@@ -52,10 +54,12 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [configError, setConfigError] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const tErr = useTranslations("txErrors");
 
   const isMockMode = wallet.mode === "mock";
-  const user = { address: wallet.address ?? "0x0" };
+  const walletConnected = wallet.status === "connected" && Boolean(wallet.address);
+  const user = { address: walletConnected && wallet.address ? wallet.address : "0x0" };
 
   useEffect(() => {
     let active = true;
@@ -125,6 +129,12 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   }
 
   const { circle, members, contributions, rounds } = details;
+  const actions = getHomeActions(details, {
+    connected: walletConnected,
+    address: walletConnected ? wallet.address : null,
+  });
+  const opensAtView =
+    actions.opensAt !== null ? formatDeadlineForViewer(actions.opensAt, circle.homeTimezone) : null;
   const activeMembersCount = members.filter(
     (m) => m.status === "approved"
   ).length;
@@ -183,6 +193,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const nowSeconds = circle.chainTime ?? 0;
   const settleableRound = rounds.find(
     (r) =>
+      actions.canSettle &&
       circle.phase === "Active" &&
       r.round === circle.currentRound &&
       !r.settled &&
@@ -197,21 +208,12 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     (m) => m.address.toLowerCase() === roundRecipientAddress?.toLowerCase()
   );
 
-  const userIsCurrentRecipient =
-    isActiveRound &&
-    isRoundRecipient(circle, circle.currentRound, user.address);
-
   const currentRoundContributions = isActiveRound
     ? contributions.filter((c) => c.round === circle.currentRound)
     : [];
   const paidCount = currentRoundContributions.filter((c) => c.paid).length;
   const expectedPayers =
     currentRoundState?.expectedPayers ?? Math.max(0, activeMembersCount - 1);
-
-  const userContribution = currentRoundContributions.find(
-    (c) => c.member.toLowerCase() === user.address.toLowerCase()
-  );
-  const userHasPaid = Boolean(userContribution?.paid);
 
   const currentUserMember = members.find(
     (m) => m.address.toLowerCase() === user.address.toLowerCase()
@@ -221,7 +223,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const allArrears = getAllMembersArrears(details);
   const userArrears = getMemberArrears(details, user.address);
   const unreleasedRounds = rounds.filter(
-    (r) => r.settled && !r.payoutReleased && BigInt(r.payoutOwed) > BigInt(0)
+    (r) => actions.canRelease && r.settled && !r.payoutReleased && BigInt(r.payoutOwed) > BigInt(0)
   );
 
   const leaveImpact = getLeaveImpact(details, user.address);
@@ -261,6 +263,16 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       setDetails(await getCircleService().settleRound(details.circle.id, roundNumber));
     });
     setSettlingRound(null);
+  }
+
+  async function handleSignIn() {
+    if (signingIn) return;
+    setSigningIn(true);
+    try {
+      await connectCartridge();
+    } finally {
+      setSigningIn(false);
+    }
   }
 
   async function handleConfirmLeave() {
@@ -325,13 +337,50 @@ function CircleDashboard({ requestedCircleId, wallet }: {
             : tHome("homeTimezoneLabel", { timezone: homeTz })}
         </div>
 
-        {isActiveRound && !userHasLeft && (
+        {actions.payState === "notOpenYet" && opensAtView && (
+          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
+            <p>{tHome("paymentsOpen", { date: opensAtView.local })}</p>
+            {opensAtView.home && (
+              <p className="mt-1 text-[11px] font-normal text-teal-100">
+                {tHome("circleTimeLabel", { date: opensAtView.home })}
+              </p>
+            )}
+          </div>
+        )}
+
+        {actions.payState === "signIn" && (
+          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-sm text-white">
+            {wallet.mode === "starkzap" ? (
+              <button
+                type="button"
+                onClick={() => void handleSignIn()}
+                disabled={signingIn || wallet.status === "connecting"}
+                className="w-full rounded-xl bg-white px-4 py-3 text-sm font-semibold text-teal-800 shadow-sm transition hover:bg-teal-50 disabled:opacity-60"
+              >
+                {tHome("signInToPay")}
+              </button>
+            ) : (
+              <p className="font-medium">{tHome("signInToPay")}</p>
+            )}
+            <p className="mt-2 text-xs text-teal-100">{tHome("signInToPayHint")}</p>
+          </div>
+        )}
+
+        {actions.payState === "notMember" && (
+          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-xs font-medium text-white">
+            {tHome("notMemberNotice")}
+          </div>
+        )}
+
+        {(actions.payState === "recipient" ||
+          actions.payState === "paid" ||
+          actions.payState === "pay") && (
           <div className="mt-4">
-            {userIsCurrentRecipient ? (
+            {actions.payState === "recipient" ? (
               <div className="rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
                 {tHome("recipientDoesNotPay")}
               </div>
-            ) : userHasPaid ? (
+            ) : actions.payState === "paid" ? (
               <div className="rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
                 {isMockMode
                   ? tHome("paidConfirmationSimulated")
@@ -442,12 +491,14 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                     : tHome("membersSectionSubtitle")}
                 </p>
               </div>
-              <Link
-                href={`/invite/${encodeURIComponent(circle.id)}`}
-                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
-              >
-                {tHome("inviteMembersButton")}
-              </Link>
+              {actions.canInvite && (
+                <Link
+                  href={`/invite/${encodeURIComponent(circle.id)}`}
+                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                >
+                  {tHome("inviteMembersButton")}
+                </Link>
+              )}
             </div>
 
             <ul className="mt-3 divide-y divide-slate-100">
@@ -593,7 +644,8 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       )}
 
       {(circle.phase === "Active" || circle.phase === "Forming") &&
-        !userHasLeft && (
+        (currentUserMember?.status === "approved" ||
+          currentUserMember?.status === "pending") && (
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             {!showLeaveConfirm ? (
               <div className="flex items-center justify-between gap-2">

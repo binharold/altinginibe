@@ -181,3 +181,12 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - R2: Keep uncertain payment submissions pending. Require a confirmed revert and an unpaid on-chain state before a fallback payment.
 - R2: Keep the dashboard scoped to the requested vault and account and surface event scan failures.
 - R2: Publish the reviewed Sepolia work on main and gate CI activation on three successful GitHub jobs on the separate CI branch.
+- UI-3: Home actions come from one pure helper (`app/src/lib/homeActions.ts` `getHomeActions`) so each rule is unit-tested without a component-test setup or new dependency.
+- UI-3: Pay shows only for a connected session whose address is an approved, non-exited member, not this round's recipient and unpaid; addresses compare by value (BigInt) so zero padding cannot hide or show the button.
+- UI-3: A visitor without a wallet gets "Sign in to pay"; in starkzap mode it is a button that calls the existing passkey `connectCartridge()`, in other modes it is plain text. A connected non-member gets a read-only notice.
+- UI-3: "Round not open yet" (chain time < `opensAt`) wins over every other pay state, also for visitors, because nobody can pay before the contract's TOO_EARLY gate; if a snapshot has no chain time the device clock is the fallback.
+- UI-3: "Payments open" shows the viewer's local time plus the circle home-zone line via `formatDeadlineForViewer`, the same formatter as the deadline.
+- UI-3: Release payout and Close round stay permissionless but are shown only with a connected wallet; Invite members only to the connected organizer.
+- UI-3: The Leave section shows only to a connected approved or pending member, so visitors and non-members no longer see "You can only leave…".
+- UI-3: Bottom nav height is a CSS variable (3.5rem); main gets padding = nav height + `env(safe-area-inset-bottom)` + 1rem gap, the nav itself adds the safe-area inset, and the tx toast sits above it. `viewport-fit=cover` is not turned on (would need top safe-area work too).
+- UI-3: Sepolia read-check screenshots are taken by growing the viewport to the page height instead of Playwright `fullPage`, which pins fixed elements to the first viewport and drew the nav over mid-page content.
