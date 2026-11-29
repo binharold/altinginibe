@@ -13,7 +13,6 @@ import {
   formatUsdcAmount,
   getExplicitRoundDeadline,
 } from "@/lib/dates";
-import { CircleTxError } from "@/lib/chain/errors";
 import {
   contributionStatusKey,
   releaseUnknownRounds,
@@ -31,8 +30,13 @@ import { loadCircleForHome } from "@/lib/circleLoad";
 import { getHomeActions, isRoundSettleable, sameAddress } from "@/lib/homeActions";
 import { getCircleService } from "@/lib/services";
 import { getNextDueRoundForMember } from "@/lib/reminders";
+import { classifyActionError, type ActionErrorUi } from "@/lib/txErrorUi";
 import type { CircleDetails } from "@/lib/types";
-import { connectCartridge } from "@/lib/wallets/session";
+import {
+  connectCartridge,
+  ensureSessionCovers,
+  SessionRefreshError,
+} from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 import { PaymentReminderCard } from "./PaymentReminderCard";
@@ -69,11 +73,15 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const [leaving, setLeaving] = useState(false);
   const [settlingRound, setSettlingRound] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<ActionErrorUi | null>(null);
+  const [refreshingSession, setRefreshingSession] = useState(false);
+  const [sessionRefreshed, setSessionRefreshed] = useState(false);
   const [configError, setConfigError] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const tErr = useTranslations("txErrors");
+  const tJoin = useTranslations("join");
+  const tWallet = useTranslations("wallet");
 
   const isMockMode = wallet.mode === "mock";
   const walletConnected = wallet.status === "connected" && Boolean(wallet.address);
@@ -99,11 +107,31 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   }, [requestedCircleId, wallet.address]);
 
   async function runTx(action: () => Promise<void>) {
-    setErrorKey(null);
+    setActionError(null);
+    setSessionRefreshed(false);
     try {
       await action();
     } catch (err) {
-      setErrorKey(err instanceof CircleTxError ? err.key : "UNKNOWN");
+      setActionError(classifyActionError(err));
+    }
+  }
+
+  async function handleRefreshSession() {
+    if (actionError?.kind !== "session" || refreshingSession) return;
+    const vault = actionError.vault;
+    setRefreshingSession(true);
+    setSessionRefreshed(false);
+    try {
+      await ensureSessionCovers(vault);
+      setActionError(null);
+      setSessionRefreshed(true);
+    } catch (err) {
+      setActionError({
+        kind: "session",
+        vault: err instanceof SessionRefreshError ? err.vault : vault,
+      });
+    } finally {
+      setRefreshingSession(false);
     }
   }
 
@@ -442,9 +470,37 @@ function CircleDashboard({ requestedCircleId, wallet }: {
         )}
       </section>
 
-      {errorKey && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900">
-          {tErr(errorKey as "UNKNOWN")}
+      {actionError && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900"
+        >
+          <p>
+            {actionError.kind === "session"
+              ? tJoin("sessionApprovalRequired")
+              : tErr(actionError.key as "UNKNOWN")}
+          </p>
+          {actionError.kind === "session" && (
+            <button
+              type="button"
+              disabled={refreshingSession}
+              onClick={() => void handleRefreshSession()}
+              className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+            >
+              {refreshingSession
+                ? tWallet("refreshingSession")
+                : tWallet("refreshSessionButton")}
+            </button>
+          )}
+        </div>
+      )}
+
+      {sessionRefreshed && !actionError && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900"
+        >
+          {tWallet("sessionRefreshedNotice")}
         </div>
       )}
 
