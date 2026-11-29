@@ -290,7 +290,8 @@ describe("R7 O-1 / O-2: unverified cap, expiry and unique display names", () => 
     for (let i = 0; i < MAX_UNVERIFIED_CLAIMS_PER_CIRCLE; i += 1) {
       expect((await claimGhost(i, i === 0 ? "Squatter" : `Ghost ${i}`)).status).toBe(200);
     }
-    expect((await handleClaim(VAULT, await claimBody(CAROL, CAROL_KEY, "squatter"), deps)).status).toBe(409);
+    // An unverified claimant cannot take a squatted name (a verified one evicts it: R8 F3).
+    expect((await claimGhost(99, "squatter")).status).toBe(409);
 
     // Just before expiry the cap still holds; hidden from views only after the TTL.
     now = NOW + UNVERIFIED_CLAIM_TTL_SECONDS;
