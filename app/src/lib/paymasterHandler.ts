@@ -7,6 +7,12 @@ import {
   resolveFactoryAddress,
   resolveTestnetUsdcAddress,
 } from "./contract/network";
+import {
+  isNetlifyRuntime,
+  isVercelRuntime,
+  readNetlifyEdgeMeta,
+  runtimeEnv,
+} from "./hostingPlatform";
 import { circleService } from "./mock";
 import {
   InMemoryRateLimiter,
@@ -45,8 +51,16 @@ export const SHARED_RATE_LIMIT_KEY = "shared";
  * (`app/src/lib/countryBlock.ts`: `env.VERCEL === "1"`).
  * `VERCEL_ENV` alone, `VERCEL="0"`, or any other value is not trusted.
  */
-export function isRunningOnVercel(env: Env = process.env): boolean {
-  return env.VERCEL === "1";
+export function isRunningOnVercel(env: Env = runtimeEnv()): boolean {
+  return isVercelRuntime(env);
+}
+
+/**
+ * Detects Netlify using the same build-time marker as the country gate (`hostingPlatform.ts`).
+ * A runtime `NETLIFY` variable or any request header cannot turn it on.
+ */
+export function isRunningOnNetlify(env: Env = runtimeEnv()): boolean {
+  return isNetlifyRuntime(env);
 }
 
 /**
@@ -69,13 +83,19 @@ function parseSingleIp(raw: string | null): string | null {
  * - On Vercel (`VERCEL === "1"`): accepts only a single valid IP from platform-overwritten
  *   `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent). Missing,
  *   comma-separated multi-value, or invalid values fall back to `SHARED_RATE_LIMIT_KEY`.
- * - Off Vercel: ignores all client-supplied forwarding headers and fails closed into
+ * - On Netlify (build-time marker): uses only the client IP our Netlify edge function copied
+ *   from the platform's `context.ip` into the request-bound meta header. Forged, unbound,
+ *   multi-value or invalid values fall back to `SHARED_RATE_LIMIT_KEY`.
+ * - Elsewhere: ignores all client-supplied forwarding headers and fails closed into
  *   `SHARED_RATE_LIMIT_KEY`.
  */
 export function getPaymasterClientKey(
   request: Request,
-  env: Env = process.env
+  env: Env = runtimeEnv()
 ): string {
+  if (isRunningOnNetlify(env) && !isRunningOnVercel(env)) {
+    return parseSingleIp(readNetlifyEdgeMeta(request.headers)?.ip ?? null) ?? SHARED_RATE_LIMIT_KEY;
+  }
   if (!isRunningOnVercel(env)) {
     return SHARED_RATE_LIMIT_KEY;
   }
@@ -85,13 +105,16 @@ export function getPaymasterClientKey(
 
 /**
  * Determines whether server-proxied paymaster sponsorship is allowed in this runtime (R5-C-05).
- * - On Vercel (`VERCEL === "1"`): allowed (per-IP rate limit + overall sponsor cap).
- * - Off Vercel: disabled by default because all clients share one process-wide bucket.
+ * - On Vercel (`VERCEL === "1"`) or Netlify (build-time marker): allowed (per-IP rate limit
+ *   from the platform IP + overall sponsor cap).
+ * - Elsewhere: disabled by default because all clients share one process-wide bucket.
  *   Requires the server-only opt-in `PAYMASTER_ALLOW_SELF_HOSTED=1` (intended for local
  *   testing; never `NEXT_PUBLIC_`).
  */
-export function isPaymasterSponsorshipAllowed(env: Env = process.env): boolean {
-  return isRunningOnVercel(env) || env.PAYMASTER_ALLOW_SELF_HOSTED === "1";
+export function isPaymasterSponsorshipAllowed(env: Env = runtimeEnv()): boolean {
+  return (
+    isRunningOnVercel(env) || isRunningOnNetlify(env) || env.PAYMASTER_ALLOW_SELF_HOSTED === "1"
+  );
 }
 
 /** On-chain policy reads: full vault pin check and exact contribution from vault.config(). */
@@ -149,7 +172,7 @@ export function resetPaymasterRateLimiter(): void {
   defaultOverallRateLimiter.reset();
 }
 
-export function handlePaymasterGet(env: Env = process.env) {
+export function handlePaymasterGet(env: Env = runtimeEnv()) {
   const sponsored = Boolean(
     isPaymasterSponsorshipAllowed(env) &&
       getPaymasterApiKey(env) &&
@@ -162,7 +185,7 @@ export async function handlePaymasterPost(
   request: Request,
   deps: PaymasterPolicyDeps = getDefaultPolicyDeps(),
   limiter: InMemoryRateLimiter = defaultRateLimiter,
-  env: Env = process.env,
+  env: Env = runtimeEnv(),
   overallLimiter: InMemoryRateLimiter = defaultOverallRateLimiter
 ) {
   const contentLengthHeader = request.headers.get("content-length");

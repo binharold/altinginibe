@@ -1,0 +1,301 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { extractTrustedCountryHeader } from "../countryBlock";
+import { handleCountryGate } from "../countryGate";
+import {
+  HOSTING_PLATFORM_ENV,
+  NETLIFY_EDGE_META_HEADER,
+  NETLIFY_REQUEST_ID_HEADER,
+  readNetlifyEdgeMeta,
+  runtimeEnv,
+} from "../hostingPlatform";
+import { selectMetadataStore } from "../metadata/storeConfig";
+import {
+  handleNetlifyEdgeRequest,
+  type NetlifyEdgeContext,
+} from "../netlifyEdgeGate";
+import {
+  getPaymasterClientKey,
+  handlePaymasterGet,
+  isPaymasterSponsorshipAllowed,
+  isRunningOnNetlify,
+  resetPaymasterRateLimiter,
+  SHARED_RATE_LIMIT_KEY,
+} from "../paymasterHandler";
+
+const NETLIFY_PROD = { NODE_ENV: "production", [HOSTING_PLATFORM_ENV]: "netlify" };
+const OFF_PLATFORM_PROD = { NODE_ENV: "production" };
+const REQ_ID = "01JNETLIFYREQUESTID";
+
+function meta(fields: Record<string, unknown>): string {
+  return JSON.stringify({ requestID: REQ_ID, country: "", ip: "", ...fields });
+}
+
+function headersWith(entries: Record<string, string>): Headers {
+  return new Headers(entries);
+}
+
+function netlifyHeaders(fields: Record<string, unknown>, requestID = REQ_ID): Headers {
+  return headersWith({
+    [NETLIFY_REQUEST_ID_HEADER]: requestID,
+    [NETLIFY_EDGE_META_HEADER]: meta(fields),
+  });
+}
+
+function nextReq(path: string, headers: Headers = new Headers()): NextRequest {
+  return new NextRequest(`https://circle.example.com${path}`, { headers });
+}
+
+function edgeContext(code: string | undefined, ip = "203.0.113.7") {
+  const forwarded: Request[] = [];
+  const context: NetlifyEdgeContext = {
+    geo: code === undefined ? {} : { country: { code } },
+    ip,
+    next: async (request: Request) => {
+      forwarded.push(request);
+      return new Response("origin", { status: 200 });
+    },
+  };
+  return { context, forwarded };
+}
+
+const noEnv = () => undefined;
+
+describe("Netlify platform marker", () => {
+  it("is trusted only from the build-time marker, never from a runtime NETLIFY variable", () => {
+    expect(isRunningOnNetlify(NETLIFY_PROD)).toBe(true);
+    expect(isRunningOnNetlify({ NETLIFY: "true" })).toBe(false);
+    expect(isRunningOnNetlify({ [HOSTING_PLATFORM_ENV]: "1" })).toBe(false);
+    // The baked value (empty in tests) overrides a runtime variable of the same name.
+    expect(runtimeEnv({ [HOSTING_PLATFORM_ENV]: "netlify" })[HOSTING_PLATFORM_ENV]).toBe("");
+  });
+});
+
+describe("country gate on Netlify", () => {
+  it("trusts the request-bound edge meta country only with the Netlify marker", () => {
+    const headers = netlifyHeaders({ country: "gb" });
+    expect(extractTrustedCountryHeader(headers, NETLIFY_PROD)).toBe("GB");
+    expect(extractTrustedCountryHeader(headers, OFF_PLATFORM_PROD)).toBeNull();
+    expect(extractTrustedCountryHeader(headers, { NODE_ENV: "production", VERCEL: "1" })).toBeNull();
+  });
+
+  it("ignores spoofed Netlify and Vercel headers off-platform (fail closed in production)", () => {
+    const spoofed = netlifyHeaders({ country: "GB", ip: "198.51.100.1" });
+    spoofed.set("x-vercel-ip-country", "GB");
+    spoofed.set("x-nf-geo", btoa(JSON.stringify({ country: { code: "GB" } })));
+    spoofed.set("x-country", "GB");
+    expect(extractTrustedCountryHeader(spoofed, OFF_PLATFORM_PROD)).toBeNull();
+    expect(handleCountryGate(nextReq("/", spoofed), OFF_PLATFORM_PROD).status).toBe(307);
+    // A spoofed Vercel header is not trusted on Netlify either.
+    const vercelOnly = headersWith({ "x-vercel-ip-country": "GB" });
+    expect(extractTrustedCountryHeader(vercelOnly, NETLIFY_PROD)).toBeNull();
+  });
+
+  it("treats malformed, unbound or invalid Netlify geo as missing and fails closed", () => {
+    const cases: Headers[] = [
+      headersWith({ [NETLIFY_REQUEST_ID_HEADER]: REQ_ID, [NETLIFY_EDGE_META_HEADER]: "{not json" }),
+      headersWith({ [NETLIFY_REQUEST_ID_HEADER]: REQ_ID, [NETLIFY_EDGE_META_HEADER]: "null" }),
+      netlifyHeaders({ country: "GB" }, "another-request-id"),
+      headersWith({ [NETLIFY_EDGE_META_HEADER]: meta({ country: "GB" }) }),
+      netlifyHeaders({ country: "GBR" }),
+      netlifyHeaders({ country: "" }),
+      netlifyHeaders({ country: 44 }),
+    ];
+    for (const headers of cases) {
+      expect(extractTrustedCountryHeader(headers, NETLIFY_PROD)).toBeNull();
+      expect(handleCountryGate(nextReq("/", headers), NETLIFY_PROD).status).toBe(307);
+      expect(handleCountryGate(nextReq("/api/paymaster", headers), NETLIFY_PROD).status).toBe(451);
+    }
+  });
+
+  it("proxy blocks a blocked country (redirect / 451) and passes an allowed one", async () => {
+    const blocked = netlifyHeaders({ country: "IN" });
+    const page = handleCountryGate(nextReq("/join/x", blocked), NETLIFY_PROD);
+    expect(page.status).toBe(307);
+    expect(page.headers.get("location")).toContain("/blocked");
+    const api = handleCountryGate(nextReq("/api/circles", blocked), NETLIFY_PROD);
+    expect(api.status).toBe(451);
+    expect(await api.json()).toEqual({ error: "Service unavailable in your region." });
+
+    const allowed = netlifyHeaders({ country: "GB" });
+    expect(handleCountryGate(nextReq("/", allowed), NETLIFY_PROD).status).toBe(200);
+  });
+
+  it("proxy defers to the Netlify edge gate when no edge meta header exists yet", () => {
+    expect(handleCountryGate(nextReq("/"), NETLIFY_PROD).status).toBe(200);
+    // Off-platform the same request still fails closed.
+    expect(handleCountryGate(nextReq("/"), OFF_PLATFORM_PROD).status).toBe(307);
+  });
+
+  it("keeps the configurable blocklist on Netlify", () => {
+    const env = { ...NETLIFY_PROD, BLOCKED_COUNTRIES: "GB" };
+    expect(handleCountryGate(nextReq("/", netlifyHeaders({ country: "GB" })), env).status).toBe(307);
+    expect(handleCountryGate(nextReq("/", netlifyHeaders({ country: "IN" })), env).status).toBe(200);
+  });
+});
+
+describe("Netlify edge function gate (context.geo)", () => {
+  it("redirects a blocked country page to /blocked and answers 451 on /api", async () => {
+    for (const code of ["IN", "GH", "za"]) {
+      const { context, forwarded } = edgeContext(code);
+      const page = await handleNetlifyEdgeRequest(
+        new Request("https://circle.example.com/invite/abc"),
+        context,
+        noEnv
+      );
+      expect(page.status).toBe(307);
+      expect(page.headers.get("location")).toBe("https://circle.example.com/blocked");
+
+      const api = await handleNetlifyEdgeRequest(
+        new Request("https://circle.example.com/api/paymaster", { method: "POST", body: "{}" }),
+        context,
+        noEnv
+      );
+      expect(api.status).toBe(451);
+      expect(await api.json()).toEqual({ error: "Service unavailable in your region." });
+      expect(forwarded).toHaveLength(0);
+    }
+  });
+
+  it("passes an allowed country and replaces a client-supplied meta header with a bound one", async () => {
+    const { context, forwarded } = edgeContext("GB", "2001:db8::1");
+    const res = await handleNetlifyEdgeRequest(
+      new Request("https://circle.example.com/", {
+        headers: {
+          [NETLIFY_REQUEST_ID_HEADER]: REQ_ID,
+          [NETLIFY_EDGE_META_HEADER]: meta({ country: "US", ip: "198.51.100.9" }),
+        },
+      }),
+      context,
+      noEnv
+    );
+    expect(res.status).toBe(200);
+    expect(forwarded).toHaveLength(1);
+    expect(readNetlifyEdgeMeta(forwarded[0].headers)).toEqual({
+      requestID: REQ_ID,
+      country: "GB",
+      ip: "2001:db8::1",
+    });
+  });
+
+  it("drops a client meta header when there is no platform request id", async () => {
+    const { context, forwarded } = edgeContext("GB");
+    await handleNetlifyEdgeRequest(
+      new Request("https://circle.example.com/", {
+        headers: { [NETLIFY_EDGE_META_HEADER]: meta({ country: "GB" }) },
+      }),
+      context,
+      noEnv
+    );
+    expect(forwarded[0].headers.get(NETLIFY_EDGE_META_HEADER)).toBeNull();
+  });
+
+  it("fails closed when geo is missing or invalid, unless GEO_MISSING_POLICY=allow", async () => {
+    for (const code of [undefined, "", "XXX", "1A"]) {
+      const { context } = edgeContext(code);
+      const res = await handleNetlifyEdgeRequest(
+        new Request("https://circle.example.com/"),
+        context,
+        noEnv
+      );
+      expect(res.status).toBe(307);
+    }
+    const { context } = edgeContext(undefined);
+    const allowEnv = (name: string) => (name === "GEO_MISSING_POLICY" ? "allow" : undefined);
+    const res = await handleNetlifyEdgeRequest(
+      new Request("https://circle.example.com/"),
+      context,
+      allowEnv
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("uses BLOCKED_COUNTRIES from the Netlify env and never blocks /blocked itself", async () => {
+    const gbEnv = (name: string) => (name === "BLOCKED_COUNTRIES" ? "GB" : undefined);
+    const gb = edgeContext("GB");
+    expect(
+      (await handleNetlifyEdgeRequest(new Request("https://c.example/"), gb.context, gbEnv)).status
+    ).toBe(307);
+    const india = edgeContext("IN");
+    expect(
+      (await handleNetlifyEdgeRequest(new Request("https://c.example/"), india.context, gbEnv)).status
+    ).toBe(200);
+    const blockedPage = edgeContext("IN");
+    expect(
+      (await handleNetlifyEdgeRequest(new Request("https://c.example/blocked"), blockedPage.context, noEnv))
+        .status
+    ).toBe(200);
+  });
+});
+
+describe("metadata store on Netlify", () => {
+  const URL_ = "https://example-db.upstash.io";
+  it("is 'unconfigured' on Netlify without Redis (never the ephemeral file store)", () => {
+    expect(selectMetadataStore(NETLIFY_PROD)).toEqual({
+      kind: "unconfigured",
+      reason: "no Redis REST store configured on Netlify",
+    });
+    expect(selectMetadataStore({ ...NETLIFY_PROD, METADATA_STORE: "memory" }).kind).toBe("unconfigured");
+    expect(selectMetadataStore({ ...NETLIFY_PROD, UPSTASH_REDIS_REST_URL: URL_ }).kind).toBe("unconfigured");
+  });
+
+  it("is 'redis' on Netlify with a complete pair", () => {
+    expect(
+      selectMetadataStore({ ...NETLIFY_PROD, UPSTASH_REDIS_REST_URL: URL_, UPSTASH_REDIS_REST_TOKEN: "t" })
+    ).toMatchObject({ kind: "redis", source: "UPSTASH_REDIS_REST" });
+    expect(
+      selectMetadataStore({ ...NETLIFY_PROD, KV_REST_API_URL: URL_, KV_REST_API_TOKEN: "t" })
+    ).toMatchObject({ kind: "redis", source: "KV_REST_API" });
+  });
+
+  it("a runtime NETLIFY variable alone does not change the local file store", () => {
+    expect(selectMetadataStore({ NETLIFY: "true" }, "/work/app").kind).toBe("file");
+  });
+});
+
+describe("paymaster on Netlify", () => {
+  beforeEach(() => {
+    resetPaymasterRateLimiter();
+    vi.restoreAllMocks();
+  });
+
+  function paymasterReq(headers: Headers): Request {
+    return new Request("https://circle.example.com/api/paymaster", { method: "POST", headers });
+  }
+
+  it("uses the edge meta client IP only on Netlify", () => {
+    const headers = netlifyHeaders({ country: "GB", ip: "203.0.113.7" });
+    headers.set("x-forwarded-for", "198.51.100.1");
+    headers.set("x-nf-client-connection-ip", "198.51.100.2");
+    expect(getPaymasterClientKey(paymasterReq(headers), NETLIFY_PROD)).toBe("203.0.113.7");
+    expect(getPaymasterClientKey(paymasterReq(headers), OFF_PLATFORM_PROD)).toBe(SHARED_RATE_LIMIT_KEY);
+    expect(
+      getPaymasterClientKey(paymasterReq(netlifyHeaders({ ip: "2001:db8::5" })), NETLIFY_PROD)
+    ).toBe("2001:db8::5");
+  });
+
+  it("falls back to the shared bucket for multi-value, invalid, unbound or missing IPs", () => {
+    const cases: Headers[] = [
+      netlifyHeaders({ ip: "203.0.113.7, 198.51.100.1" }),
+      netlifyHeaders({ ip: "not-an-ip" }),
+      netlifyHeaders({ ip: "" }),
+      netlifyHeaders({ ip: 12345 }),
+      netlifyHeaders({ ip: "203.0.113.7" }, "forged-request-id"),
+      headersWith({ "x-nf-client-connection-ip": "203.0.113.7", "x-forwarded-for": "203.0.113.7" }),
+    ];
+    for (const headers of cases) {
+      expect(getPaymasterClientKey(paymasterReq(headers), NETLIFY_PROD)).toBe(SHARED_RATE_LIMIT_KEY);
+    }
+  });
+
+  it("enables sponsorship on Netlify (but not from a runtime NETLIFY variable)", async () => {
+    expect(isPaymasterSponsorshipAllowed(NETLIFY_PROD)).toBe(true);
+    expect(isPaymasterSponsorshipAllowed({ NETLIFY: "true" })).toBe(false);
+    const res = handlePaymasterGet({
+      ...NETLIFY_PROD,
+      PAYMASTER_API_KEY: "k",
+      PAYMASTER_URL: "https://paymaster.example",
+    });
+    expect(await res.json()).toEqual({ sponsored: true });
+  });
+});

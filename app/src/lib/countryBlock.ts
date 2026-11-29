@@ -1,3 +1,12 @@
+// Explicit `.ts` extensions: the Netlify edge function (Deno) bundles this file as well.
+import {
+  HOSTING_PLATFORM_ENV,
+  isNetlifyRuntime,
+  isVercelRuntime,
+  readNetlifyEdgeMeta,
+  runtimeEnv,
+} from "./hostingPlatform.ts";
+
 export const DEFAULT_BLOCKED_COUNTRIES = "IN,GH,ZA";
 
 const ISO_ALPHA2_RE = /^[A-Z]{2}$/;
@@ -10,6 +19,8 @@ export interface GeoEnv {
   NODE_ENV?: string;
   VERCEL?: string;
   TRUST_GEO_HEADER_IN_DEV?: string;
+  /** Build-time platform marker (see hostingPlatform.ts); never set from request data. */
+  [HOSTING_PLATFORM_ENV]?: string;
 }
 
 /**
@@ -47,7 +58,7 @@ export function parseBlockedCountries(envValue?: string): Set<string> {
  * - Production defaults to "block" (fail closed) unless GEO_MISSING_POLICY=allow.
  * - Non-production (local dev/tests) defaults to "allow" unless GEO_MISSING_POLICY=block.
  */
-export function resolveGeoMissingPolicy(env: GeoEnv = process.env): GeoMissingPolicy {
+export function resolveGeoMissingPolicy(env: GeoEnv = runtimeEnv()): GeoMissingPolicy {
   const raw = env.GEO_MISSING_POLICY?.trim().toLowerCase();
   if (raw === "block" || raw === "allow") {
     return raw;
@@ -55,29 +66,36 @@ export function resolveGeoMissingPolicy(env: GeoEnv = process.env): GeoMissingPo
   return env.NODE_ENV === "production" ? "block" : "allow";
 }
 
+/** Normalizes a country code; anything that is not ISO 3166-1 alpha-2 becomes null (missing). */
+export function normalizeCountryCode(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string" || raw.trim().length === 0) return null;
+  const normalized = raw.trim().toUpperCase();
+  return ISO_ALPHA2_RE.test(normalized) ? normalized : null;
+}
+
 /**
- * Reads the country header ONLY when set by the trusted platform (VERCEL === "1")
- * or when explicitly opted in during non-production local testing (TRUST_GEO_HEADER_IN_DEV === "1").
- * Off Vercel in production, client-supplied `x-vercel-ip-country` headers are untrusted and ignored.
+ * Reads the client country ONLY from a source the hosting platform controls:
+ * - Vercel (`VERCEL === "1"`): `x-vercel-ip-country`, set and overwritten by Vercel's edge.
+ * - Netlify (build-time marker, see hostingPlatform.ts): the meta header written by our own
+ *   Netlify edge function from `context.geo.country.code`, bound to `x-nf-request-id`.
+ * - Non-production with TRUST_GEO_HEADER_IN_DEV === "1": `x-vercel-ip-country` for local tests.
+ * Everywhere else every geo header is client-controlled and ignored. Malformed, unbound or
+ * invalid values return null, which the caller treats as "missing".
  */
 export function extractTrustedCountryHeader(
   headers: { get(name: string): string | null },
-  env: GeoEnv = process.env
+  env: GeoEnv = runtimeEnv()
 ): string | null {
-  const isVercel = env.VERCEL === "1";
-  const allowDevHeader =
-    env.NODE_ENV !== "production" && env.TRUST_GEO_HEADER_IN_DEV === "1";
-
-  if (!isVercel && !allowDevHeader) {
-    return null;
+  if (isVercelRuntime(env)) {
+    return normalizeCountryCode(headers.get("x-vercel-ip-country"));
   }
-
-  const raw = headers.get("x-vercel-ip-country");
-  if (!raw || raw.trim().length === 0) {
-    return null;
+  if (isNetlifyRuntime(env)) {
+    return normalizeCountryCode(readNetlifyEdgeMeta(headers)?.country);
   }
-  const normalized = raw.trim().toUpperCase();
-  return ISO_ALPHA2_RE.test(normalized) ? normalized : null;
+  if (env.NODE_ENV !== "production" && env.TRUST_GEO_HEADER_IN_DEV === "1") {
+    return normalizeCountryCode(headers.get("x-vercel-ip-country"));
+  }
+  return null;
 }
 
 export function isCountryBlocked(
@@ -110,11 +128,29 @@ export function isExemptFromCountryBlock(pathname: string): boolean {
 export function shouldBlockRequest(
   pathname: string,
   countryCode: string | null | undefined,
-  env: GeoEnv = process.env
+  env: GeoEnv = runtimeEnv()
 ): boolean {
   if (isExemptFromCountryBlock(pathname)) {
     return false;
   }
   const missingPolicy = resolveGeoMissingPolicy(env);
   return isCountryBlocked(countryCode, env.BLOCKED_COUNTRIES, missingPolicy);
+}
+
+export const BLOCKED_API_ERROR = "Service unavailable in your region.";
+
+/**
+ * Plain Web `Response` for a blocked request (used by the Netlify edge function, which cannot
+ * import next/server): HTTP 451 JSON for /api/*, otherwise a 307 redirect to /blocked.
+ */
+export function blockedWebResponse(requestUrl: string): Response {
+  const url = new URL(requestUrl);
+  if (url.pathname.startsWith("/api/")) {
+    return new Response(JSON.stringify({ error: BLOCKED_API_ERROR }), {
+      status: 451,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  const target = new URL("/blocked", url);
+  return new Response(null, { status: 307, headers: { location: target.toString() } });
 }
