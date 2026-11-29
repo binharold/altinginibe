@@ -1,0 +1,115 @@
+# Savings Circle (ROSCA Vaults on Starknet)
+
+An invite-only savings circle (ROSCA — *tanda, susu, pardner, stokvel, kameti*) application on Starknet, built to match the StarkWare RFP [Savings circle vaults the organizer holds, not you](https://strk20.starknet.io/rfp/savings-circle-vaults).
+
+An organizer creates a circle with fixed rules (member capacity, USDC per round, weekly or monthly schedule), shares a private invite link, and proposes the payout order and dates. Every approved member confirms the order on-chain before the circle starts. In each round, eligible members contribute exact USDC amounts; when the last contribution closes the round, the pot is released to that round's fixed recipient.
+
+> **Status note:** This repository is a working local devnet MVP. It has **not** been deployed to Sepolia yet (the deployer account is unfunded because the faucet requires a CAPTCHA) and is **never** deployed to mainnet.
+
+## Product red lines & enforcement
+
+Every rule from the RFP is enforced in code rather than policy alone:
+
+| # | Red line | How it is enforced | Key files |
+|---|---|---|---|
+| 1 | **No custody** — no admin key, no backdoor, no upgrade, no sweep/rescue | `CircleVault` has no owner, admin, upgrade, pause, sweep, or rescue functions; funds move only via `contribute`, `release_payout`, and `pay_arrears`. The app backend never holds keys or signs for user accounts. | `contracts/src/circle_vault.cairo`, `contracts/src/circle_factory.cairo`, `app/src/lib/wallets/starkzapWallet.ts`, `app/src/lib/wallets/session.ts` |
+| 2 | **Flat software fee** (MVP: free; never a percentage of the pot) | The vault takes 0% fee and conserves exact contributions (`assert_conserved`). The UI states that the MVP is free and any future fee is flat, never a percentage of the pot. | `contracts/src/circle_vault.cairo`, `contracts/tests/common.cairo`, `app/messages/en.json` |
+| 3 | **Fixed payout order up front** — no lottery, no randomness | The organizer proposes the order and explicit per-round deadlines (`set_payout_order`); every approved member must call `confirm_order(order_version)` on-chain before `start()` succeeds. No VRF or randomness exists. | `contracts/src/circle_vault.cairo`, `app/src/components/FormingConfirmationPanel.tsx`, `app/src/lib/schedule.ts` |
+| 4 | **Invite-only** — no public listing, search, or matching | Joining requires `request_join` and organizer `approve_member`. Off-chain invite codes live in URL fragments (`#t=...`, never sent in HTTP requests) and `/api/circles` has no list or search endpoint. | `contracts/src/circle_vault.cairo`, `app/src/app/api/circles/route.ts`, `app/src/components/InviteView.tsx`, `app/src/app/join/[id]/page.tsx` |
+| 5 | **No bidding / auction** for early payout | Neither the contract interface nor the vault has any bidding, auction, or dynamic slot-reordering mechanism. | `docs/CONTRACT_INTERFACE.md`, `contracts/src/circle_vault.cairo` |
+| 6 | **No yield or interest** (no Vesu, Endur, or convertible points/credit) | The vault interacts only with the circle's fixed ERC-20 token and never deposits into external yield protocols or issues points/credit. | `contracts/src/circle_vault.cairo`, `contracts/tests/common.cairo` |
+| 7 | **Country blocking** — India (`IN`), Ghana (`GH`), South Africa (`ZA`) blocked by default, configurable | Request proxy blocks `IN`, `GH`, `ZA` by default (overridable via `BLOCKED_COUNTRIES`), redirects page requests to `/blocked`, returns HTTP `451` on `/api/*`, trusts `x-vercel-ip-country` only on Vercel, and fails closed in production when the header is missing. | `app/src/lib/countryBlock.ts`, `app/src/lib/countryGate.ts`, `app/src/proxy.ts`, `app/src/app/blocked/page.tsx` |
+
+## Architecture
+
+- **Smart contracts (`contracts/`):** Cairo 2.x with Scarb, Starknet Foundry (`snforge` / `sncast`), and OpenZeppelin Cairo. One `CircleFactory` deploys one immutable `CircleVault` per circle bound to a single ERC-20 token (`MockUSDC` on devnet/testnet). `docs/CONTRACT_INTERFACE.md` is the single source of truth for functions, events, and errors.
+- **Web app (`app/`):** Mobile-first Next.js 16 + Tailwind CSS PWA with `next-intl` i18n scaffolding (English UI today, locale-ready structure). Renders deadlines in the viewer's local timezone alongside the circle's home timezone.
+- **Sign-in & gasless transactions:**
+  - **Local devnet:** Built-in test wallet persona switcher (`WalletBar`) using devnet predeployed accounts.
+  - **Sepolia / browser:** Starkzap SDK + Cartridge Controller passkey sign-in (`app/src/lib/wallets/starkzapWallet.ts`). Email sign-in is marked **coming soon** pending non-custodial key-custody sign-off.
+  - **Paymaster proxy (`app/src/app/api/paymaster/route.ts`):** Server-only `PAYMASTER_API_KEY` / `PAYMASTER_URL` (never `NEXT_PUBLIC_`), gated by a chain-backed allowlist (`app/src/lib/paymasterPolicy.ts`, `app/src/lib/paymasterHandler.ts`).
+- **Off-chain metadata API (`app/src/app/api/circles/**`):** Stores circle names, home timezones, invite code hashes, and SNIP-12-verified display name claims without exposing any public list or search endpoint.
+- **Country gate (`app/src/proxy.ts`):** Enforces configurable regional restrictions (`IN`, `GH`, `ZA` by default).
+
+## Quickstart
+
+### 1. Install toolchain and dependencies
+
+```bash
+scripts/setup.sh
+```
+
+Installs pinned Cairo/Starknet tools (`scarb`, `snforge`, `sncast`, `starknet-devnet 0.12.0`) into user-local directories (no `sudo`) and runs `npm ci` in `app/`.
+
+### 2. Run the one-command local demo (devnet only)
+
+```bash
+scripts/demo.sh
+```
+
+This starts a local `starknet-devnet` (seed 42, 10 accounts), deploys `MockUSDC`, `CircleVault`, and `CircleFactory`, seeds three demo circles (`forming`, `active`, `completed`), writes `app/.env.development.local`, and launches the Next.js app at `http://127.0.0.1:3000` (override ports with `DEMO_APP_PORT` and `DEVNET_PORT`).
+
+Use the **Acting as** persona switcher in the header to step through organizer and member views. Press `Ctrl-C` to stop both the app and devnet and clean up temporary files.
+
+### 3. Run verification checks
+
+```bash
+scripts/verify.sh            # all checks: contracts + app (default)
+scripts/verify.sh contracts  # scarb fmt --check, scarb build, snforge test
+scripts/verify.sh app        # lint, typecheck, unit tests, production build
+scripts/verify.sh e2e        # opt-in: local devnet smoke, deploy, demo-seed, app integration
+```
+
+## Repository layout
+
+```text
+contracts/   Cairo 2.x contracts (CircleFactory, CircleVault, MockUSDC) and snforge tests
+app/         Next.js 16 + Tailwind + next-intl mobile-first PWA and Vitest tests
+docs/        Interface spec, plan, decisions, status, deploy guide, security reviews, demo script
+scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, devnet-smoke.sh, verify.sh
+```
+
+## Documentation index
+
+| Document | Purpose |
+|---|---|
+| [docs/CONTRACT_INTERFACE.md](docs/CONTRACT_INTERFACE.md) | Single source of truth for contract entrypoints, views, events, and errors |
+| [docs/PLAN.md](docs/PLAN.md) | Phased delivery plan |
+| [docs/STATUS.md](docs/STATUS.md) | Verified test results, deployment status, and open items |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture and product decision log |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Local devnet and Sepolia deployment & demo-seeding guide |
+| [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | 2–3 minute demo video script and recording checklist |
+| [docs/RAMPS.md](docs/RAMPS.md) | On/off-ramp research and USDC issuer-control notes |
+| [docs/LEGAL_QUESTIONS.md](docs/LEGAL_QUESTIONS.md) | Open legal and regulatory questions for counsel |
+| [docs/MORNING.md](docs/MORNING.md) | Owner handoff and manual follow-up steps (Turkish) |
+
+## Current status
+
+Facts from [docs/STATUS.md](docs/STATUS.md) on `main`:
+
+- **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**74 passed, 0 failed, 0 ignored**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds.
+- **Web app:** `npm run lint`, `npm run typecheck`, `npm test` (**136 unit tests across 14 files passed**), and `npm run build` pass.
+- **Devnet E2E:** `scripts/verify.sh e2e` passes (`devnet-smoke.sh` 12/12, `deploy-testnet.sh`, `demo-seed.sh`, and app devnet integration).
+- **Phase 3 (in progress):** Playwright browser E2E tests and a fresh independent contract security review are currently in progress.
+- **Sepolia:** **Not deployed yet** — deployer account `circle-f0` (`0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30`) has `0` test STRK because the official faucet requires a CAPTCHA.
+- **Mainnet:** Never deployed (forbidden by project rules).
+- **Email sign-in:** Disabled (`coming soon`) until a non-custodial signer option is approved; passkey sign-in via Starkzap + Cartridge Controller is used on testnet.
+
+## Security model
+
+Because vaults have **no admin key and no upgradeability**, contract bugs are irreversible. Every change to `contracts/` and major app changes undergo independent review by a different account than the author.
+
+- **Vault trust model:** The vault enforces exact token transfers, reentrancy guards, fixed payout order confirmation, and arrears netting (C-01). If a recipient stops paying after receiving their pot, MVP relies on social trust within the invite-only group (no debt or interest-like mechanisms).
+- **App trust boundary:** Neither the app backend nor any API key can sign for user accounts. Paymaster credentials are server-only environment variables (`PAYMASTER_API_KEY`, `PAYMASTER_URL`), never exposed with `NEXT_PUBLIC_`.
+- **Independent review reports:**
+  - [docs/reviews/F0-contracts-review.md](docs/reviews/F0-contracts-review.md) — Phase 0 contract design review
+  - [docs/reviews/F0-contract-review-r3.md](docs/reviews/F0-contract-review-r3.md) — Phase 0 spec & skeleton review (round 3)
+  - [docs/reviews/F0-app-review.md](docs/reviews/F0-app-review.md) — Phase 0 app security & red-line review
+  - [docs/reviews/F1-vault-review.md](docs/reviews/F1-vault-review.md) — Phase 1 vault implementation review (`MERGE OK`)
+  - [docs/reviews/F1-tests-review.md](docs/reviews/F1-tests-review.md) — Phase 1 test suite review (`MERGE OK`)
+  - [docs/reviews/F2-app-review.md](docs/reviews/F2-app-review.md) — Phase 2 app integration review
+  - [docs/reviews/F2-fix-crosscheck.md](docs/reviews/F2-fix-crosscheck.md) — Phase 2 review-fix cross-check
+
+## License
+
+License: to be decided by the owner.
