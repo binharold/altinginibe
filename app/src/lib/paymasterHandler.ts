@@ -15,7 +15,6 @@ import {
   readNetlifyEdgeMeta,
   runtimeEnv,
 } from "./hostingPlatform";
-import { circleService } from "./mock";
 import {
   InMemoryRateLimiter,
   PAYMASTER_MAX_BODY_BYTES,
@@ -24,6 +23,16 @@ import {
   validatePaymasterRequest,
   type PaymasterPolicyDeps,
 } from "./paymasterPolicy";
+import { clientBucketId } from "./rateLimit";
+
+/**
+ * Mock-mode policy reads use the simulated store. It is loaded only when a mock-mode
+ * check actually runs, so the production handler never imports the test module at the
+ * top level (R7 D-8). The module cache makes this the same singleton as before.
+ */
+async function mockCircleService() {
+  return (await import("./mock")).circleService;
+}
 
 export const PAYMASTER_OVERALL_RATE_LIMIT_MAX_REQUESTS = 120;
 export const OVERALL_RATE_LIMIT_KEY = "__overall__";
@@ -205,9 +214,9 @@ export function getDefaultPolicyDeps(
     usdcTokenAddress: resolveTestnetUsdcAddress(),
     chainId: SN_SEPOLIA_CHAIN_ID,
     outsideExecutionCallers: readPaymasterForwarders(env),
-    isCircle: (vault) => circleService.isCircle(vault),
+    isCircle: async (vault) => (await mockCircleService()).isCircle(vault),
     getVaultContribution: async (vault) => {
-      const details = await circleService.getCircle(vault);
+      const details = await (await mockCircleService()).getCircle(vault);
       return details ? BigInt(details.circle.contribution) : null;
     },
   };
@@ -265,7 +274,8 @@ export async function handlePaymasterPost(
     );
   }
 
-  const clientKey = getPaymasterClientKey(request, env);
+  // R7 X-3: same bucket id as the shared limiter (IPv6 per /64, ::ffff:a.b.c.d as IPv4).
+  const clientKey = clientBucketId(getPaymasterClientKey(request, env));
   if (
     !limiter.check(clientKey) ||
     !overallLimiter.check(OVERALL_RATE_LIMIT_KEY)
