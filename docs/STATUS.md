@@ -1,14 +1,17 @@
 # STATUS
 
-Last updated: 2026-11-29 (Sepolia deployed: factory, MockUSDC, demo circles and on-chain E2E round 1; round 2 resume due 2026-11-30 08:42 Istanbul). Update this file when a workstream finishes.
+Last updated: 2026-11-29.
 
 ## Sepolia integration on main
 
-The reviewed deployment commit is `532e363`. Faucet funding is complete. Codex independently checked all 35 transaction receipts and corrected the CircleVault declaration fee. Local verification passed with 76 contract tests and 142 app tests in 15 files. See [the independent review](reviews/R2-sepolia-branch-review.md).
-
-- Agents will try `scripts/sepolia-e2e.sh --resume` in the original deployment checkout after 30 November 2026 08:42:01 Istanbul and before 8 December 08:42:01 Istanbul.
-- Real-browser Sepolia passkey sign-in is pending. The Vercel persistent store, grant draft owner fields, demo video, repository visibility, license and brand are still open.
-- The CI branch incorporated main without conflicts. GitHub rejected its HTTPS push with ``refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope``. No SSH key was configured and no hosted jobs started. To publish the branch, the owner runs `gh auth refresh -h github.com -s workflow`, approves in the browser, then runs `git push origin ci/enable-actions`. Agents can verify the three jobs and finish the merge.
+- Branches 2-2 (`2ad4914`) and 2-3 (`1e28c0a`) merged without conflicts. The fixes in `4dfb687` remain in the merge history.
+- The Sepolia passkey wallet now defaults to ZAN. The opt-in read-only browser check covers the deployed circles. See the [browser check and device sign-in instructions](notes/sepolia-passkey-and-ui.md) and [screenshots](assets/sepolia/). Sign-in with a real device passkey still needs the owner.
+- `scripts/record-demo.sh` records a silent mobile demo on local devnet, approximately 70 seconds. Narration is optional. See the [recording notes](notes/demo-recording.md).
+- At 05:21 UTC on 29 November, a read-only STRK `balanceOf` call on Sepolia block 18868280 returned **197.754394699185424416 STRK** for `circle-f0`. No additional STRK is needed. This integration sent no Sepolia transactions.
+- Round 1 released 10 MockUSDC. Agents can resume round 2 in the original deployment checkout from 30 November 2026 08:42:01 until before 8 December 2026 08:42:01 Istanbul (05:42:01 UTC on both dates).
+- The merged tree passed `scripts/verify.sh` with `RESULT: OK` (76 contract tests, 16 files / 146 app tests, lint, typecheck and build) and `scripts/verify.sh browser` with `RESULT: OK` (Playwright Chromium `1 passed`). With the local devnet environment set, `npx playwright test --list` listed only `circle.spec.ts`, one Chromium test.
+- The deployment review covers all 35 transaction receipts and corrects the CircleVault declaration fee. See the [independent review](reviews/R2-sepolia-branch-review.md).
+- The previous CI push required the GitHub OAuth `workflow` scope. The owner can grant it with `gh auth refresh -h github.com -s workflow` and browser approval. Agents handle the subsequent push and hosted checks.
 
 ## Sepolia deployment, demo seed, on-chain E2E and app read check (2026-11-29)
 
