@@ -27,7 +27,7 @@ How the MVP enforces or upholds each RFP red line (some rules are enforced on-ch
 - **Sign-in & gasless transactions:**
   - **Local devnet:** Built-in test wallet persona switcher (`WalletBar`) using devnet predeployed accounts.
   - **Sepolia / browser:** Starkzap SDK + Cartridge Controller passkey sign-in (`app/src/lib/wallets/starkzapWallet.ts`). Email sign-in is marked **coming soon** pending non-custodial key-custody sign-off.
-  - **Paymaster proxy (`app/src/app/api/paymaster/route.ts`):** Server-only `PAYMASTER_API_KEY` / `PAYMASTER_URL` (never `NEXT_PUBLIC_`), gated by a chain-backed allowlist (`app/src/lib/paymasterPolicy.ts`, `app/src/lib/paymasterHandler.ts`).
+  - **Paymaster proxy (`app/src/app/api/paymaster/route.ts`):** Server-only `PAYMASTER_API_KEY` / `PAYMASTER_URL` (never `NEXT_PUBLIC_`), gated by a chain-backed allowlist (`app/src/lib/paymasterPolicy.ts`, `app/src/lib/paymasterHandler.ts`). *Currently passive:* today the only browser wallet is Cartridge Controller, which uses Cartridge's own policy sponsorship (`starkzap`'s `connectCartridge` does not forward `paymaster.nodeUrl`), so no wallet calls `/api/paymaster`. The proxy is kept for mainnet, non-Cartridge wallets, and STRK20. Before `PAYMASTER_API_KEY` is ever set, add a per-account quota, an upstream fetch timeout, and `Cache-Control: no-store` (owner review R8 A-8).
 - **Off-chain metadata API (`app/src/app/api/circles/**`):** Stores circle names, home timezones, invite code hashes, and SNIP-12-verified display name claims without exposing any public list or search endpoint.
 - **Country gate (`app/src/proxy.ts`):** Enforces configurable regional restrictions (`IN`, `GH`, `ZA` by default).
 
