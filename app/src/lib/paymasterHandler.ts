@@ -27,12 +27,40 @@ function getPaymasterUrl(): string | null {
   return url && url.length > 0 ? url : null;
 }
 
-function getClientKey(request: Request): string {
+type Env = Record<string, string | undefined>;
+
+export const SHARED_RATE_LIMIT_KEY = "shared";
+
+/**
+ * Detects Vercel deployment the same way as metadata/storeConfig.ts.
+ * Forwarding headers are only trusted when running behind Vercel's edge network.
+ */
+export function isRunningOnVercel(env: Env = process.env): boolean {
+  return Boolean(env.VERCEL?.trim() || env.VERCEL_ENV?.trim());
+}
+
+/**
+ * Resolves the rate-limit bucket key for a paymaster request (F2R-09).
+ * - On Vercel: uses platform-overwritten `x-forwarded-for` (first entry) or `x-real-ip`
+ *   (https://vercel.com/docs/headers/request-headers), falling back to the shared bucket.
+ * - Off Vercel: ignores all client-supplied forwarding headers and fails closed into one
+ *   shared bucket so clients cannot mint fresh buckets by spoofing headers.
+ */
+export function getPaymasterClientKey(
+  request: Request,
+  env: Env = process.env
+): string {
+  if (!isRunningOnVercel(env)) {
+    return SHARED_RATE_LIMIT_KEY;
+  }
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
-    return forwarded.split(",")[0]?.trim() || "unknown";
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
   }
-  return request.headers.get("x-real-ip")?.trim() || "local";
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  return SHARED_RATE_LIMIT_KEY;
 }
 
 /** On-chain policy reads: full vault pin check and exact contribution from vault.config(). */
@@ -97,7 +125,8 @@ export function handlePaymasterGet() {
 export async function handlePaymasterPost(
   request: Request,
   deps: PaymasterPolicyDeps = getDefaultPolicyDeps(),
-  limiter: InMemoryRateLimiter = defaultRateLimiter
+  limiter: InMemoryRateLimiter = defaultRateLimiter,
+  env: Env = process.env
 ) {
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader) {
@@ -130,7 +159,7 @@ export async function handlePaymasterPost(
     );
   }
 
-  const clientKey = getClientKey(request);
+  const clientKey = getPaymasterClientKey(request, env);
   if (!limiter.check(clientKey)) {
     return NextResponse.json(
       { error: "Too many paymaster requests. Please try again shortly." },
