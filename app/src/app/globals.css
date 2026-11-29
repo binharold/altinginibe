@@ -3,6 +3,27 @@
 :root {
   --background: #f8fafc;
   --foreground: #0f172a;
+  /* Height of the fixed bottom navigation (AppShell), without the safe-area inset. */
+  --bottom-nav-height: 3.5rem;
+}
+
+/* Main content clears the fixed bottom nav, the device safe area and a small gap. */
+.pb-bottom-nav {
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1rem);
+}
+
+/* The nav itself grows by the safe-area inset so its links stay above the home indicator. */
+.bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.bottom-nav-row {
+  height: var(--bottom-nav-height);
+}
+
+/* Toasts sit just above the bottom nav. */
+.bottom-above-nav {
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 0.75rem);
 }
 
 @theme inline {
