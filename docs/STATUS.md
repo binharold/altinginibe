@@ -1,6 +1,19 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 3 final: XC-02 closed and reviewed, DX-05 independently confirmed, merged on `ai-panel/2efaa880-4-1` and pushed to `main`; Sepolia still unfunded). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 3 finish step: every Phase 3 branch confirmed on `main`, `scripts/verify.sh` and `scripts/verify.sh e2e` re-run on `main` = `1d8ec39`, both OK; Sepolia still unfunded). Update this file when a workstream finishes.
+
+## Phase 3 finish step: re-verify on `main` and push (2026-11-29)
+
+- Task type: split. All Phase 3 branches `ai-panel/2efaa880-1-1` … `ai-panel/2efaa880-4-1` are on `main`: seven are ancestors of `main`; the four with commits not reachable from `main` (`2-1`, `2-3`, `3-2`, `3-3`) contain only cherry-picked commits that `git cherry main <branch>` marks as already applied (`-`), plus one merge commit in `2-3` whose parents are ancestors of `main`. No further merge was needed, no conflicts.
+- Checks run on `main` (`1d8ec39`, macOS arm64):
+
+| Command | Result |
+|---|---|
+| `scripts/verify.sh` | **RESULT: OK**. fmt, build, snforge **76 passed, 0 failed, 0 ignored**; app lint, typecheck, Vitest **14 files, 136 tests passed**, build PASS |
+| `scripts/verify.sh e2e` | **RESULT: OK**. `devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh` PASS; app devnet integration `3 passed, 1 skipped`; Playwright Chromium `1 passed (16.7s)` |
+| Sepolia deployer balance (read-only `starknet_call` `balanceOf` on STRK) | `0x0` → still unfunded, no transaction sent |
+
+- No devnet or Next.js process left running; `~/.altinginibe-secrets/` holds only the two existing account files; `git status` clean before this docs commit.
 
 ## Phase 3 closing step: XC-02 review and DX-05 confirmation (2026-11-29)
 

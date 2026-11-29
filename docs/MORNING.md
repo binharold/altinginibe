@@ -1,6 +1,6 @@
 # Sabah okunacak not (son hâli)
 
-Son güncelleme: 2026-11-29. Faz 3 bitti ve `main`'e birleştirildi. Bu dosya sade Türkçe.
+Son güncelleme: 2026-11-29 (bitiş adımı). Faz 3 bitti, `main`'de ve GitHub'a gönderildi. Bitiş adımında testler `main` üzerinde bir kez daha çalıştırıldı, hepsi geçti. Bu dosya sade Türkçe.
 
 ## Ne bitti
 
@@ -14,7 +14,11 @@ Son güncelleme: 2026-11-29. Faz 3 bitti ve `main`'e birleştirildi. Bu dosya sa
   - **Doküman/demo doğruluk kontrolü** (`docs/reviews/F3-docs-crosscheck.md`): bütün bulgular uygulandı. README ve hibe taslağı artık abartmıyor (hangi kural kontratta, hangisi sadece web katmanında, hangisi "o kod hiç yok" diye geçerli, açıkça yazıyor). Davet kodu cümlesi düzeltildi (kod adres çubuğunda görünmez ama sunucuya POST içinde gider; sunucu sadece SHA-256 özetini saklar). Demo senaryosundaki düğme adı `v4` oldu. `scripts/demo.sh` artık eksik araçları baştan söylüyor, dolu portu yakalıyor ve önceden var olan `app/.env.development.local` dosyanızı geri koyuyor. Tarayıcı testi yalnızca yerel test ağında açılıyor.
   - **Tarayıcı testi (Playwright):** Gerçek bir Chromium tarayıcısında baştan sona akış: çember kur, davet et, iki kişi katılsın, sıra onayı, başlat, iki ödeme, pot ilk kişiye gitsin. Geçiyor.
   - **Belgeler:** İngilizce `README.md`, 2-3 dakikalık demo video senaryosu (`docs/DEMO_SCRIPT.md`), hibe başvuru taslağı (`docs/GRANT_DRAFT.md`, uydurma rakam yok; boş yerler `[OWNER: ...]` ile işaretli).
-- **Test sonuçları (kendi ölçümüm, 2026-11-29):**
+- **Bitiş adımı testleri (`main` = `1d8ec39` üzerinde, 2026-11-29):**
+  - `scripts/verify.sh`: **OK**. 76 kontrat testi ve 136 uygulama testi geçti. Lint, typecheck ve build tamam.
+  - `scripts/verify.sh e2e`: **OK**. Devnet duman testi, deploy, demo verisi ve uygulama devnet testi geçti (3 geçti, 1 atlandı). Chromium tarayıcı testi de geçti (1 test, 16,7 sn).
+  - Sepolia deployer bakiyesine sadece okuyarak baktım: hâlâ **0**. Hiçbir işlem gönderilmedi.
+- **Önceki ölçümler (işçi dalları, 2026-11-29):**
   - `scripts/verify.sh`: **OK** — 76 kontrat testi, 136 uygulama testi geçti; lint, typecheck, build tamam. (XC-02 birleştirildikten sonra tekrar ölçüldü, sonuç aynı.)
   - `scripts/verify.sh e2e`: **OK** — devnet duman testi, deploy, demo verisi, uygulama devnet testi (3 geçti, 1 atlandı) ve Chromium testi geçti. (XC-02 sonrası tekrar geçti.)
   - `scripts/verify.sh browser`: **OK** — Chromium testi geçti.
@@ -38,6 +42,13 @@ Hiçbiri para güvenliği veya kırmızı çizgi sorunu değil.
 - **X-03:** "Zaten ödenmiş" durumunda ilk bildirim eksik bilgi gösterebilir; ekran zincirden yenilenince doğrusu görünür.
 - **F3C-04:** Kontrat değil, uygulama tarafı kontrolleri: çember başladıktan sonra bekleyen katılma isteklerini gizlemek, ilk son tarih yaklaşırken organizatörü uyarmak, çıkışlardan sonra küçülen potu göstermek, çember bilgisini zincire yazmamak.
 - **F3C-05:** Gerçek USDC'nin davranışı (durdurma, kara liste, olay sınırı) sadece test tokeniyle doğrulanamaz; gerçek USDC kullanmadan önce hedef ağda kontrol edilmeli.
+
+## Ne takıldı
+
+- Kod veya test tarafında takılan bir şey yok.
+- **Sepolia:** Test parası (faucet) CAPTCHA istiyor. Ajanlar bunu çözemez, bu yüzden Sepolia'ya deploy yapılmadı. Her şey yerel test ağında (devnet) uçtan uca denendi.
+- **CI:** GitHub oturumunda `workflow` izni yok. CI dosyası şimdilik `scripts/ci/github-ci.yml` içinde bekliyor.
+- **Passkey, Vercel, hibe başvurusu, video:** Bunlar giriş, hesap veya sizin kararınızı gerektiriyor. Aşağıdaki "Sabah yapılacaklar" listesinde.
 
 ## Uygulamayı tek komutla deneme
 
@@ -124,4 +135,5 @@ Testleri çalıştırmak için:
 
 - Faz 0, 1, 2 ve 3 `main`'de. Faz 3 zinciri: `ai-panel/2efaa880-1-1`, `1-2`, `1-3`, `1-4` → `ai-panel/2efaa880-2-2` (birleştirme) → `ai-panel/2efaa880-3-1` (çapraz kontrol bulguları) → `main`.
 - Faz 3 `main`'e alındı ve GitHub'a gönderildi. Son adım `ai-panel/2efaa880-4-1` (XC-02 testi + inceleme + DX-05 raporu) da `main`'e alınıp gönderildi; "push" için sizin bir şey yapmanız gerekmiyor.
+- **Bitiş adımı kontrolü:** 11 Faz 3 dalının hepsi `main`'de. 7'si zaten `main`'in geçmişinde. Diğer 4'ünün (`2-1`, `2-3`, `3-2`, `3-3`) commit'leri `main`'e cherry-pick ile alınmış, aynı değişiklikler orada (`git cherry` ile kontrol edildi). Yeni birleştirme gerekmedi, çakışma çıkmadı. Bu adımda sadece `docs/STATUS.md` ve bu dosya güncellendi.
 - Açık XC-02 işi kalmadı.
