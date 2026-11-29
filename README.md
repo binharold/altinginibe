@@ -39,7 +39,7 @@ Every rule from the RFP is enforced in code rather than policy alone:
 scripts/setup.sh
 ```
 
-Installs pinned Cairo/Starknet tools (`scarb`, `snforge`, `sncast`, `starknet-devnet 0.12.0`) into user-local directories (no `sudo`) and runs `npm ci` in `app/`.
+Installs pinned Cairo/Starknet tools (`scarb`, `snforge`, `sncast`, `starknet-devnet 0.12.0`) into user-local directories (no `sudo`), runs `npm ci` in `app/`, and installs the Playwright Chromium headless shell used by the browser test.
 
 ### 2. Run the one-command local demo (devnet only)
 
@@ -57,7 +57,8 @@ Use the **Acting as** persona switcher in the header to step through organizer a
 scripts/verify.sh            # all checks: contracts + app (default)
 scripts/verify.sh contracts  # scarb fmt --check, scarb build, snforge test
 scripts/verify.sh app        # lint, typecheck, unit tests, production build
-scripts/verify.sh e2e        # opt-in: local devnet smoke, deploy, demo-seed, app integration
+scripts/verify.sh e2e        # opt-in: local devnet smoke, deploy, demo-seed, app integration, Playwright Chromium
+scripts/verify.sh browser    # opt-in: fresh local devnet + Playwright Chromium golden path only
 ```
 
 ## Repository layout
@@ -85,12 +86,14 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 
 ## Current status
 
-Facts from [docs/STATUS.md](docs/STATUS.md) on `main`:
+Facts from [docs/STATUS.md](docs/STATUS.md) (Phase 3 integration branch, measured 2026-11-29):
 
-- **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**74 passed, 0 failed, 0 ignored**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds.
+- **Phase 3 done** (quality and grant file): contract hardening after an independent security review, browser end-to-end test, this README, a demo video script and a Seed Grant draft.
+- **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**76 passed, 0 failed, 0 ignored**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds.
 - **Web app:** `npm run lint`, `npm run typecheck`, `npm test` (**136 unit tests across 14 files passed**), and `npm run build` pass.
-- **Devnet E2E:** `scripts/verify.sh e2e` passes (`devnet-smoke.sh` 12/12, `deploy-testnet.sh`, `demo-seed.sh`, and app devnet integration).
-- **Phase 3 (in progress):** Playwright browser E2E tests and a fresh independent contract security review are currently in progress.
+- **Devnet E2E:** `scripts/verify.sh e2e` passes (`devnet-smoke.sh` 12/12, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, and Playwright Chromium).
+- **Browser golden path (Playwright, `scripts/verify.sh browser`):** on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction. **1 passed.**
+- **Security reviews (Phase 3):** [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low fixed without ABI change, 2 Info open. Fix cross-check: [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) (**pending**).
 - **Sepolia:** **Not deployed yet** — deployer account `circle-f0` (`0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30`) has `0` test STRK because the official faucet requires a CAPTCHA.
 - **Mainnet:** Never deployed (forbidden by project rules).
 - **Email sign-in:** Disabled (`coming soon`) until a non-custodial signer option is approved; passkey sign-in via Starkzap + Cartridge Controller is used on testnet.
@@ -109,6 +112,8 @@ Because vaults have **no admin key and no upgradeability**, contract bugs are ir
   - [docs/reviews/F1-tests-review.md](docs/reviews/F1-tests-review.md) — Phase 1 test suite review (`MERGE OK`)
   - [docs/reviews/F2-app-review.md](docs/reviews/F2-app-review.md) — Phase 2 app integration review
   - [docs/reviews/F2-fix-crosscheck.md](docs/reviews/F2-fix-crosscheck.md) — Phase 2 review-fix cross-check
+  - [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — Phase 3 independent contract security review
+  - [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) — Phase 3 fix cross-check (pending)
 
 ## License
 

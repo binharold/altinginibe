@@ -2,7 +2,7 @@
 
 > **Status: DRAFT for the owner to review and edit. The owner submits it personally; agents never do.**
 > Working name: `altinginibe` (final brand pending, see `docs/PLAN.md` section 9).
-> Facts are as of 2026-11-29 and come from `docs/STATUS.md` on `main` (`86f29aa`). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
+> Facts are as of 2026-11-29 and come from `docs/STATUS.md` on the Phase 3 integration branch (`ai-panel/2efaa880-2-2`, based on `main` `86f29aa`; update the reference once it is on `main`). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
 > Placeholders: `[OWNER: ...]` must be filled in by the owner before submission.
 
 ## About the program (what this draft is written for)
@@ -57,15 +57,17 @@ We do not cite market-size or user numbers; we have no reputable source with a U
 
 ## 4. What is already built
 
-All facts below are from `docs/STATUS.md` on `main`, checked 2026-11-29.
+All facts below are from `docs/STATUS.md` (Phase 3 section), measured 2026-11-29.
 
 - **Contracts:** `CircleFactory` plus one `CircleVault` per circle, Cairo (Scarb 2.22.0, OpenZeppelin Cairo 4.0.1). All lifecycle functions are implemented: join requests and approval, order proposal and confirmation, start, contribute, settle, release payout, arrears, exit, cancel. No admin, upgrade, pause or sweep.
-- **Contract tests:** **74 snforge tests, all passing**, covering the required scenarios: late payment, non-payment, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal/settlement, reentrancy, rounding, final-round close, plus USDC pause/blocklist behaviour and gas at the 30-member maximum.
+- **Contract tests:** **76 snforge tests, all passing**, covering the required scenarios: late payment, non-payment, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal/settlement, reentrancy, rounding, final-round close, plus USDC pause/blocklist behaviour and gas at the 30-member maximum.
 - **App:** Next.js mobile-first PWA with Tailwind and i18n (English now). Wired to the contracts; passkey wallet (Starkzap SDK + Cartridge Controller) and a local devnet wallet; paymaster route; invite links; country gate; time zones shown in each viewer's local zone. **136 app unit tests passing.**
-- **Devnet end-to-end:** `scripts/verify.sh e2e` runs a full lifecycle smoke test on a local starknet-devnet (12/12 steps), deploys the factory, seeds demo circles (forming, active, completed) with mock USDC, and runs the app's devnet integration tests. All PASS.
-- **Independent reviews** by a different account than the author: F0 (contract skeleton and interface; app), F1 (vault and tests: 0 high, 0 medium), F2 (app, with all important findings fixed and cross-checked). Reports in `docs/reviews/`.
+- **Devnet end-to-end:** `scripts/verify.sh e2e` runs a full lifecycle smoke test on a local starknet-devnet (12/12 steps), deploys the factory, seeds demo circles (forming, active, completed) with mock USDC, runs the app's devnet integration tests and the browser test. All PASS.
+- **Browser end-to-end (Playwright, Chromium):** one golden-path test on a fresh local devnet: the organizer creates a 3-person circle and shares the invite, two members join in separate browser sessions, the organizer approves them and proposes order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the pot to the first recipient in the same transaction (balances checked on-chain). 1 test, passing.
+- **One-command local demo:** `scripts/demo.sh` starts a local devnet with three demo circles and the app.
+- **Independent reviews** by a different account than the author: F0 (contract skeleton and interface; app), F1 (vault and tests: 0 high, 0 medium), F2 (app, with all important findings fixed and cross-checked), F3 (contract security review: 0 high, 0 medium, 3 low fixed with no interface change, 2 informational items open). Reports in `docs/reviews/`.
 - **Sepolia: NOT deployed yet.** A deployer account exists but is unfunded (the faucet needs a CAPTCHA, an owner step).
-- **In progress, to update before submission:** Phase 3 browser end-to-end tests (Playwright: create, invite, join, pay, payout) and a Phase 3 security review of the contracts by a different account. `[OWNER: update with results and links before submitting.]`
+- **Pending:** an independent cross-check of the Phase 3 contract fixes (`docs/reviews/F3-fix-crosscheck.md`). `[OWNER: add its result and the repo links before submitting.]`
 
 ## 5. Architecture
 
@@ -90,7 +92,7 @@ Starknet (devnet → Sepolia; never mainnet in this plan)
 ## 6. Security model
 
 - **No admin key.** Nobody, including us, can pause, upgrade, redirect or sweep a vault. The other side of this is that contract bugs cannot be patched after deployment. So the contracts are kept small, tested heavily, and every contract change is reviewed by a different account than its author.
-- **Reviews so far:** F0, F1 and F2 (see section 4). Phase 3 contract security review: in progress.
+- **Reviews so far:** F0, F1, F2 and the Phase 3 contract security review (`docs/reviews/F3-contract-security-review.md`: 0 high, 0 medium; 3 low fixed; 2 informational items open: client-side checks and verifying real USDC behaviour on the target network). Cross-check of the Phase 3 fixes: pending.
 - **Token safety:** reentrancy lock on every path, exact balance-delta checks, exact single-contribution approvals (never unlimited), atomic rollback on any token failure.
 - **USDC issuer controls (C-04):** real USDC can pause and blocklist. A pause only delays. A blocklisted recipient's pot stays in the vault with no redirect, by design; other rounds keep going. A blocklisted vault freezes everything in it. The app discloses this before a member joins.
 - **"What if the recipient runs?"** In the MVP this is handled by **social trust**: circles are invite-only groups of people who already know each other, and the app shows the group who has paid and who is late. For later versions we will evaluate options that are **neither debt nor interest** (each needs legal review; from `docs/reviews/F0-contracts-review.md`): a refundable commitment deposit held in the vault, a payout holdback (self-escrow), group-decided order by trust, vouching without liability, a non-transferable completion record shown only with consent, smaller/shorter circles by default, and arrears visible inside the group. Rejected: credit lines, loans, insurance, interest, collateral with yield, public credit scores.
@@ -102,15 +104,15 @@ Mainnet is out of scope for this grant period. Mainnet needs an external audit a
 ### Milestone 1 (month 1): Public testnet deployment and hardened MVP
 
 Deliverables:
-- Phase 3 browser E2E tests and contract security review finished, findings fixed.
+- An external audit request prepared from the existing review reports (`[OWNER: decide whether and with whom]`); the two open informational items (F3C-04/05) closed or documented on Sepolia.
 - Factory and mock USDC deployed on Starknet Sepolia; one full demo circle run on Sepolia (create → join → confirm order → start → contribute → payout → complete).
 - CI running all checks on every push.
 
 Acceptance criteria (reviewer can verify):
 - Public repository link `[OWNER: make the repo public or grant reviewer access]` with `scripts/verify.sh` passing in CI.
 - Sepolia contract addresses and transaction hashes for each lifecycle step, listed in `docs/STATUS.md` and viewable on a Sepolia block explorer.
-- Published security review report in `docs/reviews/` with each finding's status.
-- Playwright test report from CI.
+- Updated security review report in `docs/reviews/` with each finding's status.
+- Playwright browser test (already passing locally) running in CI, with its report.
 
 Measured by: explorer links resolve to the listed contracts and transactions; CI status green; review report lists zero open high/medium findings.
 
@@ -195,11 +197,11 @@ Gas sponsorship on testnet costs only test STRK. No part of the budget is pooled
 ## 13. Before submitting (owner)
 
 - [ ] Re-read the Seed Grant page and the form; map these sections to the actual form questions (not public, UNVERIFIED).
-- [ ] Update section 4 with Phase 3 results (browser E2E, security review) and, if done, Sepolia addresses.
+- [x] Section 4 updated with Phase 3 results (browser E2E, security review). Still to add: the F3 fix cross-check result and, if done, Sepolia addresses.
 - [ ] Decide repo visibility for reviewers (the repo is private today; do not change it without deciding).
 - [ ] Add an open-source license file if you want the contracts usable as a rail (no LICENSE file in the repo yet).
 - [ ] Fill every `[OWNER: ...]` placeholder: amounts, targets, team, contact.
 - [ ] Pick the brand name after trademark and domain checks (`docs/PLAN.md` section 9).
-- [ ] Record the demo video (script: Phase 3 deliverable) and add the link.
+- [ ] Record the demo video with `docs/DEMO_SCRIPT.md` and `scripts/demo.sh`, and add the link.
 - [ ] Be ready for KYC/KYB.
 - [ ] Check that every number still matches `docs/STATUS.md` (audit list: `docs/notes/f3-grant.md`).

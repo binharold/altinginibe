@@ -1,6 +1,30 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 2 finish step: `main` = `0d0d1d9` re-verified on `main` (verify + e2e + live HTTP devnet + country-block spot check PASS) and pushed to `origin/main` (`b85b80e..0d0d1d9`, normal push, no force); Sepolia still unfunded). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 3 integration branch `ai-panel/2efaa880-2-2`: contract hardening, Playwright browser E2E, README/demo/grant draft merged and verified; not yet on `main`; Sepolia still unfunded). Update this file when a workstream finishes.
+
+## Phase 3: quality and grant file (integration branch `ai-panel/2efaa880-2-2`, 2026-11-29)
+
+Not merged to `main` and not pushed yet. Branch = `main` (`86f29aa`) + `ai-panel/2efaa880-1-2` (contract hardening, F3-SEC) + `ai-panel/2efaa880-1-1` (Playwright E2E) + `ai-panel/2efaa880-1-3` (README, `docs/DEMO_SCRIPT.md`, `scripts/demo.sh`) + `ai-panel/2efaa880-1-4` (`docs/GRANT_DRAFT.md`). All four merges were conflict-free.
+
+- **Contract security review** (different account than the contract authors): [reviews/F3-contract-security-review.md](reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low (F3C-01..03, fixed, no ABI change), 2 Info (F3C-04/05, open client/deployment items). Fix cross-check: `docs/reviews/F3-fix-crosscheck.md` (pending, separate worker).
+- **Browser E2E** (`app/e2e/circle.spec.ts`): one Chromium test on a fresh local devnet — organizer creates a 3-person circle, shares the invite (WhatsApp/Telegram/SMS links checked), two members join in separate browser contexts, organizer approves, proposes order and dates, all three confirm, start, two contributions, pot released to the first recipient in the same transaction as the last contribution; balances and vault balance checked on-chain.
+- **Integration fixes:** `scripts/verify.sh e2e` now still runs smoke/deploy/demo-seed/app integration when the Chromium binary is missing and only SKIPs the Playwright step (`browser` SKIPs entirely; other launch failures FAIL); `scripts/demo.sh` checks for `jq` and `curl`; `docs/CONTRACT_INTERFACE.md` describes the factory `INVALID_CONFIG` fast-fail; class hashes updated below.
+
+Class hashes after Phase 3 (Scarb 2.22.0, dev profile, measured with `sncast utils class-hash` on this branch): CircleVault `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f`, CircleFactory `0x03e20c2a8dd2c53ffe25cf550c410dd5bb0adb608f07ddae839d4694c17eb1a4`, MockUSDC `0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190` (unchanged). Gas table changes: see [notes/f3-contracts.md](notes/f3-contracts.md).
+
+Checks run on this branch (F3-INT, macOS arm64, after `scripts/setup.sh`):
+
+| Command | Result |
+|---|---|
+| `scripts/verify.sh` | RESULT: OK (17 s). fmt, build, snforge **76 passed, 0 failed, 0 ignored**; app lint, typecheck, Vitest **14 files, 136 tests passed**, build PASS |
+| `scripts/verify.sh e2e` | RESULT: OK (46 s). `devnet-smoke.sh` 12/12 PASS, `deploy-testnet.sh` PASS, `demo-seed.sh` PASS, app devnet integration `3 passed, 1 skipped` (2 files: 1 passed, 1 skipped), Playwright Chromium `1 passed (16.9s)` |
+| `scripts/verify.sh browser` | RESULT: OK (24 s). `deploy-testnet.sh` PASS, Playwright Chromium `1 passed (21.6s)` |
+| `PLAYWRIGHT_BROWSERS_PATH=<empty dir> scripts/verify.sh e2e` (Chromium missing) | RESULT: OK (28 s). smoke, deploy, demo-seed, app integration PASS; `e2e: Playwright Chromium` SKIP |
+| `PLAYWRIGHT_BROWSERS_PATH=<empty dir> scripts/verify.sh browser` | RESULT: OK, single SKIP line (Chromium missing) |
+| `shellcheck scripts/*.sh` | exit 0, no findings |
+| `DEVNET_PORT=5073 DEMO_APP_PORT=3073 scripts/demo.sh`, real Ctrl-C through a pty | `GET /` → 200 after 10.2 s, `GET /create` → 200; Ctrl-C exit code 130 after 2.0 s; ports 5073 and 3073 no longer listening; no leftover devnet/Next.js process; self-created `app/.env.development.local` removed; its `devnet-up.*` temp dir in `~/.altinginibe-secrets/` removed |
+
+- Sepolia: still **not deployed** (deployer unfunded; no transaction sent). Mainnet: never.
 
 ## Phase 2 finish step: re-verify on `main` and push (2026-11-29)
 
@@ -129,7 +153,7 @@ Gas at 30 members (C-08), measured per call with `get_available_gas` in `tests/g
 | `settle_round(1)` + drain 29 full rounds + 29 nettings + Completed (F1-01) | 105,258,530 |
 | `settle_round(15)` + drain 15 full rounds + 225 nettings + Completed (F1-01) | 166,658,920 |
 
-Class hashes (Scarb 2.22.0, dev profile, this branch): CircleFactory `0x025146ebc30fb038dab329bd29d0e895480c2a5582a84945f0467989fc4e1f42`, CircleVault `0x0353f7297aeb9ed6995e346f0d5404a8b214d67ee78bf751ce5be4216ef0828d`, MockUSDC `0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190`. Development only; not published for release.
+Class hashes (Scarb 2.22.0, dev profile; updated after the Phase 3 contract hardening): CircleFactory `0x03e20c2a8dd2c53ffe25cf550c410dd5bb0adb608f07ddae839d4694c17eb1a4`, CircleVault `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f`, MockUSDC `0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190`. Development only; not published for release.
 
 | Command (2026-11-29, this branch) | Result |
 |---|---|
