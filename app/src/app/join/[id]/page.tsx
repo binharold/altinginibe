@@ -4,16 +4,26 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { CircleTxError } from "@/lib/chain/errors";
 import type { InviteLookupResult } from "@/lib/circleService";
 import { formatLocalDateWithZone, formatUsdcAmount } from "@/lib/dates";
-import { circleService, extractInviteCodeFromHash } from "@/lib/mock";
+import { extractInviteCodeFromHash } from "@/lib/mock";
+import { getCircleService } from "@/lib/services";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
+import { connectCartridge, getActiveSigner } from "@/lib/wallets/session";
+import { useWallet } from "@/lib/wallets/useWallet";
 
 export default function JoinCirclePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const t = useTranslations("join");
   const tCommon = useTranslations("common");
+  const tWallet = useTranslations("wallet");
+  const tErr = useTranslations("txErrors");
+  const wallet = useWallet();
+  const chainMode = wallet.mode !== "mock";
+  const [joinName, setJoinName] = useState("");
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   const vaultParam = params?.id ? decodeURIComponent(params.id) : "";
 
@@ -27,10 +37,12 @@ export default function JoinCirclePage() {
       // Off-chain invite token is read from URL fragment (#t=...) so it is never sent to servers (A-05).
       const inviteCode = extractInviteCodeFromHash(window.location.hash);
       // Verify factory.is_circle(vaultAddress) and invite token before rendering circle details.
-      const result = await circleService.getCircleByInvite(
-        vaultParam,
-        inviteCode
-      );
+      let result: InviteLookupResult;
+      try {
+        result = await getCircleService().getCircleByInvite(vaultParam, inviteCode);
+      } catch {
+        result = { verifiedVault: false, validInviteCode: false, details: null };
+      }
       if (active) {
         setLookup(result);
       }
@@ -109,13 +121,44 @@ export default function JoinCirclePage() {
           : await signInWithPasskey();
 
       if (circle.phase === "Forming") {
-        await circleService.requestJoin(circle.id, {
+        await getCircleService().requestJoin(circle.id, {
           address: session.address,
           displayName: session.displayName,
         });
       }
 
       router.push(`/?circle=${encodeURIComponent(circle.id)}`);
+    } finally {
+      setJoining(false);
+    }
+  }
+
+  /** Chain modes: sign in (passkey) if needed, claim the name, then request_join on-chain. */
+  async function handleChainJoin() {
+    if (joining) return;
+    setJoining(true);
+    setJoinError(null);
+    try {
+      if (!getActiveSigner()) await connectCartridge([circle.id]);
+      const signer = getActiveSigner();
+      if (!signer) {
+        setJoinError(t("signInFirst"));
+        return;
+      }
+      const alreadyIn = members.some(
+        (m) => BigInt(m.address) === BigInt(signer.address)
+      );
+      if (!alreadyIn && circle.phase === "Forming") {
+        await getCircleService().requestJoin(circle.id, {
+          address: signer.address,
+          displayName: joinName,
+        });
+      }
+      router.push(`/?circle=${encodeURIComponent(circle.id)}`);
+    } catch (err) {
+      setJoinError(
+        err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("requestFailed")
+      );
     } finally {
       setJoining(false);
     }
@@ -162,6 +205,50 @@ export default function JoinCirclePage() {
           {t("noDirectTransferWarning")}
         </p>
 
+        {chainMode ? (
+        <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
+          <div>
+            <label htmlFor="join-name" className="block text-xs font-semibold text-slate-700">
+              {t("nameLabel")}
+            </label>
+            <input
+              id="join-name"
+              type="text"
+              maxLength={40}
+              value={joinName}
+              onChange={(e) => setJoinName(e.target.value)}
+              placeholder={t("namePlaceholder")}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={joining || joinName.trim().length === 0}
+            onClick={handleChainJoin}
+            className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+          >
+            {joining
+              ? t("joining")
+              : wallet.kind === "devnet"
+                ? t("continueDevnet")
+                : t("continuePasskey")}
+          </button>
+          <button
+            type="button"
+            disabled
+            title={tWallet("emailComingSoonHint")}
+            className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-400"
+          >
+            {tWallet("emailComingSoon")}
+          </button>
+          {joinError && (
+            <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              {joinError}
+            </p>
+          )}
+          <p className="text-center text-xs text-slate-500">{t("noSeedNote")}</p>
+        </div>
+        ) : (
         <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
           <div>
             <label
@@ -202,6 +289,7 @@ export default function JoinCirclePage() {
             {t("noSeedNote")}
           </p>
         </div>
+        )}
       </section>
 
       <p className="px-2 text-center text-xs text-slate-500">

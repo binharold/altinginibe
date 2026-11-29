@@ -3,9 +3,11 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatLocalDateTime } from "@/lib/dates";
-import { canStartCircle, circleService } from "@/lib/mock";
-import { generateDeadlinesFromStart } from "@/lib/schedule";
-import type { Address, CircleDetails } from "@/lib/types";
+import { CircleTxError } from "@/lib/chain/errors";
+import { canStartCircle } from "@/lib/mock";
+import { generateDeadlinesFromStart, generateProposalDeadlines } from "@/lib/schedule";
+import { getCircleService, isChainMode } from "@/lib/services";
+import type { Address, CircleDetails, Member } from "@/lib/types";
 
 function getCurrentUnixSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -24,27 +26,45 @@ export function FormingConfirmationPanel({
 }: FormingConfirmationPanelProps) {
   const t = useTranslations("forming");
   const tHome = useTranslations("home");
+  const tErr = useTranslations("txErrors");
 
   const [actingAs, setActingAs] = useState<Address>(currentUserAddress);
   const [busy, setBusy] = useState(false);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const chainMode = isChainMode();
 
   const { circle, members } = details;
+  const homeTz = circle.homeTimezone;
   const approvedMembers = members.filter((m) => m.status === "approved");
-  const pendingMembers = members.filter((m) => m.status === "pending");
+  // Chain mode: only requests matched to an issued invite claim are surfaced by
+  // name; anything else collapses under "unknown address" (reject still works).
+  const pendingAll = members.filter((m) => m.status === "pending");
+  const pendingMembers = chainMode ? pendingAll.filter((m) => m.claimMatched) : pendingAll;
+  const unknownPending = chainMode ? pendingAll.filter((m) => !m.claimMatched) : [];
+  const nameLabel = (m: Member) =>
+    chainMode && m.claimMatched && !m.nameVerified && m.nameSource !== "seed"
+      ? t("unverifiedName", { name: m.displayName })
+      : m.displayName;
   const readiness = canStartCircle(details);
 
-  const effectiveAddress = approvedMembers.some(
-    (m) => m.address.toLowerCase() === actingAs.toLowerCase()
-  )
-    ? actingAs
-    : currentUserAddress;
+  // The mock preview lets one screen act as any member; chain modes always act as
+  // the connected account (switch persona in the wallet bar instead).
+  const effectiveAddress =
+    !chainMode &&
+    approvedMembers.some((m) => m.address.toLowerCase() === actingAs.toLowerCase())
+      ? actingAs
+      : currentUserAddress;
 
-  const isOrganizer =
-    circle.organizer.toLowerCase() === effectiveAddress.toLowerCase();
+  const sameAddr = (a: string, b: string) => {
+    try {
+      return BigInt(a) === BigInt(b);
+    } catch {
+      return a.toLowerCase() === b.toLowerCase();
+    }
+  };
+  const isOrganizer = sameAddr(circle.organizer, effectiveAddress);
 
-  const actingMember = approvedMembers.find(
-    (m) => m.address.toLowerCase() === effectiveAddress.toLowerCase()
-  );
+  const actingMember = approvedMembers.find((m) => sameAddr(m.address, effectiveAddress));
   const hasConfirmedCurrent =
     Boolean(actingMember) &&
     actingMember!.confirmedOrderVersion === circle.orderVersion;
@@ -52,13 +72,17 @@ export function FormingConfirmationPanel({
   async function runAction(action: () => Promise<CircleDetails>) {
     if (busy) return;
     setBusy(true);
+    setErrorKey(null);
     try {
       const updated = await action();
       onUpdated(updated);
+    } catch (err) {
+      setErrorKey(err instanceof CircleTxError ? err.key : "UNKNOWN");
     } finally {
       setBusy(false);
     }
   }
+  const circleService = getCircleService();
 
   const hasProposedOrder =
     circle.payoutOrder.length === approvedMembers.length &&
@@ -66,17 +90,25 @@ export function FormingConfirmationPanel({
 
   async function handleProposeOrder() {
     const order = approvedMembers.map((m) => m.address);
-    const baseStart = circle.plannedStartAt || getCurrentUnixSeconds();
-    const deadlines = generateDeadlinesFromStart(
-      baseStart,
-      circle.periodKind,
-      order.length,
-      circle.homeTimezone,
-      circle.localTime
-    );
-    await runAction(() =>
-      circleService.setPayoutOrder(circle.id, order, deadlines)
-    );
+    await runAction(async () => {
+      // Chain mode uses the latest block time: the clock start() is checked against.
+      const deadlines = chainMode
+        ? generateProposalDeadlines(
+            await circleService.getChainTime(),
+            circle.periodKind,
+            order.length,
+            circle.homeTimezone,
+            circle.localTime
+          )
+        : generateDeadlinesFromStart(
+            circle.plannedStartAt || getCurrentUnixSeconds(),
+            circle.periodKind,
+            order.length,
+            circle.homeTimezone,
+            circle.localTime
+          );
+      return circleService.setPayoutOrder(circle.id, order, deadlines);
+    });
   }
 
   return (
@@ -111,7 +143,13 @@ export function FormingConfirmationPanel({
         </p>
       </div>
 
-      {approvedMembers.length > 1 && (
+      {errorKey && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900">
+          {tErr(errorKey as "UNKNOWN")}
+        </div>
+      )}
+
+      {!chainMode && approvedMembers.length > 1 && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3 py-2">
           <label
             htmlFor="mock-persona-select"
@@ -168,11 +206,11 @@ export function FormingConfirmationPanel({
             >
               <div className="min-w-0">
                 <p className="truncate font-medium text-slate-900">
-                  #{idx + 1} · {member.displayName}
+                  #{idx + 1} · {nameLabel(member)}
                 </p>
                 {deadline && (
                   <p className="text-xs text-slate-500">
-                    {tHome("deadlineLabel")}: {formatLocalDateTime(deadline)}
+                    {tHome("deadlineLabel")}: {formatLocalDateTime(deadline, "en-US", homeTz)}
                   </p>
                 )}
               </div>
@@ -239,7 +277,7 @@ export function FormingConfirmationPanel({
                 className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs"
               >
                 <span className="truncate font-medium text-slate-800">
-                  {pending.displayName}
+                  {nameLabel(pending)}
                 </span>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -276,8 +314,39 @@ export function FormingConfirmationPanel({
         </div>
       )}
 
+      {isOrganizer && unknownPending.length > 0 && (
+        <details className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3 py-2 text-xs">
+          <summary className="cursor-pointer font-semibold text-slate-700">
+            {t("unknownRequestsTitle", { count: unknownPending.length })}
+          </summary>
+          <p className="mt-1 text-[11px] text-slate-500">{t("unknownRequestsHint")}</p>
+          <ul className="mt-2 space-y-1.5">
+            {unknownPending.map((pending) => (
+              <li key={pending.address} className="flex items-center justify-between gap-2">
+                <span className="truncate font-mono text-[11px] text-slate-600">
+                  {t("unknownAddress", { address: pending.address })}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    runAction(() => circleService.rejectRequest(circle.id, pending.address))
+                  }
+                  className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  {t("rejectButton")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {isOrganizer && (
         <div className="border-t border-slate-100 pt-3">
+          {chainMode && (
+            <p className="mb-1.5 text-center text-[11px] text-slate-500">{t("proposeWindowHint")}</p>
+          )}
           <button
             type="button"
             disabled={!readiness.canStart || busy}

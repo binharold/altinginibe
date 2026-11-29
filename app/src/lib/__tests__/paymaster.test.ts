@@ -1,3 +1,4 @@
+import { hash } from "starknet";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../app/api/paymaster/route";
 import {
@@ -203,6 +204,29 @@ describe("paymaster proxy policy & security boundary (A-01, A-02, A-03, A-16)", 
           calldata: ["1"],
         },
         {
+          // F2: the final payer's bundle may release the SAME round only.
+          contractAddress: DEFAULT_VAULT_ADDRESS,
+          entrypoint: "release_payout",
+          calldata: ["2"],
+        },
+      ],
+      [
+        {
+          contractAddress: FIXTURE_MOCK_USDC_ADDRESS,
+          entrypoint: "approve",
+          calldata: [DEFAULT_VAULT_ADDRESS, "100000000", "0"],
+        },
+        {
+          contractAddress: DEFAULT_VAULT_ADDRESS,
+          entrypoint: "contribute",
+          calldata: ["1"],
+        },
+        {
+          contractAddress: DEFAULT_VAULT_ADDRESS,
+          entrypoint: "release_payout",
+          calldata: ["1"],
+        },
+        {
           contractAddress: DEFAULT_VAULT_ADDRESS,
           entrypoint: "release_payout",
           calldata: ["1"],
@@ -259,6 +283,47 @@ describe("paymaster proxy policy & security boundary (A-01, A-02, A-03, A-16)", 
     const res = await handlePaymasterPost(req, deps);
     expect(res.status).toBe(200);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows the final payer's [approve, contribute(r), release_payout(r)] bundle, also with hex selectors", async () => {
+    process.env.PAYMASTER_API_KEY = "test-secret-key-xyz";
+    process.env.PAYMASTER_URL = "https://paymaster.example.invalid/rpc";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    );
+    const bundle = (useSelectors: boolean) => [
+      {
+        contractAddress: FIXTURE_MOCK_USDC_ADDRESS,
+        entrypoint: useSelectors ? hash.getSelectorFromName("approve") : "approve",
+        calldata: [DEFAULT_VAULT_ADDRESS, "100000000", "0"],
+      },
+      {
+        contractAddress: DEFAULT_VAULT_ADDRESS,
+        entrypoint: useSelectors ? hash.getSelectorFromName("contribute") : "contribute",
+        calldata: ["3"],
+      },
+      {
+        contractAddress: DEFAULT_VAULT_ADDRESS,
+        entrypoint: useSelectors ? hash.getSelectorFromName("release_payout") : "release_payout",
+        calldata: ["0x3"],
+      },
+    ];
+    for (const useSelectors of [false, true]) {
+      const res = await handlePaymasterPost(
+        makeRpcRequest({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "paymaster_executeTransaction",
+          params: { calls: bundle(useSelectors) },
+        }),
+        deps
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it("Test 5: enforces per-IP rate limit and returns 429", async () => {

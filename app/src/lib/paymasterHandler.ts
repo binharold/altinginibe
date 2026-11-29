@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { readChainConfig } from "./chain/config";
+import { createChainRpc, createRpcProvider } from "./chain/rpc";
+import { readVaultContribution, verifyVaultPin } from "./chain/vaultPin";
 import {
   resolveFactoryAddress,
   resolveTestnetUsdcAddress,
@@ -32,7 +35,42 @@ function getClientKey(request: Request): string {
   return request.headers.get("x-real-ip")?.trim() || "local";
 }
 
-export function getDefaultPolicyDeps(): PaymasterPolicyDeps {
+/**
+ * Policy dependencies. Mock mode keeps the simulated store. Chain modes read the
+ * chain: a vault qualifies only if it passes the full pin check (pinned class
+ * hash, factory.is_circle, factory() and token()), and the approve amount must
+ * equal vault.config().contribution. A chain mode without configuration
+ * sponsors nothing (fail closed).
+ */
+export function getDefaultPolicyDeps(
+  env: Record<string, string | undefined> = process.env
+): PaymasterPolicyDeps {
+  const mode = env.NEXT_PUBLIC_WALLET_MODE?.trim().toLowerCase() || "mock";
+  if (mode !== "mock") {
+    let config = null;
+    try {
+      config = readChainConfig(env);
+    } catch {
+      config = null;
+    }
+    if (!config) {
+      return {
+        factoryAddress: "0x0",
+        usdcTokenAddress: "0x0",
+        isCircle: async () => false,
+        getVaultContribution: async () => null,
+      };
+    }
+    const rpc = createChainRpc(createRpcProvider(config.rpcUrl));
+    return {
+      factoryAddress: config.factoryAddress,
+      usdcTokenAddress: config.tokenAddress,
+      isCircle: async (vault) =>
+        (await verifyVaultPin(rpc, config, vault).catch(() => ({ ok: false }))).ok,
+      getVaultContribution: (vault) =>
+        readVaultContribution(rpc, vault).catch(() => null),
+    };
+  }
   return {
     factoryAddress: resolveFactoryAddress(),
     usdcTokenAddress: resolveTestnetUsdcAddress(),

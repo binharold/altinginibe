@@ -719,9 +719,20 @@ export class StarknetCircleService implements CircleService {
   ): Promise<PayContributionResult> {
     const vault = normalizeFelt(circleId);
     this.requireSigner(memberAddress);
-    const { calls } = await this.buildContributionCalls(vault, round);
-    const receipt = await this.send("contribute", calls, memberAddress);
-    return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+    const { calls, includesRelease } = await this.buildContributionCalls(vault, round);
+    try {
+      const receipt = await this.send("contribute", calls, memberAddress);
+      return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+    } catch (err) {
+      // CONTRACT_INTERFACE predicate 6: a reverting recipient (e.g. blocklisted)
+      // must not block the contribution. Retry once without the bundled release;
+      // anyone can call release_payout later.
+      const key = err instanceof CircleTxError ? err.key : "UNKNOWN";
+      if (!includesRelease || key === "USER_REJECTED" || key === "WRONG_ACCOUNT") throw err;
+      const plain = calls.slice(0, 2);
+      const receipt = await this.send("contribute", plain, memberAddress);
+      return this.resultFromReceipt(receipt, vault, round, memberAddress, plain);
+    }
   }
 
   async payArrears(

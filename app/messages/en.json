@@ -76,7 +76,17 @@
     "leaveConfirmDebtsRemain": "Any unpaid contributions from current or earlier rounds remain owed.",
     "leaveConfirmButton": "Confirm leave",
     "leaveCancelButton": "Stay in circle",
-    "leftNotice": "You have left this circle. Your future payout slot was forfeited."
+    "leftNotice": "You have left this circle. Your future payout slot was forfeited.",
+    "noCircleTitle": "No circle on this device yet",
+    "noCircleBody": "Create a circle or open the invite link you received.",
+    "createCta": "Create a circle",
+    "settleRoundButton": "Close round {round}",
+    "settleRoundHint": "The grace period is over. Anyone can close the round with what was collected.",
+    "unverifiedTag": "unverified",
+    "demoTag": "demo",
+    "homeTimezoneLabel": "Times in {timezone}",
+    "netPotHint": "Net amount after earlier debts are settled",
+    "configError": "The app is misconfigured for this network."
   },
   "forming": {
     "title": "Confirm payout order & schedule",
@@ -96,7 +106,12 @@
     "startCircleButton": "Start circle",
     "startDisabledHint": "Start stays disabled until every approved member confirms the current order and dates.",
     "membershipResetNote": "Approving or removing a member clears the proposed order and resets all confirmations.",
-    "mockPersonaLabel": "Acting as (mock preview)"
+    "mockPersonaLabel": "Acting as (mock preview)",
+    "unknownRequestsTitle": "{count} request(s) from unknown addresses",
+    "unknownRequestsHint": "No invite claim matches these addresses. Approve only people you invited.",
+    "unknownAddress": "Unknown address {address}",
+    "unverifiedName": "{name} (unverified)",
+    "proposeWindowHint": "Start within a day after everyone confirms, or propose again."
   },
   "create": {
     "title": "Create a savings circle",
@@ -121,7 +136,12 @@
     "addMember": "Add member",
     "removeMember": "Remove",
     "submitButton": "Create circle and get invite link",
-    "validationError": "Enter a valid circle name (no URLs or contract addresses), capacity (2–30), a positive USDC amount (up to 6 decimals), valid schedule date, and 2 to capacity member names."
+    "validationError": "Enter a valid circle name (no URLs or contract addresses), capacity (2–30), a positive USDC amount (up to 6 decimals), valid schedule date, and 2 to capacity member names.",
+    "organizerNameLabel": "Your name",
+    "organizerJoinsLabel": "I also save in this circle (I request and approve my own spot)",
+    "chainMembersNote": "Members join with your invite link. You set the payout order once everyone has joined.",
+    "creating": "Creating circle…",
+    "signInFirst": "Sign in first to create a circle."
   },
   "invite": {
     "title": "Invite your group",
@@ -162,11 +182,82 @@
     "unverifiedVaultBody": "This invite link does not match a vault created by the Savings Circle factory. Ask your organizer for a valid link.",
     "invalidCodeTitle": "Invalid invite link",
     "invalidCodeBody": "The invite code in this link is missing or does not match this circle.",
-    "backHome": "Return to home"
+    "backHome": "Return to home",
+    "nameLabel": "Your name in this circle",
+    "namePlaceholder": "e.g. Amina",
+    "continueDevnet": "Join with the local test wallet",
+    "signInFirst": "Sign in to request to join.",
+    "alreadyMember": "You are already in this circle.",
+    "requestFailed": "Your request could not be sent."
   },
   "blocked": {
     "title": "Not available in your region",
     "body": "Savings Circle is currently unavailable in your country due to regional restrictions.",
     "hint": "If you believe this is a mistake, check your network or contact your circle organizer."
+  },
+  "wallet": {
+    "devnetLabel": "Local test wallet (devnet)",
+    "devnetHint": "Test accounts from your local devnet. Fees are paid by the test account, so there is no gas step.",
+    "personaLabel": "Acting as",
+    "personaOption": "Test account #{index} · {address}",
+    "signInPasskey": "Sign in with passkey",
+    "signingIn": "Opening passkey sign-in…",
+    "connectedAs": "Signed in · {address}",
+    "signOut": "Sign out",
+    "emailComingSoon": "Email sign-in (coming soon)",
+    "emailComingSoonHint": "Email sign-in is not available yet: we only enable sign-in methods where nobody but you can sign for your account.",
+    "readOnly": "Read-only",
+    "notConfigured": "This app is not connected to a network yet. You can look around, but you cannot sign anything.",
+    "devnetUnavailable": "The local devnet is not reachable, so the test wallet is off. Start starknet-devnet and reload.",
+    "cartridgeUnavailable": "Passkey sign-in is unavailable right now. The app is read-only until you can sign in.",
+    "fallbackDevnet": "Passkey sign-in is not available on a local devnet; using the local test wallet instead.",
+    "gaslessBadge": "No gas fees",
+    "signInRequired": "Sign in to continue."
+  },
+  "tx": {
+    "pending": "Transaction pending…",
+    "confirmed": "Transaction confirmed",
+    "failed": "Transaction failed: {reason}",
+    "dismiss": "Dismiss",
+    "labels": {
+      "createCircle": "Create circle",
+      "requestJoin": "Join request",
+      "approveMember": "Approve member",
+      "rejectRequest": "Reject request",
+      "removeMember": "Remove member",
+      "setPayoutOrder": "Propose order",
+      "confirmOrder": "Confirm order",
+      "start": "Start circle",
+      "cancel": "Cancel circle",
+      "leave": "Leave circle",
+      "contribute": "Contribution",
+      "payArrears": "Late payment",
+      "settleRound": "Close round",
+      "releasePayout": "Send pot",
+      "mint": "Test tokens"
+    }
+  },
+  "txErrors": {
+    "INVALID_CONFIG": "The circle settings are not valid.",
+    "WRONG_PHASE": "The circle is not in the right stage for this action.",
+    "ORGANIZER_ONLY": "Only the organizer can do this.",
+    "WRONG_ROUND": "This round is not open for that action.",
+    "BAD_MEMBER": "This account cannot do that in this circle.",
+    "FULL": "The circle is full.",
+    "BAD_ORDER": "The payout order does not match the approved members.",
+    "BAD_SCHEDULE": "The deadlines are not valid. Propose the order again.",
+    "STALE_VERSION": "The order changed. Review the new order and confirm again.",
+    "UNCONFIRMED": "Not every member has confirmed the order yet.",
+    "EXIT_LOCKED": "You can no longer leave: your payout slot has already opened.",
+    "TOO_EARLY": "It is too early for this action.",
+    "ALREADY_PAID": "This round is already paid.",
+    "NOTHING_OWED": "There is nothing to send for this round.",
+    "TOKEN_FAILED": "The USDC transfer failed.",
+    "BAD_AMOUNT": "The USDC amount moved was not exact.",
+    "USER_REJECTED": "You cancelled the request.",
+    "INSUFFICIENT_BALANCE": "Not enough USDC in your account.",
+    "NETWORK": "The network is not reachable. Try again.",
+    "WRONG_ACCOUNT": "Sign in with the right account first.",
+    "UNKNOWN": "Something went wrong. Try again."
   }
 }

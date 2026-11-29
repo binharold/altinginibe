@@ -1,3 +1,4 @@
+import { hash } from "starknet";
 import { combineU256, MAX_U256, type ContractCall } from "./contract/callBuilder";
 import {
   ERC20_ENTRYPOINTS,
@@ -7,7 +8,7 @@ import {
 import type { Address } from "./types";
 
 export const PAYMASTER_MAX_BODY_BYTES = 8_192; // 8 KB
-export const PAYMASTER_MAX_CALLS_PER_TX = 2; // [approve, contribute|pay_arrears] or single call
+export const PAYMASTER_MAX_CALLS_PER_TX = 3; // [approve, contribute|pay_arrears(, release_payout)] or single call
 export const PAYMASTER_RATE_LIMIT_MAX_REQUESTS = 30;
 export const PAYMASTER_RATE_LIMIT_WINDOW_MS = 60_000;
 
@@ -49,6 +50,14 @@ function sameAddress(a: string, b: string): boolean {
     return `0x${trimmed.slice(2).replace(/^0+/, "") || "0"}`;
   };
   return norm(a) === norm(b);
+}
+
+function sameFelt(a: string, b: string): boolean {
+  try {
+    return BigInt(a) === BigInt(b);
+  } catch {
+    return false;
+  }
 }
 
 function isValidHexAddress(value: unknown): value is string {
@@ -100,8 +109,29 @@ export async function validatePaymasterRequest(
     };
   }
 
-  // Case 1: 2-call multicall MUST be [token.approve(vault, exact), vault.contribute|pay_arrears]
-  if (calls.length === 2) {
+  // Case 0: 3-call bundle MUST be the final payer's
+  // [approve(vault, exact), contribute(r), release_payout(r)] on one verified vault.
+  if (calls.length === 3) {
+    const [, second, third] = calls;
+    if (
+      second.entrypoint !== VAULT_WRITE_ENTRYPOINTS.contribute ||
+      third.entrypoint !== VAULT_WRITE_ENTRYPOINTS.releasePayout ||
+      !sameAddress(second.contractAddress, third.contractAddress) ||
+      second.calldata.length !== 1 ||
+      third.calldata.length !== 1 ||
+      !sameFelt(second.calldata[0], third.calldata[0])
+    ) {
+      return {
+        allowed: false,
+        status: 403,
+        reason:
+          "Three-call bundles must be approve, contribute(r), release_payout(r) on one vault.",
+      };
+    }
+  }
+
+  // Case 1: multicall MUST start with [token.approve(vault, exact), vault.contribute|pay_arrears]
+  if (calls.length >= 2) {
     const [first, second] = calls;
     if (
       !sameAddress(first.contractAddress, deps.usdcTokenAddress) ||
@@ -227,6 +257,27 @@ export async function validatePaymasterRequest(
   return { allowed: true };
 }
 
+const KNOWN_ENTRYPOINTS = [
+  ...Object.values(VAULT_WRITE_ENTRYPOINTS),
+  ...Object.values(FACTORY_ENTRYPOINTS),
+  ...Object.values(ERC20_ENTRYPOINTS),
+];
+const NAME_BY_SELECTOR = new Map(
+  KNOWN_ENTRYPOINTS.map((name) => [BigInt(hash.getSelectorFromName(name)), name])
+);
+
+/**
+ * SNIP-29 paymaster requests may carry hex selectors instead of entrypoint
+ * names. Known selectors map back to their names; unknown ones stay as-is and
+ * are rejected by the allowlist.
+ */
+function resolveEntrypointName(entrypoint: string): string {
+  if (/^0x[0-9a-fA-F]+$/.test(entrypoint)) {
+    return NAME_BY_SELECTOR.get(BigInt(entrypoint)) ?? entrypoint;
+  }
+  return entrypoint;
+}
+
 function normalizeCall(raw: unknown): ContractCall | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
@@ -236,6 +287,7 @@ function normalizeCall(raw: unknown): ContractCall | null {
 
   if (!isValidHexAddress(contractAddress)) return null;
   if (typeof entrypoint !== "string" || entrypoint.trim().length === 0) return null;
+  const resolvedEntrypoint = resolveEntrypointName(entrypoint.trim());
   if (!Array.isArray(calldata)) return null;
 
   const stringCalldata: string[] = [];
@@ -246,7 +298,7 @@ function normalizeCall(raw: unknown): ContractCall | null {
 
   return {
     contractAddress: contractAddress.trim(),
-    entrypoint: entrypoint.trim(),
+    entrypoint: resolvedEntrypoint,
     calldata: stringCalldata,
   };
 }

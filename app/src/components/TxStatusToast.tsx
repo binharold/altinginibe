@@ -1,0 +1,80 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { txStatusBus, type TxEvent } from "@/lib/chain/signer";
+
+const KNOWN_LABELS = new Set([
+  "createCircle",
+  "requestJoin",
+  "approveMember",
+  "rejectRequest",
+  "removeMember",
+  "setPayoutOrder",
+  "confirmOrder",
+  "start",
+  "cancel",
+  "leave",
+  "contribute",
+  "payArrears",
+  "settleRound",
+  "releasePayout",
+  "mint",
+]);
+
+/** Shows pending / confirmed / failed for every on-chain write, with mapped errors. */
+export function TxStatusToast() {
+  const t = useTranslations("tx");
+  const tErr = useTranslations("txErrors");
+  const [events, setEvents] = useState<TxEvent[]>([]);
+
+  useEffect(
+    () =>
+      txStatusBus.subscribe((event) => {
+        setEvents((prev) => [event, ...prev.filter((e) => e.id !== event.id)].slice(0, 3));
+        if (event.status === "confirmed") {
+          setTimeout(() => setEvents((prev) => prev.filter((e) => e.id !== event.id)), 4000);
+        }
+      }),
+    []
+  );
+
+  if (events.length === 0) return null;
+
+  return (
+    <div className="fixed bottom-20 left-1/2 z-30 w-full max-w-md -translate-x-1/2 space-y-2 px-4" aria-live="polite">
+      {events.map((e) => {
+        const label = KNOWN_LABELS.has(e.label) ? t(`labels.${e.label}` as "labels.contribute") : e.label;
+        const tone =
+          e.status === "failed"
+            ? "border-rose-200 bg-rose-50 text-rose-900"
+            : e.status === "confirmed"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-slate-200 bg-white text-slate-800";
+        const text =
+          e.status === "pending"
+            ? t("pending")
+            : e.status === "confirmed"
+              ? t("confirmed")
+              : t("failed", { reason: tErr((e.errorKey ?? "UNKNOWN") as "UNKNOWN") });
+        return (
+          <div key={e.id} role="status" className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs shadow-sm ${tone}`}>
+            <div>
+              <p className="font-semibold">{label}</p>
+              <p>{text}</p>
+            </div>
+            {e.status !== "pending" && (
+              <button
+                type="button"
+                className="shrink-0 font-semibold underline"
+                onClick={() => setEvents((prev) => prev.filter((x) => x.id !== e.id))}
+              >
+                {t("dismiss")}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

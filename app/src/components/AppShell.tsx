@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { getWalletConfig } from "@/lib/wallet";
+import { TxStatusToast } from "./TxStatusToast";
+import { WalletBar } from "./WalletBar";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -60,9 +62,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {t("simulatedBanner")}
           </div>
         )}
+        <WalletBar />
       </header>
 
       <main className="flex-1 px-4 pb-24 pt-5">{children}</main>
+      <TxStatusToast />
 
       <nav
         aria-label={t("brand")}

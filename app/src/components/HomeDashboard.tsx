@@ -13,16 +13,17 @@ import {
   formatUsdcAmount,
   getExplicitRoundDeadline,
 } from "@/lib/dates";
+import { CircleTxError } from "@/lib/chain/errors";
 import {
-  circleService,
   getAllMembersArrears,
   getLeaveImpact,
   getMemberArrears,
   getMemberSlot,
   isRoundRecipient,
 } from "@/lib/mock";
+import { getCircleService } from "@/lib/services";
 import type { CircleDetails } from "@/lib/types";
-import { getCurrentUser, getWalletConfig } from "@/lib/wallet";
+import { useWallet } from "@/lib/wallets/useWallet";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 
 export function HomeDashboard() {
@@ -36,27 +37,72 @@ export function HomeDashboard() {
   const [releasingRound, setReleasingRound] = useState<number | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [settlingRound, setSettlingRound] = useState<number | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [configError, setConfigError] = useState(false);
+  const tErr = useTranslations("txErrors");
 
-  const user = getCurrentUser();
-  const isMockMode = getWalletConfig().isMockMode;
+  const wallet = useWallet();
+  const isMockMode = wallet.mode === "mock";
+  const user = { address: wallet.address ?? "0x0" };
 
   useEffect(() => {
     let active = true;
     async function load() {
-      const loaded = requestedCircleId
-        ? await circleService.getCircle(requestedCircleId)
-        : null;
-      const resolved = loaded ?? (await circleService.getDefaultCircle());
-      if (active) {
-        setDetails(resolved);
-        setShowLeaveConfirm(false);
+      try {
+        const service = getCircleService();
+        const fromQuery = requestedCircleId
+          ? await service.getCircle(requestedCircleId)
+          : null;
+        const resolved = fromQuery ?? (await service.getDefaultCircle());
+        if (active) {
+          setDetails(resolved);
+          setShowLeaveConfirm(false);
+        }
+      } catch {
+        if (active) setConfigError(true);
+      } finally {
+        if (active) setLoaded(true);
       }
     }
     load();
     return () => {
       active = false;
     };
-  }, [requestedCircleId]);
+  }, [requestedCircleId, wallet.address]);
+
+  async function runTx(action: () => Promise<void>) {
+    setErrorKey(null);
+    try {
+      await action();
+    } catch (err) {
+      setErrorKey(err instanceof CircleTxError ? err.key : "UNKNOWN");
+    }
+  }
+
+  if (configError) {
+    return (
+      <div role="alert" className="rounded-2xl border border-rose-200 bg-white p-6 text-center text-sm text-rose-800">
+        {tHome("configError")}
+      </div>
+    );
+  }
+
+  if (loaded && !details) {
+    return (
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+        <h1 className="text-lg font-semibold text-slate-900">{tHome("noCircleTitle")}</h1>
+        <p className="mt-2 text-sm text-slate-600">{tHome("noCircleBody")}</p>
+        <Link
+          href="/create"
+          className="mt-4 inline-block rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          {tHome("createCta")}
+        </Link>
+      </section>
+    );
+  }
 
   if (!details) {
     return (
@@ -71,10 +117,8 @@ export function HomeDashboard() {
     (m) => m.status === "approved"
   ).length;
   const amountUsdc = formatUsdcAmount(circle.contribution);
-  // Recipient does not pay their own round: pot = (active members - 1) * contribution.
-  const potUsdc = formatUsdcAmount(
-    computeActivePotBaseUnits(circle.contribution, activeMembersCount)
-  );
+  // Dates are shown in the circle's home timezone so every member sees the same day.
+  const homeTz = circle.homeTimezone;
 
   const userSlot = getMemberSlot(circle, user.address);
   const userPayoutDeadline =
@@ -82,11 +126,11 @@ export function HomeDashboard() {
 
   const userPayoutMonth =
     userPayoutDeadline !== null
-      ? formatLocalMonth(userPayoutDeadline)
+      ? formatLocalMonth(userPayoutDeadline, "en-US", homeTz)
       : tHome("emptyPayout");
   const userPayoutExactDate =
     userPayoutDeadline !== null
-      ? formatLocalDateWithZone(userPayoutDeadline)
+      ? formatLocalDateWithZone(userPayoutDeadline, "en-US", homeTz)
       : null;
 
   const summaryLine = tHome("summaryLine", {
@@ -110,7 +154,27 @@ export function HomeDashboard() {
       ? getExplicitRoundDeadline(circle.deadlines, circle.currentRound)
       : null);
   const formattedDeadline =
-    roundDeadline !== null ? formatLocalDateTime(roundDeadline) : null;
+    roundDeadline !== null ? formatLocalDateTime(roundDeadline, "en-US", homeTz) : null;
+
+  // Pot: before settlement the gross collectable amount (required payers x contribution,
+  // which already excludes exited members, C-12); after settlement the contract's net
+  // payout_owed after arrears netting (C-01).
+  const potBaseUnits = currentRoundState
+    ? currentRoundState.settled
+      ? BigInt(currentRoundState.payoutOwed)
+      : BigInt(circle.contribution) * BigInt(currentRoundState.expectedPayers)
+    : computeActivePotBaseUnits(circle.contribution, activeMembersCount);
+  const potUsdc = formatUsdcAmount(potBaseUnits);
+  // Chain snapshot time (latest block); mock rounds have no closesAt, so no settle button.
+  const nowSeconds = circle.chainTime ?? 0;
+  const settleableRound = rounds.find(
+    (r) =>
+      circle.phase === "Active" &&
+      r.round === circle.currentRound &&
+      !r.settled &&
+      r.closesAt !== undefined &&
+      nowSeconds >= r.closesAt
+  );
 
   const roundRecipientAddress = isActiveRound
     ? circle.payoutOrder[circle.currentRound - 1]
@@ -151,51 +215,48 @@ export function HomeDashboard() {
   const refundUsdc = formatUsdcAmount(leaveImpact.refundBaseUnits);
   const remainingDebtUsdc = formatUsdcAmount(leaveImpact.remainingDebtBaseUnits);
 
-  async function handlePayRound(roundNumber: number) {
+  async function handlePayRound(roundNumber: number, arrears = false) {
     if (!details || payingRound !== null) return;
     setPayingRound(roundNumber);
-    try {
-      await circleService.payContribution(
-        details.circle.id,
-        roundNumber,
-        user.address
-      );
-      const refreshed = await circleService.getCircle(details.circle.id);
-      if (refreshed) {
-        setDetails(refreshed);
+    await runTx(async () => {
+      const service = getCircleService();
+      if (arrears) {
+        await service.payArrears(details.circle.id, roundNumber, user.address);
+      } else {
+        await service.payContribution(details.circle.id, roundNumber, user.address);
       }
-    } finally {
-      setPayingRound(null);
-    }
+      const refreshed = await service.getCircle(details.circle.id);
+      if (refreshed) setDetails(refreshed);
+    });
+    setPayingRound(null);
   }
 
   async function handleReleasePayout(roundNumber: number) {
     if (!details || releasingRound !== null) return;
     setReleasingRound(roundNumber);
-    try {
-      const refreshed = await circleService.releasePayout(
-        details.circle.id,
-        roundNumber
-      );
-      setDetails(refreshed);
-    } finally {
-      setReleasingRound(null);
-    }
+    await runTx(async () => {
+      setDetails(await getCircleService().releasePayout(details.circle.id, roundNumber));
+    });
+    setReleasingRound(null);
+  }
+
+  async function handleSettleRound(roundNumber: number) {
+    if (!details || settlingRound !== null) return;
+    setSettlingRound(roundNumber);
+    await runTx(async () => {
+      setDetails(await getCircleService().settleRound(details.circle.id, roundNumber));
+    });
+    setSettlingRound(null);
   }
 
   async function handleConfirmLeave() {
     if (!details || leaving) return;
     setLeaving(true);
-    try {
-      const refreshed = await circleService.leaveCircle(
-        details.circle.id,
-        user.address
-      );
-      setDetails(refreshed);
+    await runTx(async () => {
+      setDetails(await getCircleService().leaveCircle(details.circle.id, user.address));
       setShowLeaveConfirm(false);
-    } finally {
-      setLeaving(false);
-    }
+    });
+    setLeaving(false);
   }
 
   return (
@@ -244,6 +305,9 @@ export function HomeDashboard() {
             </span>
           )}
         </div>
+        <div className="mt-1 text-[11px] text-teal-200">
+          {tHome("homeTimezoneLabel", { timezone: homeTz })}
+        </div>
 
         {isActiveRound && !userHasLeft && (
           <div className="mt-4">
@@ -286,6 +350,26 @@ export function HomeDashboard() {
           </div>
         )}
       </section>
+
+      {errorKey && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900">
+          {tErr(errorKey as "UNKNOWN")}
+        </div>
+      )}
+
+      {settleableRound && (
+        <section className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+          <p>{tHome("settleRoundHint")}</p>
+          <button
+            type="button"
+            disabled={settlingRound !== null}
+            onClick={() => handleSettleRound(settleableRound.round)}
+            className="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800 disabled:opacity-60"
+          >
+            {tHome("settleRoundButton", { round: settleableRound.round })}
+          </button>
+        </section>
+      )}
 
       {unreleasedRounds.length > 0 && (
         <section className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
@@ -395,6 +479,16 @@ export function HomeDashboard() {
                         <span className="truncate font-medium text-slate-900">
                           {member?.displayName ?? addr.slice(0, 10)}
                         </span>
+                        {member && !isMockMode && member.nameSource === "seed" && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                            {tHome("demoTag")}
+                          </span>
+                        )}
+                        {member && !isMockMode && member.claimMatched && !member.nameVerified && member.nameSource !== "seed" && (
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                            {tHome("unverifiedTag")}
+                          </span>
+                        )}
                         {isCurrentUser && (
                           <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
                             {tHome("youTag")}
@@ -404,7 +498,7 @@ export function HomeDashboard() {
                       <p className="text-xs text-slate-500">
                         {tHome("payoutSlot", { slot: index + 1 })}
                         {circle.deadlines[index]
-                          ? ` · ${formatLocalDate(circle.deadlines[index])}`
+                          ? ` · ${formatLocalDate(circle.deadlines[index], "en-US", homeTz)}`
                           : ""}
                       </p>
                     </div>
@@ -462,7 +556,7 @@ export function HomeDashboard() {
                           type="button"
                           disabled={payingRound !== null}
                           onClick={() =>
-                            handlePayRound(userArrears.unpaidRounds[0])
+                            handlePayRound(userArrears.unpaidRounds[0], true)
                           }
                           className="shrink-0 rounded-lg bg-rose-700 px-2.5 py-1.5 font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
                         >

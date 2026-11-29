@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildApproveCall,
@@ -103,7 +105,6 @@ const CONTRACT_INTERFACE_FIXTURE = {
     "RoundSkipped",
   ],
   errors: [
-    "NOT_IMPLEMENTED",
     "INVALID_CONFIG",
     "WRONG_PHASE",
     "ORGANIZER_ONLY",
@@ -153,6 +154,18 @@ describe("CONTRACT_INTERFACE.md alignment and drift guard", () => {
     expect(Object.values(CONTRACT_ERRORS).sort()).toEqual(
       [...CONTRACT_INTERFACE_FIXTURE.errors].sort()
     );
+    // Phase 1: every contract error constant is mirrored and NOT_IMPLEMENTED is gone.
+    const cairo = fs.readFileSync(
+      path.resolve(__dirname, "../../../../contracts/src/errors.cairo"),
+      "utf8"
+    );
+    const cairoErrors = Array.from(
+      cairo.matchAll(/pub const ([A-Z_]+): felt252 = '([A-Z_]+)';/g),
+      (m) => m[2]
+    ).sort();
+    expect(cairoErrors.length).toBeGreaterThan(0);
+    expect(Object.values(CONTRACT_ERRORS).sort()).toEqual(cairoErrors);
+    expect(Object.keys(CONTRACT_ERRORS)).not.toContain("NOT_IMPLEMENTED");
   });
 
   it("matches enum tags and protocol constants", () => {

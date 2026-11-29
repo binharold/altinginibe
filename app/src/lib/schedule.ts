@@ -335,3 +335,39 @@ export function validateScheduleBounds(
 
   return { valid: true };
 }
+
+/** Earliest gap between proposing the order and the first deadline (2 days). */
+export const PROPOSAL_FIRST_DEADLINE_LEAD_SECONDS = 2 * CONTRACT_CONSTANTS.SECONDS_PER_DAY;
+
+/**
+ * Deadlines for an on-chain proposal made at chain time `nowSeconds`.
+ *
+ * The contract's start() requires the first deadline to be 1 day to one period
+ * after the start block. The first deadline is therefore the first `localTime`
+ * in `homeTimezone` that is at least 2 days away, which leaves members about one
+ * day to confirm before the circle must start (weekly and monthly alike). Later
+ * deadlines follow calendar weeks/months in the home timezone (DST-safe).
+ */
+export function generateProposalDeadlines(
+  nowSeconds: number,
+  periodKind: PeriodKind,
+  roundCount: number,
+  homeTimezone: string,
+  localTime: string
+): number[] {
+  const earliest = nowSeconds + PROPOSAL_FIRST_DEADLINE_LEAD_SECONDS;
+  const parts = getZonedParts(earliest * 1000, homeTimezone);
+  let civil: CivilDate = { year: parts.year, month: parts.month, day: parts.day };
+  const time = parseLocalTime(localTime);
+  if (zonedDateTimeToUnixSeconds(civil, time, homeTimezone) < earliest) {
+    civil = addCalendarDays(civil, 1);
+  }
+  const iso = `${String(civil.year).padStart(4, "0")}-${String(civil.month).padStart(2, "0")}-${String(civil.day).padStart(2, "0")}`;
+  return generateDeadlines({
+    periodKind,
+    roundCount,
+    homeTimezone,
+    firstDeadlineDate: iso,
+    localTime,
+  });
+}

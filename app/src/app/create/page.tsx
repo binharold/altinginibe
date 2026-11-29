@@ -9,7 +9,9 @@ import {
   MIN_MEMBER_COUNT,
   parseUsdcAmount,
 } from "@/lib/dates";
-import { circleService, MAX_CIRCLE_NAME_LENGTH } from "@/lib/mock";
+import { CircleTxError } from "@/lib/chain/errors";
+import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/mock";
+import { getCircleService } from "@/lib/services";
 import {
   COMMON_TIMEZONES,
   generateDeadlines,
@@ -17,6 +19,7 @@ import {
 } from "@/lib/schedule";
 import type { PeriodKind } from "@/lib/types";
 import { getCurrentUser } from "@/lib/wallet";
+import { useWallet } from "@/lib/wallets/useWallet";
 
 function defaultFirstDeadlineIso(): string {
   const nextMonth = new Date(Date.now() + 30 * 86_400 * 1000);
@@ -33,7 +36,15 @@ export default function CreateCirclePage() {
   const t = useTranslations("create");
   const tCommon = useTranslations("common");
 
-  const user = getCurrentUser();
+  const wallet = useWallet();
+  const chainMode = wallet.mode !== "mock";
+  const tWallet = useTranslations("wallet");
+  const tErr = useTranslations("txErrors");
+  const user = chainMode
+    ? { address: wallet.address ?? "", displayName: "" }
+    : getCurrentUser();
+  const [organizerName, setOrganizerName] = useState("");
+  const [organizerIsMember, setOrganizerIsMember] = useState(true);
   const deviceTimezone = useMemo(() => getDeviceTimeZone(), []);
   const timezoneOptions = useMemo(() => {
     const list = [deviceTimezone, ...COMMON_TIMEZONES];
@@ -140,14 +151,21 @@ export default function CreateCirclePage() {
       return;
     }
 
+    if (chainMode && !wallet.address) {
+      setError(t("signInFirst"));
+      return;
+    }
+    const membersValid = chainMode
+      ? organizerName.trim().length > 0
+      : cleanedNames.length >= MIN_MEMBER_COUNT &&
+        cleanedNames.length <= memberCapacity &&
+        previewDeadlines.length >= MIN_MEMBER_COUNT;
     if (
       name.trim().length === 0 ||
       memberCapacity < MIN_MEMBER_COUNT ||
       memberCapacity > MAX_MEMBER_COUNT ||
       contributionBaseUnits <= BigInt(0) ||
-      cleanedNames.length < MIN_MEMBER_COUNT ||
-      cleanedNames.length > memberCapacity ||
-      previewDeadlines.length < MIN_MEMBER_COUNT
+      !membersValid
     ) {
       setError(t("validationError"));
       return;
@@ -155,7 +173,7 @@ export default function CreateCirclePage() {
 
     setSubmitting(true);
     try {
-      const created = await circleService.createCircle(
+      const created = await getCircleService().createCircle(
         {
           name,
           memberCapacity,
@@ -165,14 +183,18 @@ export default function CreateCirclePage() {
           firstDeadlineDate,
           localTime,
           plannedStartAt: Math.floor(Date.now() / 1000),
-          memberNames: cleanedNames,
-          organizerSlotIndex,
+          memberNames: chainMode ? [organizerName.trim()] : cleanedNames,
+          organizerSlotIndex: chainMode ? 0 : organizerSlotIndex,
+          organizerDisplayName: chainMode ? organizerName.trim() : undefined,
+          organizerIsMember: chainMode ? organizerIsMember : undefined,
         },
         user.address
       );
       router.push(`/invite/${encodeURIComponent(created.circle.id)}`);
-    } catch {
-      setError(t("validationError"));
+    } catch (err) {
+      setError(
+        err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("validationError")
+      );
       setSubmitting(false);
     }
   }
@@ -292,7 +314,40 @@ export default function CreateCirclePage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        {chainMode && (
+          <div className="space-y-2 border-t border-slate-100 pt-3">
+            <div>
+              <label htmlFor="organizer-name" className="block text-xs font-semibold text-slate-700">
+                {t("organizerNameLabel")}
+              </label>
+              <input
+                id="organizer-name"
+                type="text"
+                maxLength={40}
+                value={organizerName}
+                onChange={(e) => setOrganizerName(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+                required
+              />
+            </div>
+            <label className="flex items-start gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={organizerIsMember}
+                onChange={(e) => setOrganizerIsMember(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>{t("organizerJoinsLabel")}</span>
+            </label>
+            <p className="text-[11px] text-slate-500">{t("chainMembersNote")}</p>
+            {!wallet.address && (
+              <p className="text-[11px] font-medium text-amber-800">{tWallet("signInRequired")}</p>
+            )}
+          </div>
+        )}
+
+        <div className={chainMode ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+          {!chainMode && (
           <div>
             <label
               htmlFor="first-deadline-date"
@@ -309,6 +364,7 @@ export default function CreateCirclePage() {
               required
             />
           </div>
+          )}
 
           <div>
             <label
@@ -328,6 +384,7 @@ export default function CreateCirclePage() {
           </div>
         </div>
 
+        {!chainMode && (
         <div className="border-t border-slate-100 pt-3">
           <div className="flex items-center justify-between">
             <div>
@@ -396,8 +453,9 @@ export default function CreateCirclePage() {
             ))}
           </ul>
         </div>
+        )}
 
-        {previewDeadlines.length > 0 && (
+        {!chainMode && previewDeadlines.length > 0 && (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <h3 className="text-xs font-semibold text-slate-800">
               {t("schedulePreviewTitle")}
@@ -444,7 +502,7 @@ export default function CreateCirclePage() {
           disabled={submitting}
           className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60"
         >
-          {t("submitButton")}
+          {submitting && chainMode ? t("creating") : t("submitButton")}
         </button>
       </form>
     </div>

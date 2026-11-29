@@ -35,10 +35,23 @@ describe("static security, privacy, red-line, and PWA guards (Tests 8, 13, 17, 2
       /\bSEED_PHRASE\b/,
     ];
 
+    // Single audited exception: the devnet local test wallet builds an Account from
+    // the devnet's own runtime fixture keys (never bundled, never NEXT_PUBLIC_).
+    const devnetWallet = path.join("lib", "wallets", "devnetWallet.ts");
+
     for (const file of files) {
       const content = fs.readFileSync(file, "utf8");
+      const rel = path.relative(srcDir, file);
+      if (rel === devnetWallet) {
+        expect(content).toContain("devnet_getConfig");
+        expect(content).toContain("devnet_getPredeployedAccounts");
+        expect(content).toMatch(/config\.network !== "devnet"/);
+        expect(content).not.toMatch(/NEXT_PUBLIC_[A-Z_]*KEY/);
+        expect(content).not.toMatch(/0x[0-9a-fA-F]{60,}/);
+        continue;
+      }
       for (const pattern of forbidden) {
-        expect(content, `${path.relative(srcDir, file)} matched ${pattern}`).not.toMatch(
+        expect(content, `${rel} matched ${pattern}`).not.toMatch(
           pattern
         );
       }

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { formatUsdcAmount } from "@/lib/dates";
-import { circleService, DEFAULT_CIRCLE_ID } from "@/lib/mock";
+import { DEFAULT_CIRCLE_ID } from "@/lib/mock";
+import { getCircleService, isChainMode } from "@/lib/services";
 import {
   buildSmsShareUrl,
   buildTelegramShareUrl,
@@ -26,8 +27,10 @@ export function InviteView({ circleId }: { circleId?: string }) {
   useEffect(() => {
     let active = true;
     async function load() {
-      const targetId = circleId || DEFAULT_CIRCLE_ID;
-      const found = await circleService.getCircle(targetId);
+      const circleService = getCircleService();
+      const chain = isChainMode();
+      const targetId = circleId || (chain ? null : DEFAULT_CIRCLE_ID);
+      const found = targetId ? await circleService.getCircle(targetId) : null;
       if (!active) return;
 
       setOrigin(window.location.origin);
@@ -41,6 +44,14 @@ export function InviteView({ circleId }: { circleId?: string }) {
       }
 
       const resolved = found ?? (await circleService.getDefaultCircle());
+      // Chain mode: an invite can only be shared from the device that holds its code.
+      if (!resolved || !resolved.circle.inviteCode) {
+        if (active) {
+          setNotFound(true);
+          setDetails(null);
+        }
+        return;
+      }
       if (active) {
         setNotFound(false);
         setDetails(resolved);
@@ -78,7 +89,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
   }
 
   const { circle } = details;
-  const inviteUrl = circleService.buildInviteUrl(
+  const inviteUrl = getCircleService().buildInviteUrl(
     circle.vaultAddress,
     circle.inviteCode,
     origin
