@@ -24,7 +24,7 @@ Raporunuzdaki ([reviews/R7-owner-audit.tr.md](reviews/R7-owner-audit.tr.md)) her
 - **Testlerin hepsi geçiyor:** 76 kontrat testi, 598 uygulama testi (45 dosya), CI betiği için 22 test. Sonuç: `RESULT: OK`. Her düzeltme kendi testiyle geldi; her düzeltme bir kez geri alınıp testin gerçekten hata yakaladığı kontrol edildi.
 - **Birleştirmede ayrıca kontrol edildi:** Yasak listedeki gerçek (native) USDC adresi Circle'ın resmi adres tablosundakiyle birebir aynı. GitHub Actions'ın sabitlendiği dört commit kodu, resmi sürüm etiketleriyle birebir aynı.
 - **Telefonda denenmedi.** Bu düzeltmeler kodda ve testlerde doğrulandı; gerçek telefonda ve canlı AVNU ile henüz denenmedi (aşağıda 2. madde).
-- **GitHub durumu:** R7 işi `main`'e birleştirildi. Gönderim (push) ve CI sonucu bir sonraki kayıtta buraya yazılacak.
+- **GitHub durumu:** R7 işi `main`'e birleştirildi ve GitHub'a gönderildi (zorla gönderim yok). GitHub'daki otomatik testler (CI) üç bölümde de **yeşil**: https://github.com/binharold/altinginibe/actions/runs/46283328697. Orada görünen 2 küçük "kullanılmayan satır" uyarısı da temizlendi.
 - Önceden bitenler hâlâ geçerli: kontratlar Sepolia test ağında kurulu ve 1. tur baştan sona denendi (para doğru kişiye gitti); GitHub CI açık ve yeşil (https://github.com/binharold/altinginibe/actions); Netlify desteği `main`'de; 2 dk 14 sn'lik demo videosu bilgisayarda: `demo-output/demo-final.mp4` (GitHub'a gönderilmez).
 
 ## Sizin yapmanız gerekenler

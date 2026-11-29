@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readChainConfig } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import type { ChainEvent, EventScan } from "../chain/rpc";
+import type { EventScan } from "../chain/rpc";
 import { StarknetCircleService } from "../chain/starknetCircleService";
 import type { CircleService } from "../circleService";
 import { loadCircleForHome } from "../circleLoad";

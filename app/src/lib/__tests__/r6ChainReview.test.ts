@@ -12,7 +12,7 @@ import {
 } from "../chain/config";
 import { contributionStatusKey, releaseUnknownRounds } from "../chain/historyStatus";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import type { ChainEvent, EventScan } from "../chain/rpc";
+import type { EventScan } from "../chain/rpc";
 import { StarknetCircleService } from "../chain/starknetCircleService";
 import type { CircleMetadataClient, CircleMetadataView, ClaimBody } from "../metadata/types";
 import type { RoundState } from "../types";
