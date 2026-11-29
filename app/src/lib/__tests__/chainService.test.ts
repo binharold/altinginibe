@@ -176,6 +176,7 @@ describe("phase-aware reads (F1-03)", () => {
     chain.setView(VAULT, "has_paid", (cd) => [Number(cd[0]) === 1 && BigInt(cd[1]) === BigInt(BOB) ? "0x1" : "0x0"]);
     chain.events = [
       { fromAddress: VAULT, keys: [selector("Contributed"), "0x1", BOB], data: ["0xf4240", "0x1"] },
+      { fromAddress: VAULT, keys: [selector("PayoutReleased"), "0x1"], data: [ORG, "0xf4240", "0x0"] },
     ];
     const { service } = makeService(chain, null);
     const d = await service.readDetails(VAULT, null);
