@@ -1,5 +1,6 @@
 // Server-only: shared request rate limits for /api/circles/** and /api/paymaster (R7 O-1, D-1).
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { runtimeEnv } from "./hostingPlatform";
 import { selectMetadataStore } from "./metadata/storeConfig";
@@ -38,12 +39,29 @@ export const METADATA_WRITE_PER_IP: RateLimitRule = {
   sharedLimit: 2_000,
 };
 /**
- * Writes per vault per minute. A 30-member circle joining at once needs about two writes
- * per member (unverified claim, then the verified re-claim after request_join).
+ * Member claims per vault per minute. A 30-member circle joining at once needs about two
+ * writes per member (unverified claim, then the verified re-claim after request_join).
+ * Counted only AFTER the invite code matched (handlers.ts), so someone who merely knows the
+ * public vault address cannot use up a circle's budget (R7 cross-review X-1).
  */
 export const METADATA_WRITE_PER_VAULT: RateLimitRule = {
   scope: "circles:write:vault",
   limit: 60,
+  windowSeconds: 60,
+};
+/**
+ * Organizer writes (register, add invite code) per vault per minute. Separate bucket, so
+ * register spam against a known vault address can never block member claims or views.
+ */
+export const METADATA_ORGANIZER_PER_VAULT: RateLimitRule = {
+  scope: "circles:org:vault",
+  limit: 20,
+  windowSeconds: 60,
+};
+/** Invite-code view reads per vault per minute, counted after the code matched. */
+export const METADATA_VIEW_PER_VAULT: RateLimitRule = {
+  scope: "circles:view:vault",
+  limit: 300,
   windowSeconds: 60,
 };
 /** Invite-code view reads per client IP per minute. */
@@ -80,7 +98,11 @@ export interface RateLimitResult {
 }
 
 export interface RateLimiter {
-  /** Counts one request against every hit; refused if any bucket is over its limit. */
+  /**
+   * Counts one request against the hits IN ORDER and stops at the first bucket that is over
+   * its limit: later buckets are not counted. So a client refused by its own per-IP bucket
+   * can never use up a shared bucket (per-vault, overall) behind it (R7 cross-review X-2).
+   */
   consume(hits: readonly RateLimitHit[], nowMs?: number): Promise<RateLimitResult>;
 }
 
@@ -107,14 +129,30 @@ export function bucketKey(hit: RateLimitHit, nowMs: number): string {
   return `${RATE_LIMIT_KEY_PREFIX}${hit.rule.scope}:${digest}:${windowIndex(hit.rule, nowMs)}`;
 }
 
-function verdict(hits: readonly RateLimitHit[], counts: readonly number[], nowMs: number): RateLimitResult {
-  let retryAfterSeconds = 0;
-  hits.forEach((hit, i) => {
-    if (counts[i] > effectiveLimit(hit)) {
-      retryAfterSeconds = Math.max(retryAfterSeconds, windowEndsInSeconds(hit.rule, nowMs));
-    }
-  });
-  return { allowed: retryAfterSeconds === 0, retryAfterSeconds };
+const ALLOWED: RateLimitResult = { allowed: true, retryAfterSeconds: 0 };
+
+function refused(hit: RateLimitHit, nowMs: number): RateLimitResult {
+  return { allowed: false, retryAfterSeconds: windowEndsInSeconds(hit.rule, nowMs) };
+}
+
+/**
+ * Bucket id for a client IP. IPv6 clients usually control a whole /64, so they share one
+ * bucket per /64 (R7 cross-review X-3); IPv4 addresses and non-IP ids are unchanged.
+ */
+export function clientBucketId(id: string): string {
+  if (isIP(id) !== 6) return id;
+  const mapped = id.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  if (mapped) return mapped[1];
+  const [head, tail = ""] = id.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  // Embedded IPv4 at the end only affects the low 64 bits, which are dropped anyway.
+  const missing = 8 - left.length - right.length;
+  const groups = id.includes("::") ? [...left, ...Array(Math.max(0, missing)).fill("0"), ...right] : left;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => (Number.parseInt(g, 16) || 0).toString(16))
+    .join(":")}::/64`;
 }
 
 /** Upper bound on live buckets per instance; the oldest are dropped beyond it. */
@@ -135,9 +173,11 @@ export class MemoryRateLimiter implements RateLimiter {
     for (const [key, bucket] of this.buckets) {
       if (bucket.expiresAt <= nowMs) this.buckets.delete(key);
     }
-    // Map iterates in insertion order: drop the oldest buckets if still too many.
+    // Map iterates in insertion order: drop the oldest buckets down to 90 % of the cap, so
+    // a full map is not swept again on every single request.
+    const target = Math.floor(this.maxBuckets * 0.9);
     for (const key of this.buckets.keys()) {
-      if (this.buckets.size <= this.maxBuckets) break;
+      if (this.buckets.size <= target) break;
       this.buckets.delete(key);
     }
   }
@@ -145,18 +185,20 @@ export class MemoryRateLimiter implements RateLimiter {
   async consume(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<RateLimitResult> {
     this.calls += 1;
     if (this.calls % 256 === 0 || this.buckets.size >= this.maxBuckets) this.prune(nowMs);
-    const counts = hits.map((hit) => {
+    for (const hit of hits) {
       const key = bucketKey(hit, nowMs);
       const current = this.buckets.get(key);
+      let count = 1;
       if (current && current.expiresAt > nowMs) {
         current.count += 1;
-        return current.count;
+        count = current.count;
+      } else {
+        const expiresAt = (windowIndex(hit.rule, nowMs) + 1) * hit.rule.windowSeconds * 1000;
+        this.buckets.set(key, { count: 1, expiresAt });
       }
-      const expiresAt = (windowIndex(hit.rule, nowMs) + 1) * hit.rule.windowSeconds * 1000;
-      this.buckets.set(key, { count: 1, expiresAt });
-      return 1;
-    });
-    return verdict(hits, counts, nowMs);
+      if (count > effectiveLimit(hit)) return refused(hit, nowMs);
+    }
+    return ALLOWED;
   }
 }
 
@@ -182,11 +224,20 @@ export const REDIS_FALLBACK_WARNING =
   "[rateLimit] Redis rate limit unavailable; using per-instance in-memory limits";
 
 /**
- * Redis REST limiter: one /pipeline call with INCR + EXPIRE NX per bucket. The window
- * index is part of the key, so EXPIRE NX only sets the TTL on the first hit and the key
- * disappears by itself after the window. Any Redis failure falls back to the in-memory
- * limiter for that request (never fail-open); the warning is logged once per process and
- * never contains the URL, token or response.
+ * One atomic step per bucket: INCR, and give the key a TTL whenever it has none. A Lua
+ * script runs atomically, so no key can ever exist without a TTL (also repairs a key that
+ * lost it). Plain EXPIRE (no NX flag), so it also works on Redis < 7.
+ */
+export const RATE_LIMIT_SCRIPT = `local c = redis.call('INCR', KEYS[1])
+if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return c`;
+
+/**
+ * Redis REST limiter: one EVAL of RATE_LIMIT_SCRIPT per bucket, in order, stopping at the
+ * first refusing bucket. The window index is part of the key, so the key disappears by
+ * itself after the window. Any Redis failure falls back to the in-memory limiter for that
+ * request (never fail-open); the warning is logged once per process and never contains
+ * the URL, token or response.
  */
 export class RedisRateLimiter implements RateLimiter {
   private readonly url: string;
@@ -204,54 +255,43 @@ export class RedisRateLimiter implements RateLimiter {
     this.log = options.log ?? console.warn;
   }
 
-  private async pipeline(commands: string[][]): Promise<unknown[]> {
+  private async increment(key: string, ttlSeconds: number): Promise<number> {
     let response: Response;
     try {
-      response = await this.fetchImpl(`${this.url}/pipeline`, {
+      response = await this.fetchImpl(this.url, {
         method: "POST",
         headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
-        body: JSON.stringify(commands),
+        body: JSON.stringify(["EVAL", RATE_LIMIT_SCRIPT, "1", key, String(ttlSeconds)]),
         cache: "no-store",
         signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
       });
     } catch {
-      throw new RateLimitStoreError("rate limit pipeline request failed (network error)");
+      throw new RateLimitStoreError("rate limit request failed (network error)");
     }
-    if (!response.ok) throw new RateLimitStoreError(`rate limit pipeline failed with HTTP ${response.status}`);
+    if (!response.ok) throw new RateLimitStoreError(`rate limit request failed with HTTP ${response.status}`);
     let payload: unknown;
     try {
       payload = await response.json();
     } catch {
-      throw new RateLimitStoreError("rate limit pipeline returned malformed JSON");
+      throw new RateLimitStoreError("rate limit request returned malformed JSON");
     }
-    if (!Array.isArray(payload) || payload.length !== commands.length) {
-      throw new RateLimitStoreError("rate limit pipeline returned an unexpected shape");
+    if (!payload || typeof payload !== "object" || "error" in payload || !("result" in payload)) {
+      throw new RateLimitStoreError("rate limit command failed");
     }
-    return payload.map((entry) => {
-      if (!entry || typeof entry !== "object" || "error" in entry || !("result" in entry)) {
-        throw new RateLimitStoreError("rate limit pipeline command failed");
-      }
-      return (entry as { result: unknown }).result;
-    });
+    const value = Number((payload as { result: unknown }).result);
+    if (!Number.isInteger(value) || value < 1) {
+      throw new RateLimitStoreError("rate limit INCR returned an unexpected value");
+    }
+    return value;
   }
 
   async consume(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<RateLimitResult> {
-    if (hits.length === 0) return { allowed: true, retryAfterSeconds: 0 };
-    const commands: string[][] = [];
-    for (const hit of hits) {
-      const key = bucketKey(hit, nowMs);
-      commands.push(["INCR", key], ["EXPIRE", key, String(hit.rule.windowSeconds + 1), "NX"]);
-    }
     try {
-      const results = await this.pipeline(commands);
-      const counts = hits.map((_, i) => {
-        const value = Number(results[i * 2]);
-        if (!Number.isInteger(value) || value < 1) {
-          throw new RateLimitStoreError("rate limit INCR returned an unexpected value");
-        }
-        return value;
-      });
-      return verdict(hits, counts, nowMs);
+      for (const hit of hits) {
+        const count = await this.increment(bucketKey(hit, nowMs), hit.rule.windowSeconds + 1);
+        if (count > effectiveLimit(hit)) return refused(hit, nowMs);
+      }
+      return ALLOWED;
     } catch (err) {
       if (!(err instanceof RateLimitStoreError)) throw err;
       if (!this.warned) {

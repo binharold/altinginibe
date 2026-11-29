@@ -1,0 +1,205 @@
+// R7 cross-review (server side): fixes found while reviewing ai-panel/e95d89ce-1-2.
+// See docs/reviews/R7-xreview-server-headers.md for the finding ids (X-n).
+import { RpcError, RpcProvider } from "starknet";
+import { beforeEach, describe, expect, it } from "vitest";
+import { normalizeFelt } from "../chain/config";
+import { createChainRpc } from "../chain/rpc";
+import {
+  displayNameKey,
+  handleAddInviteCode,
+  handleClaim,
+  handleRegister,
+  handleView,
+  type MetadataDeps,
+  type VaultLimitKind,
+} from "../metadata/handlers";
+import { limitVault, toResponse } from "../metadata/server";
+import { MemoryMetadataStore } from "../metadata/store";
+import { buildCircleActionTypedData, sha256Hex } from "../metadata/typedData";
+import { MemoryRateLimiter, METADATA_WRITE_PER_VAULT } from "../rateLimit";
+import { CHAIN_ID, FakeChain, installVault, signTyped, TEST_CONFIG, VAULT } from "./fakeChain";
+
+const ORG = "0xa11ce";
+const ORG_KEY = "0x5eed";
+const BOB = "0xb0b";
+const BOB_KEY = "0xb0b5eed";
+const CAROL = "0xca201";
+const CAROL_KEY = "0xca201eed";
+const GHOST = "0x6057";
+const CODE = "0123456789abcdef0123456789abcdef";
+const WRONG_CODE = "ffffffffffffffffffffffffffffffff";
+const NOW = 1_900_000_000;
+
+async function registerBody(issuedAt = NOW) {
+  const fields = {
+    name: "Our susu",
+    homeTimezone: "Africa/Lagos",
+    localTime: "12:00",
+    inviteCodeHash: await sha256Hex(CODE),
+    organizerName: "Ada",
+  };
+  const td = buildCircleActionTypedData({ chainId: CHAIN_ID, action: "register", vault: normalizeFelt(VAULT), fields, issuedAt });
+  return { vault: VAULT, ...fields, address: ORG, issuedAt, signature: signTyped(td, ORG, ORG_KEY) };
+}
+
+async function claimBody(address: string, key: string, displayName: string, issuedAt = NOW, inviteCode = CODE) {
+  const td = buildCircleActionTypedData({
+    chainId: CHAIN_ID,
+    action: "claim",
+    vault: normalizeFelt(VAULT),
+    fields: { displayName, inviteCodeHash: await sha256Hex(inviteCode) },
+    issuedAt,
+  });
+  return { inviteCode, address, displayName, issuedAt, signature: signTyped(td, address, key) };
+}
+
+/** Wires the real per-vault limiter (server.ts limitVault) on a private in-memory limiter. */
+function withVaultLimit(deps: MetadataDeps, limiter = new MemoryRateLimiter()) {
+  const calls: VaultLimitKind[] = [];
+  deps.limitVault = (kind, vault) => {
+    calls.push(kind);
+    return limitVault(kind, vault, { limiter, nowMs: NOW * 1000 });
+  };
+  return calls;
+}
+
+describe("X-1: per-vault limits are counted only after cheap checks, in separate buckets", () => {
+  let chain: FakeChain;
+  let deps: MetadataDeps;
+
+  beforeEach(async () => {
+    chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    chain.addAccount(ORG, ORG_KEY);
+    chain.addAccount(BOB, BOB_KEY);
+    deps = { config: TEST_CONFIG, rpc: chain, store: new MemoryMetadataStore(), now: () => NOW };
+    expect((await handleRegister(await registerBody(), deps)).status).toBe(200);
+  });
+
+  it("an outsider without the invite code cannot use up a circle's claim or view budget", async () => {
+    const calls = withVaultLimit(deps);
+    for (let i = 0; i < METADATA_WRITE_PER_VAULT.limit * 3; i += 1) {
+      expect((await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW, WRONG_CODE), deps)).status).toBe(404);
+      expect((await handleView(VAULT, { inviteCode: WRONG_CODE }, deps)).status).toBe(404);
+    }
+    expect(calls).toEqual([]);
+    expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob"), deps)).toEqual({ status: 200, body: { verified: true } });
+  });
+
+  it("register spam against a known vault address never blocks member claims", async () => {
+    const calls = withVaultLimit(deps);
+    let last = await handleRegister(await registerBody(NOW + 1), deps);
+    for (let i = 0; i < 40; i += 1) last = await handleRegister({ ...(await registerBody(NOW + 1)), signature: ["0x1", "0x2"] }, deps);
+    expect(last.status).toBe(429);
+    expect(last.headers).toEqual({ "retry-after": expect.stringMatching(/^\d+$/) });
+    expect(calls.every((k) => k === "organizer")).toBe(true);
+    // The organizer bucket is full, but the member bucket is untouched.
+    expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob"), deps)).toEqual({ status: 200, body: { verified: true } });
+    expect((await handleView(VAULT, { inviteCode: CODE }, deps)).status).toBe(200);
+    const add = await handleAddInviteCode(VAULT, { address: ORG, issuedAt: NOW + 2, signature: ["0x1", "0x2"], inviteCodeHash: "a".repeat(64) }, deps);
+    expect(add.status).toBe(429);
+  });
+
+  it("refuses over the per-vault claim limit with 429 + Retry-After before any RPC work", async () => {
+    const limiter = new MemoryRateLimiter();
+    withVaultLimit(deps, limiter);
+    for (let i = 0; i < METADATA_WRITE_PER_VAULT.limit; i += 1) {
+      await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW + i), deps);
+    }
+    const readsBefore = chain.reads.length;
+    const res = await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW + 500), deps);
+    expect(res.status).toBe(429);
+    expect(chain.reads.length).toBe(readsBefore);
+    const http = toResponse(res);
+    expect(http.status).toBe(429);
+    expect(Number(http.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(http.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("X-5: invisible characters cannot make a look-alike duplicate name", () => {
+  it("drops zero-width and other default-ignorable characters from the comparison key", () => {
+    for (const variant of ["Ada​", "A­da", "⁠Ada", "Ada﻿", "A‍da", "Ada️"]) {
+      expect(displayNameKey(variant)).toBe(displayNameKey("Ada"));
+    }
+    expect(displayNameKey("Ada　Lovelace")).toBe(displayNameKey("ada lovelace"));
+  });
+
+  it("refuses a zero-width look-alike of a taken name with 409 NAME_TAKEN", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    chain.addAccount(ORG, ORG_KEY);
+    chain.addAccount(BOB, BOB_KEY);
+    const deps: MetadataDeps = { config: TEST_CONFIG, rpc: chain, store: new MemoryMetadataStore(), now: () => NOW };
+    expect((await handleRegister(await registerBody(), deps)).status).toBe(200);
+    const res = await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Ad​a"), deps);
+    expect(res.status).toBe(409);
+    expect((res.body as { code?: string }).code).toBe("NAME_TAKEN");
+  });
+});
+
+describe("name uniqueness under concurrency", () => {
+  it("two simultaneous claims of the same name: exactly one wins", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    chain.addAccount(ORG, ORG_KEY);
+    chain.addAccount(BOB, BOB_KEY);
+    chain.addAccount(CAROL, CAROL_KEY);
+    const deps: MetadataDeps = { config: TEST_CONFIG, rpc: chain, store: new MemoryMetadataStore(), now: () => NOW };
+    expect((await handleRegister(await registerBody(), deps)).status).toBe(200);
+    const results = await Promise.all([
+      handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Sam"), deps),
+      handleClaim(VAULT, await claimBody(CAROL, CAROL_KEY, " sam "), deps),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const record = (await deps.store.get(VAULT))!;
+    const holders = Object.values(record.claims).filter((c) => displayNameKey(c.displayName) === "sam");
+    expect(holders).toHaveLength(1);
+  });
+});
+
+/** A real starknet.js RpcProvider whose node answers getClassHashAt with `error`. */
+function providerFailingClassHash(error: { code: number; message: string }): RpcProvider {
+  const baseFetch = async (_url: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as unknown;
+    const answer = (req: { id: number; method: string }) => ({
+      jsonrpc: "2.0",
+      id: req.id,
+      ...(req.method === "starknet_getClassHashAt"
+        ? { error }
+        : req.method === "starknet_chainId"
+          ? { result: CHAIN_ID }
+          : { result: "0.9.0" }),
+    });
+    const out = Array.isArray(body) ? body.map(answer) : answer(body as { id: number; method: string });
+    return new Response(JSON.stringify(out), { headers: { "content-type": "application/json" } });
+  };
+  return new RpcProvider({ nodeUrl: "http://127.0.0.1:1/rpc", batch: 0, baseFetch: baseFetch as typeof fetch });
+}
+
+describe("verify.ts through the handler with the INSTALLED starknet RpcError", () => {
+  it("code 20 stores an unverified claim; any other RPC code answers 503 and stores nothing", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    chain.addAccount(ORG, ORG_KEY);
+    const store = new MemoryMetadataStore();
+    const base: MetadataDeps = { config: TEST_CONFIG, rpc: chain, store, now: () => NOW };
+    expect((await handleRegister(await registerBody(), base)).status).toBe(200);
+
+    for (const code of [24, 63, -32603]) {
+      const real = createChainRpc(providerFailingClassHash({ code, message: "boom" }));
+      const err = await real.getClassHashAt(GHOST).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(RpcError);
+      const res = await handleClaim(VAULT, await claimBody(GHOST, "0x777", "Ghost"), { ...base, rpc: real });
+      expect(res.status).toBe(503);
+      expect((await store.get(VAULT))!.claims[normalizeFelt(GHOST)]).toBeUndefined();
+    }
+
+    const notFound = createChainRpc(providerFailingClassHash({ code: 20, message: "Contract not found" }));
+    expect(await handleClaim(VAULT, await claimBody(GHOST, "0x777", "Ghost"), { ...base, rpc: notFound })).toEqual({
+      status: 200,
+      body: { verified: false },
+    });
+    expect((await store.get(VAULT))!.claims[normalizeFelt(GHOST)]).toMatchObject({ verified: false, source: "unverifiable" });
+  });
+});

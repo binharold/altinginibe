@@ -27,11 +27,35 @@ export interface MetadataDeps {
   rpc: ChainRpc;
   store: MetadataStore;
   now?: () => number;
+  /**
+   * Per-vault rate limit (server.ts limitVault, R7 O-1). Returns Retry-After seconds when
+   * refused, null otherwise. Called only after cheap checks passed (invite code matched for
+   * claims and views; body valid for organizer writes) and before any RPC work. Absent in
+   * unit tests that do not exercise it.
+   */
+  limitVault?: (kind: VaultLimitKind, vault: string) => Promise<number | null>;
 }
+
+export type VaultLimitKind = "organizer" | "claim" | "view";
 
 export interface HandlerResult<T = unknown> {
   status: number;
   body: T | { error: string; code?: MetadataErrorCode };
+  /** Extra response headers (Retry-After on a per-vault 429). */
+  headers?: Record<string, string>;
+}
+
+const VAULT_RATE_LIMITED = "Too many requests for this circle. Try again later.";
+
+/** 429 + Retry-After when the per-vault limit refuses, else null. */
+async function vaultLimited(
+  deps: MetadataDeps,
+  kind: VaultLimitKind,
+  vault: string
+): Promise<HandlerResult<never> | null> {
+  const retryAfter = deps.limitVault ? await deps.limitVault(kind, vault) : null;
+  if (retryAfter === null) return null;
+  return { status: 429, body: { error: VAULT_RATE_LIMITED }, headers: { "retry-after": String(retryAfter) } };
 }
 
 /** Hard cap so a leaked invite code cannot grow one record without bound. */
@@ -66,11 +90,20 @@ function nameTaken(): HandlerResult<never> {
 
 /**
  * Comparison key for display-name uniqueness (O-2): NFKC (folds full-width and other
- * compatibility forms), trim, collapse whitespace, case-fold. "Ada", " ADA " and "Ａｄａ"
- * are the same name.
+ * compatibility forms), drop invisible characters, trim, collapse whitespace, case-fold.
+ * "Ada", " ADA ", "Ａｄａ" and "A\u00adda" are the same name.
  */
 export function displayNameKey(name: string): string {
-  return name.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase().normalize("NFKC");
+  return name
+    .normalize("NFKC")
+    // Invisible characters (zero-width space/joiners, soft hyphen, variation selectors,
+    // BOM, Hangul fillers) would otherwise make "Ada" and "Ada\u200b" two names that look
+    // the same on screen (R7 cross-review X-5). Removed from the comparison key only.
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .trim()
+    .replace(/\s+/gu, " ")
+    .toLowerCase()
+    .normalize("NFKC");
 }
 
 function isExpiredUnverified(claim: MemberClaim, now: number): boolean {
@@ -194,6 +227,8 @@ export async function handleRegister(
 
   const vault = normalizeFelt(body.vault);
   const address = normalizeFelt(body.address);
+  const limited = await vaultLimited(deps, "organizer", vault);
+  if (limited) return limited;
   const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
   if (!pin.ok) return fail(404, "Unknown circle.");
   const organizer = await readVaultOrganizer(deps.rpc, vault);
@@ -301,6 +336,8 @@ export async function handleAddInviteCode(
   }
   const vault = normalizeFelt(vaultRaw);
   const address = normalizeFelt(body.address);
+  const limited = await vaultLimited(deps, "organizer", vault);
+  if (limited) return limited;
   const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
   if (!pin.ok) return fail(404, "Not found.");
   const organizer = await readVaultOrganizer(deps.rpc, vault);
@@ -374,6 +411,8 @@ export async function handleView(
   const code = raw && typeof raw === "object" ? (raw as { inviteCode?: unknown }).inviteCode : undefined;
   const record = await loadWithCode(vault, code, deps);
   if (!record) return fail(404, "Not found.");
+  const limited = await vaultLimited(deps, "view", normalizeFelt(record.vault));
+  if (limited) return limited;
   return { status: 200, body: toView(record, now) };
 }
 
@@ -395,6 +434,8 @@ export async function handleClaim(
   const body = raw as Partial<ClaimBody>;
   const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
   if (!record) return fail(404, "Not found.");
+  const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
+  if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
   if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
