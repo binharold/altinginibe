@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Run every project check. Exits non-zero if any check fails.
 #
-# Usage: scripts/verify.sh [all|contracts|app|e2e]   (default: all)
+# Usage: scripts/verify.sh [all|contracts|app|e2e|browser]   (default: all)
 #
 #   all        contracts + app (fast, no devnet; used by CI)
-#   e2e        opt-in: scripts/devnet-smoke.sh on a temporary local starknet-devnet;
-#              prints SKIP and exits 0 when starknet-devnet is not installed
+#   e2e        smoke, deployment, demo seed, app integration and Chromium on devnet
+#   browser    fresh local deployment and Chromium golden path
 #
 # Parts that do not exist yet (no contracts/Scarb.toml, no app/package.json)
 # are reported as SKIP so this script works before every branch is merged.
@@ -15,9 +15,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${1:-all}"
 
 case "$TARGET" in
-  all | contracts | app | e2e) ;;
+  all | contracts | app | e2e | browser) ;;
   *)
-    echo "usage: $0 [all|contracts|app|e2e]" >&2
+    echo "usage: $0 [all|contracts|app|e2e|browser]" >&2
     exit 2
     ;;
 esac
@@ -140,9 +140,29 @@ verify_e2e() {
     skip "e2e: starknet-devnet not installed (run scripts/setup.sh, or see https://starknet-io.github.io/starknet-devnet/docs/running/install)"
     return
   fi
-  run "e2e: scripts/devnet-smoke.sh" "$ROOT" bash scripts/devnet-smoke.sh
+  # Only skip a missing binary. Other launch failures must fail verification.
+  local probe=0
+  (cd "$ROOT/app" && node -e '
+    const { chromium } = require("@playwright/test");
+    chromium.launch().then(b => b.close()).catch(e => {
+      if (/Executable doesn.t exist at /.test(e.message)) process.exit(77);
+      console.error(e.message);
+      process.exit(1);
+    });
+  ') || probe=$?
+  if [[ $probe == 77 ]]; then
+    skip "browser: Chromium missing (cd app && npx playwright install --only-shell chromium)"
+    return
+  elif [[ $probe != 0 ]]; then
+    record FAIL "browser: Chromium launch (run scripts/setup.sh)"
+    FAILED=1
+    return
+  fi
+  if [[ $TARGET == e2e ]]; then
+    run "e2e: scripts/devnet-smoke.sh" "$ROOT" bash scripts/devnet-smoke.sh
+  fi
 
-  # Fresh devnet on a free port for deploy + demo-seed + optional app test:devnet.
+  # Both targets use an isolated deployment. The full target also seeds demo circles.
   trap cleanup_e2e EXIT
   trap 'cleanup_e2e; exit 130' INT
   trap 'cleanup_e2e; exit 143' TERM
@@ -156,9 +176,9 @@ verify_e2e() {
   E2E_DEPLOY_DIR="$ROOT/contracts/target/deployments/e2e-$$"
   mkdir -p "$E2E_DEPLOY_DIR"
 
-  printf '\n==> e2e: start fresh devnet for demo-seed and app integration\n'
+  printf '\n==> e2e: start fresh local devnet\n'
   RUST_LOG=info starknet-devnet --host 127.0.0.1 --port 0 --seed 42 --chain-id TESTNET --accounts 10 \
-    >"$E2E_TMP/node.log" 2>&1 &
+    > >(awk '/Devnet listening on 127[.]0[.]0[.]1:/ {print; fflush()}' >"$E2E_TMP/node.log") 2>&1 &
   E2E_PID=$!
 
   local port="" base="" deadline=$((SECONDS + 15))
@@ -205,44 +225,30 @@ verify_e2e() {
     env DEVNET_PORT="$port" SNCAST_ACCOUNTS_FILE="$acct_file" DEPLOY_MANIFEST="$deploy_manifest" \
     bash scripts/deploy-testnet.sh
 
-  if [ -f "$deploy_manifest" ]; then
-    run "e2e: scripts/demo-seed.sh" "$ROOT" \
-      env DEVNET_PORT="$port" DEPLOY_MANIFEST="$deploy_manifest" DEMO_MANIFEST="$demo_manifest" \
-      bash scripts/demo-seed.sh
-  else
-    record FAIL "e2e: scripts/demo-seed.sh (deploy manifest missing)"
-    FAILED=1
-  fi
-
-  if [ -f "$ROOT/app/package.json" ] && has_script "$ROOT/app" test:devnet; then
-    if [ -f "$deploy_manifest" ] && [ -f "$demo_manifest" ]; then
-      local factory token vault_class
-      factory=$(jq -er '.factory' "$deploy_manifest")
-      token=$(jq -er '.token' "$deploy_manifest")
-      vault_class=$(jq -er '.vault_class' "$deploy_manifest")
-      run "e2e: app devnet integration" "$ROOT/app" \
-        env \
-        NEXT_PUBLIC_WALLET_MODE=devnet \
-        NEXT_PUBLIC_STARKNET_NETWORK=devnet \
-        NEXT_PUBLIC_STARKNET_RPC_URL="http://127.0.0.1:$port/rpc" \
-        NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS="$factory" \
-        NEXT_PUBLIC_USDC_TOKEN_ADDRESS="$token" \
-        NEXT_PUBLIC_VAULT_CLASS_HASH="$vault_class" \
-        OFFCHAIN_SEED_FILE="$demo_manifest" \
-        npm run test:devnet
-    else
-      record FAIL "e2e: app devnet integration (seed manifests missing)"
-      FAILED=1
+  if [[ $FAILED == 0 ]]; then
+    export NEXT_PUBLIC_WALLET_MODE=devnet NEXT_PUBLIC_STARKNET_NETWORK=devnet
+    export NEXT_PUBLIC_STARKNET_RPC_URL="$base/rpc"
+    NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS=$(jq -er '.factory' "$deploy_manifest")
+    NEXT_PUBLIC_USDC_TOKEN_ADDRESS=$(jq -er '.token' "$deploy_manifest")
+    NEXT_PUBLIC_VAULT_CLASS_HASH=$(jq -er '.vault_class' "$deploy_manifest")
+    export NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS NEXT_PUBLIC_USDC_TOKEN_ADDRESS NEXT_PUBLIC_VAULT_CLASS_HASH
+    export METADATA_STORE=file METADATA_FILE="$E2E_TMP/metadata.json" GEO_MISSING_POLICY=allow
+    unset OFFCHAIN_SEED_FILE
+    if [[ $TARGET == e2e ]]; then
+      run "e2e: scripts/demo-seed.sh" "$ROOT" \
+        env DEVNET_PORT="$port" DEPLOY_MANIFEST="$deploy_manifest" DEMO_MANIFEST="$demo_manifest" \
+        bash scripts/demo-seed.sh
+      export OFFCHAIN_SEED_FILE="$demo_manifest"
+      run "e2e: app devnet integration" "$ROOT/app" npm run test:devnet
     fi
-  else
-    skip "e2e: app devnet integration (test:devnet not defined in app/package.json)"
+    run "e2e: Playwright Chromium" "$ROOT/app" npm run test:e2e
   fi
 
   cleanup_e2e
 }
 
 START=$(date +%s)
-if [ "$TARGET" = e2e ]; then verify_e2e; fi
+if [[ $TARGET == e2e || $TARGET == browser ]]; then verify_e2e; fi
 if [ "$TARGET" = all ] || [ "$TARGET" = contracts ]; then verify_contracts; fi
 if [ "$TARGET" = all ] || [ "$TARGET" = app ]; then verify_app; fi
 END=$(date +%s)
