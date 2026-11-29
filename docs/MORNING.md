@@ -8,6 +8,8 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 - **Her şey `main` dalında ve GitHub'da.** Son tur (6. tur incelemeleri ve düzeltmeleri) birleştirildi.
 - Bu gecenin 19 dalının hepsi artık `main`'de. Sonda kalan 3 dal sadece inceleme notu içeriyordu, onlar da eklendi. Bir not dosyası başka bir notla aynı adı taşıyordu; ikisi de korundu, biri yeni adla kaydedildi. Kodda ve kontratlarda değişiklik yok.
 - **CI açıldı:** GitHub her gönderimde testleri otomatik çalıştırıyor. Şimdiye kadarki 3 çalışmanın 3'ü de yeşil (en sonuncusu `2aff567`).
+- **GitHub'daki "eski sürüm" (Node 20) uyarısı düzeltildi:** CI adımları yeni sürüme (Node 24) geçti. Bu daldaki deneme çalışması yeşil ve uyarısız: https://github.com/binharold/altinginibe/actions/runs/46255124086. Lint'teki 2 küçük uyarı da düzeltildi. İkisi de bir sonraki turda `main`'e eklenecek.
+- **Netlify ile yayın hazır (dalda):** Uygulama artık Netlify'da çalışacak şekilde ayarlandı (ülke engeli dahil). Bağımsız güvenlik incelemesi sürüyor; bitince `main`'e eklenecek.
 - **CI işi kapandı:** CI dalı zaten `main`'deydi, birleştirilecek ek bir şey yoktu. `main` üzerinde tüm testler yeniden çalıştırıldı ve geçti.
 - Uygulama ve kontratlar çalışıyor. Testlerin hepsi geçiyor: 76 kontrat testi, 245 uygulama testi, CI betiği için 21 test. Yerel test ağında baştan sona deneme de geçti.
 - Ara sıra kendiliğinden düşen bir test vardı. Sebebi bulundu (testin beklentisi yanlıştı, uygulamada hata yok) ve düzeltildi: 20 denemede 20'si geçti.
@@ -54,16 +56,20 @@ Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Telefonda den
 - **Başarı:** Cartridge penceresi kapanır ve uygulama sizi giriş yapmış olarak gösterir.
 - **Sonra ajana:** "Passkey girişini denedim, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz."
 
-### 4. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika
+### 4. Netlify + ücretsiz Upstash Redis kurulumu (ana yayın yolu) · ~30 dakika
 
-Uygulamayı internette yayınlar. Ayrıntılı İngilizce adımlar: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planlar.** Kredi kartı isteyen her adımda durun ve o adımı yapmayın.
+Uygulamayı internette yayınlar. **Netlify artık ana yayın yolu**; Vercel seçenek olarak duruyor.
+
+**Önce:** Netlify desteği `main`'e eklenene kadar bekleyin (yukarıda "Ne bitti"). Netlify `main` dalını yayınlar; destek gelmeden yayınlarsanız sayfa "blocked"a düşebilir. Emin değilseniz ajana "Netlify dalı main'de mi?" diye sorun.
+
+ Ayrıntılı İngilizce adımlar: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planlar.** Kredi kartı isteyen her adımda durun ve o adımı yapmayın.
 
 **A) Netlify hesabı ve proje**
 
 1. https://app.netlify.com/signup adresini açın → GitHub hesabınızla kaydolun → **Free** (ücretsiz) planı seçin.
 2. Netlify panelinde **Add new project** → **Import a Git repository** → **GitHub** → izin pencerelerini onaylayın → `binharold/altinginibe` deposunu seçin.
    - Depo listede yoksa: **Configure Netlify on GitHub**'a tıklayın → **Only select repositories** → `binharold/altinginibe` seçin → **Save**. (Bu izni sonra https://github.com/settings/installations adresinden değiştirebilirsiniz.)
-3. Ayarlara dokunmayın (depodaki `netlify.toml` dosyası her şeyi kendisi ayarlar) → **Deploy**'a basın. İlk yayın ayarsız olduğu için eksik görünebilir; bu normal.
+3. Ayarlara dokunmayın (depodaki `netlify.toml` dosyası her şeyi kendisi ayarlar: klasör `app`, komut `npm run build`, yayın klasörü `.next`, Node 22 ve ülke engeli `country-gate`) → **Deploy**'a basın. İlk yayın ayarsız olduğu için eksik görünebilir; bu normal.
 4. Sayfanın üstünde adresiniz yazar: `https://<ad>.netlify.app`. Bu adresi bir yere not edin.
 
 **B) Ücretsiz Upstash Redis (çember adlarını saklar)**
@@ -74,7 +80,7 @@ Uygulamayı internette yayınlar. Ayrıntılı İngilizce adımlar: [DEPLOY.md �
 
 **C) Ayarları Netlify'a girin**
 
-8. Netlify'da projenizi açın → **Project configuration** → **Environment variables** → **Add a variable**. Aşağıdaki her satırı ayrı bir değişken olarak ekleyin (eşittir işaretinin solu ad, sağı değer). "Scopes" sorulursa **All scopes** bırakın (ücretsiz planda zaten hepsi seçilidir).
+8. Netlify'da projenizi açın → **Project configuration** → **Environment variables** → **Add a variable**. Aşağıdaki her satırı ayrı bir değişken olarak ekleyin (eşittir işaretinin solu ad, sağı değer). "Scopes" sorulursa **All scopes** bırakın. Ücretsiz planda kapsam seçilemez, zaten hepsi seçilidir. Bu ayarları `netlify.toml` dosyasına **asla** yazmayın.
 
    Genel ayarlar (gizli bilgi değildir). Son satırdaki `<ad>` yerine 4. adımda not ettiğiniz adı yazın:
 
@@ -103,6 +109,11 @@ Uygulamayı internette yayınlar. Ayrıntılı İngilizce adımlar: [DEPLOY.md �
 10. **Deploys** → **Trigger deploy** → önbelleği temizleyerek yayınlama seçeneği (**Clear cache and deploy**). `NEXT_PUBLIC_` ile başlayan bir ayarı her değiştirdiğinizde bunu tekrar yapın.
 
 - **Başarı:** `https://<ad>.netlify.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` adresi "25 USDC/week" çemberini gösterir.
+- **İlk yayından sonra kontrol edin:**
+  - Site, engelli olmayan bir ülkeden açılıyor ve `/blocked` sayfasına yönlenmiyor.
+  - Netlify'daki yayın kaydında (**Deploys** → son yayın → log) `country-gate` ve Next.js'in ara katman/sunucu işleyicisi (`Next.js Middleware Handler`, server handler) görünüyor.
+  - Davet linkleri `https://<ad>.netlify.app` adresiyle başlıyor.
+  - Çember oluştururken `metadata store not configured` hatası çıkmıyor.
 - **Sorun olursa:**
   - Herkes "blocked" sayfasına düşüyor → [DEPLOY.md → Troubleshooting](DEPLOY.md#troubleshooting). `GEO_MISSING_POLICY` ayarına dokunmayın.
   - Çember kaydederken `metadata store not configured` hatası → 7. ve 8. adımdaki iki Upstash değerini kontrol edin, sonra 10. adımı tekrarlayın.
@@ -189,5 +200,5 @@ Hiçbiri acil değil; para kaybı riski yok.
 - Üç küçük iyileştirme sonraya bırakıldı (R6-07, R6-08, N-01): çok nadir bir zamanlama durumunda isim kaydının bir kez reddedilmesi, bozuk bir sunucunun geçmiş taramasını yavaşlatabilmesi ve alttaki "Invite" sekmesinin görünürlük kontrolünün daha sağlam yazılması.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
 - CI açık ve bütün çalışmalar yeşil (2. madde, tamamlandı).
-- GitHub, CI dosyasındaki iki hazır adım için (`actions/checkout@v4`, `actions/setup-node@v4`) "Node 20 eskidi" uyarısı veriyor. Şu an engel değil, testler çalışıyor. Bu adımların sürüm yükseltmesi ayrı bir iş olarak bırakıldı.
-- Lint, `storeConfig.ts` dosyasında kullanılmayan 2 parametre için uyarı veriyor. Bunlar hata değil.
+- "Node 20 eskidi" uyarısı ve 2 lint uyarısı dalda düzeltildi; bir sonraki turda `main`'e eklenecek.
+- Netlify kodu için bağımsız güvenlik incelemesi sürüyor; bitmeden `main`'e eklenmez.

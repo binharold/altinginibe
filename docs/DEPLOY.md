@@ -125,9 +125,9 @@ scripts/sepolia-e2e.sh --resume  # round 2, once it has opened
 
 ## Netlify (free plan) + free Upstash Redis
 
-Recommended host for the testnet app. Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): `docs/notes/netlify-hosting.md`. Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/frameworks/next-js/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
+Recommended host for the testnet app. Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
 
-The repo-root `netlify.toml` sets the base directory (`app`), the build command (`npm run build`), Node 22 and the Next.js runtime (Netlify's OpenNext adapter, automatic for Next.js 13.5+). The app detects Netlify by itself; there is no platform variable to set. Do not change the build settings Netlify shows on import.
+The repo-root `netlify.toml` sets the base directory (`base = "app"`), the build command (`npm run build`), the publish directory (`.next`, relative to `app`), Node 22 (`NODE_VERSION = "22"`) and the edge function `country-gate` (`app/netlify/edge-functions/country-gate.ts`) on `/*`, which enforces the country block. Netlify installs the Next.js adapter (OpenNext, automatic for Next.js 13.5+) by itself, so there is no `[[plugins]]` entry. The app detects Netlify by itself; there is no platform variable to set. Do not change the build settings Netlify shows on import.
 
 ### 1. Netlify account and project
 
@@ -146,7 +146,7 @@ Circle names, home time zones, invite-code hashes and display names live off-cha
 
 ### 3. Environment variables
 
-In Netlify: **Project configuration** → **Environment variables** → **Add a variable**. Add each variable for all deploy contexts. On the Free plan, variables apply to all scopes (Builds, Functions, Runtime, Post processing); scope selection is a Pro/Enterprise feature. Both Builds and Functions are needed: `NEXT_PUBLIC_*` values are compiled into the browser bundle at build time, and the server-only values are read by functions at request time. Do not put these in `netlify.toml`: variables declared there only get the Builds and Post processing scopes.
+In Netlify: **Project configuration** → **Environment variables** → **Add a variable**. Add each variable for all deploy contexts and leave **All scopes**. On the Free plan you cannot choose scopes: every variable applies to All scopes (Builds, Functions, Runtime, Post processing); scope selection is a Pro-and-above feature. Both Builds and Functions are needed: `NEXT_PUBLIC_*` values are compiled into the browser bundle at build time, and the server-only values are read by functions at request time. Do not put these in `netlify.toml`: variables declared there only get the Builds and Post processing scopes.
 
 Public values for the current Sepolia deployment (not secrets; same values as [Sepolia deployment](../README.md#sepolia-deployment), `app/.env.example` and `docs/STATUS.md`):
 
@@ -173,7 +173,7 @@ PAYMASTER_API_KEY=<paymaster key>
 PAYMASTER_URL=<paymaster endpoint>
 ```
 
-Leave `BLOCKED_COUNTRIES` unset to keep the default `IN,GH,ZA`. Do not set `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV` or `ALLOW_MOCK_IN_PRODUCTION` on Netlify.
+Leave `BLOCKED_COUNTRIES` unset to keep the default `IN,GH,ZA`. If you set it (or `GEO_MISSING_POLICY`), use **All scopes** so both the edge function and the server functions see it. Do not set `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV` or `ALLOW_MOCK_IN_PRODUCTION` on Netlify.
 
 ### 4. Redeploy and check
 
@@ -181,11 +181,18 @@ Environment variable changes only take effect after a new build. Go to **Deploys
 
 Success check: `https://<name>.netlify.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` shows the demo circle with **25 USDC/week**. Creating a circle and saving its name should then succeed.
 
+After the first real deploy, also check:
+
+- The site opens from an allowed country without a redirect to `/blocked`.
+- The deploy log lists the `country-gate` edge function and the Next.js handlers (`Next.js Middleware Handler` / server handler).
+- Invite links use your `https://<name>.netlify.app` address (from `NEXT_PUBLIC_APP_URL`).
+- Creating a circle does not show `metadata store not configured`.
+
 ### Troubleshooting
 
-- **Everyone lands on `/blocked`.** The country block fails closed in production when no trusted geo data is present. On Netlify the app reads Netlify's own geo data; see `docs/notes/netlify-hosting.md` for how it is detected and which data is trusted. Check that the site is deployed from this repo with `netlify.toml` (not a manual upload of a build folder). Do not "fix" it with `GEO_MISSING_POLICY=allow`: that would let blocked countries through whenever geo data is missing. Visitors from `IN`, `GH` and `ZA` (or the `BLOCKED_COUNTRIES` list) are blocked on purpose; a VPN exit in one of those countries is blocked too.
-- **HTTP 503 `metadata store not configured`.** On Netlify, metadata writes need a complete Upstash pair. Check that both `UPSTASH_REDIS_REST_URL` (starting with `https://`) and `UPSTASH_REDIS_REST_TOKEN` are set, have no extra spaces or quotes, are not prefixed with `NEXT_PUBLIC_`, and apply to Functions. Then trigger a new deploy. The app never falls back to an ephemeral file on Netlify.
-- **Paymaster 503 (`/api/paymaster`).** Sponsorship is off unless both `PAYMASTER_API_KEY` and `PAYMASTER_URL` are set as server-only variables; `GET /api/paymaster` then reports `{ "sponsored": false }`. Set both and redeploy. Requests over the per-client or overall rate limit are refused too; wait a minute and retry. Details: [Paymaster sponsorship](#paymaster-sponsorship-apipaymaster) and `docs/notes/netlify-hosting.md`.
+- **Everyone lands on `/blocked`.** The country block fails closed in production when no trusted geo data is present. On Netlify the `country-gate` edge function reads Netlify's own geo data; see [notes/netlify-hosting.md](notes/netlify-hosting.md) for how it is detected and which data is trusted. Check that the site is deployed from this repo with `netlify.toml` (not a manual upload of a build folder) and that the deploy log lists `country-gate`. Do not "fix" it with `GEO_MISSING_POLICY=allow`: that would let blocked countries through whenever geo data is missing. Visitors from `IN`, `GH` and `ZA` (or the `BLOCKED_COUNTRIES` list) are blocked on purpose; a VPN exit in one of those countries is blocked too.
+- **HTTP 503 `metadata store not configured`.** On Netlify, metadata writes need a complete Upstash pair. Check that both `UPSTASH_REDIS_REST_URL` (starting with `https://`) and `UPSTASH_REDIS_REST_TOKEN` are set, have no extra spaces or quotes, are not prefixed with `NEXT_PUBLIC_`, and are saved with **All scopes** (which includes Functions). Then trigger a new deploy. The app never falls back to an ephemeral file on Netlify.
+- **Paymaster 503 (`/api/paymaster`).** Sponsorship is off unless both `PAYMASTER_API_KEY` and `PAYMASTER_URL` are set as server-only variables; `GET /api/paymaster` then reports `{ "sponsored": false }`. Set both and redeploy. Requests over the per-client or overall rate limit are refused too; wait a minute and retry. Details: [Paymaster sponsorship](#paymaster-sponsorship-apipaymaster) and [notes/netlify-hosting.md](notes/netlify-hosting.md).
 - **App shows old addresses or mock mode.** A `NEXT_PUBLIC_*` value changed but the build cache was reused. Use **Trigger deploy** → clear cache and deploy.
 - **"history unavailable" for join requests, late flags or payouts.** `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` is missing; add it and clear cache and deploy.
 
@@ -216,7 +223,7 @@ Server-proxied gasless sponsorship requires two server-only variables (never pre
 
 **On Vercel (`VERCEL === "1"`):** `/api/paymaster` trusts a single valid IP from Vercel's overwritten `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent) to enforce a per-client rate limit (30 requests / 60 s) alongside an overall sponsor cap (120 requests / 60 s). Both the per-client limiter and the overall cap are **in-memory per process**. Missing, multi-value, or invalid IP headers fall back to a shared bucket.
 
-**On Netlify (detected automatically):** `/api/paymaster` also enforces a per-client rate limit, keyed on a client identity that Netlify supplies, alongside the same overall cap. Which data is trusted: `docs/notes/netlify-hosting.md`.
+**On Netlify (detected automatically):** `/api/paymaster` also enforces a per-client rate limit, keyed on a client identity that Netlify supplies, alongside the same overall cap. Which data is trusted: [notes/netlify-hosting.md](notes/netlify-hosting.md).
 
 **Off Vercel and Netlify (self-hosted / local):** Because all clients there share one process-wide bucket (so one client could exhaust quota for others), `/api/paymaster` refuses sponsorship with HTTP 503 by default and `GET /api/paymaster` reports `{ "sponsored": false }`. Local devnet mode pays fees from predeployed accounts and does not use `/api/paymaster`.
 
