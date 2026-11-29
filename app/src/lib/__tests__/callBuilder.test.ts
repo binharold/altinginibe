@@ -3,10 +3,16 @@ import {
   assertExactApproveCall,
   buildApproveCall,
   buildContributeMulticall,
+  buildMockMintCall,
   combineU256,
   MAX_U256,
+  TEST_USDC_MINT_AMOUNT,
 } from "../contract/callBuilder";
-import { ERC20_ENTRYPOINTS, VAULT_ENTRYPOINTS } from "../contract/names";
+import {
+  ERC20_ENTRYPOINTS,
+  MOCK_TOKEN_ENTRYPOINTS,
+  VAULT_ENTRYPOINTS,
+} from "../contract/names";
 import { DEFAULT_VAULT_ADDRESS, MOCK_USDC_ADDRESS } from "../mock";
 
 describe("contract call-builder multicall and exact approve assertions", () => {
@@ -88,5 +94,18 @@ describe("contract call-builder multicall and exact approve assertions", () => {
     expect(() =>
       assertExactApproveCall(calls, "0x0999", "100000000")
     ).toThrow(/spender does not match/i);
+  });
+
+  it("builds MockUSDC mint(recipient, u256) using MOCK_TOKEN_ENTRYPOINTS without touching ERC20_ENTRYPOINTS", () => {
+    const recipient = "0x0abc";
+    const call = buildMockMintCall(MOCK_USDC_ADDRESS, recipient);
+    expect(call).toEqual({
+      contractAddress: MOCK_USDC_ADDRESS,
+      entrypoint: MOCK_TOKEN_ENTRYPOINTS.mint,
+      calldata: [recipient, TEST_USDC_MINT_AMOUNT.toString(10), "0"],
+    });
+    expect(Object.values(ERC20_ENTRYPOINTS)).not.toContain("mint");
+    expect(() => buildMockMintCall(MOCK_USDC_ADDRESS, recipient, BigInt(0))).toThrow();
+    expect(() => buildMockMintCall(MOCK_USDC_ADDRESS, recipient, MAX_U256)).toThrow();
   });
 });

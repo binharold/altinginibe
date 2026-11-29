@@ -10,7 +10,7 @@ import {
   parseUsdcAmount,
 } from "@/lib/dates";
 import { CircleTxError } from "@/lib/chain/errors";
-import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/mock";
+import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/circleRules";
 import { getCircleService } from "@/lib/services";
 import {
   COMMON_TIMEZONES,
@@ -19,6 +19,7 @@ import {
 } from "@/lib/schedule";
 import type { PeriodKind } from "@/lib/types";
 import { getCurrentUser } from "@/lib/wallet";
+import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 
 function defaultFirstDeadlineIso(): string {
@@ -68,6 +69,8 @@ export default function CreateCirclePage() {
   ]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingSessionVault, setPendingSessionVault] = useState<string | null>(null);
+  const [approvingSession, setApprovingSession] = useState(false);
 
   function handleCapacityChange(nextCapacity: number) {
     if (!Number.isFinite(nextCapacity)) return;
@@ -192,10 +195,40 @@ export default function CreateCirclePage() {
       );
       router.push(`/invite/${encodeURIComponent(created.circle.id)}`);
     } catch (err) {
-      setError(
-        err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("validationError")
-      );
+      if (err instanceof SessionRefreshError) {
+        setPendingSessionVault(err.vault);
+        setError(t("sessionApprovalRequired"));
+      } else {
+        setError(
+          err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("validationError")
+        );
+      }
       setSubmitting(false);
+    }
+  }
+
+  async function handleApproveSessionAndJoin() {
+    if (!pendingSessionVault || approvingSession) return;
+    setApprovingSession(true);
+    setError(null);
+    try {
+      await ensureSessionCovers(pendingSessionVault);
+      const service = getCircleService();
+      await service.requestJoin(pendingSessionVault, {
+        address: user.address,
+        displayName: organizerName.trim() || "Organizer",
+      });
+      await service.approveMember(pendingSessionVault, user.address);
+      router.push(`/invite/${encodeURIComponent(pendingSessionVault)}`);
+    } catch (err) {
+      if (err instanceof SessionRefreshError) {
+        setError(t("sessionApprovalRequired"));
+      } else {
+        setError(
+          err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("validationError")
+        );
+      }
+      setApprovingSession(false);
     }
   }
 
@@ -492,14 +525,40 @@ export default function CreateCirclePage() {
         </div>
 
         {error && (
-          <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
             {error}
           </p>
         )}
 
+        {pendingSessionVault && (
+          <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <p>{t("sessionApprovalHint")}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={approvingSession}
+                onClick={handleApproveSessionAndJoin}
+                className="rounded-xl bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {approvingSession ? t("approvingSession") : t("approveSessionAndJoin")}
+              </button>
+              <button
+                type="button"
+                disabled={approvingSession}
+                onClick={() =>
+                  router.push(`/invite/${encodeURIComponent(pendingSessionVault)}`)
+                }
+                className="rounded-xl border border-amber-300 bg-white px-3 py-2 font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+              >
+                {t("openInviteInstead")}
+              </button>
+            </div>
+          </div>
+        )}
+
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || Boolean(pendingSessionVault)}
           className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60"
         >
           {submitting && chainMode ? t("creating") : t("submitButton")}

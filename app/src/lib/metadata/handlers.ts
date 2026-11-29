@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import type { ChainRpc } from "../chain/rpc";
 import { isHexAddress, readVaultOrganizer, verifyVaultPin } from "../chain/vaultPin";
-import { validateCircleName } from "../mock";
+import { validateCircleName } from "../circleRules";
 import type { MetadataStore } from "./store";
 import {
   buildCircleActionTypedData,
@@ -16,32 +16,129 @@ import type {
   CircleMetadataView,
   ClaimBody,
   MemberClaim,
+  MetadataErrorCode,
   RegisterCircleBody,
 } from "./types";
-import { verifyAccountSignature } from "./verify";
+import { NAME_TAKEN_ERROR } from "./types";
+import { SignatureCheckUnavailableError, verifyAccountSignature, type SignatureVerdict } from "./verify";
 
 export interface MetadataDeps {
   config: ChainConfig;
   rpc: ChainRpc;
   store: MetadataStore;
   now?: () => number;
+  /**
+   * Per-vault rate limit (server.ts limitVault, R7 O-1). Returns Retry-After seconds when
+   * refused, null otherwise. Called only after cheap checks passed (invite code matched for
+   * claims and views; body valid for organizer writes) and before any RPC work. Absent in
+   * unit tests that do not exercise it.
+   */
+  limitVault?: (kind: VaultLimitKind, vault: string) => Promise<number | null>;
 }
+
+export type VaultLimitKind = "organizer" | "claim" | "view";
 
 export interface HandlerResult<T = unknown> {
   status: number;
-  body: T | { error: string };
+  body: T | { error: string; code?: MetadataErrorCode };
+  /** Extra response headers (Retry-After on a per-vault 429). */
+  headers?: Record<string, string>;
+}
+
+const VAULT_RATE_LIMITED = "Too many requests for this circle. Try again later.";
+
+/** 429 + Retry-After when the per-vault limit refuses, else null. */
+async function vaultLimited(
+  deps: MetadataDeps,
+  kind: VaultLimitKind,
+  vault: string
+): Promise<HandlerResult<never> | null> {
+  const retryAfter = deps.limitVault ? await deps.limitVault(kind, vault) : null;
+  if (retryAfter === null) return null;
+  return { status: 429, body: { error: VAULT_RATE_LIMITED }, headers: { "retry-after": String(retryAfter) } };
 }
 
 /** Hard cap so a leaked invite code cannot grow one record without bound. */
 export const MAX_CLAIMS_PER_CIRCLE = 64;
 /** Extra invite codes an organizer may add from other devices (device-bound invites). */
 export const MAX_EXTRA_INVITE_CODES = 4;
+/**
+ * Cap on live unverified claims (accounts not deployed yet) per circle (R7 O-1). A real
+ * unverified claim lives only between the first claim and the verified re-claim that
+ * follows request_join (starknetCircleService.requestJoin), usually seconds. Ten covers a
+ * burst of members joining at the same time while keeping random addresses from filling
+ * the circle: deployed accounts (verified claims) never count against it.
+ */
+export const MAX_UNVERIFIED_CLAIMS_PER_CIRCLE = 10;
+/**
+ * An unverified claim that is never upgraded expires after one hour and is pruned on the
+ * next write; it then frees its slot and its display name. Verified claims never expire.
+ */
+export const UNVERIFIED_CLAIM_TTL_SECONDS = 3_600;
+const SIGNATURE_UNAVAILABLE = "Signature check temporarily unavailable. Try again shortly.";
 const INVITE_CODE_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const LOCAL_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-function fail(status: number, error: string): HandlerResult<never> {
-  return { status, body: { error } };
+function fail(status: number, error: string, code?: MetadataErrorCode): HandlerResult<never> {
+  return { status, body: code ? { error, code } : { error } };
+}
+
+function nameTaken(): HandlerResult<never> {
+  return fail(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+}
+
+/**
+ * Comparison key for display-name uniqueness (O-2): NFKC (folds full-width and other
+ * compatibility forms), drop invisible characters, trim, collapse whitespace, case-fold.
+ * "Ada", " ADA ", "Ａｄａ" and "A\u00adda" are the same name.
+ */
+export function displayNameKey(name: string): string {
+  return name
+    .normalize("NFKC")
+    // Invisible characters (zero-width space/joiners, soft hyphen, variation selectors,
+    // BOM, Hangul fillers) would otherwise make "Ada" and "Ada\u200b" two names that look
+    // the same on screen (R7 cross-review X-5). Removed from the comparison key only.
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .trim()
+    .replace(/\s+/gu, " ")
+    .toLowerCase()
+    .normalize("NFKC");
+}
+
+function isExpiredUnverified(claim: MemberClaim, now: number): boolean {
+  return (
+    !claim.verified &&
+    claim.source === "unverifiable" &&
+    now - claim.claimedAt > UNVERIFIED_CLAIM_TTL_SECONDS
+  );
+}
+
+/** Drops expired unverified claims from a (cloned) record. Never touches verified or seed claims. */
+function pruneExpiredClaims(claims: Record<string, MemberClaim>, now: number): void {
+  for (const [address, claim] of Object.entries(claims)) {
+    if (isExpiredUnverified(claim, now)) delete claims[address];
+  }
+}
+
+/** True when another address already holds this display name (first claim wins). */
+function nameHeldByOther(claims: Record<string, MemberClaim>, address: string, displayName: string): boolean {
+  const key = displayNameKey(displayName);
+  return Object.values(claims).some(
+    (c) => !sameFelt(c.address, address) && displayNameKey(c.displayName) === key
+  );
+}
+
+/** Signature verdict, or null when the chain could not be asked (answer 503, store nothing). */
+async function checkSignature(
+  ...args: Parameters<typeof verifyAccountSignature>
+): Promise<SignatureVerdict | null> {
+  try {
+    return await verifyAccountSignature(...args);
+  } catch (err) {
+    if (err instanceof SignatureCheckUnavailableError) return null;
+    throw err;
+  }
 }
 
 function isValidTimeZone(tz: unknown): tz is string {
@@ -69,7 +166,7 @@ function safeEqualHex(a: string, b: string): boolean {
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
-function toView(record: CircleMetadataRecord): CircleMetadataView {
+function toView(record: CircleMetadataRecord, now: number): CircleMetadataView {
   return {
     vault: record.vault,
     name: record.name,
@@ -77,7 +174,9 @@ function toView(record: CircleMetadataRecord): CircleMetadataView {
     localTime: record.localTime,
     organizer: record.organizer,
     fromBlock: record.fromBlock,
-    claims: Object.values(record.claims).map((c) => ({
+    claims: Object.values(record.claims)
+      .filter((c) => !isExpiredUnverified(c, now))
+      .map((c) => ({
       address: c.address,
       displayName: c.displayName,
       verified: c.verified,
@@ -128,6 +227,8 @@ export async function handleRegister(
 
   const vault = normalizeFelt(body.vault);
   const address = normalizeFelt(body.address);
+  const limited = await vaultLimited(deps, "organizer", vault);
+  if (limited) return limited;
   const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
   if (!pin.ok) return fail(404, "Unknown circle.");
   const organizer = await readVaultOrganizer(deps.rpc, vault);
@@ -146,7 +247,8 @@ export async function handleRegister(
     },
     issuedAt: body.issuedAt as number,
   });
-  const verdict = await verifyAccountSignature(deps.rpc, address, typedData, body.signature);
+  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
+  if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
 
   const issuedAt = body.issuedAt as number;
@@ -164,6 +266,11 @@ export async function handleRegister(
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
     const claims: Record<string, MemberClaim> = existing?.claims ?? {};
+    pruneExpiredClaims(claims, now);
+    // The organizer's name is reserved once registered; it may not take a member's name either.
+    if (nameHeldByOther(claims, address, organizerName)) {
+      return { record: null, result: nameTaken() };
+    }
     claims[address] = {
       address,
       displayName: organizerName,
@@ -229,6 +336,8 @@ export async function handleAddInviteCode(
   }
   const vault = normalizeFelt(vaultRaw);
   const address = normalizeFelt(body.address);
+  const limited = await vaultLimited(deps, "organizer", vault);
+  if (limited) return limited;
   const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
   if (!pin.ok) return fail(404, "Not found.");
   const organizer = await readVaultOrganizer(deps.rpc, vault);
@@ -240,7 +349,8 @@ export async function handleAddInviteCode(
     fields: { inviteCodeHash: body.inviteCodeHash },
     issuedAt: body.issuedAt as number,
   });
-  const verdict = await verifyAccountSignature(deps.rpc, address, typedData, body.signature);
+  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
+  if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
 
   const issuedAt = body.issuedAt as number;
@@ -297,17 +407,22 @@ export async function handleView(
   raw: unknown,
   deps: MetadataDeps
 ): Promise<HandlerResult<CircleMetadataView>> {
+  const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   const code = raw && typeof raw === "object" ? (raw as { inviteCode?: unknown }).inviteCode : undefined;
   const record = await loadWithCode(vault, code, deps);
   if (!record) return fail(404, "Not found.");
-  return { status: 200, body: toView(record) };
+  const limited = await vaultLimited(deps, "view", normalizeFelt(record.vault));
+  if (limited) return limited;
+  return { status: 200, body: toView(record, now) };
 }
 
 /**
  * Member join claim: binds a display name to the signing account under a valid
  * invite code. A deployed account must produce a VALID signature; an undeployed
- * account (no contract to ask) is stored as unverified and can never replace a
- * verified name.
+ * account (the RPC answers CONTRACT_NOT_FOUND) is stored as unverified, can never
+ * replace a verified name, counts against MAX_UNVERIFIED_CLAIMS_PER_CIRCLE and expires
+ * after UNVERIFIED_CLAIM_TTL_SECONDS unless upgraded. Any other RPC failure -> 503.
+ * Display names are unique per circle (displayNameKey); the first holder keeps the name.
  */
 export async function handleClaim(
   vaultRaw: unknown,
@@ -319,6 +434,8 @@ export async function handleClaim(
   const body = raw as Partial<ClaimBody>;
   const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
   if (!record) return fail(404, "Not found.");
+  const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
+  if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
   if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
@@ -342,7 +459,8 @@ export async function handleClaim(
     },
     issuedAt: body.issuedAt as number,
   });
-  const verdict = await verifyAccountSignature(deps.rpc, address, typedData, body.signature);
+  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
+  if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict === "invalid") return fail(401, "Signature rejected.");
 
   const issuedAt = body.issuedAt as number;
@@ -352,6 +470,7 @@ export async function handleClaim(
     if (!current || !matchingCodeHash(current, codeHash)) {
       return { record: null, result: fail(404, "Not found.") };
     }
+    pruneExpiredClaims(current.claims, now);
     const existing = current.claims[address];
     if (verdict === "unverifiable" && existing?.verified) {
       return { record: null, result: fail(409, "A verified name already exists for this account.") };
@@ -359,8 +478,21 @@ export async function handleClaim(
     if (existing && isReplay(issuedAt, existing.issuedAt)) {
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
+    if (nameHeldByOther(current.claims, address, displayName)) {
+      return { record: null, result: nameTaken() };
+    }
     if (!existing && Object.keys(current.claims).length >= MAX_CLAIMS_PER_CIRCLE) {
       return { record: null, result: fail(429, "Too many claims for this circle.") };
+    }
+    // An address replacing its own unverified claim does not take a new slot.
+    const replacesOwnUnverified = existing !== undefined && !existing.verified && existing.source === "unverifiable";
+    if (verdict === "unverifiable" && !replacesOwnUnverified) {
+      const unverified = Object.values(current.claims).filter(
+        (c) => !c.verified && c.source === "unverifiable"
+      ).length;
+      if (unverified >= MAX_UNVERIFIED_CLAIMS_PER_CIRCLE) {
+        return { record: null, result: fail(429, "Too many pending unverified claims for this circle.") };
+      }
     }
     current.claims[address] = {
       address,

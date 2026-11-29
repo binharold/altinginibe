@@ -55,6 +55,17 @@ chmod +x "$suite/bin/gh"
 
 dest=.github/workflows/ci.yml
 src=scripts/ci/github-ci.yml
+cmp "$root/$src" "$root/$dest"
+uses_line='^[[:space:]]*(-[[:space:]]*)?uses[[:space:]]*:'
+pinned_action="${uses_line}[[:space:]]+[^[:space:]@]+@[[:xdigit:]]{40}[[:space:]]+# v[0-9]+[.][0-9]+[.][0-9]+[[:space:]]*$"
+while IFS= read -r line; do
+  if [[ $line =~ $uses_line && ! $line =~ $pinned_action ]]; then
+    echo "FAIL: expected a commit SHA and release comment in $dest: $line" >&2
+    exit 1
+  fi
+done < "$root/$dest"
+echo "PASS workflow parity and action pins"
+
 retry=refs/enable-ci/pending
 seed="$suite/seed"
 git init -q -b main "$seed"

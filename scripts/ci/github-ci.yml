@@ -16,7 +16,7 @@ jobs:
     name: Contracts (Cairo)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Detect contracts
         id: detect
@@ -36,14 +36,14 @@ jobs:
 
       - name: Setup Scarb
         if: steps.detect.outputs.present == 'true'
-        uses: software-mansion/setup-scarb@v1
+        uses: software-mansion/setup-scarb@2a96b748888e3329ee44ac9ac073d930e692b3cd # v1.6.2
         with:
           tool-versions: ${{ steps.detect.outputs.tool_versions }}
           scarb-lock: contracts/Scarb.lock
 
       - name: Setup Starknet Foundry
         if: steps.detect.outputs.present == 'true'
-        uses: foundry-rs/setup-snfoundry@v4
+        uses: foundry-rs/setup-snfoundry@ee00ea3f026379008ca40a54448d4059233d06cc # v4.0.0
         with:
           tool-versions: ${{ steps.detect.outputs.tool_versions }}
 
@@ -55,7 +55,7 @@ jobs:
     name: App (Next.js)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Detect app
         id: detect
@@ -74,7 +74,7 @@ jobs:
 
       - name: Setup Node (with npm cache)
         if: steps.detect.outputs.present == 'true' && steps.detect.outputs.lock == 'true'
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
@@ -82,7 +82,7 @@ jobs:
 
       - name: Setup Node (no lockfile, no cache)
         if: steps.detect.outputs.present == 'true' && steps.detect.outputs.lock != 'true'
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           package-manager-cache: false
@@ -105,8 +105,10 @@ jobs:
     name: Shell scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: bash -n + shellcheck
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
           shellcheck scripts/*.sh
+      - name: Test CI workflow pins and enable script
+        run: bash scripts/tests/enable-ci.test.sh

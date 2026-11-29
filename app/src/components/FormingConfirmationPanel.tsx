@@ -2,12 +2,27 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatLocalDateTime } from "@/lib/dates";
 import { CircleTxError } from "@/lib/chain/errors";
-import { canStartCircle } from "@/lib/mock";
-import { generateDeadlinesFromStart, generateProposalDeadlines } from "@/lib/schedule";
+import { formatDeadlineForViewer } from "@/lib/dates";
+import { canStartCircle, eventHistoryNotice } from "@/lib/circleRules";
+import {
+  formatCountdown,
+  generateDeadlinesFromStart,
+  generateProposalDeadlines,
+  validateProposalDeadlines,
+} from "@/lib/schedule";
 import { getCircleService, isChainMode } from "@/lib/services";
-import type { Address, CircleDetails, Member } from "@/lib/types";
+import type { Address, CircleDetails } from "@/lib/types";
+import { CancelCircleDialog } from "./forming/CancelCircleDialog";
+import {
+  buildInitialDraftDeadlines,
+  buildInitialDraftOrder,
+  canShowCancelCircle,
+  getFormingWarnings,
+  sameAddress,
+} from "./forming/formingModel";
+import { MemberIdentityBadge } from "./forming/MemberIdentityBadge";
+import { OrderScheduleEditor } from "./forming/OrderScheduleEditor";
 
 function getCurrentUnixSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -31,6 +46,11 @@ export function FormingConfirmationPanel({
   const [actingAs, setActingAs] = useState<Address>(currentUserAddress);
   const [busy, setBusy] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [editingOrder, setEditingOrder] = useState(false);
+  const [reproposedBanner, setReproposedBanner] = useState<{
+    circleId: string;
+    version: number;
+  } | null>(null);
   const chainMode = isChainMode();
 
   const { circle, members } = details;
@@ -40,30 +60,21 @@ export function FormingConfirmationPanel({
   const pendingAll = members.filter((m) => m.status === "pending");
   const pendingMembers = chainMode ? pendingAll.filter((m) => m.claimMatched) : pendingAll;
   const unknownPending = chainMode ? pendingAll.filter((m) => !m.claimMatched) : [];
-  const nameLabel = (m: Member) =>
-    chainMode && m.claimMatched && !m.nameVerified && m.nameSource !== "seed"
-      ? t("unverifiedName", { name: m.displayName })
-      : m.displayName;
   const readiness = canStartCircle(details);
 
   // The mock preview lets one screen act as any member; chain modes always act as
   // the connected account (switch persona in the wallet bar instead).
   const effectiveAddress =
     !chainMode &&
-    approvedMembers.some((m) => m.address.toLowerCase() === actingAs.toLowerCase())
+    approvedMembers.some((m) => sameAddress(m.address, actingAs))
       ? actingAs
       : currentUserAddress;
 
-  const sameAddr = (a: string, b: string) => {
-    try {
-      return BigInt(a) === BigInt(b);
-    } catch {
-      return a.toLowerCase() === b.toLowerCase();
-    }
-  };
-  const isOrganizer = sameAddr(circle.organizer, effectiveAddress);
+  const isOrganizer = sameAddress(circle.organizer, effectiveAddress);
 
-  const actingMember = approvedMembers.find((m) => sameAddr(m.address, effectiveAddress));
+  const actingMember = approvedMembers.find((m) =>
+    sameAddress(m.address, effectiveAddress)
+  );
   const hasConfirmedCurrent =
     Boolean(actingMember) &&
     actingMember!.confirmedOrderVersion === circle.orderVersion;
@@ -85,30 +96,101 @@ export function FormingConfirmationPanel({
 
   const hasProposedOrder =
     circle.payoutOrder.length === approvedMembers.length &&
+    circle.deadlines.length === approvedMembers.length &&
     approvedMembers.length >= 2;
 
-  async function handleProposeOrder() {
-    const order = approvedMembers.map((m) => m.address);
+  const referenceNowSeconds =
+    chainMode && typeof circle.chainTime === "number" && circle.chainTime > 0
+      ? circle.chainTime
+      : getCurrentUnixSeconds();
+
+  const initialDraftOrder = buildInitialDraftOrder(circle, approvedMembers);
+  const initialDraftDeadlines = buildInitialDraftDeadlines(
+    circle,
+    approvedMembers.length,
+    referenceNowSeconds,
+    chainMode
+  );
+
+  const showEditor =
+    isOrganizer &&
+    approvedMembers.length >= 2 &&
+    (!hasProposedOrder || editingOrder);
+
+  const editorKey = `${circle.id}:${circle.orderVersion}:${approvedMembers
+    .map((m) => m.address)
+    .join(",")}:${circle.deadlines.join(",")}:${editingOrder ? "edit" : "new"}`;
+
+  const proposedValidation = hasProposedOrder
+    ? validateProposalDeadlines(circle.deadlines, {
+        expectedCount: approvedMembers.length,
+        periodKind: circle.periodKind,
+        nowSeconds: referenceNowSeconds,
+      })
+    : null;
+
+  const warnings = getFormingWarnings({
+    isOrganizer,
+    hasProposedOrder,
+    actingMember,
+    hasConfirmedCurrent,
+    pendingMembersCount: pendingMembers.length,
+    approvedMembersCount: approvedMembers.length,
+    draftOrder: initialDraftOrder,
+    proposedOrder: circle.payoutOrder,
+    members: approvedMembers,
+    organizer: circle.organizer,
+  });
+
+  async function handleFetchSuggestedDeadlines(): Promise<{
+    deadlines: number[];
+    nowSeconds: number;
+  }> {
+    const now = chainMode
+      ? await circleService.getChainTime()
+      : getCurrentUnixSeconds();
+    const deadlines = chainMode
+      ? generateProposalDeadlines(
+          now,
+          circle.periodKind,
+          approvedMembers.length,
+          circle.homeTimezone,
+          circle.localTime
+        )
+      : generateDeadlinesFromStart(
+          circle.plannedStartAt || now,
+          circle.periodKind,
+          approvedMembers.length,
+          circle.homeTimezone,
+          circle.localTime
+        );
+    return { deadlines, nowSeconds: now };
+  }
+
+  async function handleSubmitOrder(order: Address[], deadlines: number[]) {
+    const wasReproposing = hasProposedOrder;
     await runAction(async () => {
-      // Chain mode uses the latest block time: the clock start() is checked against.
-      const deadlines = chainMode
-        ? generateProposalDeadlines(
-            await circleService.getChainTime(),
-            circle.periodKind,
-            order.length,
-            circle.homeTimezone,
-            circle.localTime
-          )
-        : generateDeadlinesFromStart(
-            circle.plannedStartAt || getCurrentUnixSeconds(),
-            circle.periodKind,
-            order.length,
-            circle.homeTimezone,
-            circle.localTime
-          );
-      return circleService.setPayoutOrder(circle.id, order, deadlines);
+      const updated = await circleService.setPayoutOrder(
+        circle.id,
+        order,
+        deadlines
+      );
+      setEditingOrder(false);
+      setReproposedBanner(
+        wasReproposing
+          ? { circleId: updated.circle.id, version: updated.circle.orderVersion }
+          : null
+      );
+      return updated;
     });
   }
+
+  const showReproposedNotice =
+    !editingOrder &&
+    hasProposedOrder &&
+    reproposedBanner !== null &&
+    reproposedBanner.circleId === circle.id &&
+    reproposedBanner.version === circle.orderVersion;
 
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -143,7 +225,10 @@ export function FormingConfirmationPanel({
       </div>
 
       {errorKey && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
+        >
           {tErr(errorKey as "UNKNOWN")}
         </div>
       )}
@@ -172,99 +257,208 @@ export function FormingConfirmationPanel({
       )}
 
       {!hasProposedOrder && (
-        <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           <p>{t("orderInvalidatedNotice")}</p>
-          {isOrganizer && approvedMembers.length >= 2 && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleProposeOrder}
-              className="rounded-lg bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-            >
-              {t("proposeOrderButton")}
-            </button>
-          )}
         </div>
       )}
 
-      <ul className="divide-y divide-slate-100">
-        {(hasProposedOrder ? circle.payoutOrder : approvedMembers.map((m) => m.address)).map((addr, idx) => {
-          const member = approvedMembers.find(
-            (m) => m.address.toLowerCase() === addr.toLowerCase()
-          );
-          if (!member) return null;
-          const deadline = circle.deadlines[idx];
-          const confirmed = member.confirmedOrderVersion === circle.orderVersion;
-          const isMemberOrganizer =
-            circle.organizer.toLowerCase() === member.address.toLowerCase();
-
-          return (
-            <li
-              key={addr}
-              className="flex items-center justify-between gap-2 py-2.5 text-sm"
-            >
-              <div className="min-w-0">
-                <p className="truncate font-medium text-slate-900">
-                  #{idx + 1} · {nameLabel(member)}
-                </p>
-                {deadline && (
-                  <p className="text-xs text-slate-500">
-                    {tHome("deadlineLabel")}: {formatLocalDateTime(deadline, "en-US")}
-                  </p>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                    confirmed
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-amber-100 text-amber-800"
-                  }`}
-                >
-                  {confirmed
-                    ? t("confirmedBadge", { version: circle.orderVersion })
-                    : t("pendingConfirmBadge")}
-                </span>
-                {isOrganizer && !isMemberOrganizer && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(() =>
-                        circleService.removeMember(circle.id, member.address)
-                      )
-                    }
-                    className="rounded-lg border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                  >
-                    {t("removeButton")}
-                  </button>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-
-      {hasProposedOrder && actingMember && !hasConfirmedCurrent && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            runAction(() =>
-              circleService.confirmOrder(
-                circle.id,
-                actingMember.address,
-                circle.orderVersion
-              )
-            )
+      {showEditor ? (
+        <OrderScheduleEditor
+          key={editorKey}
+          circle={circle}
+          approvedMembers={approvedMembers}
+          initialOrder={initialDraftOrder}
+          initialDeadlines={initialDraftDeadlines}
+          nowSeconds={referenceNowSeconds}
+          busy={busy}
+          isReproposing={hasProposedOrder}
+          onFetchSuggestedDeadlines={handleFetchSuggestedDeadlines}
+          onResetError={(err) =>
+            setErrorKey(err instanceof CircleTxError ? err.key : "NETWORK")
           }
-          className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
-        >
-          {t("confirmButton", { version: circle.orderVersion })}
-        </button>
+          onSubmit={handleSubmitOrder}
+          onCancelEdit={hasProposedOrder ? () => setEditingOrder(false) : undefined}
+          onRemoveMember={(addr) =>
+            runAction(() => circleService.removeMember(circle.id, addr))
+          }
+        />
+      ) : (
+        <>
+          {showReproposedNotice && (
+            <div
+              role="status"
+              data-testid="repropose-confirm-again-notice"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+            >
+              {t("reproposeSuccessNotice", { version: circle.orderVersion })}
+            </div>
+          )}
+
+          {hasProposedOrder &&
+            proposedValidation &&
+            proposedValidation.startWindowRemainingSeconds !== null &&
+            proposedValidation.startWindowRemainingSeconds < 0 && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
+              >
+                {t("firstDeadlineExpiredWarning")}
+              </div>
+            )}
+
+          {hasProposedOrder &&
+            proposedValidation &&
+            proposedValidation.firstDeadlineClose &&
+            proposedValidation.startWindowRemainingSeconds !== null && (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+              >
+                {t("firstDeadlineCloseWarning", {
+                  countdown: formatCountdown(
+                    proposedValidation.startWindowRemainingSeconds
+                  ),
+                })}
+              </div>
+            )}
+
+          {isOrganizer && hasProposedOrder && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setReproposedBanner(null);
+                  setEditingOrder(true);
+                }}
+                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+              >
+                {t("editOrderButton")}
+              </button>
+            </div>
+          )}
+
+          <ul className="divide-y divide-slate-100">
+            {(hasProposedOrder
+              ? circle.payoutOrder
+              : approvedMembers.map((m) => m.address)
+            ).map((addr, idx) => {
+              const member = approvedMembers.find((m) =>
+                sameAddress(m.address, addr)
+              );
+              if (!member) return null;
+              const deadline = circle.deadlines[idx];
+              const formattedDeadline = deadline
+                ? formatDeadlineForViewer(deadline, circle.homeTimezone)
+                : null;
+              const confirmed =
+                member.confirmedOrderVersion === circle.orderVersion;
+              const isMemberOrganizer = sameAddress(
+                circle.organizer,
+                member.address
+              );
+
+              return (
+                <li
+                  key={addr}
+                  className="flex items-start justify-between gap-2 py-2.5 text-sm"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <MemberIdentityBadge
+                      member={member}
+                      prefix={`#${idx + 1} · `}
+                    />
+                    {formattedDeadline && (
+                      <div className="space-y-0.5 text-xs text-slate-500">
+                        <p>
+                          {tHome("deadlineLabel")}: {formattedDeadline.local}
+                        </p>
+                        {formattedDeadline.home && (
+                          <p>
+                            {t("circleHomeTime", {
+                              timezone: circle.homeTimezone,
+                              date: formattedDeadline.home,
+                            })}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                        confirmed
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {confirmed
+                        ? t("confirmedBadge", { version: circle.orderVersion })
+                        : t("pendingConfirmBadge")}
+                    </span>
+                    {isOrganizer && !isMemberOrganizer && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(() =>
+                            circleService.removeMember(
+                              circle.id,
+                              member.address
+                            )
+                          )
+                        }
+                        className="rounded-lg border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        {t("removeButton")}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
-      {isOrganizer && circle.eventHistoryAvailable === false && (
+      {!editingOrder && warnings.showConfirmIdentityWarning && actingMember && (
+        <div className="space-y-2">
+          <div
+            role="note"
+            data-testid="confirm-identity-warning"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+          >
+            {t("confirmIdentityWarning")}
+          </div>
+          {warnings.showSlotOneUnverifiedOnConfirm && (
+            <div
+              role="alert"
+              data-testid="slot-one-unverified-confirm-warning"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+            >
+              {t("slotOneUnverifiedConfirmWarning")}
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              runAction(() =>
+                circleService.confirmOrder(
+                  circle.id,
+                  actingMember.address,
+                  circle.orderVersion
+                )
+              )
+            }
+            className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+          >
+            {t("confirmButton", { version: circle.orderVersion })}
+          </button>
+        </div>
+      )}
+
+      {isOrganizer && eventHistoryNotice(circle) === "unavailable" && (
         <p
           data-testid="pending-requests-unavailable"
           className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700"
@@ -273,20 +467,36 @@ export function FormingConfirmationPanel({
         </p>
       )}
 
+      {isOrganizer && eventHistoryNotice(circle) === "truncated" && (
+        <p
+          data-testid="pending-requests-truncated"
+          className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700"
+        >
+          {t("pendingRequestsTruncated")}
+        </p>
+      )}
+
       {isOrganizer && pendingMembers.length > 0 && (
         <div className="border-t border-slate-100 pt-3">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             {t("pendingRequestsTitle")}
           </h3>
+          {warnings.showApprovalIdentityWarning && (
+            <p
+              role="note"
+              data-testid="approval-identity-warning"
+              className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+            >
+              {t("approvalIdentityWarning")}
+            </p>
+          )}
           <ul className="mt-2 space-y-2">
             {pendingMembers.map((pending) => (
               <li
                 key={pending.address}
-                className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs"
+                className="flex items-start justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs"
               >
-                <span className="truncate font-medium text-slate-800">
-                  {nameLabel(pending)}
-                </span>
+                <MemberIdentityBadge member={pending} />
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
@@ -296,7 +506,7 @@ export function FormingConfirmationPanel({
                         circleService.approveMember(circle.id, pending.address)
                       )
                     }
-                    className="rounded-lg bg-teal-700 px-2.5 py-1 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                    className="rounded-lg bg-teal-700 px-2.5 py-1.5 font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                   >
                     {t("approveButton")}
                   </button>
@@ -308,7 +518,7 @@ export function FormingConfirmationPanel({
                         circleService.rejectRequest(circle.id, pending.address)
                       )
                     }
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                   >
                     {t("rejectButton")}
                   </button>
@@ -327,10 +537,15 @@ export function FormingConfirmationPanel({
           <summary className="cursor-pointer font-semibold text-slate-700">
             {t("unknownRequestsTitle", { count: unknownPending.length })}
           </summary>
-          <p className="mt-1 text-[11px] text-slate-500">{t("unknownRequestsHint")}</p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {t("unknownRequestsHint")}
+          </p>
           <ul className="mt-2 space-y-1.5">
             {unknownPending.map((pending) => (
-              <li key={pending.address} className="flex items-center justify-between gap-2">
+              <li
+                key={pending.address}
+                className="flex items-center justify-between gap-2"
+              >
                 <span className="truncate font-mono text-[11px] text-slate-600">
                   {t("unknownAddress", { address: pending.address })}
                 </span>
@@ -338,7 +553,9 @@ export function FormingConfirmationPanel({
                   type="button"
                   disabled={busy}
                   onClick={() =>
-                    runAction(() => circleService.rejectRequest(circle.id, pending.address))
+                    runAction(() =>
+                      circleService.rejectRequest(circle.id, pending.address)
+                    )
                   }
                   className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                 >
@@ -351,9 +568,11 @@ export function FormingConfirmationPanel({
       )}
 
       {isOrganizer && (
-        <div className="border-t border-slate-100 pt-3">
+        <div className="space-y-2.5 border-t border-slate-100 pt-3">
           {chainMode && (
-            <p className="mb-1.5 text-center text-[11px] text-slate-500">{t("proposeWindowHint")}</p>
+            <p className="text-center text-[11px] text-slate-500">
+              {t("proposeWindowHint")}
+            </p>
           )}
           <button
             type="button"
@@ -366,9 +585,17 @@ export function FormingConfirmationPanel({
             {t("startCircleButton")}
           </button>
           {!readiness.canStart && (
-            <p className="mt-1.5 text-center text-xs text-slate-500">
+            <p className="text-center text-xs text-slate-500">
               {t("startDisabledHint")}
             </p>
+          )}
+          {canShowCancelCircle(circle.phase, isOrganizer) && (
+            <CancelCircleDialog
+              busy={busy}
+              onConfirmCancel={() =>
+                runAction(() => circleService.cancelCircle(circle.id))
+              }
+            />
           )}
         </div>
       )}

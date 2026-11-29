@@ -1,5 +1,7 @@
 import {
   MetadataError,
+  MetadataTransportError,
+  type MetadataErrorCode,
   type AddInviteCodeBody,
   type CircleMetadataClient,
   type CircleMetadataView,
@@ -29,17 +31,35 @@ export function metadataErrorMessage(status: number, json: unknown, fallback: st
   return STATUS_MESSAGES[status] ?? fallback;
 }
 
+const KNOWN_CODES: ReadonlySet<string> = new Set<MetadataErrorCode>(["NAME_TAKEN"]);
+
+/** The server's machine-readable `code`, only if it is one the app knows. */
+export function metadataErrorCode(json: unknown): MetadataErrorCode | undefined {
+  const code = json && typeof json === "object" ? (json as { code?: unknown }).code : undefined;
+  return typeof code === "string" && KNOWN_CODES.has(code) ? (code as MetadataErrorCode) : undefined;
+}
+
+function toError(status: number, json: unknown, fallback: string): MetadataError {
+  return new MetadataError(status, metadataErrorMessage(status, json, fallback), metadataErrorCode(json));
+}
+
 /** Browser client for the /api/circles routes (same origin by default). */
 export class HttpMetadataClient implements CircleMetadataClient {
   constructor(private readonly baseUrl = "") {}
 
   private async post<T>(path: string, body: unknown): Promise<{ status: number; json: T }> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      cache: "no-store",
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      });
+    } catch (err) {
+      // XCF-5: tag transport failures here so only these count as retryable network errors.
+      throw new MetadataTransportError(undefined, { cause: err });
+    }
     // A non-JSON body (for example an HTML error page from the host) parses to {}.
     const json = (await res.json().catch(() => ({}))) as T;
     return { status: res.status, json };
@@ -48,7 +68,7 @@ export class HttpMetadataClient implements CircleMetadataClient {
   async register(body: RegisterCircleBody): Promise<void> {
     const { status, json } = await this.post<{ error?: string }>("/api/circles", body);
     if (status !== 200) {
-      throw new MetadataError(status, metadataErrorMessage(status, json, "Register failed"));
+      throw toError(status, json, "Register failed");
     }
   }
 
@@ -59,7 +79,7 @@ export class HttpMetadataClient implements CircleMetadataClient {
     );
     if (status === 404) return null;
     if (status !== 200) {
-      throw new MetadataError(status, metadataErrorMessage(status, json, "View failed"));
+      throw toError(status, json, "View failed");
     }
     return json;
   }
@@ -70,7 +90,7 @@ export class HttpMetadataClient implements CircleMetadataClient {
       body
     );
     if (status !== 200) {
-      throw new MetadataError(status, metadataErrorMessage(status, json, "Claim failed"));
+      throw toError(status, json, "Claim failed");
     }
     return { verified: Boolean(json.verified) };
   }
@@ -81,7 +101,7 @@ export class HttpMetadataClient implements CircleMetadataClient {
       body
     );
     if (status !== 200) {
-      throw new MetadataError(status, metadataErrorMessage(status, json, "Adding the invite code failed"));
+      throw toError(status, json, "Adding the invite code failed");
     }
   }
 }

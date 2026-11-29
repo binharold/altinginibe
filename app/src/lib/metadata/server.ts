@@ -7,6 +7,20 @@ import { seedFromManifest, type DemoManifest, type HandlerResult, type MetadataD
 import { MetadataStoreError } from "./redisStore";
 import { createMetadataStore } from "./storeConfig";
 import { runtimeEnv } from "../hostingPlatform";
+import { normalizeFelt } from "../chain/config";
+import { getPaymasterClientKey } from "../paymasterHandler";
+import {
+  clientBucketId,
+  enforceRateLimit,
+  getRateLimiter,
+  METADATA_ORGANIZER_PER_VAULT,
+  METADATA_VIEW_PER_IP,
+  METADATA_VIEW_PER_VAULT,
+  METADATA_WRITE_PER_IP,
+  METADATA_WRITE_PER_VAULT,
+  type RateLimiter,
+} from "../rateLimit";
+import type { VaultLimitKind } from "./handlers";
 
 export const METADATA_MAX_BODY_BYTES = 4_096;
 
@@ -32,6 +46,7 @@ export async function getMetadataDeps(): Promise<MetadataDeps | null> {
       config,
       rpc: createGuardedChainRpc(config),
       store: createMetadataStore(runtimeEnv()),
+      limitVault: (kind, vault) => limitVault(kind, vault),
     };
     cached = { deps, seeded: seed(deps) };
   }
@@ -59,7 +74,7 @@ export async function readJsonBody(request: Request): Promise<unknown | Response
 export function toResponse(result: HandlerResult): Response {
   return NextResponse.json(result.body, {
     status: result.status,
-    headers: { "cache-control": "no-store" },
+    headers: { ...result.headers, "cache-control": "no-store" },
   });
 }
 
@@ -88,6 +103,45 @@ export function notConfigured(): Response {
     { error: "Circle metadata is not available in this mode." },
     { status: 503, headers: { "cache-control": "no-store" } }
   );
+}
+
+/**
+ * Per-IP part of the shared rate limit for every POST under /api/circles/** (R7 O-1).
+ * Runs before any body, RPC or store work. The IP is the platform's trusted value
+ * (getPaymasterClientKey: Netlify edge-bound IP, Vercel IP, else the shared bucket);
+ * IPv6 clients are bucketed per /64. Returns a 429 response or null.
+ */
+export async function limitMetadataRequest(
+  request: Request,
+  kind: "write" | "view",
+  options: { limiter?: RateLimiter; env?: Record<string, string | undefined>; nowMs?: number } = {}
+): Promise<Response | null> {
+  const ip = clientBucketId(getPaymasterClientKey(request, options.env ?? runtimeEnv()));
+  const rule = kind === "write" ? METADATA_WRITE_PER_IP : METADATA_VIEW_PER_IP;
+  return enforceRateLimit([{ rule, id: ip }], { limiter: options.limiter, nowMs: options.nowMs });
+}
+
+const VAULT_RULES = {
+  organizer: METADATA_ORGANIZER_PER_VAULT,
+  claim: METADATA_WRITE_PER_VAULT,
+  view: METADATA_VIEW_PER_VAULT,
+} as const;
+
+/**
+ * Per-vault part of the shared rate limit, called by the handlers (MetadataDeps.limitVault)
+ * only after cheap checks passed: claims and views after the invite code matched, organizer
+ * writes after body validation and before any RPC. Returns Retry-After seconds or null.
+ */
+export async function limitVault(
+  kind: VaultLimitKind,
+  vault: string,
+  options: { limiter?: RateLimiter; nowMs?: number } = {}
+): Promise<number | null> {
+  const result = await (options.limiter ?? getRateLimiter()).consume(
+    [{ rule: VAULT_RULES[kind], id: normalizeFelt(vault) }],
+    options.nowMs
+  );
+  return result.allowed ? null : result.retryAfterSeconds;
 }
 
 export function decodeVaultParam(raw: string): string | null {

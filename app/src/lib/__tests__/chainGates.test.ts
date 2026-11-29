@@ -8,6 +8,7 @@ import { createChainPolicyDeps, getDefaultPolicyDeps } from "../paymasterHandler
 import { validatePaymasterRequest } from "../paymasterPolicy";
 import { getWalletConfig } from "../wallet";
 import { buildSessionPolicies } from "../wallets/starkzapWallet";
+import { buildBody } from "./fixtures/snip29";
 import { FACTORY, FakeChain, installVault, TEST_CONFIG, TOKEN, VAULT, VAULT_CLASS } from "./fakeChain";
 
 const ORG = "0xa11ce";
@@ -26,17 +27,12 @@ describe("paymaster deps in chain modes", () => {
     expect(await deps.isCircle(VAULT)).toBe(true);
     expect(await deps.getVaultContribution!(VAULT)).toBe(BigInt(5_000_000));
 
-    const request = (amount: string) => ({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "paymaster_buildTransaction",
-      params: {
-        calls: [
-          { contractAddress: TOKEN, entrypoint: "approve", calldata: [VAULT, amount, "0"] },
-          { contractAddress: VAULT, entrypoint: "contribute", calldata: ["1"] },
-        ],
-      },
-    });
+    // R7 Y-1: strict SNIP-29 body, as starknet.js PaymasterRpc sends it.
+    const request = (amount: string) =>
+      buildBody([
+        { contractAddress: TOKEN, entrypoint: "approve", calldata: [VAULT, amount, "0"] },
+        { contractAddress: VAULT, entrypoint: "contribute", calldata: ["1"] },
+      ]);
     expect((await validatePaymasterRequest(request("5000000"), deps)).allowed).toBe(true);
     expect((await validatePaymasterRequest(request("5000001"), deps)).allowed).toBe(false);
 

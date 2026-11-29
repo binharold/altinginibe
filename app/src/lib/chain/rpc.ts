@@ -25,6 +25,21 @@ export interface ChainReceipt {
   events: ChainEvent[];
 }
 
+/** Page bound for ChainRpc.getEvents: at most EVENT_SCAN_MAX_PAGES × EVENT_SCAN_CHUNK_SIZE events. */
+export const EVENT_SCAN_MAX_PAGES = 50;
+export const EVENT_SCAN_CHUNK_SIZE = 500;
+
+/**
+ * Result of a bounded event scan (audit R7 D-6). `truncated` is true when the scan
+ * stopped at EVENT_SCAN_MAX_PAGES while the node still returned a continuation
+ * token, i.e. later events exist that were not read. Callers must never treat a
+ * truncated scan as complete history.
+ */
+export interface EventScan {
+  events: ChainEvent[];
+  truncated: boolean;
+}
+
 /**
  * The narrow read surface the app needs. The production implementation wraps a
  * starknet.js RpcProvider; unit tests pass a fake that returns canned felts.
@@ -39,8 +54,23 @@ export interface ChainRpc {
     address: Address;
     keys: string[][];
     fromBlock?: number;
-  }): Promise<ChainEvent[]>;
+  }): Promise<EventScan>;
   getChainId(): Promise<string>;
+}
+
+/** Starknet JSON-RPC error code CONTRACT_NOT_FOUND (starknet.js `RpcError.isType("CONTRACT_NOT_FOUND")`). */
+export const RPC_CONTRACT_NOT_FOUND = 20;
+
+/**
+ * True only when the node answered with JSON-RPC error 20 (CONTRACT_NOT_FOUND), i.e. no
+ * contract is deployed at the address. starknet.js throws `RpcError` whose `code` getter
+ * returns `baseError.code`; withChainGuard passes errors through unchanged. Network
+ * failures, timeouts, chain-id mismatches and any other RPC error return false.
+ */
+export function isContractNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; baseError?: { code?: unknown } };
+  return e.code === RPC_CONTRACT_NOT_FOUND || e.baseError?.code === RPC_CONTRACT_NOT_FOUND;
 }
 
 export function selectorOf(name: string): string {
@@ -110,23 +140,29 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
       return Number(block.timestamp);
     },
     async getEvents({ address, keys, fromBlock }) {
-      const out: ChainEvent[] = [];
+      const events: ChainEvent[] = [];
       let continuationToken: string | undefined;
-      // Bounded pagination: a vault emits at most a few thousand events in its life.
-      for (let page = 0; page < 50; page += 1) {
+      // Bounded pagination (D-6): stop after EVENT_SCAN_MAX_PAGES and report, never hide,
+      // a still-pending continuation token as `truncated`.
+      for (let page = 0; page < EVENT_SCAN_MAX_PAGES; page += 1) {
         const res = await provider.getEvents({
           address,
           keys,
           from_block: { block_number: fromBlock ?? 0 },
           to_block: "latest",
-          chunk_size: 500,
+          chunk_size: EVENT_SCAN_CHUNK_SIZE,
           continuation_token: continuationToken,
         });
-        for (const e of res.events as RawEvent[]) out.push(toChainEvent(e));
-        continuationToken = res.continuation_token;
-        if (!continuationToken) break;
+        // XR4-2: a node that hands back the token it was just given would replay the same
+        // page; stop without appending it again and report the scan as truncated.
+        if (continuationToken && res.continuation_token === continuationToken) {
+          return { events, truncated: true };
+        }
+        for (const e of res.events as RawEvent[]) events.push(toChainEvent(e));
+        continuationToken = res.continuation_token || undefined;
+        if (!continuationToken) return { events, truncated: false };
       }
-      return out;
+      return { events, truncated: true };
     },
     async getChainId() {
       return normalizeFelt(await provider.getChainId());

@@ -9,6 +9,11 @@ export type SupportedNetwork = "devnet" | "sepolia";
 export const FORBIDDEN_MAINNET_USDC_ADDRESS =
   "0x053c91253bc9682c04929ca02ed00b3e423f6710d2ee7e0d5ebb06f3ecf368a8";
 
+const FORBIDDEN_MAINNET_TOKENS = new Set([
+  FORBIDDEN_MAINNET_USDC_ADDRESS, // Bridged USDC.e
+  "0x033068F6539f8e6e6b131e6B2B814e6c34A5224bC66947c47DaB9dFeE93b35fb", // Native USDC
+].map(normalizeHex));
+
 /**
  * Obviously fake fixture addresses used only when no testnet deployment is configured.
  * Never a real mainnet or testnet contract.
@@ -40,7 +45,7 @@ export function isMainnetIdentifier(networkOrChainId?: string | null): boolean {
 
 export function isForbiddenMainnetToken(address?: string | null): boolean {
   if (!address) return false;
-  return normalizeHex(address) === normalizeHex(FORBIDDEN_MAINNET_USDC_ADDRESS);
+  return FORBIDDEN_MAINNET_TOKENS.has(normalizeHex(address));
 }
 
 /**
@@ -66,7 +71,7 @@ export function resolveSupportedNetwork(
 
 /**
  * Resolves the mock/testnet USDC token address from NEXT_PUBLIC_USDC_TOKEN_ADDRESS.
- * Rejects the Starknet mainnet USDC address and falls back to an obviously fake fixture
+ * Rejects both Starknet mainnet USDC addresses and falls back to an obviously fake fixture
  * address when unset (for UI-only mock mode).
  */
 export function resolveTestnetUsdcAddress(

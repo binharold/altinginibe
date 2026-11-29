@@ -8,6 +8,7 @@
     "home": "Circle",
     "create": "Create",
     "invite": "Invite",
+    "stats": "Stats",
     "mockWalletBadge": "Simulated",
     "simulatedBanner": "Simulated mode — no real on-chain transactions.",
     "gaslessBadge": "No gas fees"
@@ -97,6 +98,8 @@
     "loadError": "Could not reach the Starknet network. Please reload the page in a moment.",
     "historyUnavailableTitle": "Some history is unavailable",
     "historyUnavailableBody": "This app could not read the circle's event history, so late flags and some payout releases are unknown. Paid status and amounts owed are read from the contract and are exact.",
+    "historyTruncatedTitle": "Some activity could not be loaded",
+    "historyTruncatedBody": "This circle has more on-chain activity than the app reads at once, so not all of it could be loaded. Late flags and some payout releases may show as unknown. Paid status and amounts owed are read straight from the contract and are exact.",
     "payoutReleaseUnknown": "Round {round}: payout status unavailable"
   },
   "forming": {
@@ -123,7 +126,48 @@
     "unknownAddress": "Unknown address {address}",
     "unverifiedName": "{name} (unverified)",
     "proposeWindowHint": "Start within a day after everyone confirms, or propose again.",
-    "pendingRequestsUnavailable": "Join requests can't be listed right now: this app can't read the circle's event history. Waiting requests may exist. The app operator needs to set the event start block (NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK)."
+    "pendingRequestsUnavailable": "Join requests can't be listed right now: this app can't read the circle's event history. Waiting requests may exist. The app operator needs to set the event start block (NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK).",
+    "pendingRequestsTruncated": "Not all join activity could be loaded, so this list of join requests may be incomplete. Members already approved come straight from the contract.",
+    "verifiedBadge": "Verified",
+    "unverifiedBadge": "Unverified",
+    "verifiedTitle": "Display name verified by wallet signature.",
+    "unverifiedUnverifiableTitle": "Account was not deployed yet when this name was submitted, so the signature could not be checked on-chain.",
+    "unverifiedSeedTitle": "Demo or seeded display name (not signature-verified).",
+    "unverifiedUnknownTitle": "Display name has not been verified by a wallet signature.",
+    "tapToRevealAddress": "Tap to show or hide full address",
+    "approvalIdentityWarning": "Do you know this person? Check by phone before approving.",
+    "confirmIdentityWarning": "Do you know everyone in this order?",
+    "slotOneUnverifiedProposeWarning": "Warning: Slot #1 (first payout) belongs to an unverified member. Confirm their identity and address by phone before proposing this order.",
+    "slotOneUnverifiedConfirmWarning": "Warning: Slot #1 (first payout) belongs to an unverified member. Make sure you know them and checked their address before confirming.",
+    "organizerLateSlotHint": "Tip: organizers often take a later payout slot so other members receive the pot first.",
+    "editOrderButton": "Edit order & dates",
+    "cancelEditButton": "Cancel editing",
+    "reproposeOrderButton": "Re-propose order & dates",
+    "reproposeResetNote": "Proposing a new order or schedule resets every member's confirmation. Everyone will need to confirm again.",
+    "moveUpAria": "Move {name} up",
+    "moveDownAria": "Move {name} down",
+    "roundDateLabel": "Round #{round} date ({timezone})",
+    "roundTimeLabel": "Round #{round} time ({timezone})",
+    "viewerLocalTime": "Your local time: {date}",
+    "circleHomeTime": "Circle time ({timezone}): {date}",
+    "autofillDatesButton": "Fill later rounds from #1",
+    "resetDatesButton": "Reset to suggested dates",
+    "firstDeadlineCloseWarning": "First deadline is close — {countdown} left before the 24-hour start cutoff.",
+    "firstDeadlineExpiredWarning": "The 24-hour start cutoff for round #1 has passed. Propose updated dates before starting.",
+    "validationCountError": "Set one deadline for each approved member.",
+    "validationInvalidDateError": "Round #{round} needs a valid date and time.",
+    "validationNotIncreasingError": "Round #{round} must be strictly after round #{prev}.",
+    "validationFirstTooSoonError": "Round #1 must be at least 24 hours after start.",
+    "validationFirstTooFarError": "Round #1 is too far out for a {period} circle.",
+    "validationSpacingError": "Round #{round} is outside the allowed {period} spacing from round #{prev}.",
+    "cancelCircleButton": "Cancel circle",
+    "cancelDialogTitle": "Cancel this circle?",
+    "cancelDialogBody": "Cancelling permanently moves this circle to the Cancelled state during Forming. No funds have been collected yet, and a cancelled circle can never be started or reopened.",
+    "cancelDialogConfirm": "Yes, cancel circle",
+    "cancelDialogKeep": "Keep circle",
+    "tapToRevealAddressAria": "Show or hide full address for {name} ({address})",
+    "editorTimezoneHint": "Pick dates and times in the circle's home timezone ({timezone}).",
+    "reproposeSuccessNotice": "Order v{version} proposed. All previous confirmations were cleared — everyone must confirm again before the circle can start."
   },
   "create": {
     "title": "Create a savings circle",
@@ -153,7 +197,12 @@
     "organizerJoinsLabel": "I also save in this circle (I request and approve my own spot)",
     "chainMembersNote": "Members join with your invite link. You set the payout order once everyone has joined.",
     "creating": "Creating circle…",
-    "signInFirst": "Sign in first to create a circle."
+    "signInFirst": "Sign in first to create a circle.",
+    "sessionApprovalRequired": "Approve your passkey session for this new circle to finish joining.",
+    "sessionApprovalHint": "Your circle is live on-chain. Approve the updated passkey session so you can request and approve your own spot without gas.",
+    "approveSessionAndJoin": "Approve session & join circle",
+    "approvingSession": "Approving session…",
+    "openInviteInstead": "Go to invite link"
   },
   "invite": {
     "title": "Invite your group",
@@ -204,7 +253,9 @@
     "continueDevnet": "Join with the local test wallet",
     "signInFirst": "Sign in to request to join.",
     "alreadyMember": "You are already in this circle.",
-    "requestFailed": "Your request could not be sent."
+    "requestFailed": "Your request could not be sent.",
+    "nameTaken": "That name is already used in this circle. Please pick another name (for example, add an initial).",
+    "sessionApprovalRequired": "Please approve your passkey session for this circle and tap the button again."
   },
   "blocked": {
     "title": "Not available in your region",
@@ -228,7 +279,11 @@
     "cartridgeUnavailable": "Passkey sign-in is unavailable right now. The app is read-only until you can sign in.",
     "fallbackDevnet": "Passkey sign-in is not available on a local devnet; using the local test wallet instead.",
     "gaslessBadge": "No gas fees",
-    "signInRequired": "Sign in to continue."
+    "signInRequired": "Sign in to continue.",
+    "getTestUsdc": "Get test USDC",
+    "gettingTestUsdc": "Minting 1,000 test USDC…",
+    "gotTestUsdc": "1,000 test USDC added to your wallet.",
+    "testUsdcFailed": "Could not mint test USDC. Try again."
   },
   "tx": {
     "pending": "Transaction pending…",
@@ -286,5 +341,39 @@
     "NETWORK": "The network is not reachable. Try again.",
     "WRONG_ACCOUNT": "Sign in with the right account first.",
     "UNKNOWN": "Something went wrong. Try again."
+  },
+  "reminders": {
+    "title": "Payment reminders",
+    "nextDueSummary": "Next due: Round {round} of {total} · {amount} {token} · {date}",
+    "circleHomeTime": "Circle time ({timezone}): {date}",
+    "addToCalendarButton": "Add to calendar (.ics)",
+    "whatsappReminderButton": "WhatsApp reminder",
+    "calendarDownloaded": "Calendar reminder (.ics) downloaded.",
+    "privacyNote": "Generated locally in your browser — no server, no email, and no invite code or member list included."
+  },
+  "stats": {
+    "title": "Public testnet stats",
+    "subtitle": "Aggregate on-chain totals only. Circles remain invite-only — no circle names, member lists, or addresses are shown.",
+    "sepoliaBadge": "Starknet Sepolia testnet · test tokens, not real money",
+    "devnetBadge": "Starknet local devnet · test tokens, not real money",
+    "testnetBadge": "Testnet only · test tokens, not real money",
+    "loading": "Loading on-chain totals…",
+    "testnetOnlyTitle": "Available on testnet only",
+    "testnetOnlyBody": "Public stats read directly from Starknet testnet events. In simulated mode or without a configured factory, no numbers are shown.",
+    "errorTitle": "Could not load on-chain stats",
+    "errorBody": "The Starknet network could not be reached right now. No numbers are shown when on-chain reads fail.",
+    "retryButton": "Try again",
+    "asOfLine": "As of block {block} · {time}",
+    "partialNotice": "Scan limit reached — totals shown below are lower bounds (at least the numbers displayed).",
+    "atLeast": "at least {value}",
+    "circlesCreatedLabel": "Circles created",
+    "circlesLifecycleDetail": "{started} started · {completed} completed",
+    "paymentsMadeLabel": "Payments made",
+    "paymentsBreakdownDetail": "{contributions} contributions · {arrears} arrears",
+    "potsPaidOutLabel": "Pots paid out",
+    "totalPaidOutLabel": "Released from vaults",
+    "usdcValue": "{amount} USDC",
+    "howComputedTitle": "How these numbers are computed",
+    "howComputedBody": "Totals are read directly from on-chain events emitted by the pinned factory and its registered vaults: CircleCreated counts circles, Contributed plus ArrearsPaid counts payments made, PayoutReleased counts pots paid out (each round of a vault once, even when a later top-up releases it again) and the exact 6-decimal USDC sum released from vaults. Arrears paid directly member-to-member and arrears netted from a later pot are counted as payments; direct arrears transfers are not included in the released total. Includes test circles created by the team and by anyone on testnet; these are activity counts, not user counts. Events from other contracts are ignored, and no per-circle data or addresses are collected or displayed."
   }
 }

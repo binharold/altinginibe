@@ -5,7 +5,7 @@
  */
 import { ec, hash, typedData as snTypedData, type TypedData } from "starknet";
 import { normalizeFelt, type ChainConfig } from "../chain/config";
-import type { ChainEvent, ChainReceipt, ChainRpc, ReadCall } from "../chain/rpc";
+import type { ChainEvent, ChainReceipt, ChainRpc, EventScan, ReadCall } from "../chain/rpc";
 import type { CircleSigner } from "../chain/signer";
 import type { ContractCall } from "../contract/callBuilder";
 
@@ -30,6 +30,8 @@ export class FakeChain implements ChainRpc {
   readonly classHashes = new Map<string, string>();
   readonly views = new Map<string, ViewFn>();
   events: ChainEvent[] = [];
+  /** D-6: value reported as EventScan.truncated by getEvents. */
+  eventsTruncated = false;
   readonly receipts = new Map<string, ChainReceipt>();
   timestamp = 1_900_000_000;
 
@@ -50,7 +52,8 @@ export class FakeChain implements ChainRpc {
 
   async getClassHashAt(address: string): Promise<string> {
     const found = this.classHashes.get(normalizeFelt(address));
-    if (!found) throw new Error("Contract not found");
+    // Same shape as starknet.js RpcError for JSON-RPC error 20 (CONTRACT_NOT_FOUND).
+    if (!found) throw Object.assign(new Error("20: Contract not found"), { code: 20 });
     return found;
   }
 
@@ -68,8 +71,8 @@ export class FakeChain implements ChainRpc {
     return this.timestamp;
   }
 
-  async getEvents(): Promise<ChainEvent[]> {
-    return this.events;
+  async getEvents(): Promise<EventScan> {
+    return { events: this.events, truncated: this.eventsTruncated };
   }
 
   async getChainId(): Promise<string> {

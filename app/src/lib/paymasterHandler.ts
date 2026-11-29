@@ -6,6 +6,7 @@ import { readVaultContribution, verifyVaultPin } from "./chain/vaultPin";
 import {
   resolveFactoryAddress,
   resolveTestnetUsdcAddress,
+  SN_SEPOLIA_CHAIN_ID,
 } from "./contract/network";
 import {
   isNetlifyRuntime,
@@ -14,7 +15,6 @@ import {
   readNetlifyEdgeMeta,
   runtimeEnv,
 } from "./hostingPlatform";
-import { circleService } from "./mock";
 import {
   InMemoryRateLimiter,
   PAYMASTER_MAX_BODY_BYTES,
@@ -23,6 +23,16 @@ import {
   validatePaymasterRequest,
   type PaymasterPolicyDeps,
 } from "./paymasterPolicy";
+import { clientBucketId } from "./rateLimit";
+
+/**
+ * Mock-mode policy reads use the simulated store. It is loaded only when a mock-mode
+ * check actually runs, so the production handler never imports the test module at the
+ * top level (R7 D-8). The module cache makes this the same singleton as before.
+ */
+async function mockCircleService() {
+  return (await import("./mock")).circleService;
+}
 
 export const PAYMASTER_OVERALL_RATE_LIMIT_MAX_REQUESTS = 120;
 export const OVERALL_RATE_LIMIT_KEY = "__overall__";
@@ -46,6 +56,20 @@ function getPaymasterUrl(env: Env = process.env): string | null {
 }
 
 export const SHARED_RATE_LIMIT_KEY = "shared";
+
+const HEX_ADDRESS = /^0x[0-9a-fA-F]{1,64}$/;
+
+/**
+ * Server-only `PAYMASTER_FORWARDER_ADDRESS`: comma-separated SNIP-9 Caller
+ * addresses the paymaster uses (AVNU sets Caller to its forwarder contract).
+ * Malformed entries are dropped; with none configured only ANY_CALLER passes.
+ */
+export function readPaymasterForwarders(env: Env = process.env): string[] {
+  return (env.PAYMASTER_FORWARDER_ADDRESS ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => HEX_ADDRESS.test(v) && BigInt(v) !== BigInt(0));
+}
 
 /**
  * Detects Vercel deployment using the exact same platform marker as the country gate
@@ -90,10 +114,17 @@ function parseSingleIp(raw: string | null): string | null {
     return null;
   }
   const candidate = raw.trim();
-  if (candidate.length === 0) {
-    return null;
-  }
-  return isIP(candidate) !== 0 ? candidate : null;
+  const version = isIP(candidate);
+  if (version === 4) return candidate;
+  if (version !== 6 || candidate.includes("%")) return null;
+
+  // URL serializes every IPv6 spelling to compressed hex, including dotted tails.
+  const canonical = new URL(`http://[${candidate}]/`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(canonical);
+  if (!mapped) return canonical;
+  const high = Number.parseInt(mapped[1], 16);
+  const low = Number.parseInt(mapped[2], 16);
+  return [high >>> 8, high & 255, low >>> 8, low & 255].join(".");
 }
 
 /**
@@ -145,6 +176,8 @@ export function createChainPolicyDeps(config: ChainConfig, rpc: ChainRpc): Payma
   return {
     factoryAddress: config.factoryAddress,
     usdcTokenAddress: config.tokenAddress,
+    // Sepolia, and starknet-devnet's default chain id, are both SN_SEPOLIA.
+    chainId: SN_SEPOLIA_CHAIN_ID,
     isCircle: async (vault) =>
       (await verifyVaultPin(rpc, config, vault).catch(() => ({ ok: false }))).ok,
     getVaultContribution: (vault) => readVaultContribution(rpc, vault).catch(() => null),
@@ -173,18 +206,24 @@ export function getDefaultPolicyDeps(
       return {
         factoryAddress: "0x0",
         usdcTokenAddress: "0x0",
+        chainId: SN_SEPOLIA_CHAIN_ID,
         isCircle: async () => false,
         getVaultContribution: async () => null,
       };
     }
-    return createChainPolicyDeps(config, createGuardedChainRpc(config));
+    return {
+      ...createChainPolicyDeps(config, createGuardedChainRpc(config)),
+      outsideExecutionCallers: readPaymasterForwarders(env),
+    };
   }
   return {
     factoryAddress: resolveFactoryAddress(),
     usdcTokenAddress: resolveTestnetUsdcAddress(),
-    isCircle: (vault) => circleService.isCircle(vault),
+    chainId: SN_SEPOLIA_CHAIN_ID,
+    outsideExecutionCallers: readPaymasterForwarders(env),
+    isCircle: async (vault) => (await mockCircleService()).isCircle(vault),
     getVaultContribution: async (vault) => {
-      const details = await circleService.getCircle(vault);
+      const details = await (await mockCircleService()).getCircle(vault);
       return details ? BigInt(details.circle.contribution) : null;
     },
   };
@@ -242,7 +281,8 @@ export async function handlePaymasterPost(
     );
   }
 
-  const clientKey = getPaymasterClientKey(request, env);
+  // R7 X-3: same bucket id as the shared limiter (IPv6 per /64, ::ffff:a.b.c.d as IPv4).
+  const clientKey = clientBucketId(getPaymasterClientKey(request, env));
   if (
     !limiter.check(clientKey) ||
     !overallLimiter.check(OVERALL_RATE_LIMIT_KEY)
@@ -264,7 +304,7 @@ export async function handlePaymasterPost(
   }
 
   const validation = await validatePaymasterRequest(parsedBody, deps);
-  if (!validation.allowed) {
+  if (!validation.allowed || !validation.upstreamBody) {
     return NextResponse.json(
       { error: validation.reason ?? "Request rejected by paymaster policy." },
       { status: validation.status ?? 403 }
@@ -294,7 +334,9 @@ export async function handlePaymasterPost(
         "content-type": "application/json",
         "x-paymaster-api-key": apiKey,
       },
-      body: JSON.stringify(parsedBody),
+      // R7 Y-1: only the body rebuilt from validated fields goes upstream, never
+      // the client's parsed JSON (which may carry unvalidated decoy fields).
+      body: JSON.stringify(validation.upstreamBody),
     });
 
     if (!upstreamResponse.ok) {

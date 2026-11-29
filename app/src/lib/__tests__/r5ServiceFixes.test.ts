@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeFelt, type ChainConfig } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import type { ChainEvent } from "../chain/rpc";
+import type { ChainEvent, EventScan } from "../chain/rpc";
 import { txStatusBus, type TxEvent } from "../chain/signer";
 import { StarknetCircleService } from "../chain/starknetCircleService";
 import { handleClaim } from "../metadata/handlers";
@@ -33,9 +33,9 @@ class RecordingEventsChain extends FakeChain {
     address: string;
     keys: string[][];
     fromBlock?: number;
-  }): Promise<ChainEvent[]> {
+  }): Promise<EventScan> {
     this.eventFilters.push(filter);
-    return this.events;
+    return { events: this.events, truncated: this.eventsTruncated };
   }
 }
 
@@ -279,6 +279,8 @@ describe("X-01: monotonic issued_at per service instance", () => {
     // requestJoin signs claim #1 (unverified, issued_at = NOW), runs request_join
     // (deploying BOB), then signs claim #2 in the SAME wall-clock second (issued_at = NOW + 1).
     await bobService.requestJoin(VAULT, { address: BOB, displayName: "Bob" });
+    // XCF-6 (round 5): the post-join name re-claim runs detached; wait for it here.
+    await bobService.pendingNameReclaimForTests();
 
     const rec = await store.get(VAULT);
     const bobClaim = rec?.claims[normalizeFelt(BOB)];

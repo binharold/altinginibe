@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readChainConfig } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import type { ChainEvent } from "../chain/rpc";
+import type { ChainEvent, EventScan } from "../chain/rpc";
 import { StarknetCircleService } from "../chain/starknetCircleService";
 import type { CircleService } from "../circleService";
 import { loadCircleForHome } from "../circleLoad";
@@ -21,9 +21,9 @@ const BASE_ENV = {
 
 class RecordingChain extends FakeChain {
   fromBlocks: Array<number | undefined> = [];
-  override async getEvents(filter?: { fromBlock?: number }): Promise<ChainEvent[]> {
+  override async getEvents(filter?: { fromBlock?: number }): Promise<EventScan> {
     this.fromBlocks.push(filter?.fromBlock);
-    return this.events;
+    return { events: this.events, truncated: this.eventsTruncated };
   }
 }
 

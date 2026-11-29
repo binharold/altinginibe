@@ -85,12 +85,32 @@ export interface CircleMetadataClient {
   addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void>;
 }
 
+/** Machine-readable error codes the server may attach to an error response. */
+export type MetadataErrorCode = "NAME_TAKEN";
+
+/** 409 body when a display name is already used in the circle (O-2). */
+export const NAME_TAKEN_ERROR = "Name already taken in this circle.";
+
 export class MetadataError extends Error {
   constructor(
     public readonly status: number,
-    message: string
+    message: string,
+    /** Set when the server's JSON carried a known `code` (e.g. "NAME_TAKEN"). */
+    public readonly code?: MetadataErrorCode
   ) {
     super(message);
     this.name = "MetadataError";
+  }
+}
+
+/**
+ * XCF-5: the metadata request never reached the server or its response could not be read
+ * (fetch rejected). Tagged at the client boundary so callers can tell a transport failure
+ * from an unrelated TypeError (for example one thrown by a signer).
+ */
+export class MetadataTransportError extends Error {
+  constructor(message = "Metadata request failed to reach the server.", options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "MetadataTransportError";
   }
 }

@@ -14,11 +14,12 @@ import {
   type ClaimBody,
   type RegisterCircleBody,
 } from "./types";
+import { metadataErrorCode } from "./client";
 
 function unwrap<T>(result: HandlerResult<T>): T {
   if (result.status !== 200) {
     const err = result.body as { error?: string };
-    throw new MetadataError(result.status, err.error ?? "Request failed");
+    throw new MetadataError(result.status, err.error ?? "Request failed", metadataErrorCode(result.body));
   }
   return result.body as T;
 }

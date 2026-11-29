@@ -10,6 +10,7 @@ import {
   buildContributeMulticall,
   buildCreateCircleCall,
   buildLeaveCall,
+  buildMockMintCall,
   buildPayArrearsMulticall,
   buildRejectRequestCall,
   buildReleasePayoutCall,
@@ -18,18 +19,25 @@ import {
   buildSetPayoutOrderCall,
   buildSettleRoundCall,
   buildStartCall,
+  TEST_USDC_MINT_AMOUNT,
   type ContractCall,
 } from "../contract/callBuilder";
 import { CONTRACT_EVENTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
+import { canMintTestUsdc } from "../wallets/starkzapWallet";
 import { MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, parseUsdcAmount } from "../dates";
-import { generateInviteCode, validateCircleName } from "../mock";
+import { generateInviteCode, validateCircleName } from "../circleRules";
 import {
   buildCircleActionTypedData,
   sha256Hex,
   SIGNATURE_MAX_AGE_SECONDS,
   validateDisplayName,
 } from "../metadata/typedData";
-import type { CircleMetadataClient, CircleMetadataView } from "../metadata/types";
+import {
+  MetadataError,
+  MetadataTransportError,
+  type CircleMetadataClient,
+  type CircleMetadataView,
+} from "../metadata/types";
 import type {
   Address,
   Circle,
@@ -51,7 +59,7 @@ import {
 } from "./codec";
 import { normalizeFelt, sameFelt, type ChainConfig } from "./config";
 import { CircleTxError, toCircleTxError } from "./errors";
-import type { InviteKeyring } from "./keyring";
+import { keyringNamespace, type InviteKeyring } from "./keyring";
 import { selectorOf, type ChainEvent, type ChainReceipt, type ChainRpc } from "./rpc";
 import { txStatusBus, type CircleSigner } from "./signer";
 import {
@@ -79,6 +87,121 @@ export interface StarknetCircleServiceDeps {
    * replay slot before going ahead anyway (R6-03). Default SLOT_WAIT_TIMEOUT_MS.
    */
   slotWaitTimeoutMs?: number;
+  /**
+   * Optional hook called after a new vault is created and before vault writes
+   * (request_join / approve_member) so passkey session policies can include the
+   * brand-new vault address (U-1). No-op on devnet or when omitted.
+   */
+  ensureSessionCovers?: (vault: Address) => Promise<void>;
+  /**
+   * On-device store of the display name this account last used per circle (R7 X-7).
+   * Default: localStorage in the browser, memory elsewhere. It never holds invite codes.
+   */
+  displayNames?: DisplayNameStore;
+  /** Logger for best-effort failures (default console.warn). Never given invite codes. */
+  warn?: (message: string) => void;
+}
+
+/**
+ * Last display name per (circle, account) on this device (R7 X-7). Used to re-claim a
+ * verified name when the server copy is missing or still unverified. Names only: the
+ * invite code stays in the InviteKeyring and is never written here.
+ */
+export interface DisplayNameStore {
+  get(vault: Address, account: Address): string | null;
+  set(vault: Address, account: Address, displayName: string): void;
+}
+
+export class MemoryDisplayNameStore implements DisplayNameStore {
+  protected names: Record<string, string> = {};
+
+  protected static key(vault: Address, account: Address): string {
+    return `${normalizeFelt(vault)}|${normalizeFelt(account)}`;
+  }
+
+  get(vault: Address, account: Address): string | null {
+    return this.names[MemoryDisplayNameStore.key(vault, account)] ?? null;
+  }
+
+  set(vault: Address, account: Address, displayName: string): void {
+    this.names[MemoryDisplayNameStore.key(vault, account)] = displayName;
+    this.persist();
+  }
+
+  protected persist(): void {}
+}
+
+const DISPLAY_NAME_STORAGE_KEY = "savings-circle-display-names-v1";
+/** Bound on stored names so the entry cannot grow without limit. */
+const MAX_STORED_DISPLAY_NAMES = 100;
+
+export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
+  constructor(private readonly namespace: string) {
+    super();
+    try {
+      const raw = window.localStorage.getItem(this.storageKey());
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (typeof v === "string") this.names[k] = v;
+        }
+      }
+    } catch {
+      // Unreadable storage: start empty.
+    }
+  }
+
+  private storageKey(): string {
+    return `${DISPLAY_NAME_STORAGE_KEY}:${this.namespace}`;
+  }
+
+  protected persist(): void {
+    const entries = Object.entries(this.names);
+    if (entries.length > MAX_STORED_DISPLAY_NAMES) {
+      this.names = Object.fromEntries(entries.slice(-MAX_STORED_DISPLAY_NAMES));
+    }
+    try {
+      window.localStorage.setItem(this.storageKey(), JSON.stringify(this.names));
+    } catch {
+      // Storage full or blocked: the name stays in memory for this page load.
+    }
+  }
+}
+
+/**
+ * Waits before each verified re-claim attempt after request_join (R7 X-7): about
+ * 1 s, 3 s and 9 s. The first wait also gives the RPC node time to see the account
+ * that request_join just deployed.
+ */
+export const VERIFIED_RECLAIM_DELAYS_MS: readonly number[] = [1_000, 3_000, 9_000];
+
+/** Result of a verified display-name re-claim (R7 X-7). Never carries the invite code. */
+export type VerifiedReclaimOutcome =
+  | { status: "verified"; attempts: number }
+  | {
+      status: "failed";
+      attempts: number;
+      /** "unverified": the server still saw an undeployed account; otherwise the last error. */
+      reason: "unverified" | "network" | "http" | "other";
+      /** HTTP status of the last metadata error, if any. */
+      httpStatus?: number;
+    };
+
+/**
+ * Transport failures tagged at the metadata client boundary, HTTP 429 and HTTP 500-599
+ * may succeed later; nothing else does (XCF-5). A TypeError thrown by the signer or by
+ * signature formatting is not a network error and is never retried.
+ */
+export function isRetryableClaimError(err: unknown): boolean {
+  if (err instanceof MetadataError) {
+    return err.status === 429 || (err.status >= 500 && err.status <= 599);
+  }
+  return err instanceof MetadataTransportError;
+}
+
+function claimFailureReason(err: unknown): "network" | "http" | "other" {
+  if (err instanceof MetadataError) return "http";
+  return err instanceof MetadataTransportError ? "network" : "other";
 }
 
 /** Default cap on waiting for a stuck earlier write in the same replay slot (R6-03). */
@@ -211,6 +334,11 @@ export class StarknetCircleService implements CircleService {
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly slotWaitTimeoutMs: number;
+  private readonly ensureSessionCovers?: (vault: Address) => Promise<void>;
+  private readonly displayNames: DisplayNameStore;
+  private readonly warn: (message: string) => void;
+  /** Detached post-join name re-claim (XCF-6); never rejects. Exposed for tests only. */
+  private backgroundReclaim: Promise<VerifiedReclaimOutcome | null> | null = null;
   private chainIdCache: string | null = null;
   /** Last issued_at per server replay slot (organizer per vault, claim per vault+member). */
   private readonly lastIssuedAt = new Map<string, number>();
@@ -227,6 +355,13 @@ export class StarknetCircleService implements CircleService {
     this.sleep =
       deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.slotWaitTimeoutMs = deps.slotWaitTimeoutMs ?? SLOT_WAIT_TIMEOUT_MS;
+    this.ensureSessionCovers = deps.ensureSessionCovers;
+    this.displayNames =
+      deps.displayNames ??
+      (typeof window === "undefined"
+        ? new MemoryDisplayNameStore()
+        : new LocalStorageDisplayNameStore(keyringNamespace(deps.config)));
+    this.warn = deps.warn ?? ((message) => console.warn(message));
   }
 
   // ------------------------------------------------------------------ reads
@@ -339,18 +474,22 @@ export class StarknetCircleService implements CircleService {
     return { canScan: false, fromBlock: undefined };
   }
 
+  /**
+   * PayoutReleased rounds from a bounded scan; null when no scan is possible.
+   * `truncated` (D-6) means rounds missing from `released` are unknown, not "not released".
+   */
   private async readReleasedRounds(
     vault: Address,
     metadataFromBlock?: number
-  ): Promise<Set<number> | null> {
+  ): Promise<{ released: Set<number>; truncated: boolean } | null> {
     const { canScan, fromBlock } = this.resolveEventFromBlock(metadataFromBlock);
     if (!canScan) return null;
-    const events = await this.rpc.getEvents({
+    const scan = await this.rpc.getEvents({
       address: vault,
       keys: [[SEL.payoutReleased]],
       fromBlock,
     });
-    return extractReleasedRounds(events, vault);
+    return { released: extractReleasedRounds(scan.events, vault), truncated: scan.truncated };
   }
 
   /** Builds the UI model entirely from chain state plus optional off-chain names. */
@@ -382,14 +521,25 @@ export class StarknetCircleService implements CircleService {
     // Without a bound (R5-C-01) event-derived state is reported as unknown, not empty.
     const { canScan, fromBlock } = this.resolveEventFromBlock(metadata?.fromBlock);
     const historyAvailable = canScan;
-    const events = canScan
+    const scan = canScan
       ? await this.rpc.getEvents({
           address: vault,
           keys: [[SEL.joinRequested, SEL.contributed, SEL.payoutReleased]],
           fromBlock,
         })
-      : [];
+      : { events: [], truncated: false };
+    const events = scan.events;
+    // D-6: a truncated scan is never complete history. Absent events mean "unknown".
+    const historyTruncated = canScan && scan.truncated;
     const releasedRounds = canScan ? extractReleasedRounds(events, vault) : null;
+    const releasedKnown = (r: number): boolean | null =>
+      releasedRounds === null
+        ? null
+        : releasedRounds.has(r)
+          ? true
+          : historyTruncated
+            ? null
+            : false;
 
     const claims = new Map(
       (metadata?.claims ?? []).map((c) => [normalizeFelt(c.address), c])
@@ -476,7 +626,7 @@ export class StarknetCircleService implements CircleService {
           settled: info.settled,
           forfeited: info.forfeited,
           payoutOwed: info.payoutOwed.toString(),
-          payoutReleased: payoutReleasedFor(info, releasedRounds?.has(r) ?? null),
+          payoutReleased: payoutReleasedFor(info, releasedKnown(r)),
           expectedPayers: info.requiredPayers,
           paidCount: info.payers,
         });
@@ -500,7 +650,7 @@ export class StarknetCircleService implements CircleService {
           late: !paid[i]
             ? false
             : historyAvailable
-              ? (lateFlags.get(`${p.r}:${p.m}`) ?? false)
+              ? (lateFlags.get(`${p.r}:${p.m}`) ?? (historyTruncated ? null : false))
               : null,
         });
       });
@@ -530,6 +680,7 @@ export class StarknetCircleService implements CircleService {
       chainTime: now,
       metadataAvailable: Boolean(metadata),
       eventHistoryAvailable: historyAvailable,
+      eventHistoryTruncated: historyTruncated,
     };
 
     return { circle, members, contributions, rounds };
@@ -539,6 +690,7 @@ export class StarknetCircleService implements CircleService {
     if (!isHexAddress(circleIdOrVault)) return null;
     const check = await this.verifyVault(circleIdOrVault);
     if (!check.ok) return null;
+    // XCF-2: a circle read never asks for a signature (no load-time name re-claim).
     return this.readDetails(circleIdOrVault);
   }
 
@@ -607,6 +759,16 @@ export class StarknetCircleService implements CircleService {
     return this.sendTracked(txStatusBus.newId(), label, calls, expected);
   }
 
+  /** XCF-4: throws WRONG_ACCOUNT unless both the captured and the current signer are `expected`. */
+  private assertStillAccount(signer: CircleSigner, expected: Address): void {
+    const current = this.getSigner();
+    if (!sameFelt(signer.address, expected) || !current || !sameFelt(current.address, expected)) {
+      throw new CircleTxError("WRONG_ACCOUNT", {
+        message: "Connected account changed; name claim aborted",
+      });
+    }
+  }
+
   private async chainId(): Promise<string> {
     if (!this.chainIdCache) this.chainIdCache = await this.rpc.getChainId();
     return this.chainIdCache;
@@ -624,7 +786,8 @@ export class StarknetCircleService implements CircleService {
     action: "register" | "claim" | "add_code",
     vault: Address,
     fields: Record<string, string>,
-    submit: (signed: { issuedAt: number; signature: string[] }) => Promise<T>
+    submit: (signed: { issuedAt: number; signature: string[] }) => Promise<T>,
+    expectedAccount?: Address
   ): Promise<T> {
     const v = normalizeFelt(vault);
     // Mirrors the server: organizer writes share organizerIssuedAt per vault,
@@ -659,6 +822,8 @@ export class StarknetCircleService implements CircleService {
         fields,
         issuedAt,
       });
+      // XCF-4: the account may have switched while this write waited in its slot.
+      if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
       const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
       return submit({ issuedAt, signature });
     });
@@ -750,6 +915,9 @@ export class StarknetCircleService implements CircleService {
     );
 
     if (input.organizerIsMember !== false) {
+      // Refresh passkey session policies so request_join & approve_member on the
+      // brand-new vault are covered (U-1). No-op on devnet or when already covered.
+      await this.ensureSessionCovers?.(vault);
       // The organizer joins through the same on-chain request/approval as everyone else.
       await this.send("requestJoin", [buildRequestJoinCall(vault)], organizerAddress);
       await this.send(
@@ -761,20 +929,59 @@ export class StarknetCircleService implements CircleService {
     return this.readDetails(vault);
   }
 
-  /** Registers a display name for the connected account under a valid invite code. */
-  async claimName(vault: Address, displayName: string): Promise<{ verified: boolean }> {
+  /**
+   * Mints fixed test USDC (MockUSDC) to the connected account.
+   * Allowed ONLY on devnet or Sepolia when the chain ID is not mainnet and the
+   * token is the configured non-mainnet MockUSDC.
+   */
+  async mintTestUsdc(amountBaseUnits: bigint = TEST_USDC_MINT_AMOUNT): Promise<ChainReceipt> {
+    if (!canMintTestUsdc(this.config)) {
+      throw new Error("Test USDC minting is only available on devnet and Sepolia.");
+    }
+    const chainId = await this.chainId();
+    if (!canMintTestUsdc({ ...this.config, chainId })) {
+      throw new Error("Test USDC minting is disabled on this chain.");
+    }
     const signer = this.requireSigner();
+    const recipient = normalizeFelt(signer.address);
+    return this.send(
+      "mint",
+      [buildMockMintCall(this.config.tokenAddress, recipient, amountBaseUnits)],
+      signer.address
+    );
+  }
+
+  /**
+   * Registers a display name for the connected account under a valid invite code.
+   * With `expectedAccount` (XCF-4) the write aborts with WRONG_ACCOUNT, before the device
+   * store write and before signing, if the connected account is not that account.
+   */
+  async claimName(
+    vault: Address,
+    displayName: string,
+    expectedAccount?: Address
+  ): Promise<{ verified: boolean }> {
+    const signer = this.requireSigner(expectedAccount);
     const code = this.keyring.get(vault);
     if (!code) throw new Error("Invite code missing for this circle");
     const clean = validateDisplayName(displayName);
+    // Remembered on this device (name only, no invite code) for a later re-claim (R7 X-7).
+    if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
+    this.displayNames.set(vault, signer.address, clean);
     const fields = { displayName: clean, inviteCodeHash: await sha256Hex(code) };
-    return this.signedWrite(signer, "claim", vault, fields, (signed) =>
-      this.metadata.claim(normalizeFelt(vault), {
-        address: normalizeFelt(signer.address),
-        inviteCode: code,
-        displayName: clean,
-        ...signed,
-      })
+    return this.signedWrite(
+      signer,
+      "claim",
+      vault,
+      fields,
+      (signed) =>
+        this.metadata.claim(normalizeFelt(vault), {
+          address: normalizeFelt(signer.address),
+          inviteCode: code,
+          displayName: clean,
+          ...signed,
+        }),
+      expectedAccount
     );
   }
 
@@ -807,18 +1014,93 @@ export class StarknetCircleService implements CircleService {
     circleId: string,
     member: { address: Address; displayName: string }
   ): Promise<CircleDetails> {
-    this.requireSigner(member.address);
+    // XCF-4: the account that starts the join is the only one that may claim the name.
+    const expectedAccount = normalizeFelt(this.requireSigner(member.address).address);
     const vault = normalizeFelt(circleId);
-    const first = await this.claimName(vault, member.displayName);
+    await this.ensureSessionCovers?.(vault);
+    const first = await this.claimName(vault, member.displayName, expectedAccount);
     await this.send("requestJoin", [buildRequestJoinCall(vault)], member.address);
     this.keyring.setLastUsed(vault);
     if (!first.verified) {
       // A counterfactual (not yet deployed) account can only leave an "unverified"
       // claim. request_join has deployed it, so sign again to make the name verified.
-      // Best effort: the on-chain request already succeeded.
-      await this.claimName(vault, member.displayName).catch(() => undefined);
+      // XCF-6: the on-chain request already succeeded, so the join never waits on this
+      // optional step and it can never reject the join. It retries with backoff and logs
+      // (R7 X-7). XCF-2: there is no load-time retry; an unverified name keeps its badge.
+      this.startBackgroundReclaim(vault, member.displayName, expectedAccount);
     }
     return this.readDetails(vault);
+  }
+
+  /** XCF-6: runs the post-join re-claim detached and fully caught. Never throws. */
+  private startBackgroundReclaim(vault: Address, displayName: string, expectedAccount: Address) {
+    try {
+      this.backgroundReclaim = Promise.resolve()
+        .then(() => this.reclaimVerifiedName(vault, displayName, undefined, expectedAccount))
+        .catch(() => null);
+    } catch {
+      this.backgroundReclaim = null;
+    }
+  }
+
+  /** Test hook: the last detached post-join re-claim, or null. The promise never rejects. */
+  pendingNameReclaimForTests(): Promise<VerifiedReclaimOutcome | null> | null {
+    return this.backgroundReclaim;
+  }
+
+  /**
+   * Re-claims a display name until the server stores it as verified (R7 X-7). Up to
+   * VERIFIED_RECLAIM_DELAYS_MS.length attempts, waiting before each. Retries network
+   * errors, 429, 5xx and a still-unverified answer; stops at once on any other error
+   * (other 4xx, a rejected signature, a missing invite code). Never throws.
+   */
+  async reclaimVerifiedName(
+    vault: Address,
+    displayName: string,
+    delaysMs: readonly number[] = VERIFIED_RECLAIM_DELAYS_MS,
+    expectedAccount?: Address
+  ): Promise<VerifiedReclaimOutcome> {
+    let outcome: VerifiedReclaimOutcome = { status: "failed", attempts: 0, reason: "other" };
+    for (let i = 0; i < delaysMs.length; i += 1) {
+      try {
+        await this.sleep(delaysMs[i]);
+      } catch {
+        // XCF-6: a failing timer ends the optional retry instead of throwing.
+        break;
+      }
+      const attempts = i + 1;
+      let retry: boolean;
+      try {
+        const { verified } = await this.claimName(vault, displayName, expectedAccount);
+        if (verified) return { status: "verified", attempts };
+        outcome = { status: "failed", attempts, reason: "unverified" };
+        retry = true;
+      } catch (err) {
+        outcome = {
+          status: "failed",
+          attempts,
+          reason: claimFailureReason(err),
+          httpStatus: err instanceof MetadataError ? err.status : undefined,
+        };
+        retry = isRetryableClaimError(err);
+      }
+      if (!retry) break;
+    }
+    this.logReclaimFailure(vault, outcome);
+    return outcome;
+  }
+
+  /** Logs a failed re-claim. Only the vault, counts and HTTP status: no invite code, no name. */
+  private logReclaimFailure(vault: Address, outcome: VerifiedReclaimOutcome): void {
+    if (outcome.status !== "failed") return;
+    const status = outcome.httpStatus ? ` (HTTP ${outcome.httpStatus})` : "";
+    try {
+      this.warn(
+        `[circle] verified name re-claim for ${shortAddress(normalizeFelt(vault))} failed after ${outcome.attempts} attempt(s): ${outcome.reason}${status}`
+      );
+    } catch {
+      // XCF-6: a throwing logger must not turn a finished join into a failure.
+    }
   }
 
   private async organizerAction(
@@ -827,6 +1109,7 @@ export class StarknetCircleService implements CircleService {
     call: (vault: Address) => ContractCall
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    await this.ensureSessionCovers?.(vault);
     await this.send(label, [call(vault)]);
     return this.readDetails(vault);
   }
@@ -861,6 +1144,7 @@ export class StarknetCircleService implements CircleService {
     orderVersion: number
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    await this.ensureSessionCovers?.(vault);
     await this.send("confirmOrder", [buildConfirmOrderCall(vault, orderVersion)], memberAddress);
     return this.readDetails(vault);
   }
@@ -875,6 +1159,7 @@ export class StarknetCircleService implements CircleService {
 
   async leaveCircle(circleId: string, memberAddress: Address): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    await this.ensureSessionCovers?.(vault);
     await this.send("leave", [buildLeaveCall(vault)], memberAddress);
     return this.readDetails(vault);
   }
@@ -985,7 +1270,14 @@ export class StarknetCircleService implements CircleService {
         const released = await this.readReleasedRounds(vault, metadata?.fromBlock).catch(
           () => null
         );
-        payoutReleased = released === null ? undefined : released.has(round);
+        payoutReleased =
+          released === null
+            ? undefined
+            : released.released.has(round)
+              ? true
+              : released.truncated
+                ? undefined
+                : false;
       }
     }
 
@@ -1020,6 +1312,7 @@ export class StarknetCircleService implements CircleService {
   ): Promise<PayContributionResult> {
     const vault = normalizeFelt(circleId);
     this.requireSigner(memberAddress);
+    await this.ensureSessionCovers?.(vault);
     const { calls, includesRelease } = await this.buildContributionCalls(vault, round);
     const txId = txStatusBus.newId();
     try {
@@ -1060,6 +1353,7 @@ export class StarknetCircleService implements CircleService {
   ): Promise<PayContributionResult> {
     const vault = normalizeFelt(circleId);
     this.requireSigner(memberAddress);
+    await this.ensureSessionCovers?.(vault);
     const cfg = await this.readVaultConfig(vault);
     const calls = buildPayArrearsMulticall({
       tokenAddress: this.config.tokenAddress,

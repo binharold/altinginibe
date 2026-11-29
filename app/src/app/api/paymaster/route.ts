@@ -1,7 +1,15 @@
 import {
+  getPaymasterClientKey,
   handlePaymasterGet,
   handlePaymasterPost,
 } from "@/lib/paymasterHandler";
+import {
+  clientBucketId,
+  enforceRateLimit,
+  OVERALL_ID,
+  PAYMASTER_OVERALL,
+  PAYMASTER_PER_IP,
+} from "@/lib/rateLimit";
 
 /**
  * Server-only paymaster status endpoint.
@@ -13,9 +21,19 @@ export async function GET() {
 
 /**
  * Server-only paymaster proxy route (A-03).
- * Delegates to handlePaymasterPost which enforces body size, rate limits,
- * JSON-RPC method allowlist, factory/is_circle/selector allowlist, and secret redaction.
+ * First the shared (Redis-backed, cross-instance) limit per trusted client IP plus an
+ * overall cap (R7 D-1); then handlePaymasterPost, which keeps its own per-instance limits
+ * and enforces body size, JSON-RPC method allowlist, factory/is_circle/selector allowlist,
+ * and secret redaction.
  */
 export async function POST(request: Request) {
+  const limited = await enforceRateLimit(
+    [
+      { rule: PAYMASTER_PER_IP, id: clientBucketId(getPaymasterClientKey(request)) },
+      { rule: PAYMASTER_OVERALL, id: OVERALL_ID },
+    ],
+    { error: "Too many paymaster requests. Please try again shortly." }
+  );
+  if (limited) return limited;
   return handlePaymasterPost(request);
 }

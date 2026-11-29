@@ -1,0 +1,75 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+
+interface CancelCircleDialogProps {
+  busy: boolean;
+  onConfirmCancel: () => Promise<void> | void;
+}
+
+export function CancelCircleDialog({
+  busy,
+  onConfirmCancel,
+}: CancelCircleDialogProps) {
+  const t = useTranslations("forming");
+  const [open, setOpen] = useState(false);
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => setOpen(true)}
+        className="w-full rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+      >
+        {t("cancelCircleButton")}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby="cancel-circle-dialog-title"
+      aria-describedby="cancel-circle-dialog-body"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !busy) {
+          setOpen(false);
+        }
+      }}
+      className="space-y-3 rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-xs text-slate-800"
+    >
+      <h3
+        id="cancel-circle-dialog-title"
+        className="text-sm font-semibold text-rose-900"
+      >
+        {t("cancelDialogTitle")}
+      </h3>
+      <p id="cancel-circle-dialog-body" className="leading-relaxed text-slate-700">
+        {t("cancelDialogBody")}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            await onConfirmCancel();
+            setOpen(false);
+          }}
+          className="rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+        >
+          {t("cancelDialogConfirm")}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setOpen(false)}
+          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+        >
+          {t("cancelDialogKeep")}
+        </button>
+      </div>
+    </div>
+  );
+}

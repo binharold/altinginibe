@@ -11,10 +11,16 @@
  *             to the local test wallet; on Sepolia, if Cartridge is unavailable,
  *             the app stays read-only with a clear message.
  */
-import { readChainConfig, publicEnv, type ChainConfig } from "../chain/config";
+import { normalizeFelt, readChainConfig, publicEnv, type ChainConfig } from "../chain/config";
+import { readKnownVaultsForConfig } from "../chain/keyring";
 import type { CircleSigner } from "../chain/signer";
 import { getCurrentUser, getWalletConfig, type WalletMode } from "../wallet";
 import type { DevnetPersona, DevnetWallet } from "./devnetWallet";
+import {
+  MAX_SESSION_VAULTS,
+  normalizeSessionVaults,
+  type StarkzapConnection,
+} from "./starkzapWallet";
 
 /**
  * The local test wallet module is loaded only in builds whose literal
@@ -46,9 +52,43 @@ const PERSONA_KEY = "savings-circle-devnet-persona";
 let snapshot: WalletSnapshot = initialSnapshot();
 let devnet: DevnetWallet | null = null;
 let signer: CircleSigner | null = null;
-let cartridgeDisconnect: (() => Promise<void>) | null = null;
+let cartridgeConn: StarkzapConnection | null = null;
 const listeners = new Set<() => void>();
 let autoConnectStarted = false;
+
+/**
+ * Thrown when refreshing the Cartridge Controller session to include a newly
+ * created or joined vault fails or is cancelled by the user. UI flows catch
+ * this to show an explicit retry button (fresh user gesture).
+ */
+export class SessionRefreshError extends Error {
+  constructor(
+    public readonly vault: string,
+    message = "Passkey session approval is required for this circle."
+  ) {
+    super(message);
+    this.name = "SessionRefreshError";
+  }
+}
+
+/**
+ * Merges `extra` vault addresses (highest priority) with every vault known on
+ * this device for the current network + factory, normalized and capped at
+ * MAX_SESSION_VAULTS so the Cartridge Keychain iframe URL stays bounded.
+ */
+export function mergeSessionVaults(
+  config: Pick<ChainConfig, "network" | "factoryAddress">,
+  extra: readonly string[] = []
+): string[] {
+  const known = readKnownVaultsForConfig(config);
+  return normalizeSessionVaults([...extra, ...known], MAX_SESSION_VAULTS);
+}
+
+/** True when the active Cartridge session already covers `vault`. */
+export function isVaultCoveredBySession(vault: string): boolean {
+  if (!cartridgeConn) return false;
+  return cartridgeConn.covers(vault);
+}
 
 function initialSnapshot(): WalletSnapshot {
   let mode: WalletMode = "mock";
@@ -168,7 +208,7 @@ export async function switchPersona(index: number): Promise<void> {
 }
 
 /** Passkey sign-in through Starkzap + Cartridge Controller (user gesture required). */
-export async function connectCartridge(vaults: readonly string[] = []): Promise<void> {
+export async function connectCartridge(extra: readonly string[] = []): Promise<void> {
   const config = getChainConfigOrNull();
   if (!config) {
     set({ status: "readOnly", messageKey: "notConfigured" });
@@ -180,10 +220,11 @@ export async function connectCartridge(vaults: readonly string[] = []): Promise<
   }
   set({ status: "connecting", messageKey: null });
   try {
+    const mergedVaults = mergeSessionVaults(config, extra);
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
-    const conn = await connectStarkzapCartridge(config, vaults);
+    const conn = await connectStarkzapCartridge(config, mergedVaults);
     signer = conn.signer;
-    cartridgeDisconnect = conn.disconnect;
+    cartridgeConn = conn;
     set({
       status: "connected",
       kind: "cartridge",
@@ -195,15 +236,73 @@ export async function connectCartridge(vaults: readonly string[] = []): Promise<
     });
   } catch {
     signer = null;
+    cartridgeConn = null;
     set({ status: "readOnly", kind: null, address: null, messageKey: "cartridgeUnavailable" });
   }
 }
 
+/**
+ * Ensures the active Cartridge session policies cover `vault`.
+ * No-op in mock mode, on devnet, when no Cartridge session is active, or when
+ * `vault` is already covered. When a refresh is needed, updates policies in
+ * place via Controller.updateSession (falling back to disconnect + reconnect if
+ * updateSession is unavailable). Throws SessionRefreshError if cancelled/blocked.
+ */
+export async function ensureSessionCovers(vault: string): Promise<void> {
+  if (snapshot.mode === "mock" || snapshot.kind !== "cartridge" || !cartridgeConn) {
+    return;
+  }
+  const config = getChainConfigOrNull();
+  if (!config || config.network === "devnet") {
+    return;
+  }
+  const normVault = normalizeFelt(vault);
+  if (cartridgeConn.covers(normVault)) {
+    return;
+  }
+  const mergedVaults = mergeSessionVaults(config, [normVault]);
+  try {
+    const status = await cartridgeConn.updatePolicies(mergedVaults);
+    if (status === "updated") {
+      return;
+    }
+    // Fallback for controllers without updateSession: disconnect and reconnect.
+    await cartridgeConn.disconnect().catch(() => undefined);
+    cartridgeConn = null;
+    signer = null;
+    set({ status: "idle", kind: null, address: null, personaIndex: null, messageKey: null });
+    const { connectStarkzapCartridge } = await import("./starkzapWallet");
+    const nextConn = await connectStarkzapCartridge(config, mergedVaults);
+    signer = nextConn.signer;
+    cartridgeConn = nextConn;
+    set({
+      status: "connected",
+      kind: "cartridge",
+      address: nextConn.signer.address,
+      gasless: true,
+      messageKey: null,
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "Session policy update failed.";
+    throw new SessionRefreshError(normVault, detail);
+  }
+}
+
 export async function disconnectWallet(): Promise<void> {
-  if (cartridgeDisconnect) await cartridgeDisconnect().catch(() => undefined);
-  cartridgeDisconnect = null;
+  if (cartridgeConn) await cartridgeConn.disconnect().catch(() => undefined);
+  cartridgeConn = null;
   signer = null;
   set({ status: "idle", kind: null, address: null, personaIndex: null, messageKey: null });
+}
+
+/** Test-only helper to reset the module-level wallet session store. */
+export function resetWalletSessionForTests(): void {
+  cartridgeConn = null;
+  devnet = null;
+  signer = null;
+  autoConnectStarted = false;
+  snapshot = initialSnapshot();
+  for (const l of listeners) l();
 }
 
 /**

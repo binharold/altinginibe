@@ -60,6 +60,14 @@ export interface Circle {
    * unknown, not empty. Contract views (paid bits, owed amounts, phase) stay exact.
    */
   eventHistoryAvailable?: boolean;
+  /**
+   * Chain mode (audit R7 D-6): true when the vault event scan hit its page bound
+   * (50 × 500 events) with more events still pending. Event-derived data (pending
+   * join requests, late flags, payout-release confirmation) may then be incomplete;
+   * missing entries are reported as unknown, never as "absent". Contract views
+   * (paid bits, owed amounts, phase, roster) stay exact.
+   */
+  eventHistoryTruncated?: boolean;
 }
 
 export interface Member {

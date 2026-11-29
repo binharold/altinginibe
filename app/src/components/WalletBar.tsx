@@ -2,12 +2,34 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import type { ChainConfig } from "@/lib/chain/config";
+import { getChainCircleService } from "@/lib/services";
 import {
   connectCartridge,
   disconnectWallet,
+  getChainConfigOrNull,
   switchPersona,
+  type WalletSnapshot,
 } from "@/lib/wallets/session";
+import { canMintTestUsdc } from "@/lib/wallets/starkzapWallet";
 import { useWallet } from "@/lib/wallets/useWallet";
+
+export function shouldShowTestUsdcButton(
+  wallet: Pick<WalletSnapshot, "mode" | "status" | "kind" | "address">,
+  config:
+    | (Pick<ChainConfig, "network" | "tokenAddress"> & { chainId?: string | null })
+    | { network?: string | null; tokenAddress?: string | null; chainId?: string | null }
+    | null,
+  targetTokenAddress?: string | null
+): boolean {
+  return (
+    wallet.mode !== "mock" &&
+    wallet.status === "connected" &&
+    Boolean(wallet.address) &&
+    (wallet.kind === "cartridge" || wallet.kind === "devnet") &&
+    canMintTestUsdc(config, targetTokenAddress)
+  );
+}
 
 function short(address: string): string {
   const hex = address.toLowerCase();
@@ -23,10 +45,27 @@ export function WalletBar() {
   const t = useTranslations("wallet");
   const wallet = useWallet();
   const [busy, setBusy] = useState(false);
+  const [minting, setMinting] = useState(false);
+  const [mintStatus, setMintStatus] = useState<"idle" | "done" | "error">("idle");
 
   if (wallet.mode === "mock") return null;
 
   const message = wallet.messageKey ? t(wallet.messageKey as "notConfigured") : null;
+  const showTestUsdcButton = shouldShowTestUsdcButton(wallet, getChainConfigOrNull());
+
+  async function handleMintTestUsdc() {
+    if (minting || !showTestUsdcButton) return;
+    setMinting(true);
+    setMintStatus("idle");
+    try {
+      await getChainCircleService().mintTestUsdc();
+      setMintStatus("done");
+    } catch {
+      setMintStatus("error");
+    } finally {
+      setMinting(false);
+    }
+  }
 
   return (
     <div className="border-t border-slate-200 bg-slate-50 px-4 py-2 text-[11px] text-slate-700">
@@ -110,6 +149,28 @@ export function WalletBar() {
         </div>
       )}
       {wallet.kind === "devnet" && message && <p className="mt-1 text-amber-800">{message}</p>}
+      {showTestUsdcButton && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-1.5">
+          <button
+            type="button"
+            disabled={minting || busy}
+            onClick={handleMintTestUsdc}
+            className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
+          >
+            {minting ? t("gettingTestUsdc") : t("getTestUsdc")}
+          </button>
+          {mintStatus === "done" && (
+            <span role="status" className="text-emerald-700">
+              {t("gotTestUsdc")}
+            </span>
+          )}
+          {mintStatus === "error" && (
+            <span role="alert" className="text-rose-700">
+              {t("testUsdcFailed")}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

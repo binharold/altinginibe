@@ -12,7 +12,7 @@ import {
 } from "../chain/config";
 import { contributionStatusKey, releaseUnknownRounds } from "../chain/historyStatus";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import type { ChainEvent } from "../chain/rpc";
+import type { ChainEvent, EventScan } from "../chain/rpc";
 import { StarknetCircleService } from "../chain/starknetCircleService";
 import type { CircleMetadataClient, CircleMetadataView, ClaimBody } from "../metadata/types";
 import type { RoundState } from "../types";
@@ -37,9 +37,9 @@ const SEPOLIA_ENV = {
 
 class RecordingEventsChain extends FakeChain {
   fromBlocks: Array<number | undefined> = [];
-  override async getEvents(filter?: { fromBlock?: number }): Promise<ChainEvent[]> {
+  override async getEvents(filter?: { fromBlock?: number }): Promise<EventScan> {
     this.fromBlocks.push(filter?.fromBlock);
-    return this.events;
+    return { events: this.events, truncated: this.eventsTruncated };
   }
 }
 
