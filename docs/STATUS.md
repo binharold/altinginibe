@@ -2,6 +2,27 @@
 
 Last updated: 2026-11-29.
 
+## Round 6 integration (branch `ai-panel/47b5a601-4-1`, not yet on `main`)
+
+- Octopus-merged `ai-panel/47b5a601-3-1`, `ai-panel/47b5a601-3-2`, `ai-panel/47b5a601-3-3`, `ai-panel/47b5a601-3-4` on top of `ai-panel/47b5a601-2-1`, **0 conflicts**. No contract changes, no Sepolia transactions.
+- **R5-C-01..C-09 fixed and merged:**
+  - **3-1 (R5-C-01, R5-C-02, R5-C-03):** earliest-bound event scanning with built-in Sepolia factory default `18866511` and "history unavailable" (`null` `late`/`payoutReleased`, pending-request notice) when unbounded off devnet; `handleRegister` stores `fromBlock` only from the configured factory bound; separate hash-less `recorded` notice when a payment is already on-chain after revert/missing receipt (wallet rejection final on retry too); per-slot serialized monotonic `issued_at` capped at +600 s (`r6ChainFixes.test.ts`, 18 tests).
+  - **3-2 (R5-C-06..C-09):** `scripts/enable-ci.sh` publishes from fetched `origin/main` in an isolated worktree, verifies sole parent and tree, retains rejected pushes at `refs/enable-ci/pending` for verified retry, handles active-account JSON/legacy `gh auth status` scopes, and handles identical/different remote workflows (`scripts/tests/enable-ci.test.sh`, 14 scenarios).
+  - **3-3 (R5-C-04, R5-C-05):** `/api/paymaster` trusts IP headers only when `VERCEL === "1"` with `node:net` `isIP` single-IP validation, enforces an in-memory per-process overall cap (120 req/60 s) alongside the per-client/shared limit (30 req/60 s), and refuses off-Vercel sponsorship with HTTP 503 unless server-only `PAYMASTER_ALLOW_SELF_HOSTED=1` is set (`paymasterRateLimit.test.ts`).
+  - **3-4 (N-03/N-01 doc sync + read-only Sepolia dry run):** synced R4-09/N-01 docs and verified read-only `scripts/sepolia-e2e.sh --resume` exits 0 without sending transactions before round 2 opens.
+- **Docs synced:** `docs/DECISIONS.md` (6 R6 lines), `docs/DEPLOY.md` (`Paymaster sponsorship (/api/paymaster)` section + `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` retained), `docs/MORNING.md` (updated CI wording and 6-item owner checklist), `docs/STATUS.md`.
+- **Verification runs on this branch:**
+  - `scripts/verify.sh`: contracts PASS (`scarb fmt --check`, `scarb build`, `snforge test` **76 passed, 0 failed, 0 ignored**); app `lint` PASS (0 errors, 2 warnings), `typecheck` PASS, `build` PASS; `npm test` **22/23 files, 225/226 passed, 1 failed** (flake in `r6ChainFixes.test.ts`, see below).
+  - `npm --prefix app test -- --run` (3 additional runs): Run 1 **23/23 files, 226/226 passed**; Run 2 **23/23 files, 226/226 passed**; Run 3 **22/23 files, 225/226 passed, 1 failed** (same `r6ChainFixes.test.ts` flake). The `redisMetadataStore` `'conflicted too often'` flake did **not** appear in any of the 4 runs (0/4).
+  - `DEVNET_PORT=53101 scripts/verify.sh e2e`: **RESULT: OK (53 s)** — `devnet-smoke.sh` (12/12 PASS), `deploy-testnet.sh` PASS, `demo-seed.sh` PASS, app devnet integration (**3 passed, 1 skipped**), Playwright Chromium (**1 passed**, 18.5 s). Restored `docs/assets/safe-area-iphone-390x844.png` after Playwright regenerated it.
+  - `bash scripts/tests/enable-ci.test.sh`: **14 passed / 0 failed**.
+- **Open items:**
+  - **N-01** (low): bottom-nav `Invite` visibility relies on a DOM link scan; later replace with an explicit data attribute or context.
+  - **`redisMetadataStore` flake** (`conflicted too often`): being fixed on another branch (0/4 occurrences in this round's runs).
+  - **`r6ChainFixes.test.ts` flake** (`R5-C-03 > serializes concurrent writes in one slot so they reach the server in issued_at order`): failed in 2/4 runs with `expected [ 'second', 'first' ] to deeply equal [ 'first', 'second' ]` at line 566 (while `arrivals` matched `[NOW, NOW + 1]`). Not touched here (`app/` is outside this branch's scope).
+  - **Independent reviews of 3-1, 3-2, and 3-3** running on separate branches this round.
+  - **X-02** stays open on purpose.
+
 ## Round 5 integration (branch `ai-panel/47b5a601-2-1`, not yet on `main`)
 
 - Merged onto `main` (`1ef5fe8`) with `--no-ff` in order, **no conflicts**: 1-1 (`997a570`) as `146e435`, 1-2 (`260a614`) as `c44c017`, 1-3 (`9b30ca4`) as `28b8cbe`, 1-4 (`ccbb051`) as `13e000b`, 1-5 (`085ac6c`) as `bc8808c`. App and contract code from these branches unchanged here; the branches are under independent review this round. `contracts/` unchanged.

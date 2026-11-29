@@ -138,3 +138,22 @@ Circle names, home time zones, invite-code hashes and display names live off-cha
 4. **Required for the current Sepolia factory:** set the public variable `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` together with the other `NEXT_PUBLIC_*` chain values (RPC URL, factory, token, vault class hash). Connecting Redis does not replace it, because metadata records only carry this same bound. Without it, organizers may not see pending join requests (R5-C-01). For a new factory deployment, use that factory's deploy block instead.
 
 Local dev, devnet and tests keep the JSON file store unless the two variables are set. The URL must be `https://` (plain `http://` only for `localhost`/`127.0.0.1`).
+
+## Paymaster sponsorship (`/api/paymaster`)
+
+Server-proxied gasless sponsorship requires two server-only variables (never prefix with `NEXT_PUBLIC_`):
+
+- `PAYMASTER_API_KEY`
+- `PAYMASTER_URL`
+
+**On Vercel (`VERCEL === "1"`):** `/api/paymaster` trusts a single valid IP from Vercel's overwritten `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent) to enforce a per-client rate limit (30 requests / 60 s) alongside an overall sponsor cap (120 requests / 60 s). Both the per-client limiter and the overall cap are **in-memory per process**. Missing, multi-value, or invalid IP headers fall back to a shared bucket.
+
+**Off Vercel (self-hosted / local):** Because all clients off Vercel share one process-wide bucket (so one client could exhaust quota for others), `/api/paymaster` refuses sponsorship with HTTP 503 by default and `GET /api/paymaster` reports `{ "sponsored": false }`. Local devnet mode pays fees from predeployed accounts and does not use `/api/paymaster`.
+
+To test `/api/paymaster` locally off Vercel, set the server-only opt-in (never `NEXT_PUBLIC_`):
+
+```sh
+PAYMASTER_ALLOW_SELF_HOSTED=1
+```
+
+Never enable `PAYMASTER_ALLOW_SELF_HOSTED=1` on a public self-hosted server without an upstream trusted ingress enforcing per-client rate limits.

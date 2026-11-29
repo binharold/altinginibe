@@ -5,7 +5,7 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 ## Ne bitti
 
-- Uygulama ve kontratlar çalışıyor. Bütün testler geçiyor: 76 kontrat testi ve 183 uygulama testi.
+- Uygulama ve kontratlar çalışıyor. 76 kontrat testi, 226 uygulama testi ve 14 CI betiği testi hazır.
 - Kontratlar Starknet **test ağında (Sepolia)** kurulu. 1. tur baştan sona denendi ve para doğru kişiye gitti.
 - Hesapta 197,75 test STRK var. Ek fona gerek yok.
 - 2 dk 14 sn'lik demo videosu bilgisayarda hazır: `demo-output/demo-final.mp4` (GitHub'a gönderilmez).
@@ -13,16 +13,28 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 ## Sizin yapmanız gerekenler
 
-Önem sırasına göre dizildi. Her maddede ne yapacağınız, başarının nasıl göründüğü ve sonra bir ajana ne diyeceğiniz yazıyor.
+Her maddede tam komut veya link var.
 
-### 1. Sepolia 2. turu bitirin · **hibe için gerekli** · ~2 dakika
+### 1. Otomatik testleri (CI) GitHub'da açın · ~10 dakika
 
-Hibe taslağı, test ağında bir çemberin baştan sona çalıştığını söylüyor. Bunun son adımı kaldı. Bu adım sadece belli bir aralıkta yapılabilir:
+GitHub girişinize `workflow` izni eklemek için şunu çalıştırın ve tarayıcıda onaylayın:
+
+```bash
+gh auth refresh -h github.com -s workflow
+```
+
+Onaydan sonra bir ajana **"CI'ı aç"** deyin. İsterseniz kendiniz de yapabilirsiniz:
+
+Temiz bir `main` dalında `scripts/enable-ci.sh` çalıştırın. Betik testleri çalıştırır ve yalnızca CI dosyasını yayımlar. GitHub izninin kapsamı okunamıyorsa gönderimi dener. İzin hatasında ekrandaki Git mesajına bakın. Betik kullandığınız giriş için izin yenileme komutu önerirse çalıştırın ve yeniden deneyin. Gönderim reddedilirse hazırlanan commit bilgisayarınızda saklanır. Uzakta farklı bir CI dosyası varsa önce dosyaları karşılaştırın. Başarılı olunca yerel dalı eşitlemek için ekranda gösterilen adımları izleyin.
+
+### 2. Sepolia 2. turu bitirin · **hibe için gerekli** · ~2 dakika
+
+Bu adım sadece belli bir aralıkta yapılabilir:
 
 - **Açılış:** 30 Kasım 2026, 08:42 (İstanbul)
 - **Son an:** 8 Aralık 2026, 08:42'den önce (İstanbul). Kaçarsa test baştan yapılmalı.
 
-Ya bir ajana **"Sepolia 2. turu bitir"** deyin, ya da kendiniz şunu yapıştırın:
+Bu saatten sonra bir ajana **"Sepolia 2. turu bitir"** deyin veya kendiniz çalıştırın:
 
 ```bash
 cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
@@ -32,44 +44,23 @@ cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 - Erken çalıştırırsanız "Round 2 is not open yet" yazar ve hiçbir şey göndermez. Zararı yok, sonra tekrar deneyin.
 - **Sonra ajana:** "Sepolia 2. tur bitti, sonucu STATUS'a ve hibe taslağına yaz."
 
-### 2. Hibe formundaki kişisel alanları doldurun · **hibe için gerekli** · ~1 saat
+### 3. Telefonda passkey ile girişi deneyin · ~15 dakika
 
-[Hibe taslağı](GRANT_DRAFT.md) içinde `[OWNER: ...]` yazan yerler sizin bilgilerinizi istiyor. Her alanın ne olduğu aşağıdaki tabloda var. Başvuruyu **siz** gönderirsiniz; ajanlar başvuru göndermez.
+Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Telefonda denemek için uygulamanın `https://` adresi gerekir (aşağıdaki 4. madde). Ondan önce Mac'te Touch ID ile deneyebilirsiniz.
 
-- **Başarı:** taslakta `[OWNER` kalmaz (ya doldurulur ya da satır silinir).
-- **Sonra ajana:** "Hibe taslağındaki OWNER alanlarını doldurdum, tutarlılığı kontrol et."
+- **Telefonda (4. maddeden sonra):** Vercel adresini telefonda açın → **Sign in with passkey** → bir Cartridge kullanıcı adı seçin → telefonunuz passkey oluşturur.
+- **Mac'te:** [tam adımlar ve ayar satırları](notes/sepolia-passkey-and-ui.md#3-owners-passkey-test-on-sepolia--exact-env-lines).
+- **Başarı:** Cartridge penceresi kapanır ve uygulama sizi giriş yapmış olarak gösterir.
+- **Sonra ajana:** "Passkey girişini denedim, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz."
 
-### 3. Repoyu kimin göreceğine karar verin · **hibe için gerekli** · ~5 dakika karar
+### 4. Vercel + ücretsiz Upstash Redis kurulumu · ~30 dakika
 
-Repo şu an **gizli** (private). Hibe değerlendiricileri kodu görebilmeli. Seçenekler aşağıda, "Kararlar" bölümünde. Ayarı **siz** değiştirirsiniz; ajanlar GitHub ayarlarına dokunmaz.
-
-- **Sonra ajana:** "Repoyu herkese açmadan önce gizli bilgi taraması yap." (Açmadan önce bunu yaptırın.)
-
-### 4. Otomatik testleri (CI) GitHub'da açın · **isteğe bağlı** (hibe planının 1. ayında var) · ~10 dakika
-
-GitHub, her değişiklikte testleri kendisi çalıştırır. Bunun için GitHub girişinize bir izin (`workflow`) eklemek gerekiyor. Bu izni sadece siz verebilirsiniz.
-
-Bu dalın `main`'e alınmasından sonra şunu yapıştırın:
-
-```bash
-cd ~/Desktop/altinginibe && git switch main && git pull --ff-only && scripts/enable-ci.sh
-```
-
-- Tarayıcı açılır veya ekranda tek kullanımlık bir kod çıkar. GitHub sayfasında **Authorize** / **Onayla** düğmesine basın.
-- Komut kendi testlerini çalıştırır (birkaç dakika). Sonra değişikliği GitHub'a gönderir. Zorla gönderme yapmaz.
-- **Başarı:** sonda `Actions page: https://github.com/binharold/altinginibe/actions` yazar. O sayfada en üstteki satır 5-10 dakika içinde yeşil tik olur.
-- Komut "STOP:" ile durursa, ne yapacağınızı aynı satırda söyler.
-- `scripts/enable-ci.sh` henüz yoksa, sadece şunu çalıştırın: `gh auth refresh -h github.com -s workflow` ve tarayıcıda onaylayın.
-- **Sonra ajana:** "CI izni verildi, CI'ı aç ve ilk çalışmayı kontrol et."
-
-### 5. Uygulamayı internette yayınlayın (Vercel + ücretsiz Upstash Redis) · **isteğe bağlı** (hibe planının 2. ayında var) · ~30 dakika
-
-Ayrıntılı adımlar: [DEPLOY.md → Vercel + free Redis](DEPLOY.md#vercel--free-redis-store-off-chain-metadata). **Sadece ücretsiz planlar.** Kredi kartı isteyen her adımda durun.
+Ayrıntılı adımlar: [DEPLOY.md → Vercel + free Redis](DEPLOY.md#vercel--free-redis-store-off-chain-metadata) ve [DEPLOY.md → Paymaster sponsorship](DEPLOY.md#paymaster-sponsorship-apipaymaster). **Sadece ücretsiz planlar.** Kredi kartı isteyen her adımda durun.
 
 1. https://vercel.com/signup → **Continue with GitHub** → **Hobby** (ücretsiz) planı seçin.
 2. **Add New… → Project** → `binharold/altinginibe` → **Import**.
 3. **Root Directory** alanına `app` yazın.
-4. **Environment Variables** bölümüne şu satırları ekleyin (gizli bilgi değildir):
+4. **Environment Variables** bölümüne şu genel ayarları ekleyin (gizli bilgi değildir; `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` mevcut Sepolia factory için gereklidir):
 
    ```dotenv
    NEXT_PUBLIC_WALLET_MODE=starkzap
@@ -81,27 +72,31 @@ Ayrıntılı adımlar: [DEPLOY.md → Vercel + free Redis](DEPLOY.md#vercel--fre
    NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511
    ```
 
-5. **Deploy**'a basın.
-6. Proje sayfasında **Storage** → **Upstash for Redis** → **Free** → projeye bağlayın. Sonra **Deployments** → en üstteki → **Redeploy**.
+5. İsteğe bağlı: gas sponsorluğu (`/api/paymaster`) için yalnızca sunucuya özel şu iki değişkeni ekleyin (**asla** `NEXT_PUBLIC_` öneki koymayın):
+   - `PAYMASTER_API_KEY`
+   - `PAYMASTER_URL`
+   (`PAYMASTER_ALLOW_SELF_HOSTED=1` sadece Vercel dışı yerel test içindir; herkese açık sunucuda açmayın.)
+6. **Deploy**'a basın.
+7. Proje sayfasında **Storage** → **Upstash for Redis** → **Free** → projeye bağlayın. Sonra **Deployments** → en üstteki → **Redeploy**.
 
 - **Başarı:** `https://<proje-adınız>.vercel.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` adresi "25 USDC/week" çemberini gösterir.
 - **Sonra ajana:** "Vercel adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
 
-### 6. Passkey ile girişi deneyin · **isteğe bağlı** (hibe planının 2. ayında var) · ~15 dakika
+### 5. Hibe taslağındaki `[OWNER]` alanlarını doldurun · **hibe için gerekli** · ~1 saat
 
-Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Telefonda denemek için uygulamanın `https://` adresi olmalı. Yani önce 5. madde gerekir. Ondan önce Mac'te Touch ID ile deneyebilirsiniz.
+[Hibe taslağı](GRANT_DRAFT.md) içinde `[OWNER: ...]` yazan yerler sizin bilgilerinizi istiyor. Her alanın açıklaması aşağıdaki tabloda var. Başvuruyu **siz kendiniz** gönderirsiniz; ajanlar başvuru göndermez.
 
-- **Telefonda (5. maddeden sonra):** yukarıdaki Vercel adresini telefonda açın → **Sign in with passkey** → bir Cartridge kullanıcı adı seçin → telefonunuz passkey oluşturur.
-- **Mac'te:** [tam adımlar ve ayar satırları](notes/sepolia-passkey-and-ui.md#3-owners-passkey-test-on-sepolia--exact-env-lines). Ayar satırlarını `app/.env.local` dosyasına koyup `cd app && npm run build && npm start` çalıştırın, sonra http://localhost:3000 adresini açın.
-- **Başarı:** Cartridge penceresi kapanır ve uygulama sizi giriş yapmış olarak gösterir. Ekranda ne gördüğünüzü not edin veya ekran görüntüsü alın.
-- Yeni çember kurmak test ağında bir işlem gönderir. İsterseniz yapın, zorunlu değil.
-- **Sonra ajana:** "Passkey girişini denedim, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz."
+- **Başarı:** taslakta `[OWNER` kalmaz (ya doldurulur ya da satır silinir).
+- **Sonra ajana:** "Hibe taslağındaki OWNER alanlarını doldurdum, tutarlılığı kontrol et."
 
-### 7. Lisans ve marka adı · **isteğe bağlı** · ~10 dakika karar
+### 6. Repo görünürlüğü, lisans ve marka adına karar verin · ~15 dakika
 
-Seçenekler aşağıda, "Kararlar" bölümünde.
+Seçenekler aşağıda, "Kararlar" bölümünde. Repo şu an **gizli** (private); ayarı **siz** değiştirirsiniz, ajanlar GitHub ayarlarına dokunmaz.
 
-- **Sonra ajana:** "Lisans olarak X'i seçtim, ekle." / "Marka adı olarak X'i seçtim, marka ve alan adı kontrolünü yap."
+- **Sonra ajana:**
+  - "Repoyu herkese açmadan önce gizli bilgi taraması yap." (Açmadan önce bunu yaptırın.)
+  - "Lisans olarak X'i seçtim, ekle."
+  - "Marka adı olarak X'i seçtim, marka ve alan adı kontrolünü yap."
 
 ## Hibe formunda sizin dolduracağınız alanlar
 
@@ -163,4 +158,4 @@ Yerel test ağını açar, örnek çemberleri kurar ve uygulamayı http://127.0.
 - Alttaki menüdeki "Invite" sekmesi düzeltildi ve incelendi (R4-09): artık sadece çemberi kuran kişi, çember henüz başlamamışken görüyor; yüklenirken, okuma hatasında, çıkış yapıldığında ve çember başladıktan sonra gizleniyor.
 - E-posta ile giriş kapalı kalıyor. Bugünkü e-posta seçenekleri imzayı bizim sunucumuz üzerinden atıyor; bu "para bizde durmaz" kuralına aykırı. Kuralda "e-posta **veya** passkey" yazıyor, passkey girişi bunu karşılıyor ve çalışıyor.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
-- CI dosyası hazır ama GitHub'da kapalı (4. madde).
+- CI dosyası hazır ama GitHub'da kapalı (1. madde).
