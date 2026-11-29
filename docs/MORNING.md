@@ -7,7 +7,8 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 - **Her şey `main` dalında ve GitHub'da.** Son tur (6. tur incelemeleri ve düzeltmeleri) birleştirildi.
 - Bu gecenin 19 dalının hepsi artık `main`'de. Sonda kalan 3 dal sadece inceleme notu içeriyordu, onlar da eklendi. Bir not dosyası başka bir notla aynı adı taşıyordu; ikisi de korundu, biri yeni adla kaydedildi. Kodda ve kontratlarda değişiklik yok.
-- **CI açıldı:** GitHub her gönderimde testleri otomatik çalıştırıyor; ilk çalışma yeşil.
+- **CI açıldı:** GitHub her gönderimde testleri otomatik çalıştırıyor. Şimdiye kadarki 3 çalışmanın 3'ü de yeşil (en sonuncusu `2aff567`).
+- **CI işi kapandı:** CI dalı zaten `main`'deydi, birleştirilecek ek bir şey yoktu. `main` üzerinde tüm testler yeniden çalıştırıldı ve geçti.
 - Uygulama ve kontratlar çalışıyor. Testlerin hepsi geçiyor: 76 kontrat testi, 245 uygulama testi, CI betiği için 21 test. Yerel test ağında baştan sona deneme de geçti.
 - Ara sıra kendiliğinden düşen bir test vardı. Sebebi bulundu (testin beklentisi yanlıştı, uygulamada hata yok) ve düzeltildi: 20 denemede 20'si geçti.
 - Kontratlar Starknet **test ağında (Sepolia)** kurulu. 1. tur baştan sona denendi ve para doğru kişiye gitti.
@@ -38,9 +39,11 @@ cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 
 ### 2. Otomatik testler (CI) GitHub'da · **tamamlandı**
 
-İzni verdiniz, ajan CI'ı açtı. GitHub artık her gönderimde testleri kendisi çalıştırıyor. İlk çalışma yeşil: kontratlar, uygulama ve betik kontrolleri geçti. Sizin yapmanız gereken bir şey yok.
+İzni verdiniz, ajan CI'ı açtı. GitHub artık her gönderimde testleri kendisi çalıştırıyor. Kontratlar, uygulama ve betik kontrolleri her çalışmada geçti. Sizin yapmanız gereken bir şey yok.
 
-Sonuç: https://github.com/binharold/altinginibe/actions/runs/46253588143
+- İlk çalışma: https://github.com/binharold/altinginibe/actions/runs/46253588143
+- Son çalışma: https://github.com/binharold/altinginibe/actions/runs/46254032823
+- Bütün çalışmaları buradan görebilirsiniz: https://github.com/binharold/altinginibe/actions
 
 ### 3. Telefonda passkey ile girişi deneyin · ~15 dakika
 
@@ -158,4 +161,6 @@ Hiçbiri acil değil; para kaybı riski yok.
 - E-posta ile giriş kapalı kalıyor. Bugünkü e-posta seçenekleri imzayı bizim sunucumuz üzerinden atıyor; bu "para bizde durmaz" kuralına aykırı. Kuralda "e-posta **veya** passkey" yazıyor, passkey girişi bunu karşılıyor ve çalışıyor.
 - Üç küçük iyileştirme sonraya bırakıldı (R6-07, R6-08, N-01): çok nadir bir zamanlama durumunda isim kaydının bir kez reddedilmesi, bozuk bir sunucunun geçmiş taramasını yavaşlatabilmesi ve alttaki "Invite" sekmesinin görünürlük kontrolünün daha sağlam yazılması.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
-- CI açık ve ilk çalışma yeşil (2. madde, tamamlandı).
+- CI açık ve bütün çalışmalar yeşil (2. madde, tamamlandı).
+- GitHub, CI dosyasındaki iki hazır adım için (`actions/checkout@v4`, `actions/setup-node@v4`) "Node 20 eskidi" uyarısı veriyor. Şu an engel değil, testler çalışıyor. Bu adımların sürüm yükseltmesi ayrı bir iş olarak bırakıldı.
+- Lint, `storeConfig.ts` dosyasında kullanılmayan 2 parametre için uyarı veriyor. Bunlar hata değil.
