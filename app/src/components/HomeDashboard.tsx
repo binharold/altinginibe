@@ -29,10 +29,12 @@ import {
 import { loadCircleForHome } from "@/lib/circleLoad";
 import { getHomeActions, isRoundSettleable, sameAddress } from "@/lib/homeActions";
 import { getCircleService } from "@/lib/services";
+import { getNextDueRoundForMember } from "@/lib/reminders";
 import type { CircleDetails } from "@/lib/types";
 import { connectCartridge } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
+import { PaymentReminderCard } from "./PaymentReminderCard";
 
 const STATUS_CLASS: Record<ContributionStatusKey, string> = {
   statusLeft: "bg-slate-200 text-slate-600",
@@ -237,6 +239,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
   // R5-C-01: null means the release could not be confirmed without event history.
   const releaseUnknown = releaseUnknownRounds(rounds);
+
+  const nextDueRound = walletConnected
+    ? getNextDueRoundForMember(details, user.address)
+    : null;
 
   const leaveImpact = getLeaveImpact(details, user.address);
   const forfeitedPaidUsdc = formatUsdcAmount(leaveImpact.forfeitedPaidBaseUnits);
@@ -516,6 +522,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
             onUpdated={setDetails}
           />
         </>
+      )}
+
+      {circle.phase === "Active" && nextDueRound && (
+        <PaymentReminderCard nextDueRound={nextDueRound} />
       )}
 
       {circle.phase !== "Forming" && (

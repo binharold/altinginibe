@@ -160,7 +160,10 @@
     "cancelDialogTitle": "Cancel this circle?",
     "cancelDialogBody": "Cancelling permanently moves this circle to the Cancelled state during Forming. No funds have been collected yet, and a cancelled circle can never be started or reopened.",
     "cancelDialogConfirm": "Yes, cancel circle",
-    "cancelDialogKeep": "Keep circle"
+    "cancelDialogKeep": "Keep circle",
+    "tapToRevealAddressAria": "Show or hide full address for {name} ({address})",
+    "editorTimezoneHint": "Pick dates and times in the circle's home timezone ({timezone}).",
+    "reproposeSuccessNotice": "Order v{version} proposed. All previous confirmations were cleared — everyone must confirm again before the circle can start."
   },
   "create": {
     "title": "Create a savings circle",
@@ -334,5 +337,14 @@
     "NETWORK": "The network is not reachable. Try again.",
     "WRONG_ACCOUNT": "Sign in with the right account first.",
     "UNKNOWN": "Something went wrong. Try again."
+  },
+  "reminders": {
+    "title": "Payment reminders",
+    "nextDueSummary": "Next due: Round {round} of {total} · {amount} {token} · {date}",
+    "circleHomeTime": "Circle time ({timezone}): {date}",
+    "addToCalendarButton": "Add to calendar (.ics)",
+    "whatsappReminderButton": "WhatsApp reminder",
+    "calendarDownloaded": "Calendar reminder (.ics) downloaded.",
+    "privacyNote": "Generated locally in your browser — no server, no email, and no invite code or member list included."
   }
 }
