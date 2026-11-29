@@ -23,8 +23,9 @@ export async function loadCircleForHome(
     return { kind: "config" };
   }
   try {
-    const fromQuery = requestedCircleId ? await service.getCircle(requestedCircleId) : null;
-    const details = fromQuery ?? (await service.getDefaultCircle());
+    const details = requestedCircleId
+      ? await service.getCircle(requestedCircleId)
+      : await service.getDefaultCircle();
     return { kind: "ok", details };
   } catch {
     return { kind: "network" };

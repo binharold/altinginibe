@@ -1,6 +1,6 @@
 # Sabah okunacak not (son hâli)
 
-Son güncelleme: 2026-11-29 (Sepolia adımı, dal `sepolia-deploy-e2e`; `main`'e henüz alınmadı). **Sepolia'ya deploy yapıldı**, demo çemberler kuruldu, gerçek zincirde 1. tur ödendi. Ayrıntı aşağıda, 1. maddede. Faz 3 bitti, `main`'de ve GitHub'a gönderildi. Bitiş adımında testler `main` üzerinde bir kez daha çalıştırıldı, hepsi geçti. Bu dosya sade Türkçe.
+29 Kasım 2026. Sepolia kurulumu ve bağımsız inceleme `main` dalında. Faucet işi tamam. İlk turda alıcı 10 test USDC aldı. İkinci turu açıldığında ajanlar deneyecek.
 
 ## Ne bitti
 
@@ -76,17 +76,17 @@ Testleri çalıştırmak için:
   - Uçtan uca test çemberi (2 kişi, haftalık 10 USDC): https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55
 - İkinci test hesabı `circle-m1` açıldı (adres `0x149a043a71e73733b0dbac0a1d2e7e788ff5ee3f9d0d94b603e7fceed47aae9`). Anahtarı yine sadece `~/.altinginibe-secrets/` altında. Bu hesaba 3 STRK gönderildi.
 - Gerçek zincir testi (1. tur): çember kuruldu, iki kişi katıldı, sıra ve tarihler iki kişi tarafından da onaylandı, çember başladı, üye ödedi. Pot aynı işlemde sıradaki kişiye gitti: tam +10 USDC. Kasada artan para yok (0).
-- Harcanan test STRK'si: **69,52**. Bunun çoğu kontratları zincire yüklemeye gitti; tek başına kasa kontratı 49,7 tuttu. Ayrıca `circle-m1`'e 3 STRK aktarıldı.
-- Not: Test sırasında `circle-f0` adresine dışarıdan yaklaşık 169 STRK daha geldi; şu an bakiye 197,75 STRK. Bunu siz gönderdiyseniz sorun yok. Siz göndermediyseniz de tehlike yok, sadece bilginize.
+- Harcanan test STRK'si: **69,52**. Bunun çoğu kontratları zincire yüklemeye gitti; tek başına kasa kontratı 49,94 tuttu. Ayrıca `circle-m1`'e 3 STRK aktarıldı.
+- Not: Test sırasında `circle-f0` adresine dışarıdan yaklaşık 169 STRK daha geldi; test sonunda bakiye 197,75 STRK idi. En olası kaynak faucet. Bu para için bir şey yapmanız gerekmiyor.
 - Bütün işlem numaraları (tx hash) `docs/STATUS.md` içinde.
 
-### 1b. Yarın sabah: 2. turu bitirin (tek komut)
+### 1b. 2. turu ajanlar sonraki çalışmada tamamlayacak
 - 2. tur **30 Kasım 2026 Pazartesi, saat 08:42 (İstanbul)** itibarıyla açılıyor.
-- O saatten sonra, en geç **8 Aralık 2026 saat 08:42 (İstanbul)** öncesinde, repo klasöründe şunu çalıştırın:
+- O saatten sonra, en geç **8 Aralık 2026 saat 08:42 (İstanbul)** öncesinde, ilk kurulumun yapıldığı `/Users/akay/Desktop/altinginibe` klasöründe ajanlar şu komutu çalıştıracak:
   - `scripts/sepolia-e2e.sh --resume`
 - Komut, organizatörün 2. tur ödemesini yapar ve potu üyeye gönderir. Sonra çemberin "Completed" (bitti) olduğunu ve kasada para kalmadığını kontrol eder.
 - Saatinden önce çalıştırırsanız hiçbir şey göndermez. Sadece açılış saatini (UTC ve İstanbul) yazar.
-- Bitince sonucu `docs/STATUS.md`'ye ekleyin veya bana söyleyin.
+- Ajanlar sonucu `docs/STATUS.md` dosyasına yazacak.
 
 ### 2. Gerçek tarayıcıda passkey testi (Sepolia)
 - Bu adımı bir insanın yapması gerekiyor. Ajanlar passkey girişini otomatik yapmaz.
@@ -109,9 +109,9 @@ Testleri çalıştırmak için:
 
 ### 3. CI'yı açın (bunu siz yaparsınız)
 - GitHub oturumunda `workflow` izni yok; CI dosyası geçici olarak `scripts/ci/github-ci.yml` içinde.
-  1. `gh auth refresh -s workflow` (tarayıcı açılır, onaylayın). Doküman: https://cli.github.com/manual/gh_auth_refresh
-  2. Repo klasöründe `main` dalında: `git pull && mkdir -p .github/workflows && git mv scripts/ci/github-ci.yml .github/workflows/ci.yml && git commit -m "ci: enable GitHub Actions workflow" && git push`
-  3. Kontrol: https://github.com/binharold/altinginibe/actions
+  1. `gh auth refresh -h github.com -s workflow` çalıştırın ve tarayıcıda onaylayın. [GitHub CLI yardım sayfası](https://cli.github.com/manual/gh_auth_refresh)
+  2. Repo klasöründe `git push origin ci/enable-actions` çalıştırın. Dal hazır.
+  3. Ajanlar üç işi izleyip hepsi geçince birleştirmeyi tamamlayabilir. [GitHub Actions](https://github.com/binharold/altinginibe/actions)
 
 ### 4. Vercel için ücretsiz kalıcı veri deposu
 - Davet bilgileri (çember adı, saat dilimi, davet kodu özeti, görünen adlar) yerelde `app/.data/circles.json` dosyasında durur; Vercel'de bu dosya kalıcı değildir.

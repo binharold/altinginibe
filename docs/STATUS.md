@@ -2,6 +2,14 @@
 
 Last updated: 2026-11-29 (Sepolia deployed: factory, MockUSDC, demo circles and on-chain E2E round 1; round 2 resume due 2026-11-30 08:42 Istanbul). Update this file when a workstream finishes.
 
+## Sepolia integration on main
+
+The reviewed deployment commit is `532e363`. Faucet funding is complete. Codex independently checked all 35 transaction receipts and corrected the CircleVault declaration fee. Local verification passed with 76 contract tests and 142 app tests in 15 files. See [the independent review](reviews/R2-sepolia-branch-review.md).
+
+- Agents will try `scripts/sepolia-e2e.sh --resume` in the original deployment checkout after 30 November 2026 08:42:01 Istanbul and before 8 December 08:42:01 Istanbul.
+- Real-browser Sepolia passkey sign-in is pending. The Vercel persistent store, grant draft owner fields, demo video, repository visibility, license and brand are still open.
+- CI activation is tracked separately on `ci/enable-actions`. If GitHub requires workflow scope, the owner runs `gh auth refresh -h github.com -s workflow`, approves in the browser, then runs `git push origin ci/enable-actions`. Agents can verify the three jobs and finish the merge.
+
 ## Sepolia deployment, demo seed, on-chain E2E and app read check (2026-11-29)
 
 Branch `sepolia-deploy-e2e` from `main` (`70be062`). Only this worker sent Sepolia transactions. Chain ID `SN_SEPOLIA` (`0x534e5f5345504f4c4941`), Starknet 0.14.4. Mainnet: never. The accounts file was backed up first to `~/.altinginibe-secrets/sepolia-accounts.backup-20261129T042531Z.json` (mode 600).
@@ -72,7 +80,7 @@ Branch `sepolia-deploy-e2e` from `main` (`70be062`). Only this worker sent Sepol
 
 **Round-1 result (asserted on-chain by the script):** recipient (`circle-f0`, slot 1) MockUSDC balance 1,020,000,000 → 1,030,000,000 base units = **+10,000,000 = required_payers (1) × contribution (10 USDC)**; `round_info(1)`: settled, not forfeited, payers 1/1, payout_owed 0; `current_round() = 2`; vault MockUSDC balance **0**. The pot left in the same multicall as the last contribution (`approve` + `contribute(1)` + `release_payout(1)`). Deadlines: round 1 `1796017321` (2026-11-30 05:42:01 UTC = 08:42:01 Europe/Istanbul), round 2 `1796622121` (2026-12-07 05:42:01 UTC); round 2 closes at 2026-12-08 05:42:01 UTC. **Round 2 is open from 2026-11-30 08:42:01 Europe/Istanbul; run `scripts/sepolia-e2e.sh --resume` then** (before 2026-12-08 08:42 Istanbul). The resume run is expected to end in phase Completed with vault balance 0.
 
-**STRK used** (sum of `actual_fee` over all 35 receipts above, all `SUCCEEDED`): **69.52 test STRK** = declares and deploys 64.91 (CircleVault declare alone 49.70, MockUSDC declare 11.34, CircleFactory declare 2.94), demo seed 2.33, E2E round 1 2.07, `circle-m1` funding transfer fee 0.08 and account deploy 0.12. In addition 3 STRK were moved to `circle-m1` (2.17 left there). `circle-f0` read 197.75 STRK at the end: more test STRK reached the address from outside during the run (expected without the top-up: about 28.3).
+**STRK used** (sum of `actual_fee` over all 35 receipts above, all `SUCCEEDED`): **69.52 test STRK** = declares and deploys 64.91 (CircleVault declare alone 49.94, MockUSDC declare 11.34, CircleFactory declare 2.94), demo seed 2.33, E2E round 1 2.07, `circle-m1` funding transfer fee 0.08 and account deploy 0.12. In addition 3 STRK were moved to `circle-m1` (2.17 left there). `circle-f0` read 197.75 STRK at the end: the end balance was about 169 test STRK above the expected 28.3. A faucet top-up is the likely source. Attribution is unconfirmed and no action is needed.
 
 | Check | Result |
 |---|---|

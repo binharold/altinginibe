@@ -6,7 +6,7 @@
 #   scripts/sepolia-e2e.sh --resume  # once round 2 has opened: pay and release round 2, assert Completed
 #
 # Organizer: sncast account `circle-f0`; member: `circle-m1` (both in
-# ~/.altinginibe-secrets/sepolia-accounts.json, mode 600; override with SNCAST_ACCOUNTS_FILE).
+# ~/.altinginibe-secrets/sepolia-accounts.json, mode 600).
 # Reads contracts/target/deployments/sepolia.json and records every tx hash in the
 # gitignored contracts/target/deployments/sepolia-e2e.json. Each write is saved as
 # `pending` before it is sent; an interrupted run refuses to continue until the
@@ -53,7 +53,7 @@ chain=$(rpc starknet_chainId '[]' | jq -er '.')
 directory=$HOME/.altinginibe-secrets
 account=${SNCAST_ACCOUNTS_FILE:-$directory/sepolia-accounts.json}
 acct_dir=$(dirname "$account")
-[[ ! -L $directory && ! -L $acct_dir && ! -L $account && -f $account && -O $account ]] ||
+[[ ! -L $directory && "$acct_dir" == "$directory" && ! -L $account && -f $account && -O $account ]] ||
     die "Expected an owned regular file at $account"
 perm=$(python3 -c 'import os,stat,sys; print(format(stat.S_IMODE(os.stat(sys.argv[1]).st_mode),"o"))' "$account")
 [[ $perm == 600 ]] || die "Account file must have permissions 600"
@@ -175,7 +175,7 @@ send() {
     echo "  $key: $tx"
 }
 # pay_round <round> <payer name> <payer address>: approve + contribute + release in one bundle
-# (CONTRACT_INTERFACE predicate 6). If that bundle is rejected before inclusion, fall back
+# (CONTRACT_INTERFACE predicate 6). If that bundle is confirmed reverted, fall back
 # to approve + contribute, then a separate permissionless release_payout.
 pay_round() {
     local r=$1 who=$2 addr=$3 owed
@@ -183,20 +183,23 @@ pay_round() {
         release_if_owed "$r"
         return 0
     fi
+    assert_eq "has_paid before round $r payment" "$(read_int "$vault" has_paid --calldata "$r" "$addr")" 0
     check_fee_balance "$who"
     sset '.pending=$k' --arg k "pay_round$r"
-    local reply tx
-    if reply=$(mcast "$who" \
+    local reply tx status
+    reply=$(mcast "$who" \
         invoke --contract-address "$token" --function approve --calldata "$vault" "$contribution" 0 / \
         invoke --contract-address "$vault" --function contribute --calldata "$r" / \
-        invoke --contract-address "$vault" --function release_payout --calldata "$r") &&
-        tx=$(field transaction_hash <<<"$reply") &&
-        rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -e '.execution_status=="SUCCEEDED"' >/dev/null; then
+        invoke --contract-address "$vault" --function release_payout --calldata "$r") || die "Uncertain submission for round $r; reconcile the pending step."
+    tx=$(field transaction_hash <<<"$reply") || die "Missing transaction hash; reconcile the pending step."
+    status=$(rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -er '.execution_status')
+    if [[ $status == SUCCEEDED ]]; then
         sset '.steps[$k]=$v | del(.pending)' --arg k "pay_round$r" --arg v "$tx"
         echo "  pay_round$r (approve + contribute + release_payout): $tx"
         return 0
     fi
-    # Only fall back when the chain shows the contribution did not land.
+    [[ $status == REVERTED ]] || die "Unknown outcome for $tx; reconcile the pending step."
+    # A confirmed revert cannot later settle as a successful payment.
     [[ $(read_int "$vault" has_paid --calldata "$r" "$addr") == 0 ]] ||
         die "Bundle for round $r reported failure but has_paid is true; reconcile $state manually."
     sset 'del(.pending) | .bundle_fallback[$k]=true' --arg k "round$r"

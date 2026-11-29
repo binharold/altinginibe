@@ -100,7 +100,7 @@ Each Sepolia write is a named step recorded in the gitignored `contracts/target/
     declare --contract-name CircleVault --url https://starknet-sepolia.drpc.org
   ```
 
-  Declaring is expensive on Sepolia. CircleVault cost 49.7 test STRK and MockUSDC 11.3. sncast's default fee cap for CircleVault exceeded the balance, so pass explicit bounds (`--l2-gas`, `--l2-gas-price` and so on) a little above the current block's L2 gas price.
+  Declaring is expensive on Sepolia. CircleVault cost 49.94 test STRK and MockUSDC 11.3. sncast's default fee cap for CircleVault exceeded the balance, so pass explicit bounds (`--l2-gas`, `--l2-gas-price` and so on) a little above the current block's L2 gas price.
 - `https://api.cartridge.gg/x/starknet/sepolia` answers "starknet sepolia is discontinued". Use the ZAN URL as `NEXT_PUBLIC_STARKNET_RPC_URL`.
 - Without off-chain metadata, set `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` (the factory deploy block) so the app does not scan vault events from block 0.
 
@@ -113,7 +113,7 @@ scripts/sepolia-e2e.sh           # round 1
 scripts/sepolia-e2e.sh --resume  # round 2, once it has opened
 ```
 
-- **Round 1 (no argument):** mints 20 MockUSDC to each account and creates a fresh 2-member weekly circle with 10 USDC per round. Both accounts `request_join`, the organizer approves both and calls `set_payout_order([circle-f0, circle-m1], [d1, d1 + 7 days])` with `d1 = latest block time + 86400 + 3600`, both `confirm_order`, then the organizer calls `start`. Round 1's only eligible payer (`circle-m1`) sends one multicall: `approve` (exactly one contribution) + `contribute(1)` + `release_payout(1)`. If that bundle is rejected and `has_paid` is still false, the script resubmits without `release_payout` and then releases separately (CONTRACT_INTERFACE predicate 6). It then asserts on-chain:
+- **Round 1 (no argument):** mints 20 MockUSDC to each account and creates a fresh 2-member weekly circle with 10 USDC per round. Both accounts `request_join`, the organizer approves both and calls `set_payout_order([circle-f0, circle-m1], [d1, d1 + 7 days])` with `d1 = latest block time + 86400 + 3600`, both `confirm_order`, then the organizer calls `start`. Round 1's only eligible payer (`circle-m1`) sends one multicall: `approve` (exactly one contribution) + `contribute(1)` + `release_payout(1)`. If the receipt confirms a revert and `has_paid` is still false, the script resubmits without `release_payout` and then releases separately (CONTRACT_INTERFACE predicate 6). It then asserts on-chain:
   - the recipient's MockUSDC gain equals `required_payers × contribution`;
   - round 1 is settled with `payout_owed = 0`;
   - `current_round = 2`;

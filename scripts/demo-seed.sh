@@ -67,7 +67,7 @@ if [[ $network == sepolia ]]; then
     directory=$HOME/.altinginibe-secrets
     account=${SNCAST_ACCOUNTS_FILE:-$directory/sepolia-accounts.json}
     acct_dir=$(dirname "$account")
-    [[ ! -L $directory && ! -L $acct_dir && ! -L $account && -f $account && -O $account ]] ||
+    [[ ! -L $directory && "$acct_dir" == "$directory" && ! -L $account && -f $account && -O $account ]] ||
         die "Expected an owned regular file at $account"
     mode=$(python3 -c 'import os,stat,sys; print(format(stat.S_IMODE(os.stat(sys.argv[1]).st_mode),"o"))' "$account")
     [[ $mode == 600 ]] || die "Account file must have permissions 600"
@@ -276,6 +276,7 @@ factory=$(jq -er '.factory' "$deploy_manifest")
 token=$(jq -er '.token' "$deploy_manifest")
 vault_class=$(jq -er '.vault_class' "$deploy_manifest")
 
+[[ ! -L $HOME/.altinginibe-secrets ]] || die "Refusing symlinked secrets directory"
 mkdir -p "$HOME/.altinginibe-secrets"
 tmp=$(mktemp -d "$HOME/.altinginibe-secrets/demo-seed.XXXXXXXX")
 cleanup() {

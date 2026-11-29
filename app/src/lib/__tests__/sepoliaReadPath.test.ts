@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readChainConfig } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
 import type { ChainEvent } from "../chain/rpc";
@@ -70,6 +70,8 @@ describe("factory deploy block (Sepolia event scans)", () => {
       fromBlock: 18866600,
     } as never);
     expect(chain.fromBlocks).toEqual([18866600]);
+    vi.spyOn(chain, "getEvents").mockRejectedValueOnce(new Error("429"));
+    await expect(service.readDetails(VAULT, null)).rejects.toThrow("429");
   });
 });
 
@@ -91,6 +93,12 @@ describe("home load errors", () => {
       throw new Error("Chain mode needs NEXT_PUBLIC_STARKNET_RPC_URL");
     }, VAULT);
     expect(result).toEqual({ kind: "config" });
+  });
+
+  it("keeps a missing explicit circle separate from the saved default", async () => {
+    const service = okService(async () => null);
+    service.getDefaultCircle = async () => { throw new Error("Unexpected default lookup"); };
+    expect(await loadCircleForHome(() => service, VAULT)).toEqual({ kind: "ok", details: null });
   });
 
   it("returns the loaded circle", async () => {

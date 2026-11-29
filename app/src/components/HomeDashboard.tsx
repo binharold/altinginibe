@@ -30,6 +30,15 @@ import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 export function HomeDashboard() {
   const searchParams = useSearchParams();
   const requestedCircleId = searchParams.get("circle");
+  const wallet = useWallet();
+  return <CircleDashboard key={JSON.stringify([requestedCircleId, wallet.address])}
+    requestedCircleId={requestedCircleId} wallet={wallet} />;
+}
+
+function CircleDashboard({ requestedCircleId, wallet }: {
+  requestedCircleId: string | null;
+  wallet: ReturnType<typeof useWallet>;
+}) {
   const tHome = useTranslations("home");
   const tCommon = useTranslations("common");
 
@@ -45,7 +54,6 @@ export function HomeDashboard() {
   const [loadError, setLoadError] = useState(false);
   const tErr = useTranslations("txErrors");
 
-  const wallet = useWallet();
   const isMockMode = wallet.mode === "mock";
   const user = { address: wallet.address ?? "0x0" };
 
@@ -85,7 +93,7 @@ export function HomeDashboard() {
     );
   }
 
-  if (loadError && !details) {
+  if (loadError) {
     return (
       <div role="alert" className="rounded-2xl border border-amber-200 bg-white p-6 text-center text-sm text-amber-900">
         {tHome("loadError")}

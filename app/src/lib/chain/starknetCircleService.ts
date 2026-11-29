@@ -266,14 +266,11 @@ export class StarknetCircleService implements CircleService {
         this.rpc.getBlockTimestamp(),
       ]);
 
-    const events = await this.rpc
-      .getEvents({
-        address: vault,
-        keys: [[SEL.joinRequested, SEL.contributed]],
-        // Without a recorded creation block, never scan from genesis on a public network.
-        fromBlock: metadata?.fromBlock ?? this.config.deployBlock,
-      })
-      .catch(() => [] as ChainEvent[]);
+    const events = await this.rpc.getEvents({
+      address: vault,
+      keys: [[SEL.joinRequested, SEL.contributed]],
+      fromBlock: metadata?.fromBlock ?? this.config.deployBlock,
+    });
 
     const claims = new Map(
       (metadata?.claims ?? []).map((c) => [normalizeFelt(c.address), c])

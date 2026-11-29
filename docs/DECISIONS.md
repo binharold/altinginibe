@@ -176,3 +176,8 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | e2e | In a 2-member circle round 1 has one eligible payer (the recipient never owes their own round, CONTRACT_INTERFACE predicate 4), so `sepolia-e2e.sh` asserts the recipient gain equals `required_payers x contribution` (= 1 x 10 USDC) rather than 2 x contribution, and only the non-recipient contributes.
 - 2026-11-29 | app | Optional `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK` bounds vault event scans when no creation block is recorded (Sepolia: 18866511), and read failures show a retry message instead of "misconfigured".
 - 2026-11-29 | app | Sepolia read check uses `https://api.zan.top/public/starknet-sepolia/rpc/v0_10` because `https://api.cartridge.gg/x/starknet/sepolia` answers "starknet sepolia is discontinued".
+
+- R2: Restrict both Sepolia test runners to regular, owned mode-600 account files directly in the project secrets directory.
+- R2: Keep uncertain payment submissions pending. Require a confirmed revert and an unpaid on-chain state before a fallback payment.
+- R2: Keep the dashboard scoped to the requested vault and account and surface event scan failures.
+- R2: Publish the reviewed Sepolia work on main and gate CI activation on three successful GitHub jobs on the separate CI branch.
