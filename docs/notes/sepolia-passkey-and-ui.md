@@ -156,3 +156,23 @@ Then click **Sign in with passkey**, pick a Cartridge username and create the pa
 device. The passkey and key stay on your device; the app and server never sign for you. Write down
 what the Cartridge modal shows. Creating a new circle from the passkey account is a Sepolia write
 (sponsored by Cartridge if it still sponsors Sepolia); do it only when you want to.
+
+## iOS safe area (branch `ai-panel/934f4013-4-3`, 2026-11-29)
+
+- The root `viewport` export now sets `viewportFit: "cover"` (unit test:
+  `app/src/app/__tests__/viewport.test.ts`).
+- `globals.css` defines `--safe-top/right/bottom/left` from `env(safe-area-inset-*, 0px)`. The sticky
+  header (with the Simulated banner and wallet bar) gets `padding-top: var(--safe-top)`; header rows,
+  banner and main content use `max(1rem, inset)` side padding; the bottom nav adds the bottom and side
+  insets; main's bottom padding and the tx toast already include the bottom inset. With insets 0
+  (desktop, Android) the layout is unchanged; the e2e check asserts 0px padding before emulating.
+- Browser check (`app/e2e/safeArea.ts`, called at the end of `app/e2e/circle.spec.ts`, run by
+  `scripts/verify.sh browser`): at 390×844 it emulates a 47 px top / 34 px bottom inset through
+  Chromium's CDP `Emulation.setSafeAreaInsetsOverride` (real `env()` values, not a CSS stub), then
+  checks the header brand is below the notch, nav links are above the home indicator, and after
+  scrolling to the end both the last home-screen control and the last content block end above the
+  nav. A negative run with the inset removed from main's bottom padding failed (758.5 > 753 px), so
+  the check catches that regression.
+- Screenshot: `docs/assets/safe-area-iphone-390x844.png` (emulated, organizer in round 2 on devnet).
+- **Emulation only.** Not tested on a real iPhone or iOS Safari/home-screen PWA; landscape notch
+  padding is untested.

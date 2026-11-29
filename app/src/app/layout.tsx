@@ -34,6 +34,9 @@ export const viewport: Viewport = {
   themeColor: "#0f766e",
   width: "device-width",
   initialScale: 1,
+  // Lets iOS draw edge to edge; AppShell/globals.css pad the header, content and bottom nav
+  // with env(safe-area-inset-*) so nothing sits under the notch or the home indicator.
+  viewportFit: "cover",
 };
 
 export default async function RootLayout({

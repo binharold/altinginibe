@@ -5,16 +5,35 @@
   --foreground: #0f172a;
   /* Height of the fixed bottom navigation (AppShell), without the safe-area inset. */
   --bottom-nav-height: 3.5rem;
+  /* Device safe-area insets. Only non-zero with viewport-fit=cover on notched iOS devices;
+     0 on desktop and Android, so those layouts are unchanged. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* Sticky header (and the Simulated banner inside it) starts below the notch / status bar. */
+.safe-top {
+  padding-top: var(--safe-top);
+}
+
+/* Horizontal content padding of 1rem that grows to clear landscape notches. */
+.safe-x {
+  padding-left: max(1rem, var(--safe-left));
+  padding-right: max(1rem, var(--safe-right));
 }
 
 /* Main content clears the fixed bottom nav, the device safe area and a small gap. */
 .pb-bottom-nav {
-  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1rem);
+  padding-bottom: calc(var(--bottom-nav-height) + var(--safe-bottom) + 1rem);
 }
 
-/* The nav itself grows by the safe-area inset so its links stay above the home indicator. */
+/* The nav itself grows by the safe-area insets so its links stay above the home indicator. */
 .bottom-nav {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--safe-bottom);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 
 .bottom-nav-row {
@@ -23,7 +42,7 @@
 
 /* Toasts sit just above the bottom nav. */
 .bottom-above-nav {
-  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 0.75rem);
+  bottom: calc(var(--bottom-nav-height) + var(--safe-bottom) + 0.75rem);
 }
 
 @theme inline {
