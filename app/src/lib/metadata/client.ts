@@ -1,5 +1,6 @@
 import {
   MetadataError,
+  MetadataTransportError,
   type MetadataErrorCode,
   type AddInviteCodeBody,
   type CircleMetadataClient,
@@ -47,12 +48,18 @@ export class HttpMetadataClient implements CircleMetadataClient {
   constructor(private readonly baseUrl = "") {}
 
   private async post<T>(path: string, body: unknown): Promise<{ status: number; json: T }> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      cache: "no-store",
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      });
+    } catch (err) {
+      // XCF-5: tag transport failures here so only these count as retryable network errors.
+      throw new MetadataTransportError(undefined, { cause: err });
+    }
     // A non-JSON body (for example an HTML error page from the host) parses to {}.
     const json = (await res.json().catch(() => ({}))) as T;
     return { status: res.status, json };

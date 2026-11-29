@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { formatLocalDateTime } from "@/lib/dates";
+import { statsBadgeKey } from "@/lib/statsBadge";
 import type { OnChainStatsOk, OnChainStatsResponse } from "@/lib/stats";
 
 type LoadState =
@@ -73,9 +74,7 @@ export default function StatsPage() {
     <div className="space-y-5">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-3 inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800 ring-1 ring-teal-200">
-          {state.kind === "ok" && state.data.network === "devnet"
-            ? t("devnetBadge")
-            : t("sepoliaBadge")}
+          {t(statsBadgeKey(state))}
         </div>
         <h1 className="text-xl font-bold tracking-tight text-slate-900">
           {t("title")}

@@ -1,6 +1,7 @@
 /**
  * R7 client leftovers:
- * - X-7: verified display-name re-claim with backoff, and once on circle load.
+ * - X-7: verified display-name re-claim with backoff after request_join. The load-time
+ *   re-claim was removed in round 5 (XCF-2): a circle read never asks for a signature.
  * - D-8: real helpers live in circleRules.ts; production code never imports mock.ts.
  * - X-3: the paymaster per-instance limiter keys IPv6 per /64 and ::ffff:IPv4 as IPv4.
  */
@@ -22,12 +23,12 @@ import { MemoryMetadataStore } from "../metadata/store";
 import { buildCircleActionTypedData, sha256Hex } from "../metadata/typedData";
 import {
   MetadataError,
+  MetadataTransportError,
   type CircleMetadataClient,
   type ClaimBody,
 } from "../metadata/types";
 import { handlePaymasterPost } from "../paymasterHandler";
 import { InMemoryRateLimiter, type PaymasterPolicyDeps } from "../paymasterPolicy";
-import type { CircleDetails, Member } from "../types";
 import {
   CHAIN_ID,
   FakeChain,
@@ -104,27 +105,6 @@ function scripted(...answers: Array<{ verified: boolean } | Error>): ClaimFn {
   };
 }
 
-function details(member: Partial<Member> | null, metadataAvailable = true): CircleDetails {
-  const members: Member[] = member
-    ? [
-        {
-          address: normalizeFelt(BOB),
-          displayName: "0xb0b…",
-          status: "approved",
-          confirmedOrderVersion: 0,
-          exitEffectiveRound: 0,
-          ...member,
-        } as Member,
-      ]
-    : [];
-  return {
-    circle: { vaultAddress: normalizeFelt(VAULT), metadataAvailable } as CircleDetails["circle"],
-    members,
-    contributions: [],
-    rounds: [],
-  } as unknown as CircleDetails;
-}
-
 // ------------------------------------------------------------------ X-7 retry
 
 describe("R7 X-7: verified re-claim after request_join retries with backoff", () => {
@@ -143,8 +123,9 @@ describe("R7 X-7: verified re-claim after request_join retries with backoff", ()
     expect(warnings).toEqual([]);
   });
 
-  it("succeeds on the 2nd try after a network error (fetch TypeError) or a 429", async () => {
-    for (const first of [new TypeError("Failed to fetch"), new MetadataError(429, "Too many")]) {
+  it("succeeds on the 2nd try after a network error (tagged fetch failure) or a 429", async () => {
+    const network = new MetadataTransportError(undefined, { cause: new TypeError("Failed to fetch") });
+    for (const first of [network, new MetadataError(429, "Too many")]) {
       const { service, metadata } = stubService(scripted(first, { verified: true }));
       expect(await service.reclaimVerifiedName(VAULT, "Bob")).toEqual({
         status: "verified",
@@ -230,6 +211,8 @@ describe("R7 X-7: verified re-claim after request_join retries with backoff", ()
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const result = await service.requestJoin(VAULT, { address: BOB, displayName: "Bob" });
     expect(result.circle.vaultAddress).toBe(normalizeFelt(VAULT));
+    // XCF-6: the re-claim runs detached after the join resolved.
+    await service.pendingNameReclaimForTests();
     expect(metadata.claim).toHaveBeenCalledTimes(1 + 3);
     expect(warnings).toHaveLength(1);
     for (const line of [...warnings, ...consoleWarn.mock.calls.flat().map(String)]) {
@@ -258,106 +241,9 @@ describe("R7 X-7: verified re-claim after request_join retries with backoff", ()
   });
 });
 
-// ------------------------------------------------------------------ X-7 on load
+// ------------------------------------------------------------------ XCF-2: loads never sign
 
-describe("R7 X-7: re-claim once on circle load", () => {
-  function deployedChain(): FakeChain {
-    const chain = new FakeChain();
-    chain.addAccount(BOB, BOB_KEY);
-    return chain;
-  }
-
-  function withStoredName(name = "Bob"): MemoryDisplayNameStore {
-    const store = new MemoryDisplayNameStore();
-    store.set(VAULT, BOB, name);
-    return store;
-  }
-
-  it("re-claims when deployed and the claim is missing (stored name, no backoff loop)", async () => {
-    const { service, metadata, sleeps } = stubService(scripted({ verified: true }), {
-      chain: deployedChain(),
-      displayNames: withStoredName("Bobby"),
-    });
-    const outcome = await service.reclaimOnLoad(details({ claimMatched: false }));
-    expect(outcome).toEqual({ status: "verified", attempts: 1 });
-    expect(metadata.claim).toHaveBeenCalledTimes(1);
-    expect(metadata.claim.mock.calls[0][1].displayName).toBe("Bobby");
-    expect(sleeps).toEqual([0]);
-  });
-
-  it("re-claims when deployed and the claim is unverified, falling back to the server's name", async () => {
-    const { service, metadata } = stubService(scripted({ verified: true }), {
-      chain: deployedChain(),
-    });
-    await service.reclaimOnLoad(
-      details({ claimMatched: true, nameVerified: false, displayName: "Bob S" })
-    );
-    expect(metadata.claim).toHaveBeenCalledTimes(1);
-    expect(metadata.claim.mock.calls[0][1].displayName).toBe("Bob S");
-  });
-
-  it("does nothing when the claim is already verified", async () => {
-    const { service, metadata } = stubService(scripted({ verified: true }), {
-      chain: deployedChain(),
-      displayNames: withStoredName(),
-    });
-    expect(
-      await service.reclaimOnLoad(details({ claimMatched: true, nameVerified: true }))
-    ).toBeNull();
-    expect(metadata.claim).not.toHaveBeenCalled();
-  });
-
-  it("does nothing when the account is not deployed or the deploy check fails", async () => {
-    const notDeployed = stubService(scripted({ verified: true }), {
-      displayNames: withStoredName(),
-    });
-    expect(await notDeployed.service.reclaimOnLoad(details({ claimMatched: false }))).toBeNull();
-    expect(notDeployed.metadata.claim).not.toHaveBeenCalled();
-
-    const chain = new FakeChain();
-    vi.spyOn(chain, "getClassHashAt").mockRejectedValue(new Error("RPC down"));
-    const rpcDown = stubService(scripted({ verified: true }), {
-      chain,
-      displayNames: withStoredName(),
-    });
-    expect(await rpcDown.service.reclaimOnLoad(details({ claimMatched: false }))).toBeNull();
-    expect(rpcDown.metadata.claim).not.toHaveBeenCalled();
-  });
-
-  it("skips non-members, missing signer, unavailable metadata, missing invite code or no name", async () => {
-    const run = async (
-      d: CircleDetails,
-      opts: Parameters<typeof stubService>[1] = {},
-      clearCode = false
-    ) => {
-      const s = stubService(scripted({ verified: true }), {
-        chain: deployedChain(),
-        displayNames: withStoredName(),
-        ...opts,
-      });
-      if (clearCode) s.keyring.set(VAULT, "");
-      expect(await s.service.reclaimOnLoad(d)).toBeNull();
-      expect(s.metadata.claim).not.toHaveBeenCalled();
-    };
-    await run(details(null));
-    await run(details({ claimMatched: false }), { signer: null });
-    await run(details({ claimMatched: false }, false));
-    await run(details({ claimMatched: false }), {}, true);
-    await run(details({ claimMatched: false }), { displayNames: new MemoryDisplayNameStore() });
-  });
-
-  it("runs at most once per circle per page load, even if it fails", async () => {
-    const { service, metadata } = stubService(scripted(new MetadataError(503, "down")), {
-      chain: deployedChain(),
-      displayNames: withStoredName(),
-    });
-    const d = details({ claimMatched: false });
-    expect(await service.reclaimOnLoad(d)).toMatchObject({ status: "failed", attempts: 1 });
-    expect(await service.reclaimOnLoad(d)).toBeNull();
-    expect(await service.reclaimOnLoad(d)).toBeNull();
-    expect(metadata.claim).toHaveBeenCalledTimes(1);
-  });
-
+describe("R7 X-7 / XCF-2: a circle load never re-claims the name", () => {
   it("claimName stores the name on the device, never the invite code", async () => {
     const names = new MemoryDisplayNameStore();
     const set = vi.spyOn(names, "set");
@@ -368,7 +254,7 @@ describe("R7 X-7: re-claim once on circle load", () => {
     expect(names.get(VAULT, BOB)).toBe("Bob");
   });
 
-  it("end to end: getCircle upgrades an expired-risk unverified claim once the account is deployed", async () => {
+  it("end to end: getCircle leaves an unverified claim unverified and never signs (XCF-2)", async () => {
     const chain = new FakeChain();
     chain.addAccount(ORG, ORG_KEY);
     installVault(chain, { organizer: ORG, roster: [ORG, BOB] });
@@ -417,17 +303,13 @@ describe("R7 X-7: re-claim once on circle load", () => {
     // He is deployed later (e.g. by request_join from another tab), then opens the circle.
     chain.addAccount(BOB, BOB_KEY);
     clock += 2;
-    const reclaim = vi.spyOn(service, "reclaimOnLoad");
-    await service.getCircle(VAULT);
-    expect(reclaim).toHaveBeenCalledTimes(1);
-    await reclaim.mock.results[0].value;
-    const claim = (await store.get(VAULT))?.claims[normalizeFelt(BOB)];
-    expect(claim).toMatchObject({ displayName: "Bob", verified: true, source: "signature" });
-    // A second load does not sign again.
     const sign = vi.spyOn(bob, "signTypedData");
     await service.getCircle(VAULT);
-    await reclaim.mock.results[1].value;
+    await service.getCircle(VAULT);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sign).not.toHaveBeenCalled();
+    const claim = (await store.get(VAULT))?.claims[normalizeFelt(BOB)];
+    expect(claim).toMatchObject({ displayName: "Bob", verified: false });
   });
 });
 

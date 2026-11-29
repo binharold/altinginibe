@@ -102,3 +102,15 @@ export class MetadataError extends Error {
     this.name = "MetadataError";
   }
 }
+
+/**
+ * XCF-5: the metadata request never reached the server or its response could not be read
+ * (fetch rejected). Tagged at the client boundary so callers can tell a transport failure
+ * from an unrelated TypeError (for example one thrown by a signer).
+ */
+export class MetadataTransportError extends Error {
+  constructor(message = "Metadata request failed to reach the server.", options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "MetadataTransportError";
+  }
+}

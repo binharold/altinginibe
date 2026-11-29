@@ -356,6 +356,7 @@
     "subtitle": "Aggregate on-chain totals only. Circles remain invite-only — no circle names, member lists, or addresses are shown.",
     "sepoliaBadge": "Starknet Sepolia testnet · test tokens, not real money",
     "devnetBadge": "Starknet local devnet · test tokens, not real money",
+    "testnetBadge": "Testnet only · test tokens, not real money",
     "loading": "Loading on-chain totals…",
     "testnetOnlyTitle": "Available on testnet only",
     "testnetOnlyBody": "Public stats read directly from Starknet testnet events. In simulated mode or without a configured factory, no numbers are shown.",
@@ -370,9 +371,9 @@
     "paymentsMadeLabel": "Payments made",
     "paymentsBreakdownDetail": "{contributions} contributions · {arrears} arrears",
     "potsPaidOutLabel": "Pots paid out",
-    "totalPaidOutLabel": "Total paid out",
+    "totalPaidOutLabel": "Released from vaults",
     "usdcValue": "{amount} USDC",
     "howComputedTitle": "How these numbers are computed",
-    "howComputedBody": "Totals are read directly from on-chain events emitted by the pinned factory and its registered vaults: CircleCreated counts circles, Contributed plus ArrearsPaid counts payments made, and PayoutReleased counts pots paid out and their exact 6-decimal USDC sum. Events from other contracts are ignored, and no per-circle data or addresses are collected or displayed."
+    "howComputedBody": "Totals are read directly from on-chain events emitted by the pinned factory and its registered vaults: CircleCreated counts circles, Contributed plus ArrearsPaid counts payments made, PayoutReleased counts pots paid out (each round of a vault once, even when a later top-up releases it again) and the exact 6-decimal USDC sum released from vaults. Arrears paid directly member-to-member and arrears netted from a later pot are counted as payments; direct arrears transfers are not included in the released total. Includes test circles created by the team and by anyone on testnet; these are activity counts, not user counts. Events from other contracts are ignored, and no per-circle data or addresses are collected or displayed."
   }
 }

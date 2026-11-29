@@ -238,6 +238,10 @@ export async function computeOnChainStats(
     if (scan.truncated) {
       partial = true;
     }
+    // XST-1: the C-01 top-up can emit a second PayoutReleased for an already-settled round,
+    // so pots are counted as unique rounds per vault. This set is local to one vault scan in
+    // one refresh; only its size leaves this closure (never stored, cached or returned).
+    const releasedRounds = new Set<string>();
     const events = scan.events;
     for (const event of events) {
       // Strictly ignore events from any contract other than this factory-registered vault.
@@ -273,11 +277,12 @@ export async function computeOnChainStats(
           // Recipient is discarded immediately and never stored or returned.
           reader.address("recipient");
           const amount = reader.u256("amount");
-          potsPaidOut += 1;
+          releasedRounds.add(normalizeFelt(event.keys[1]));
           totalPaidOut += amount;
         }
       }
     }
+    potsPaidOut += releasedRounds.size;
   });
 
   const asOfBlock = latestBlock ? latestBlock.blockNumber : maxEventBlock;

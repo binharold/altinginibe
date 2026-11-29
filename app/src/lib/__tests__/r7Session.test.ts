@@ -806,6 +806,8 @@ describe("R7 cross-review: policy allowlist, full vault-write session coverage, 
     });
 
     await service.requestJoin(VAULT, { address: member, displayName: "Nadia" });
+    // XCF-6 (round 5): the post-join name re-claim runs detached; wait for it here.
+    await service.pendingNameReclaimForTests();
 
     // Advance clock well past the 1-hour unverified claim TTL.
     chain.timestamp += UNVERIFIED_CLAIM_TTL_SECONDS + 120;

@@ -465,6 +465,8 @@ describe("F2R-07: a counterfactual account's name becomes verified after request
       now,
     });
     await service.requestJoin(VAULT, { address: NEW, displayName: "Newcomer" });
+    // XCF-6 (round 5): the post-join name re-claim runs detached; wait for it here.
+    await service.pendingNameReclaimForTests();
     expect(signer.executed.map((c) => c[0].entrypoint)).toEqual(["request_join"]);
     const claim = (await store.get(VAULT))!.claims[normalizeFelt(NEW)];
     expect(claim).toMatchObject({ displayName: "Newcomer", verified: true, source: "signature" });

@@ -34,6 +34,7 @@ import {
 } from "../metadata/typedData";
 import {
   MetadataError,
+  MetadataTransportError,
   type CircleMetadataClient,
   type CircleMetadataView,
 } from "../metadata/types";
@@ -186,15 +187,21 @@ export type VerifiedReclaimOutcome =
       httpStatus?: number;
     };
 
-/** Network failures (fetch throws TypeError), 429 and 5xx may succeed later; nothing else does. */
+/**
+ * Transport failures tagged at the metadata client boundary, HTTP 429 and HTTP 500-599
+ * may succeed later; nothing else does (XCF-5). A TypeError thrown by the signer or by
+ * signature formatting is not a network error and is never retried.
+ */
 export function isRetryableClaimError(err: unknown): boolean {
-  if (err instanceof MetadataError) return err.status === 429 || err.status >= 500;
-  return err instanceof TypeError;
+  if (err instanceof MetadataError) {
+    return err.status === 429 || (err.status >= 500 && err.status <= 599);
+  }
+  return err instanceof MetadataTransportError;
 }
 
 function claimFailureReason(err: unknown): "network" | "http" | "other" {
   if (err instanceof MetadataError) return "http";
-  return err instanceof TypeError ? "network" : "other";
+  return err instanceof MetadataTransportError ? "network" : "other";
 }
 
 /** Default cap on waiting for a stuck earlier write in the same replay slot (R6-03). */
@@ -330,8 +337,8 @@ export class StarknetCircleService implements CircleService {
   private readonly ensureSessionCovers?: (vault: Address) => Promise<void>;
   private readonly displayNames: DisplayNameStore;
   private readonly warn: (message: string) => void;
-  /** Circles (per account) already checked for a load-time re-claim on this page (R7 X-7). */
-  private readonly loadReclaimChecked = new Set<string>();
+  /** Detached post-join name re-claim (XCF-6); never rejects. Exposed for tests only. */
+  private backgroundReclaim: Promise<VerifiedReclaimOutcome | null> | null = null;
   private chainIdCache: string | null = null;
   /** Last issued_at per server replay slot (organizer per vault, claim per vault+member). */
   private readonly lastIssuedAt = new Map<string, number>();
@@ -683,9 +690,8 @@ export class StarknetCircleService implements CircleService {
     if (!isHexAddress(circleIdOrVault)) return null;
     const check = await this.verifyVault(circleIdOrVault);
     if (!check.ok) return null;
-    const details = await this.readDetails(circleIdOrVault);
-    this.scheduleLoadReclaim(details);
-    return details;
+    // XCF-2: a circle read never asks for a signature (no load-time name re-claim).
+    return this.readDetails(circleIdOrVault);
   }
 
   async getDefaultCircle(): Promise<CircleDetails | null> {
@@ -707,7 +713,6 @@ export class StarknetCircleService implements CircleService {
     if (!meta) return { verifiedVault: true, validInviteCode: false, details: null };
     this.keyring.set(vault, inviteCode);
     const details = await this.readDetails(vault, meta);
-    this.scheduleLoadReclaim(details);
     return { verifiedVault: true, validInviteCode: true, details };
   }
 
@@ -754,6 +759,16 @@ export class StarknetCircleService implements CircleService {
     return this.sendTracked(txStatusBus.newId(), label, calls, expected);
   }
 
+  /** XCF-4: throws WRONG_ACCOUNT unless both the captured and the current signer are `expected`. */
+  private assertStillAccount(signer: CircleSigner, expected: Address): void {
+    const current = this.getSigner();
+    if (!sameFelt(signer.address, expected) || !current || !sameFelt(current.address, expected)) {
+      throw new CircleTxError("WRONG_ACCOUNT", {
+        message: "Connected account changed; name claim aborted",
+      });
+    }
+  }
+
   private async chainId(): Promise<string> {
     if (!this.chainIdCache) this.chainIdCache = await this.rpc.getChainId();
     return this.chainIdCache;
@@ -771,7 +786,8 @@ export class StarknetCircleService implements CircleService {
     action: "register" | "claim" | "add_code",
     vault: Address,
     fields: Record<string, string>,
-    submit: (signed: { issuedAt: number; signature: string[] }) => Promise<T>
+    submit: (signed: { issuedAt: number; signature: string[] }) => Promise<T>,
+    expectedAccount?: Address
   ): Promise<T> {
     const v = normalizeFelt(vault);
     // Mirrors the server: organizer writes share organizerIssuedAt per vault,
@@ -806,6 +822,8 @@ export class StarknetCircleService implements CircleService {
         fields,
         issuedAt,
       });
+      // XCF-4: the account may have switched while this write waited in its slot.
+      if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
       const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
       return submit({ issuedAt, signature });
     });
@@ -933,22 +951,37 @@ export class StarknetCircleService implements CircleService {
     );
   }
 
-  /** Registers a display name for the connected account under a valid invite code. */
-  async claimName(vault: Address, displayName: string): Promise<{ verified: boolean }> {
-    const signer = this.requireSigner();
+  /**
+   * Registers a display name for the connected account under a valid invite code.
+   * With `expectedAccount` (XCF-4) the write aborts with WRONG_ACCOUNT, before the device
+   * store write and before signing, if the connected account is not that account.
+   */
+  async claimName(
+    vault: Address,
+    displayName: string,
+    expectedAccount?: Address
+  ): Promise<{ verified: boolean }> {
+    const signer = this.requireSigner(expectedAccount);
     const code = this.keyring.get(vault);
     if (!code) throw new Error("Invite code missing for this circle");
     const clean = validateDisplayName(displayName);
     // Remembered on this device (name only, no invite code) for a later re-claim (R7 X-7).
+    if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
     this.displayNames.set(vault, signer.address, clean);
     const fields = { displayName: clean, inviteCodeHash: await sha256Hex(code) };
-    return this.signedWrite(signer, "claim", vault, fields, (signed) =>
-      this.metadata.claim(normalizeFelt(vault), {
-        address: normalizeFelt(signer.address),
-        inviteCode: code,
-        displayName: clean,
-        ...signed,
-      })
+    return this.signedWrite(
+      signer,
+      "claim",
+      vault,
+      fields,
+      (signed) =>
+        this.metadata.claim(normalizeFelt(vault), {
+          address: normalizeFelt(signer.address),
+          inviteCode: code,
+          displayName: clean,
+          ...signed,
+        }),
+      expectedAccount
     );
   }
 
@@ -981,20 +1014,38 @@ export class StarknetCircleService implements CircleService {
     circleId: string,
     member: { address: Address; displayName: string }
   ): Promise<CircleDetails> {
-    this.requireSigner(member.address);
+    // XCF-4: the account that starts the join is the only one that may claim the name.
+    const expectedAccount = normalizeFelt(this.requireSigner(member.address).address);
     const vault = normalizeFelt(circleId);
     await this.ensureSessionCovers?.(vault);
-    const first = await this.claimName(vault, member.displayName);
+    const first = await this.claimName(vault, member.displayName, expectedAccount);
     await this.send("requestJoin", [buildRequestJoinCall(vault)], member.address);
     this.keyring.setLastUsed(vault);
     if (!first.verified) {
       // A counterfactual (not yet deployed) account can only leave an "unverified"
       // claim. request_join has deployed it, so sign again to make the name verified.
-      // The on-chain request already succeeded, so a failure here does not throw; it is
-      // retried with backoff and logged (R7 X-7). The next circle load tries once more.
-      await this.reclaimVerifiedName(vault, member.displayName);
+      // XCF-6: the on-chain request already succeeded, so the join never waits on this
+      // optional step and it can never reject the join. It retries with backoff and logs
+      // (R7 X-7). XCF-2: there is no load-time retry; an unverified name keeps its badge.
+      this.startBackgroundReclaim(vault, member.displayName, expectedAccount);
     }
     return this.readDetails(vault);
+  }
+
+  /** XCF-6: runs the post-join re-claim detached and fully caught. Never throws. */
+  private startBackgroundReclaim(vault: Address, displayName: string, expectedAccount: Address) {
+    try {
+      this.backgroundReclaim = Promise.resolve()
+        .then(() => this.reclaimVerifiedName(vault, displayName, undefined, expectedAccount))
+        .catch(() => null);
+    } catch {
+      this.backgroundReclaim = null;
+    }
+  }
+
+  /** Test hook: the last detached post-join re-claim, or null. The promise never rejects. */
+  pendingNameReclaimForTests(): Promise<VerifiedReclaimOutcome | null> | null {
+    return this.backgroundReclaim;
   }
 
   /**
@@ -1006,15 +1057,21 @@ export class StarknetCircleService implements CircleService {
   async reclaimVerifiedName(
     vault: Address,
     displayName: string,
-    delaysMs: readonly number[] = VERIFIED_RECLAIM_DELAYS_MS
+    delaysMs: readonly number[] = VERIFIED_RECLAIM_DELAYS_MS,
+    expectedAccount?: Address
   ): Promise<VerifiedReclaimOutcome> {
     let outcome: VerifiedReclaimOutcome = { status: "failed", attempts: 0, reason: "other" };
     for (let i = 0; i < delaysMs.length; i += 1) {
-      await this.sleep(delaysMs[i]);
+      try {
+        await this.sleep(delaysMs[i]);
+      } catch {
+        // XCF-6: a failing timer ends the optional retry instead of throwing.
+        break;
+      }
       const attempts = i + 1;
       let retry: boolean;
       try {
-        const { verified } = await this.claimName(vault, displayName);
+        const { verified } = await this.claimName(vault, displayName, expectedAccount);
         if (verified) return { status: "verified", attempts };
         outcome = { status: "failed", attempts, reason: "unverified" };
         retry = true;
@@ -1037,43 +1094,13 @@ export class StarknetCircleService implements CircleService {
   private logReclaimFailure(vault: Address, outcome: VerifiedReclaimOutcome): void {
     if (outcome.status !== "failed") return;
     const status = outcome.httpStatus ? ` (HTTP ${outcome.httpStatus})` : "";
-    this.warn(
-      `[circle] verified name re-claim for ${shortAddress(normalizeFelt(vault))} failed after ${outcome.attempts} attempt(s): ${outcome.reason}${status}`
-    );
-  }
-
-  /** Runs the load-time re-claim check in the background; a page load never waits on it. */
-  private scheduleLoadReclaim(details: CircleDetails): void {
-    void this.reclaimOnLoad(details).catch(() => undefined);
-  }
-
-  /**
-   * R7 X-7: when a circle loads and the connected account is a member whose claim is
-   * missing or unverified, re-claims once with the name stored on this device (or the
-   * server's unverified copy) if the account is deployed now. At most once per circle and
-   * account per page load; never retries in a loop. Returns the outcome or null if skipped.
-   */
-  async reclaimOnLoad(details: CircleDetails): Promise<VerifiedReclaimOutcome | null> {
-    const signer = this.getSigner();
-    if (!signer || !details.circle.metadataAvailable) return null;
-    const vault = normalizeFelt(details.circle.vaultAddress);
-    const account = normalizeFelt(signer.address);
-    const me = details.members.find((m) => sameFelt(m.address, account));
-    if (!me || (me.claimMatched && me.nameVerified)) return null;
-    if (!this.keyring.get(vault)) return null;
-    const checkKey = `${vault}|${account}`;
-    if (this.loadReclaimChecked.has(checkKey)) return null;
-    this.loadReclaimChecked.add(checkKey);
-    const name =
-      this.displayNames.get(vault, account) ?? (me.claimMatched ? me.displayName : null);
-    if (!name) return null;
-    // Deployed means the node returns a class hash. Not deployed or an RPC error: skip.
-    const deployed = await this.rpc.getClassHashAt(account).then(
-      () => true,
-      () => false
-    );
-    if (!deployed) return null;
-    return this.reclaimVerifiedName(vault, name, [0]);
+    try {
+      this.warn(
+        `[circle] verified name re-claim for ${shortAddress(normalizeFelt(vault))} failed after ${outcome.attempts} attempt(s): ${outcome.reason}${status}`
+      );
+    } catch {
+      // XCF-6: a throwing logger must not turn a finished join into a failure.
+    }
   }
 
   private async organizerAction(

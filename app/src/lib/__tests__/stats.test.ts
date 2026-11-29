@@ -511,4 +511,71 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     expect(isExemptFromCountryBlock("/stats")).toBe(false);
     expect(isExemptFromCountryBlock("/api/stats")).toBe(false);
   });
+
+  it("XST-1: counts a pot once when PayoutReleased fires twice for the same round (C-01 top-up)", async () => {
+    const chain = new FakeChain();
+    const a = BigInt(300_000_000);
+    const topUp = BigInt(100_000_000);
+    const c = BigInt(300_000_000);
+    chain.events = [
+      circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100),
+      payoutReleasedEvent(VAULT_1, 2, MEMBER_1, a, 120),
+      payoutReleasedEvent(VAULT_1, 2, MEMBER_1, topUp, 140),
+      payoutReleasedEvent(VAULT_1, 3, MEMBER_2, c, 141),
+    ];
+    const stats = await computeOnChainStats({
+      rpc: chain,
+      config: TEST_CONFIG,
+      getLatestBlock: async () => ({ blockNumber: 150, timestamp: 1_900_000_000 }),
+    });
+    expect(stats.potsPaidOut).toBe(2);
+    expect(stats.totalPaidOutBaseUnits).toBe((a + topUp + c).toString());
+    // Only scalars leave the computation: no round set or per-vault data.
+    for (const value of Object.values(stats)) {
+      expect(["string", "number", "boolean"]).toContain(typeof value);
+    }
+  });
+
+  it("XST-1: the same round number in two different vaults counts as two pots", async () => {
+    const chain = new FakeChain();
+    chain.events = [
+      circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100),
+      circleCreatedEvent(FACTORY, ORG_B, VAULT_2, 101),
+      payoutReleasedEvent(VAULT_1, 1, MEMBER_1, BigInt(1_000_000), 120),
+      payoutReleasedEvent(VAULT_2, 1, MEMBER_2, BigInt(2_000_000), 121),
+    ];
+    const stats = await computeOnChainStats({
+      rpc: chain,
+      config: TEST_CONFIG,
+      getLatestBlock: async () => ({ blockNumber: 150, timestamp: 1_900_000_000 }),
+    });
+    expect(stats.potsPaidOut).toBe(2);
+    expect(stats.totalPaidOutBaseUnits).toBe("3000000");
+  });
+
+  it("XST-2: partial comes from the explicit truncated flag of the factory scan or any vault scan, even with < 25,000 events", async () => {
+    const events = [
+      circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100),
+      circleCreatedEvent(FACTORY, ORG_B, VAULT_2, 101),
+      contributedEvent(VAULT_1, 1, MEMBER_1, BigInt(1_000_000), false, 110),
+    ];
+    const run = async (truncatedFor: string | null) => {
+      const chain = new FakeChain();
+      chain.events = events;
+      const getEvents = async ({ address }: { address: string }) => ({
+        events,
+        truncated: truncatedFor !== null && BigInt(address) === BigInt(truncatedFor),
+      });
+      (chain as unknown as { getEvents: typeof getEvents }).getEvents = getEvents;
+      return computeOnChainStats({
+        rpc: chain,
+        config: TEST_CONFIG,
+        getLatestBlock: async () => ({ blockNumber: 120, timestamp: 1_900_000_000 }),
+      });
+    };
+    expect((await run(null)).partial).toBe(false);
+    expect((await run(FACTORY)).partial).toBe(true);
+    expect((await run(VAULT_1)).partial).toBe(true);
+    expect((await run(VAULT_2)).partial).toBe(true);
+  });
 });
