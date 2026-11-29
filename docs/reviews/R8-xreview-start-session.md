@@ -69,6 +69,12 @@
 - **Concrete failure scenario:** The new test file thoroughly covers the pure helpers (`classifyActionError`, `effectiveStartNowSeconds`, `evaluateStartGate`), but does not assert component wiring (that clicking **Refresh session** calls `ensureSessionCovers(vault)` without re-invoking the failed action, or that `FormingConfirmationPanel` clears its 30 s interval on unmount). A future refactor in either component could accidentally drop the button or auto-retry an action without failing `r8StartAndSession.test.ts`.
 - **Suggested fix:** Add a lightweight DOM/component test (or source-level assertion) verifying that `handleRefreshSession` only calls `ensureSessionCovers(vault)` and that the `setInterval` handle is cleared on unmount.
 
+### Nit 4 — Stale `chainTime` under-estimates "now" when the chain clock runs ahead of the wall clock
+- **Severity:** `nit` (Start reverts with `BAD_SCHEDULE`; no funds at risk)
+- **Location:** `app/src/components/FormingConfirmationPanel.tsx:69-74, 169-172`; `app/src/lib/startGate.ts:46-59`; `app/src/lib/chain/starknetCircleService.ts:680`
+- **Concrete failure scenario:** `circle.chainTime` is the block timestamp observed when `getCircle` last ran, and it does not advance. The 30 s timer only advances `wallNowSeconds`. If the chain clock runs ahead of the wall clock (for example, devnet after `increase_time`, or a skewed local clock), `max(chainTime, wall)` stays pinned at the stale `chainTime`. Example: chain is 2 h ahead and the page sits open for 30 min. The gate then thinks "now" is 30 min earlier than the real block time, which is far more than the 120 s margin. Start stays enabled, but `start()` reverts with `BAD_SCHEDULE`, and the user sees a tx error instead of the disabled hint.
+- **Suggested fix:** When `chainTime` is fetched, store the offset `chainTime - wallAtFetch`, then use `wallNow + max(0, offset)` as the chain estimate (or re-read `getChainTime()` on the 30 s tick in chain mode). Add a unit test with a chain clock ahead of the wall clock and an advancing wall clock.
+
 ---
 
 ## Verification Results
@@ -86,7 +92,7 @@
    - `app: npm test` — **PASS** (46 files, 609/609 tests passed)
    - `app: npm run build` — **PASS**
    - `scripts: enable-ci tests` — **PASS**
-   - **RESULT: OK** (45s)
+   - **RESULT: OK** (45s; re-run after Nit 4 was added: OK, 31s)
 
 ---
 
