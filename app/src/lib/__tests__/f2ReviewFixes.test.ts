@@ -470,3 +470,21 @@ describe("F2R-07: a counterfactual account's name becomes verified after request
     expect(claim).toMatchObject({ displayName: "Newcomer", verified: true, source: "signature" });
   });
 });
+
+// ---------------------------------------------------------------- F2R-08
+
+describe("F2R-08: invite codes only come from a CSPRNG", () => {
+  it("throws instead of using Math.random when crypto.getRandomValues is missing", async () => {
+    const { generateInviteCode } = await import("../mock");
+    expect(generateInviteCode()).toMatch(/^[0-9a-f]{32}$/);
+    const spy = vi.spyOn(Math, "random");
+    vi.stubGlobal("crypto", undefined);
+    try {
+      expect(() => generateInviteCode()).toThrow(/secure random/);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      spy.mockRestore();
+    }
+  });
+});
