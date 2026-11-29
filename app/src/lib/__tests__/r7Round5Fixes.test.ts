@@ -4,8 +4,12 @@
  * - XCF-6: join resolves with the chain result; the name re-claim is detached and caught.
  * - XCF-4: the re-claim is bound to the account that started the join.
  * - XCF-5: only tagged transport failures, 429 and 500-599 are retried.
+ * - XR4-2: a repeated continuation token stops the scan instead of replaying a page.
  */
+import type { RpcProvider } from "starknet";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createChainRpc } from "../chain/rpc";
+import { computeOnChainStats } from "../stats";
 import { normalizeFelt } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
 import {
@@ -31,6 +35,9 @@ import {
   FakeSigner,
   installVault,
   signTyped,
+  FACTORY,
+  felt,
+  selector,
   TEST_CONFIG,
   VAULT,
 } from "./fakeChain";
@@ -348,5 +355,72 @@ describe("XCF-5: retry only transport failures, 429 and 500-599", () => {
       status: "verified",
       attempts: 2,
     });
+  });
+});
+
+// ------------------------------------------------------------------ XR4-2
+
+describe("XR4-2: a repeated continuation token never replays a page", () => {
+  const ORGANIZER = "0x0111111111111111111111111111111111111111111111111111111111111111";
+  const MEMBER = "0x0333333333333333333333333333333333333333333333333333333333333333";
+
+  function loopingProvider() {
+    const requests: Array<{ address: string; continuation_token?: string }> = [];
+    const provider = {
+      async getEvents(req: { address: string; continuation_token?: string }) {
+        requests.push(req);
+        const isFactory = BigInt(req.address) === BigInt(FACTORY);
+        const events = isFactory
+          ? [
+              {
+                from_address: FACTORY,
+                keys: [selector("CircleCreated"), ORGANIZER, VAULT],
+                data: [],
+                block_number: 10,
+              },
+            ]
+          : [
+              {
+                from_address: VAULT,
+                keys: [selector("Contributed"), felt(1), MEMBER],
+                data: ["0x1", "0x0"],
+                block_number: 11,
+              },
+              {
+                from_address: VAULT,
+                keys: [selector("PayoutReleased"), felt(1)],
+                data: [MEMBER, felt(5_000_000), "0x0"],
+                block_number: 12,
+              },
+            ];
+        return { events, continuation_token: "same" };
+      },
+      async getChainId() {
+        return "0x534e5f5345504f4c4941";
+      },
+    };
+    return { rpc: createChainRpc(provider as unknown as RpcProvider), requests };
+  }
+
+  it("stops after the repeated token with no duplicate events and truncated=true", async () => {
+    const { rpc, requests } = loopingProvider();
+    const scan = await rpc.getEvents({ address: VAULT, keys: [] });
+    expect(requests).toHaveLength(2);
+    expect(scan.events).toHaveLength(2);
+    expect(scan.truncated).toBe(true);
+  });
+
+  it("stats count each event once and flag the scan as partial", async () => {
+    const { rpc } = loopingProvider();
+    const stats = await computeOnChainStats({
+      rpc,
+      config: TEST_CONFIG,
+      getLatestBlock: async () => ({ blockNumber: 20, timestamp: 1_900_000_000 }),
+    });
+    expect(stats.circlesCreated).toBe(1);
+    expect(stats.contributionsCount).toBe(1);
+    expect(stats.potsPaidOut).toBe(1);
+    expect(stats.totalPaidOutBaseUnits).toBe("5000000");
+    expect(stats.partial).toBe(true);
   });
 });

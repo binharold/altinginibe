@@ -2,15 +2,17 @@
 
 Response to the owner's audit `docs/reviews/R7-owner-audit.tr.md` (Turkish, base `901ef0c`, 2026-11-29).
 
-- **Tree checked:** round-3 integrated tree (`a2358a9` = `ai-panel/e95d89ce-3-4` `fc94049` + `ai-panel/e95d89ce-3-1` `d9dc2af` + `ai-panel/e95d89ce-3-2` `e124b4a`, on top of `main` `901ef0c` and round-2 branches `ai-panel/e95d89ce-2-1` … `2-5`). File:line references below are verified against this tree.
+- **Tree checked:** final round-5 tree `ROUND5_TREE_COMMIT` on branch `ai-panel/e95d89ce-5-1` (base `main` `901ef0c` + rounds 1-4 + `ai-panel/e95d89ce-5-2` review doc + round-5 fixes). File:line references in rows touched in round 5 (D-2, D-6, D-8, XP-10, XS-7, SH-4 and the new section 9) were re-checked against this tree; older rows keep the line numbers of the tree named in their round.
 - **How "Fixed" was checked:** every Fixed row was re-read in the code on this tree, and the named test was found. `scripts/verify.sh` passes on this tree (`RESULT: OK`).
 - **Contracts are frozen.** `contracts/` is not changed in R7. The Sepolia contracts and the round-2 Sepolia test (2026-11-30 to 2026-12-08) depend on them. Every finding that needs a contract change is **Deferred** and needs a separate reviewed change.
-- **Status words:** Fixed · Not reproduced · Deferred (reason) · Owner action · In progress.
+- **Status words:** Fixed · Not reproduced · Deferred (reason) · Owner action. No row is "In progress" after round 5.
 - **Not tested on a phone.** No R7 item was tested on a real device or against live AVNU. Fixed means "fixed in code and unit-tested".
 
 Round-1 commits: `065e9c4` (1-1 paymaster), `bc8d799` (1-2 rate limits, verify, names), `5a9cb68` (1-3 passkey session, test USDC), `d52736e` (1-4 forming UI), `c012afd` (1-5 headers, D-2, LICENSE, D-7).
 Round-2 commits: `673a625` (2-1 paymaster xreview), `95ac1ba` (2-2 server/headers xreview), `681ca30` (2-3 passkey xreview), `63b31b6` (2-4 forming xreview + reminders), `22a0751` (2-5 D-4, D-5).
 Round-3 commits: `d9dc2af` (3-1 public `/stats` page and `/api/stats`), `e124b4a` (3-2 X-7 retry + load re-claim, D-8 `circleRules.ts` + scan test, X-3 per-instance IPv6 /64 bucket), `fc94049` (3-4 initial audit response, GRANT_DRAFT, LEGAL_QUESTIONS, DECISIONS).
+Round-4 commits: `ea5ad23` (4-1 D-6 truncation flag and notices, D-8 last importers), `c684eb5` (4-2 H-4 anchored matcher, env docs), `ac367a4` (4-3 client-fix cross-review, XCF-1 fix), `129a1dd` + `8431963` (4-4 stats cross-review), `d0b1c52` (4-5 docs).
+Round-5 commits: round-5 fixes on `ai-panel/e95d89ce-5-1` (XST-1/2/4/5, XCF-2/4/5/6, XR4-2) and the merged review `6b8a3ad` (5-2 round-4 code cross-review).
 
 ## 1. Security findings
 
@@ -48,13 +50,13 @@ Round-3 commits: `d9dc2af` (3-1 public `/stats` page and `/api/stats`), `e124b4a
 | ID | Status | Evidence | How verified |
 |---|---|---|---|
 | D-1 paymaster limit per instance, no pruning | **Fixed** | Shared Redis per-IP 30/min and overall 120/min in `app/src/app/api/paymaster/route.ts:30`; `InMemoryRateLimiter` prunes and caps keys (`paymasterPolicy.ts:997`). The handler's per-instance limiter now also keys IPv6 per /64 via `clientBucketId` (`app/src/lib/paymasterHandler.ts:278`). Tests: `rateLimit.test.ts`, `paymasterRateLimit.test.ts`, `r7ClientFixes.test.ts:603`. | Read `route.ts`, `paymasterHandler.ts` and the limiter |
-| D-2 country gate exempts all of `/_next` | **Fixed** | `app/src/lib/countryBlock.ts:121-123` exempts only `/_next/static/`, exactly `/_next/image`, and `/icons/`. Test: `countryBlock.test.ts:76` (`/_next/data/x`, `/_nextish`, `/_next/staticity`, `/_next/image-extra` are gated). The Next.js middleware matcher in `app/src/proxy.ts:12` is still unanchored (SH-4 / H-4): **In progress (round 4)**. | Read the function and the test cases |
+| D-2 country gate exempts all of `/_next` | **Fixed** | `app/src/lib/countryBlock.ts:121-123` exempts only `/_next/static/`, exactly `/_next/image`, and `/icons/`. Test: `countryBlock.test.ts:76` (`/_next/data/x`, `/_nextish`, `/_next/staticity`, `/_next/image-extra` are gated). The Next.js matcher is now anchored too (SH-4 / H-4, round 4): `app/src/proxy.ts:13` excludes only `_next/static/`, `_next/image$`, `favicon\.ico$`, `icons/`, `sw\.js$`, `manifest\.webmanifest$`; test `app/src/lib/__tests__/proxyMatcher.test.ts:72` runs Next's `unstable_doesMiddlewareMatch` on lookalike paths. | Read the function and the test cases |
 | D-3 13 high `npm audit` findings via `@cartridge/controller` → `zod` | **Deferred** (no upstream fix; browser-only) | `docs/DECISIONS.md` deps line (2026-11-29). Re-check on each Cartridge release. | Not re-run in this round |
 | D-4 native mainnet USDC not on the deny list | **Fixed** | `app/src/lib/contract/network.ts:12-14` lists bridged USDC.e and native USDC `0x0330…35fb` (Circle registry and StarkWare CCTP config, see `docs/notes/r7-d4-d5.md`). Test: `r7Network.test.ts`. | Read the set and its use in `isForbiddenMainnetToken` (`:46`) |
 | D-5 Actions pinned by tag | **Fixed** | `.github/workflows/ci.yml` and `scripts/ci/github-ci.yml`: all 7 `uses:` are 40-hex SHAs with a release comment. Test: `scripts/tests/enable-ci.test.sh` "workflow parity and action pins". | Read the `uses:` lines |
-| D-6 public `request_join` spam; client stops at 25,000 events silently | **In progress (round 4)** | Confirmed: `app/src/lib/chain/rpc.ts:131` reads at most 50 pages × 500 events and drops the rest without warning; client warning is in progress in round 4. The on-chain part (organizer-signed invites) needs a contract change: **Deferred**. | Read `getEvents` |
+| D-6 public `request_join` spam; client stops at 25,000 events silently | **Fixed** (client notice); organizer-signed invites **Deferred** (contract change) | `app/src/lib/chain/rpc.ts:142` still reads at most 50 pages × 500 events but now returns `{ events, truncated }`; missing late/release values become "unknown", and the notices render in `app/src/components/HomeDashboard.tsx:458` and `FormingConfirmationPanel.tsx:475`. Round 5 (XR4-2) also stops on a repeated continuation token (`rpc.ts:158`). Tests: `r7EventScan.test.ts:71`, `:219`, `:254`, `:328`; `r7Round5Fixes.test.ts:405`. Remaining: an outsider can still fill the shared scan with join spam (XR4-1, Deferred). | Read `getEvents`, the service and both notices |
 | D-7 personal Mac paths in docs | **Fixed** | `git grep "/Users/"` finds only the owner's audit file, whose only match is a user-name placeholder, not a real name. Old commits still carry author metadata: **Owner action** (removing it needs a history rewrite and force-push, which agents may not do). | Ran the grep on this tree |
-| D-8 production code imports from `mock.ts` | **In progress** (partly fixed, round 4) | Real helpers moved to `app/src/lib/circleRules.ts` (`mock.ts:19`, `:49-67` re-exports them); `starknetCircleService.ts:28` imports from `../circleRules`; `paymasterHandler.ts:33` loads `./mock` lazily only in mock mode. Source-scan test in `app/src/lib/__tests__/r7ClientFixes.test.ts:476` forbids production `mock.ts` imports; 6 `PENDING_IMPORTERS` (`:467`) remain and are being finished in round 4. | Read `circleRules.ts`, `paymasterHandler.ts` and scan test |
+| D-8 production code imports from `mock.ts` | **Fixed** | Real helpers (including `DEFAULT_CIRCLE_ID`, `app/src/lib/circleRules.ts:17`) live in `circleRules.ts`; only `services.ts` and the lazy mock-mode path in `paymasterHandler.ts` load `mock.ts`. `PENDING_IMPORTERS` is empty (`app/src/lib/__tests__/r7ClientFixes.test.ts:348`); the scan tests are at `:383` and `:391`. Scanner weaknesses: XCF-8 (Deferred). | Read `circleRules.ts`, `paymasterHandler.ts` and scan test |
 
 ## 2. Contract and design risks
 
@@ -119,7 +121,7 @@ Round-3 commits: `d9dc2af` (3-1 public `/stats` page and `/api/stats`), `e124b4a
 | ID | Status | Evidence |
 |---|---|---|
 | H-1 "independent review" wording | **Fixed** | `docs/GRANT_DRAFT.md`: every occurrence now reads "cross-reviews by different AI agent accounts; no external human audit yet". |
-| H-2 stale numbers (245 tests / 24 files) | **Fixed** (pre-round-3 tree) | GRANT_DRAFT section 4 shows 76 snforge tests and 480 app tests in 37 files (measured 2026-11-29 on the pre-round-3 tree, commands in an HTML comment); marked in an HTML comment to be refreshed in round 5 after the final merge. |
+| H-2 stale numbers (245 tests / 24 files) | **Fixed** | GRANT_DRAFT section 4 numbers were re-measured from the final round-5 `scripts/verify.sh` run (see `docs/STATUS.md`, round 5). |
 | H-3 blockers: live demo link, public repo, license, video | LICENSE **Fixed** (MIT, root `LICENSE`). Live link, repo visibility and video: **Owner action** (listed in GRANT_DRAFT section 13). |
 
 ## 7. Round-2 cross-review findings
@@ -137,7 +139,7 @@ Prefixes are added here so that IDs from different reports do not clash: **XP** 
 | XP-7 domain type entry may be omitted | Not an issue | the account recomputes the hash on-chain |
 | XP-8 proxy cannot detect foreign signature | Not an issue | SNIP-12 hash binds the account |
 | XP-9 fixture forwarder address | Fixed | marked test-only |
-| XP-10 AVNU execute refused without `PAYMASTER_FORWARDER_ADDRESS` | Owner action | fail closed by design. Env docs: **In progress (round 4)** |
+| XP-10 AVNU execute refused without `PAYMASTER_FORWARDER_ADDRESS` | Env docs **Fixed**; value: **Owner action** | fail closed by design. `app/.env.example:38` declares `PAYMASTER_FORWARDER_ADDRESS=` (empty, server-only); `app/src/lib/__tests__/envExample.test.ts:91`, `:112`, `:130`; `docs/DEPLOY.md`. The owner still sets the AVNU value. |
 | XP-11 no live AVNU test | Deferred | needs `PAYMASTER_API_KEY` |
 | XP-12 author edited `chainGates.test.ts` | Not an issue | |
 | XS-1 vault buckets usable without invite code | Fixed | counted after the invite check |
@@ -146,7 +148,7 @@ Prefixes are added here so that IDs from different reports do not clash: **XP** 
 | XS-4 Redis pipeline + `EXPIRE NX` | Fixed | one Lua `EVAL` per bucket |
 | XS-5 invisible characters bypass unique names | Fixed | |
 | XS-6 full-map prune on every request | Fixed | prune to 90 % |
-| XS-7 (= "X-7") verified re-claim tried once, errors swallowed | **Fixed** (retry + re-claim on load; cross-review in progress, round 4) | Evidence: `docs/notes/r7-client-fixes.md`, checked in `app/src/lib/chain/starknetCircleService.ts`: `reclaimVerifiedName` (`:990`, called after `request_join` at `:979`) retries up to 3× (`VERIFIED_RECLAIM_DELAYS_MS` `:175`, ~1/3/9 s) on retryable errors (`isRetryableClaimError` `:190`), logs without invite code (`logReclaimFailure` `:1021`), and `reclaimOnLoad` (`:1040`, using device-only `LocalStorageDisplayNameStore` `:137`) re-claims once per circle per load when deployed and missing/unverified. Tests: `r7ClientFixes.test.ts:130`, `:263`. |
+| XS-7 (= "X-7") verified re-claim tried once, errors swallowed | **Fixed** (post-join retry; load-time re-claim removed in round 5, XCF-2) | `app/src/lib/chain/starknetCircleService.ts`: `requestJoin` (`:1013`) starts a detached, fully caught re-claim (`startBackgroundReclaim` `:1036`) bound to the joining account; `reclaimVerifiedName` (`:1057`) retries up to 3× (`VERIFIED_RECLAIM_DELAYS_MS` `:176`, ~1/3/9 s) only on retryable errors (`isRetryableClaimError` `:195`) and logs without the invite code. The old `reclaimOnLoad` is gone: a circle read never asks for a signature; an unverified name keeps its badge and the T-2 warning. Tests: `r7ClientFixes.test.ts:115`-`:257`, `r7Round5Fixes.test.ts:137`-`:320`. |
 | XS-8 unverified name not evicted by verified claim | Not an issue (decision) | prevents verified impersonation |
 | XS-9 RPC outage during `is_valid_signature` gives 401/500 | Not an issue (fail closed); UX later | |
 | XS-10 ≥ 4 IPs can use a circle's claim budget | Deferred | needs revoke or single-use invites |
@@ -154,7 +156,7 @@ Prefixes are added here so that IDs from different reports do not clash: **XP** 
 | SH-1 possible double headers on Netlify | Mitigated; **Owner action** `curl -sI` check after deploy | |
 | SH-2 `static.cartridge.gg` missing from report-only CSP | Fixed | |
 | SH-3 `/icons` prefix too wide | Fixed | |
-| SH-4 (= "H-4") unanchored middleware matcher | **In progress (round 4)** | `app/src/proxy.ts:12` |
+| SH-4 (= "H-4") unanchored middleware matcher | **Fixed** (round 4) | `app/src/proxy.ts:13`; test `app/src/lib/__tests__/proxyMatcher.test.ts:72`; Netlify `excludedPath` has the same six exemptions (XR4 review) |
 | SH-5 Permissions-Policy disables `payment`/`geolocation` | Not an issue | |
 | SH-6 no CSP report endpoint | Not an issue for now; owner checks console on phone | |
 | SH-7 LICENSE text | OK | |
@@ -172,11 +174,45 @@ Prefixes are added here so that IDs from different reports do not clash: **XP** 
 | XF-04 accessibility gaps | Fixed | |
 | XF-05 personal paths | Not an issue | |
 
-## 8. Owner actions (summary)
+## 8. Round-3/4 cross-review findings
 
-1. Phone test on Sepolia (iOS Safari and Android Chrome): passkey sign-in, create, join, pay, Get test USDC, fifth-circle rotation (checklist in `docs/reviews/R7-xreview-passkey.md`). Watch the console for CSP report-only messages before the CSP is enforced.
-2. Before `PAYMASTER_API_KEY`: get the AVNU Sepolia forwarder address from AVNU and set `PAYMASTER_FORWARDER_ADDRESS` (server-only). Then run one sponsored contribution (XP-11).
-3. Configure Redis on the host. After the first Netlify deploy, check with `curl -sI` that every security header appears once.
-4. Counsel: T-1, country-block adequacy, control framing, T-4 (`docs/LEGAL_QUESTIONS.md` section 5).
-5. External human security audit before mainnet.
-6. Grant: live demo link, repo visibility decision, video link; decide on old commit author metadata before going public.
+Sources: **XCF** = `docs/reviews/R7-xreview-client-fixes.md`, **XST** = `docs/reviews/R7-xreview-stats.md`, **XR4** = `docs/reviews/R7-xreview-round4-code.md` (merged from `ai-panel/e95d89ce-5-2`, review-only commit `6b8a3ad`). "Mutation" means the fix was reverted once and its test failed.
+
+| ID | Status | Note |
+|---|---|---|
+| XCF-1 IPv4-mapped spellings gave different quotas | **Fixed** (round 4, `ac367a4`) | canonical platform IP at the request boundary; `r7ClientFixesXreview.test.ts` |
+| XCF-2 a circle read could request a signature | **Fixed** | load-time re-claim removed; `getCircle` / `getCircleByInvite` only read (`starknetCircleService.ts`). Test `r7Round5Fixes.test.ts:137` (repeated reads + fresh instance = 0 signatures) and `r7ClientFixes.test.ts:257`. Mutation: re-adding a load-time re-claim fails `:137`. A "Verify my name" button is **Deferred** (needs phone UX check); an unverified name keeps the Unverified badge and T-2 warning (safe failure). |
+| XCF-3 server label signed as a verified claim | **Not reproduced** after XCF-2 (moot) | the only path that signed a server-supplied label was the removed load-time re-claim; the post-join retry signs the name the user typed |
+| XCF-4 account switch during retry | **Fixed** | expected account captured at join start and re-checked before the device-store write and before every signature (`assertStillAccount`, `starknetCircleService.ts:763`, used at `:826`, `:969`). Tests `r7Round5Fixes.test.ts:238` (switch during the retry wait: 0 writes, 0 signatures for B) and `:271` (switch between store write and signing). Mutations: dropping the expected account in retries fails `:238`; dropping the pre-sign check fails `:271`. |
+| XCF-5 every TypeError retried; statuses > 599 retried | **Fixed** | `isRetryableClaimError` (`:195`) retries only 429, 500-599 and `MetadataTransportError` (`app/src/lib/metadata/types.ts:111`, thrown at `app/src/lib/metadata/client.ts:61`). Tests `r7Round5Fixes.test.ts:300` (429/499/500/599/600), `:310` (signer TypeError: 1 attempt), `:320` (rejected fetch tagged and retried). Mutations fail `:300`/`:310` and `:320`. |
+| XCF-6 join waited on / could be rejected by the re-claim | **Fixed** | `requestJoin` returns after the chain write; the re-claim is detached and fully caught (`startBackgroundReclaim` `:1036`; sleep and logger failures caught in `reclaimVerifiedName` / `logReclaimFailure`). Tests `r7Round5Fixes.test.ts:178` (never-settling signer), `:197` (rejected sleep), `:211` (throwing logger), each with exactly one chain submission. Mutations: awaiting the re-claim, removing the sleep catch or the logger catch each fail the matching test. |
+| XCF-7 display-name store cap / hydration validation | **Deferred** | Low; names only, never invite material. Not reached this round. |
+| XCF-8 text-based `mock.ts` import scanner | **Deferred** | Low; test-quality issue, no production impact found. |
+| XCF-9 recovery for pending or former members | **Not reproduced** after XCF-2 (moot) | the load-time path that read the UI member list is removed |
+| XST-1 `potsPaidOut` counted release transactions | **Fixed** | unique rounds per vault (`app/src/lib/stats.ts:244`, `:280`, `:285`); label "Released from vaults" and new method text in `app/messages/en.json`. Tests `stats.test.ts:515` (2× round 2 + round 3 = 2 pots, sum of all three), `:539` (same round in two vaults = 2). Mutation: counting every event fails `:515`. |
+| XST-2 `partial` from an event-count heuristic | **Fixed** (round 4, verified round 5) | `partial` comes only from `truncated` of the factory scan (`stats.ts:178`), every vault scan (`:238`) and the vault cap. Test `stats.test.ts:556` (< 25,000 events, factory-only or one-vault truncation → partial). Mutations of either source fail it. |
+| XST-3 per-instance stats cache | **Deferred** | Low cost issue; a Redis aggregate cache can come with the host setup. |
+| XST-4 network badge before data loads | **Fixed** | `app/src/lib/statsBadge.ts`, used at `app/src/app/stats/page.tsx:77`. Test `statsBadge.test.ts` (loading/error/unavailable → neutral; ok devnet/Sepolia → network). Mutation fails it. |
+| XST-5 totals include team test circles | **Fixed** (docs) | sentence in `stats.howComputedBody` and in `docs/GRANT_DRAFT.md`; asserted in `statsBadge.test.ts`. |
+| XST-6 small totals single out a circle | **Not an issue** (accepted, documented) | only public chain data (T-6); no address, name or link |
+| XST-7 failed vault scan does not stop other workers | **Deferred** | Nit, cost only; result is still 503 with no numbers |
+| XST-8 "at least" on an exact `circlesCreated` | **Deferred** | Nit; conservative wording |
+| XST-9 locale, `<dl>`, `<time>`, focus ring | **Deferred** | Nit; English-only UI today |
+| XR4-1 join-request spam truncates contribution/release history | **Deferred** | Medium. Values become "unknown" (fail safe, D-6) but the history can be hidden. Splitting the scan by selector needs its own tests; not done in round 5. |
+| XR4-2 repeated continuation token replays pages and inflates stats | **Fixed** | `app/src/lib/chain/rpc.ts:158` stops and reports `truncated`. Tests `r7Round5Fixes.test.ts:405`, `:413`. Mutation fails both. |
+| XR4-3 env scanner misses access forms; `NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION` undocumented | **Deferred** | Low; test hardening |
+| XR4-4 `NEXT_PUBLIC_` secret ban too narrow | **Deferred** | Low; test hardening |
+| XR4-5 matcher test gaps | **Deferred** | Nit; the review's probe shows all listed paths fail closed |
+| XR4-6 event-scan test gaps | **Deferred** | Nit; the repeated-token case is now covered by XR4-2 |
+
+## 9. Owner actions (summary)
+
+Nothing was pushed in R7. The plain-Turkish version is `docs/MORNING.md`.
+
+1. Sepolia round 2 between 2026-11-30 08:42 and 2026-12-08 08:42 (Europe/Istanbul): `scripts/sepolia-e2e.sh --resume`.
+2. Ask an agent to merge `ai-panel/e95d89ce-5-1` into `main` and push (see the merge note in `docs/STATUS.md`).
+3. Phone test on Sepolia (iOS Safari and Android Chrome): passkey sign-in, create, join, pay, Get test USDC, fifth-circle rotation (checklist in `docs/reviews/R7-xreview-passkey.md`). Watch the console for CSP report-only messages before the CSP is enforced.
+4. Netlify + free Upstash Redis. Set `PAYMASTER_FORWARDER_ADDRESS` (from AVNU) before `PAYMASTER_API_KEY`, and set the key only after the merge; then run one sponsored contribution (XP-11). After the first deploy, check with `curl -sI` that every security header appears once.
+5. Counsel: T-1, country-block adequacy, rules-governed vault framing, T-4 (`docs/LEGAL_QUESTIONS.md` section 5).
+6. External human security audit before mainnet.
+7. Grant `[OWNER]` fields, live demo link, video link, repo visibility decision (MIT `LICENSE` is in the root) and old commit author metadata (D-7).

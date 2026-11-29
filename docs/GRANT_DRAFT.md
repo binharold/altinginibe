@@ -75,19 +75,18 @@ After the start, the contract alone decides where money goes. Each pot goes only
 
 ## 4. What is already built
 
-All facts below are from `docs/STATUS.md` on `main`, measured 2026-11-29. The test counts were measured again on the pre-round-3 R7 tree (see the comment below).
+All facts below are from `docs/STATUS.md`, measured 2026-11-29. The test counts were measured on the final R7 round-5 tree (see the comment below).
 
-<!-- Numbers refreshed 2026-11-29 on the pre-round-3 tree (main 901ef0c + R7 round-2 branches ai-panel/e95d89ce-2-1..2-5, merge 9e55b70).
-Commands: `scripts/verify.sh` (snforge: "Tests: 76 passed, 0 failed"; vitest: "Test Files 37 passed (37)", "Tests 480 passed (480)"; RESULT: OK).
+<!-- Numbers measured 2026-11-29 on the final R7 round-5 tree (branch ai-panel/e95d89ce-5-1, base main 901ef0c).
+Commands: `scripts/verify.sh` (snforge: "Tests: 76 passed, 0 failed"; vitest: "Test Files 45 passed (45)", "Tests 598 passed (598)"; scripts: enable-ci tests 22 PASS / 0 FAIL; RESULT: OK).
 Browser test count: `grep -n '^test(' app/e2e/circle.spec.ts` (1 golden-path test).
-Not re-measured here (copied from docs/STATUS.md): devnet e2e step counts and the 35 Sepolia transactions. -->
-<!-- Test counts below (76 snforge, 480 app tests in 37 files) will be refreshed in round 5 after the final merge. -->
+Not re-measured here (copied from docs/STATUS.md): the 35 Sepolia transactions. -->
 
 - **Repository:** https://github.com/binharold/altinginibe (private today; see the visibility item in section 13).
 
 - **Contracts:** `CircleFactory` plus one `CircleVault` per circle, Cairo (Scarb 2.22.0, OpenZeppelin Cairo 4.0.1). All lifecycle functions are implemented: join requests and approval, order proposal and confirmation, start, contribute, settle, release payout, arrears, exit, cancel. No admin, upgrade, pause or sweep.
 - **Contract tests:** **76 snforge tests, all passing**, covering the required scenarios: late payment, non-payment, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal/settlement, reentrancy, rounding, final-round close, plus USDC pause/blocklist behaviour and gas at the 30-member maximum.
-- **App:** Next.js mobile-first PWA with Tailwind and i18n (English now). Wired to the contracts; passkey wallet (Starkzap SDK + Cartridge Controller; wired and unit-tested, pending live Sepolia test) and a local devnet wallet; paymaster route; invite links; country gate; time zones shown in each viewer's local zone. **480 app unit tests across 37 files passing** (`scripts/verify.sh`, pre-round-3 R7 tree, 2026-11-29). A cross-review by a different AI agent account (no external human audit yet) of the home-screen gating and the Redis metadata store (`docs/reviews/R4-app-review.md`) led to fixes with tests; iPhone safe-area layout is checked in the browser test (Chromium emulation, not a real iPhone).
+- **App:** Next.js mobile-first PWA with Tailwind and i18n (English now). Wired to the contracts; passkey wallet (Starkzap SDK + Cartridge Controller; wired and unit-tested, pending live Sepolia test) and a local devnet wallet; paymaster route; invite links; country gate; time zones shown in each viewer's local zone. **598 app unit tests across 45 files passing** (`scripts/verify.sh`, final R7 tree, 2026-11-29); the offline `scripts/enable-ci` checks (22) also pass. A cross-review by a different AI agent account (no external human audit yet) of the home-screen gating and the Redis metadata store (`docs/reviews/R4-app-review.md`) led to fixes with tests; iPhone safe-area layout is checked in the browser test (Chromium emulation, not a real iPhone).
 - **Devnet end-to-end:** `scripts/verify.sh e2e` runs a full lifecycle smoke test on a local starknet-devnet (12/12 steps; 13 steps in the latest recorded run), deploys the factory, seeds demo circles (forming, active, completed) with mock USDC, runs the app's devnet integration tests and the browser test. All PASS.
 - **Browser end-to-end (Playwright, Chromium):** one golden-path test on a fresh local devnet: the organizer creates a 3-person circle and shares the invite, two members join in separate browser sessions, the organizer approves them and proposes order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the pot to the first recipient in the same transaction (balances checked on-chain). 1 test, passing.
 - **One-command local demo & demo-video scripts:** `scripts/demo.sh` starts a local devnet with three demo circles and the app. `scripts/record-demo.sh` records a silent mobile walkthrough on local devnet (approximately 70 seconds), and `scripts/make-demo-video.sh` builds a captioned, locally narrated MP4 into git-ignored `demo-output/` from `docs/DEMO_SCRIPT.md` (with optional owner narration via `DEMO_VOICE_DIR`; see `docs/notes/demo-recording.md`).
@@ -104,7 +103,7 @@ Not re-measured here (copied from docs/STATUS.md): devnet e2e step counts and th
   - **Sepolia "Get test USDC" button** (mock USDC mint), never shown on mainnet.
   - **Order and date editor and cancel button** for the organizer while the circle is forming.
   - **Payment reminders:** calendar file (.ics) and a WhatsApp reminder link.
-  - **Public `/stats` page:** shows aggregate totals read live from the chain (circles, payments, pots paid out), with no circle or member list.
+  - **Public `/stats` page:** shows aggregate totals read live from the chain (circles, payments, pots paid out, USDC released from vaults), with no circle or member list. Includes test circles created by the team and by anyone on testnet; these are activity counts, not user counts.
 
 ## 5. Architecture
 

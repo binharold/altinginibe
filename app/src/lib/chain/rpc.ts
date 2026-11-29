@@ -153,6 +153,11 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
           chunk_size: EVENT_SCAN_CHUNK_SIZE,
           continuation_token: continuationToken,
         });
+        // XR4-2: a node that hands back the token it was just given would replay the same
+        // page; stop without appending it again and report the scan as truncated.
+        if (continuationToken && res.continuation_token === continuationToken) {
+          return { events, truncated: true };
+        }
         for (const e of res.events as RawEvent[]) events.push(toChainEvent(e));
         continuationToken = res.continuation_token || undefined;
         if (!continuationToken) return { events, truncated: false };
