@@ -153,3 +153,19 @@ To evaluate the regulatory perimeter accurately, counsel should assume the follo
 The application includes a **configurable country blocklist** enforced at the access layer. By default, **India (`IN`)**, **Ghana (`GH`)**, and **South Africa (`ZA`)** are blocked.
 
 The specific legal and regulatory rationale for maintaining or updating these blocks—and whether additional jurisdictions (such as `QA` or `KW`) should be added to the default blocklist prior to mainnet launch—will be confirmed by qualified legal counsel. No legal conclusions are asserted here.
+
+---
+
+## 5. Questions Added After the R7 Audit (`2026-11-29`)
+
+These come from the owner's audit (`docs/reviews/R7-owner-audit.tr.md`, findings T-1, T-4 and section 5) and the response in `docs/reviews/R7-owner-audit-response.md`. They are questions only; no legal conclusion is stated.
+
+1. **No refund on exit (T-1):** After a circle starts, a member who calls `leave` loses their payout slot and the contract returns **nothing**, including every contribution they have already paid; those contributions have already gone to earlier recipients. The app shows the amount at stake before the member confirms. For each corridor:
+   - **UK:** Under the Consumer Rights Act 2015 (unfair terms), FCA Consumer Duty and unjust-enrichment principles, is such a rule enforceable, and does it matter that the rule is coded in an immutable contract that every member accepted before the start?
+   - **PK:** Under the Contract Act 1872 (s.74 penalty/forfeiture), consumer protection laws and *fiqh* on *kameti*, is the forfeiture lawful? Would scholars treat it differently from a refund-at-the-end rule?
+   - **GCC:** Under each state's civil code, consumer protection laws and AAOIFI / national Sharia standards, is it enforceable for a *jamiya*?
+   - **PH:** Under the Civil Code (penal clauses, unjust enrichment) and RA 11765, is it enforceable for a *paluwagan*?
+   - **All:** Which disclosure, consent or cooling-off mechanics would be required? Would a later alternative (exit by moving to the last slot, or an organizer-approved substitute member) be required or preferred?
+2. **Adequacy of the country block:** India (IN), Ghana (GH) and South Africa (ZA) are blocked only by **IP geolocation** at the web edge (configurable list, fails closed when the country header is missing). A user can bypass it with a VPN, or by calling the permissionless contracts directly without our app. Is an IP-based block of the frontend, with no on-chain restriction, a sufficient and defensible measure for the software provider in each blocked country and in each target corridor? Are terms of use, self-declaration of residence, or other steps expected in addition? Should the list be extended before any mainnet use?
+3. **Control framing (rules versus organizer):** The RFP's legal reasoning is that "a vault only the organizer controls means no company holds the pot". Our vault goes further: the organizer controls set-up only (approving members, proposing order and dates that every member must confirm, starting, cancelling while forming), and **nobody, the organizer included, can move funds outside the coded rules**. In each corridor, does this rules-only design change the analysis of who, if anyone, "holds" or "transmits" the funds, compared with an organizer-controlled vault? Does it change the organizer's own licensing or KYC/AML exposure (cross-cutting question 4)?
+4. **Permanently stuck funds (T-4):** By design there is no rescue path. If the USDC issuer blocklists a recipient or the vault, the money stays in the vault forever (cross-cutting question 11). Separately, if a member loses their device and passkey, their payout goes to an account they cannot reach; recovery depends on the wallet provider (Cartridge), not on us. Does either outcome create liability or disclosure duties for the software provider or the organizer? What must users be told before joining?
