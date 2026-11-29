@@ -25,14 +25,18 @@ import {
 import { CONTRACT_EVENTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
 import { canMintTestUsdc } from "../wallets/starkzapWallet";
 import { MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, parseUsdcAmount } from "../dates";
-import { generateInviteCode, validateCircleName } from "../mock";
+import { generateInviteCode, validateCircleName } from "../circleRules";
 import {
   buildCircleActionTypedData,
   sha256Hex,
   SIGNATURE_MAX_AGE_SECONDS,
   validateDisplayName,
 } from "../metadata/typedData";
-import type { CircleMetadataClient, CircleMetadataView } from "../metadata/types";
+import {
+  MetadataError,
+  type CircleMetadataClient,
+  type CircleMetadataView,
+} from "../metadata/types";
 import type {
   Address,
   Circle,
@@ -54,7 +58,7 @@ import {
 } from "./codec";
 import { normalizeFelt, sameFelt, type ChainConfig } from "./config";
 import { CircleTxError, toCircleTxError } from "./errors";
-import type { InviteKeyring } from "./keyring";
+import { keyringNamespace, type InviteKeyring } from "./keyring";
 import { selectorOf, type ChainEvent, type ChainReceipt, type ChainRpc } from "./rpc";
 import { txStatusBus, type CircleSigner } from "./signer";
 import {
@@ -88,6 +92,109 @@ export interface StarknetCircleServiceDeps {
    * brand-new vault address (U-1). No-op on devnet or when omitted.
    */
   ensureSessionCovers?: (vault: Address) => Promise<void>;
+  /**
+   * On-device store of the display name this account last used per circle (R7 X-7).
+   * Default: localStorage in the browser, memory elsewhere. It never holds invite codes.
+   */
+  displayNames?: DisplayNameStore;
+  /** Logger for best-effort failures (default console.warn). Never given invite codes. */
+  warn?: (message: string) => void;
+}
+
+/**
+ * Last display name per (circle, account) on this device (R7 X-7). Used to re-claim a
+ * verified name when the server copy is missing or still unverified. Names only: the
+ * invite code stays in the InviteKeyring and is never written here.
+ */
+export interface DisplayNameStore {
+  get(vault: Address, account: Address): string | null;
+  set(vault: Address, account: Address, displayName: string): void;
+}
+
+export class MemoryDisplayNameStore implements DisplayNameStore {
+  protected names: Record<string, string> = {};
+
+  protected static key(vault: Address, account: Address): string {
+    return `${normalizeFelt(vault)}|${normalizeFelt(account)}`;
+  }
+
+  get(vault: Address, account: Address): string | null {
+    return this.names[MemoryDisplayNameStore.key(vault, account)] ?? null;
+  }
+
+  set(vault: Address, account: Address, displayName: string): void {
+    this.names[MemoryDisplayNameStore.key(vault, account)] = displayName;
+    this.persist();
+  }
+
+  protected persist(): void {}
+}
+
+const DISPLAY_NAME_STORAGE_KEY = "savings-circle-display-names-v1";
+/** Bound on stored names so the entry cannot grow without limit. */
+const MAX_STORED_DISPLAY_NAMES = 100;
+
+export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
+  constructor(private readonly namespace: string) {
+    super();
+    try {
+      const raw = window.localStorage.getItem(this.storageKey());
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (typeof v === "string") this.names[k] = v;
+        }
+      }
+    } catch {
+      // Unreadable storage: start empty.
+    }
+  }
+
+  private storageKey(): string {
+    return `${DISPLAY_NAME_STORAGE_KEY}:${this.namespace}`;
+  }
+
+  protected persist(): void {
+    const entries = Object.entries(this.names);
+    if (entries.length > MAX_STORED_DISPLAY_NAMES) {
+      this.names = Object.fromEntries(entries.slice(-MAX_STORED_DISPLAY_NAMES));
+    }
+    try {
+      window.localStorage.setItem(this.storageKey(), JSON.stringify(this.names));
+    } catch {
+      // Storage full or blocked: the name stays in memory for this page load.
+    }
+  }
+}
+
+/**
+ * Waits before each verified re-claim attempt after request_join (R7 X-7): about
+ * 1 s, 3 s and 9 s. The first wait also gives the RPC node time to see the account
+ * that request_join just deployed.
+ */
+export const VERIFIED_RECLAIM_DELAYS_MS: readonly number[] = [1_000, 3_000, 9_000];
+
+/** Result of a verified display-name re-claim (R7 X-7). Never carries the invite code. */
+export type VerifiedReclaimOutcome =
+  | { status: "verified"; attempts: number }
+  | {
+      status: "failed";
+      attempts: number;
+      /** "unverified": the server still saw an undeployed account; otherwise the last error. */
+      reason: "unverified" | "network" | "http" | "other";
+      /** HTTP status of the last metadata error, if any. */
+      httpStatus?: number;
+    };
+
+/** Network failures (fetch throws TypeError), 429 and 5xx may succeed later; nothing else does. */
+export function isRetryableClaimError(err: unknown): boolean {
+  if (err instanceof MetadataError) return err.status === 429 || err.status >= 500;
+  return err instanceof TypeError;
+}
+
+function claimFailureReason(err: unknown): "network" | "http" | "other" {
+  if (err instanceof MetadataError) return "http";
+  return err instanceof TypeError ? "network" : "other";
 }
 
 /** Default cap on waiting for a stuck earlier write in the same replay slot (R6-03). */
@@ -221,6 +328,10 @@ export class StarknetCircleService implements CircleService {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly slotWaitTimeoutMs: number;
   private readonly ensureSessionCovers?: (vault: Address) => Promise<void>;
+  private readonly displayNames: DisplayNameStore;
+  private readonly warn: (message: string) => void;
+  /** Circles (per account) already checked for a load-time re-claim on this page (R7 X-7). */
+  private readonly loadReclaimChecked = new Set<string>();
   private chainIdCache: string | null = null;
   /** Last issued_at per server replay slot (organizer per vault, claim per vault+member). */
   private readonly lastIssuedAt = new Map<string, number>();
@@ -238,6 +349,12 @@ export class StarknetCircleService implements CircleService {
       deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.slotWaitTimeoutMs = deps.slotWaitTimeoutMs ?? SLOT_WAIT_TIMEOUT_MS;
     this.ensureSessionCovers = deps.ensureSessionCovers;
+    this.displayNames =
+      deps.displayNames ??
+      (typeof window === "undefined"
+        ? new MemoryDisplayNameStore()
+        : new LocalStorageDisplayNameStore(keyringNamespace(deps.config)));
+    this.warn = deps.warn ?? ((message) => console.warn(message));
   }
 
   // ------------------------------------------------------------------ reads
@@ -550,7 +667,9 @@ export class StarknetCircleService implements CircleService {
     if (!isHexAddress(circleIdOrVault)) return null;
     const check = await this.verifyVault(circleIdOrVault);
     if (!check.ok) return null;
-    return this.readDetails(circleIdOrVault);
+    const details = await this.readDetails(circleIdOrVault);
+    this.scheduleLoadReclaim(details);
+    return details;
   }
 
   async getDefaultCircle(): Promise<CircleDetails | null> {
@@ -572,6 +691,7 @@ export class StarknetCircleService implements CircleService {
     if (!meta) return { verifiedVault: true, validInviteCode: false, details: null };
     this.keyring.set(vault, inviteCode);
     const details = await this.readDetails(vault, meta);
+    this.scheduleLoadReclaim(details);
     return { verifiedVault: true, validInviteCode: true, details };
   }
 
@@ -803,6 +923,8 @@ export class StarknetCircleService implements CircleService {
     const code = this.keyring.get(vault);
     if (!code) throw new Error("Invite code missing for this circle");
     const clean = validateDisplayName(displayName);
+    // Remembered on this device (name only, no invite code) for a later re-claim (R7 X-7).
+    this.displayNames.set(vault, signer.address, clean);
     const fields = { displayName: clean, inviteCodeHash: await sha256Hex(code) };
     return this.signedWrite(signer, "claim", vault, fields, (signed) =>
       this.metadata.claim(normalizeFelt(vault), {
@@ -852,10 +974,90 @@ export class StarknetCircleService implements CircleService {
     if (!first.verified) {
       // A counterfactual (not yet deployed) account can only leave an "unverified"
       // claim. request_join has deployed it, so sign again to make the name verified.
-      // Best effort: the on-chain request already succeeded.
-      await this.claimName(vault, member.displayName).catch(() => undefined);
+      // The on-chain request already succeeded, so a failure here does not throw; it is
+      // retried with backoff and logged (R7 X-7). The next circle load tries once more.
+      await this.reclaimVerifiedName(vault, member.displayName);
     }
     return this.readDetails(vault);
+  }
+
+  /**
+   * Re-claims a display name until the server stores it as verified (R7 X-7). Up to
+   * VERIFIED_RECLAIM_DELAYS_MS.length attempts, waiting before each. Retries network
+   * errors, 429, 5xx and a still-unverified answer; stops at once on any other error
+   * (other 4xx, a rejected signature, a missing invite code). Never throws.
+   */
+  async reclaimVerifiedName(
+    vault: Address,
+    displayName: string,
+    delaysMs: readonly number[] = VERIFIED_RECLAIM_DELAYS_MS
+  ): Promise<VerifiedReclaimOutcome> {
+    let outcome: VerifiedReclaimOutcome = { status: "failed", attempts: 0, reason: "other" };
+    for (let i = 0; i < delaysMs.length; i += 1) {
+      await this.sleep(delaysMs[i]);
+      const attempts = i + 1;
+      let retry: boolean;
+      try {
+        const { verified } = await this.claimName(vault, displayName);
+        if (verified) return { status: "verified", attempts };
+        outcome = { status: "failed", attempts, reason: "unverified" };
+        retry = true;
+      } catch (err) {
+        outcome = {
+          status: "failed",
+          attempts,
+          reason: claimFailureReason(err),
+          httpStatus: err instanceof MetadataError ? err.status : undefined,
+        };
+        retry = isRetryableClaimError(err);
+      }
+      if (!retry) break;
+    }
+    this.logReclaimFailure(vault, outcome);
+    return outcome;
+  }
+
+  /** Logs a failed re-claim. Only the vault, counts and HTTP status: no invite code, no name. */
+  private logReclaimFailure(vault: Address, outcome: VerifiedReclaimOutcome): void {
+    if (outcome.status !== "failed") return;
+    const status = outcome.httpStatus ? ` (HTTP ${outcome.httpStatus})` : "";
+    this.warn(
+      `[circle] verified name re-claim for ${shortAddress(normalizeFelt(vault))} failed after ${outcome.attempts} attempt(s): ${outcome.reason}${status}`
+    );
+  }
+
+  /** Runs the load-time re-claim check in the background; a page load never waits on it. */
+  private scheduleLoadReclaim(details: CircleDetails): void {
+    void this.reclaimOnLoad(details).catch(() => undefined);
+  }
+
+  /**
+   * R7 X-7: when a circle loads and the connected account is a member whose claim is
+   * missing or unverified, re-claims once with the name stored on this device (or the
+   * server's unverified copy) if the account is deployed now. At most once per circle and
+   * account per page load; never retries in a loop. Returns the outcome or null if skipped.
+   */
+  async reclaimOnLoad(details: CircleDetails): Promise<VerifiedReclaimOutcome | null> {
+    const signer = this.getSigner();
+    if (!signer || !details.circle.metadataAvailable) return null;
+    const vault = normalizeFelt(details.circle.vaultAddress);
+    const account = normalizeFelt(signer.address);
+    const me = details.members.find((m) => sameFelt(m.address, account));
+    if (!me || (me.claimMatched && me.nameVerified)) return null;
+    if (!this.keyring.get(vault)) return null;
+    const checkKey = `${vault}|${account}`;
+    if (this.loadReclaimChecked.has(checkKey)) return null;
+    this.loadReclaimChecked.add(checkKey);
+    const name =
+      this.displayNames.get(vault, account) ?? (me.claimMatched ? me.displayName : null);
+    if (!name) return null;
+    // Deployed means the node returns a class hash. Not deployed or an RPC error: skip.
+    const deployed = await this.rpc.getClassHashAt(account).then(
+      () => true,
+      () => false
+    );
+    if (!deployed) return null;
+    return this.reclaimVerifiedName(vault, name, [0]);
   }
 
   private async organizerAction(
