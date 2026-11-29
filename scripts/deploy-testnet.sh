@@ -2,6 +2,7 @@
 set +x
 set -euo pipefail
 umask 077
+export PATH="$HOME/.local/bin:$HOME/.asdf/shims:$PATH"
 die() { echo "$*" >&2; exit 1; }
 network=devnet
 if [[ $# == 1 && $1 == --sepolia ]]; then network=sepolia
@@ -32,8 +33,9 @@ if [[ $network == devnet ]]; then
 fi
 
 directory=$HOME/.altinginibe-secrets
-account=$directory/$network-accounts.json
-[[ ! -L $directory && ! -L $account && -f $account && -O $account ]] || die "Expected an owned regular file at $account"
+account=${SNCAST_ACCOUNTS_FILE:-$directory/$network-accounts.json}
+acct_dir=$(dirname "$account")
+[[ ! -L $directory && ! -L $acct_dir && ! -L $account && -f $account && -O $account ]] || die "Expected an owned regular file at $account"
 mode=$(python3 -c 'import os,stat,sys; print(format(stat.S_IMODE(os.stat(sys.argv[1]).st_mode),"o"))' "$account")
 [[ $mode == 600 ]] || die "Account file must have permissions 600"
 address=$(jq -er --arg n "$name" '."alpha-sepolia"[$n].address | select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))' "$account")
@@ -49,8 +51,8 @@ if [[ $network == sepolia ]]; then
     if [[ $balance == 0 ]]; then echo "Unfunded. No transactions submitted."; exit 0; fi
 fi
 
-out=target/deployments
-state=$out/$network.json
+state=${DEPLOY_MANIFEST:-target/deployments/$network.json}
+out=$(dirname "$state")
 git check-ignore -q -- "$state" || die "Deployment path must be gitignored"
 mkdir -p "$out"
 mkdir "$state.lock" 2>/dev/null || die "Deployment locked. Inspect $state.lock before retrying."
