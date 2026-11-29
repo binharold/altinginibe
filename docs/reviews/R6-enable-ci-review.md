@@ -2,7 +2,7 @@
 
 Reviewer: worker 4-4 (not the author). Scope: `scripts/enable-ci.sh` and
 `scripts/tests/enable-ci.test.sh` at `09c56f1`, checked against R5-C-06..C-09 in
-`docs/reviews/R5-crosscheck.md` and `docs/notes/r6-enable-ci.md`. Offline only. The real
+`docs/reviews/R5-crosscheck.md` and `docs/archive/notes/r6-enable-ci.md`. Offline only. The real
 script was never run against `origin`, and nothing was pushed.
 
 Line numbers in the "Where" column refer to `09c56f1`. Fixed lines are in the current file.

@@ -11,7 +11,7 @@ Goal: a working MVP and a Starknet Foundation Seed Grant application.
 | ------------ | ----------------------------------------------------------------------------- |
 | `contracts/` | Cairo 2.x, Scarb, Starknet Foundry (snforge/sncast), OpenZeppelin Cairo. One factory + one vault contract per circle. |
 | `app/`       | Next.js + Tailwind + i18n mobile-first PWA (npm; scripts `lint`, `typecheck`, `test`, `build`). |
-| `docs/`      | Plan, decisions, status, interface spec, ramps, legal questions.              |
+| `docs/`      | Plan, decisions, status, interface spec, ramps, legal questions; `docs/reviews/` (security reviews, indexed in its README); `docs/archive/` (read-only history: finished round notes, old STATUS log). |
 | `scripts/`   | `setup.sh` (install deps), `verify.sh` (run every check), `ci/github-ci.yml` (CI workflow staged until it can live in `.github/workflows/`). |
 
 `docs/CONTRACT_INTERFACE.md` is the **single source of truth** for contract functions,
@@ -76,6 +76,7 @@ Later: date-locked savings mode, STRK20 privacy.
 - Split work by folder; never give the same file to two workers.
 - Run `scripts/verify.sh` before calling any task done. A task with failing tests is not done.
 - Update `docs/STATUS.md` when a task is finished.
+- Keep `docs/MORNING.md` and `docs/STATUS.md` short (current state plus to-dos). Move finished round text to `docs/archive/` (never delete it). Do not add new per-round note files to `docs/notes/` unless they are a lasting guide.
 
 ## Commands
 

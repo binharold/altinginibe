@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | XC-01 | minor | `docs/CONTRACT_INTERFACE.md:24` | For capacity 1 a reader expecting a deployment failure instead receives the factory's own error before deployment. | Use the replacement below. The new safe-dispatcher test checks the exact error. |
 | XC-02 | minor | `contracts/tests/scaffold.cairo:239` | If the first successful deployment used salt 1 after the four failures, the registered, correctly configured vault would still pass this assertion. | Compute the expected salt-zero address from factory, class and valid serialized config. Check its registry entry before and after creation and assert equality with the returned address. Check the rejected calls emit no creation events. |
-| XC-03 | nit | `docs/notes/f3-contracts.md:15` | Attributing the full first-row delta to the cache misses the settlement guard's additional 63,260 Sierra gas on this call. | Label the after column with commit `edcda0c`. Use the isolated revert measurements below to distinguish the two effects. |
+| XC-03 | nit | `docs/archive/notes/f3-contracts.md:15` | Attributing the full first-row delta to the cache misses the settlement guard's additional 63,260 Sierra gas on this call. | Label the after column with commit `edcda0c`. Use the isolated revert measurements below to distinguish the two effects. |
 | XC-04 | nit | `docs/reviews/F3-contract-security-review.md:49` | A client hashing just the concatenated addresses and deadlines would derive a different proposal hash. | Spell out the two length prefixes as in interface line 149. Verify against `forming::order_is_readable_on_chain_and_hash_matches`. |
 
 **Exact replacement for “Native deployment errors propagate and roll back the salt.”**

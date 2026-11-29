@@ -109,7 +109,7 @@ Bunlar korunmalı. Hibe başvurusunda da öne çıkarılmalı.
 | D-4 | Mainnet USDC yasağı sadece eski köprülü USDC adresini içeriyor; yerel (native) USDC listede yok | `contract/network.ts:9` | Native USDC'yi de ekle. Zincir kimliği koruması zaten `SN_MAIN`'i engelliyor, bu yüzden düşük |
 | D-5 | GitHub Actions, sabit commit SHA yerine etiketle (`@v7`, `@v1`, `@v4`) çağrılıyor | `.github/workflows/ci.yml` | Üçüncü parti action'ları SHA ile sabitle |
 | D-6 | `request_join` herkese açık; bir bot binlerce sahte istek gönderebilir. İstemci en fazla 25.000 olay okuyup gerisini sessizce atlıyor | `circle_vault.cairo:500`, `chain/rpc.ts:116` | Atlanan olaylar için uyarı göster; ileride organizatör imzalı davet |
-| D-7 | Dokümanlarda Mac kullanıcı adı görünüyor (`/Users/<kullanıcı-adı>/...`, 8 satır) | `docs/notes/r6-docs-sync.md`, `docs/notes/f2-scripts.md` | Repo public olmadan önce temizle |
+| D-7 | Dokümanlarda Mac kullanıcı adı görünüyor (`/Users/<kullanıcı-adı>/...`, 8 satır) | `docs/archive/notes/r6-docs-sync.md`, `docs/archive/notes/f2-scripts.md` | Repo public olmadan önce temizle |
 | D-8 | Üretim kodu, test için yazılmış `mock.ts` modülünden içe aktarma yapıyor: `generateInviteCode`, `validateCircleName` ve paymaster içinde `circleService` | `starknetCircleService.ts:25`, `paymasterHandler.ts:17` | Gerçek yardımcıları ayrı bir modüle taşı |
 
 ## 3. Kontrat ve tasarım riskleri

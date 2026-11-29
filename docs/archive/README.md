@@ -1,0 +1,13 @@
+# Archive (read-only)
+
+Finished round notes and the old status history, kept for reference only.
+
+- [STATUS-history.md](STATUS-history.md): the full `docs/STATUS.md` as it stood on 2026-11-30 (every phase and round, all Sepolia transaction tables), copied verbatim; only relative links were adjusted for this folder.
+- [notes/](notes/): per-round worker notes from finished phases and rounds (F2, F3, R3, R5, R6, R7).
+- [research/R4_CHECKS.md](research/R4_CHECKS.md): round-4 check list, finished.
+
+Rules:
+
+- Do not append new work here. Current state lives in [../STATUS.md](../STATUS.md); live guides stay in [../notes/](../notes/); security reviews stay in [../reviews/](../reviews/README.md).
+- Files were moved with `git mv`; nothing was deleted. Git history has everything (`git log --follow <file>`).
+- Paths and line numbers inside these files describe the tree at the time they were written.

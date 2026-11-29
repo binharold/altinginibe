@@ -77,4 +77,4 @@ RESULT: OK
 
 ## R6 follow-up
 
-R5 cross-check findings `R5-C-04` (strict `VERCEL === "1"` check and single-IP `node:net` `isIP` validation) and `R5-C-05` (off-Vercel sponsorship refusal without explicit `PAYMASTER_ALLOW_SELF_HOSTED=1` opt-in, plus an overall process-wide sponsor cap) are addressed in `docs/notes/r6-paymaster.md`.
+R5 cross-check findings `R5-C-04` (strict `VERCEL === "1"` check and single-IP `node:net` `isIP` validation) and `R5-C-05` (off-Vercel sponsorship refusal without explicit `PAYMASTER_ALLOW_SELF_HOSTED=1` opt-in, plus an overall process-wide sponsor cap) are addressed in `docs/archive/notes/r6-paymaster.md`.

@@ -7,7 +7,7 @@
   another worker this round (D-6 `truncated` flag), so every fix below is a **proposed patch for
   round 5**.
 - Sources read: `app/src/lib/stats.ts`, `app/src/app/api/stats/route.ts`,
-  `app/src/app/stats/page.tsx`, `app/src/lib/__tests__/stats.test.ts`, `docs/notes/r7-stats.md`,
+  `app/src/app/stats/page.tsx`, `app/src/lib/__tests__/stats.test.ts`, `docs/archive/notes/r7-stats.md`,
   `docs/CONTRACT_INTERFACE.md` (Events table), `contracts/src/circle_factory.cairo`,
   `contracts/src/circle_vault.cairo` (read only), `app/src/lib/chain/rpc.ts`,
   `app/src/lib/rateLimit.ts`, `app/src/lib/metadata/server.ts`, `app/src/proxy.ts`,

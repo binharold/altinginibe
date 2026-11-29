@@ -2,7 +2,7 @@
 
 > **Status: DRAFT for the owner to review and edit. The owner submits it personally; agents never do.**
 > Working name: `altinginibe` (final brand pending, see `docs/PLAN.md` section 9).
-> Facts are as of 2026-11-29 and come from `docs/STATUS.md` on `main` (latest checks: "Finish step" and "Round 4 merge" sections). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
+> Facts are as of 2026-11-29 and come from the status log on `main`, now archived as [docs/archive/STATUS-history.md](archive/STATUS-history.md) (latest checks: "Finish step" and "Round 4 merge" sections). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
 > Placeholders: `[OWNER: ...]` must be filled in by the owner before submission.
 
 ## About the program (what this draft is written for)
@@ -75,12 +75,12 @@ After the start, the contract alone decides where money goes. Each pot goes only
 
 ## 4. What is already built
 
-All facts below are from `docs/STATUS.md`, measured 2026-11-29. The test counts were measured on the final R7 round-5 tree (see the comment below).
+All facts below are from the status log (now `docs/archive/STATUS-history.md`; current state in `docs/STATUS.md`), measured 2026-11-29. The test counts were measured on the final R7 round-5 tree (see the comment below).
 
 <!-- Numbers measured 2026-11-29 on the final R7 round-5 tree (branch ai-panel/e95d89ce-5-1, base main 901ef0c).
 Commands: `scripts/verify.sh` (snforge: "Tests: 76 passed, 0 failed"; vitest: "Test Files 45 passed (45)", "Tests 598 passed (598)"; scripts: enable-ci tests 22 PASS / 0 FAIL; RESULT: OK).
 Browser test count: `grep -n '^test(' app/e2e/circle.spec.ts` (1 golden-path test).
-Not re-measured here (copied from docs/STATUS.md): the 35 Sepolia transactions. -->
+Not re-measured here (copied from docs/archive/STATUS-history.md): the 35 Sepolia transactions. -->
 
 - **Repository:** https://github.com/binharold/altinginibe (private today; see the visibility item in section 13).
 
@@ -146,7 +146,7 @@ Deliverables:
 
 Acceptance criteria (reviewer can verify):
 - Public repository link `[OWNER: make the repo public or grant reviewer access]` with `scripts/verify.sh` passing in CI.
-- Sepolia contract addresses and transaction hashes for each lifecycle step, listed in `docs/STATUS.md` and viewable on a Sepolia block explorer.
+- Sepolia contract addresses and transaction hashes for each lifecycle step, listed in `docs/STATUS.md` (key steps) and `docs/archive/STATUS-history.md` (all 35) and viewable on a Sepolia block explorer.
 - Updated security review report in `docs/reviews/` with each finding's status.
 - Playwright browser test (already passing locally) running in CI, with its report.
 

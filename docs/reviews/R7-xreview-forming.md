@@ -2,7 +2,7 @@
 
 - **Reviewer account:** Antigravity (R7 cross-review worker on branch `ai-panel/e95d89ce-2-4`; different account from the author)
 - **Reviewed branch / commit:** `ai-panel/e95d89ce-1-4` @ `d52736e` (author: `antigravity2`)
-- **Scope:** Forming order/date editor, re-propose flow, Forming cancel dialog, O-2/T-2 identity badges and warnings, client-side schedule validation against `docs/CONTRACT_INTERFACE.md`, DST handling, accessibility, and `docs/notes/r7-forming-ui.md`.
+- **Scope:** Forming order/date editor, re-propose flow, Forming cancel dialog, O-2/T-2 identity badges and warnings, client-side schedule validation against `docs/CONTRACT_INTERFACE.md`, DST handling, accessibility, and `docs/archive/notes/r7-forming-ui.md`.
 - **Method:** Full code review of all files in `d52736e` against the owner audit (`docs/reviews/R7-owner-audit.tr.md`, sections U-2, O-2, T-2, T-5) and `contracts/src/circle_vault.cairo` (`validate_schedule`, `start`, `cancel`), followed by targeted fixes and unit tests.
 
 ## Owner requirement matrix
@@ -19,7 +19,7 @@
 | "Do you know this person?" warning before approval & confirmation | **Met** | `app/src/components/FormingConfirmationPanel.tsx:413-419` (`confirm-identity-warning`) and `462-470` (`approval-identity-warning`); `app/messages/en.json:134-135` |
 | Warning when an unverified member is placed first in the order (both proposing & confirming) | **Met** | `app/src/components/forming/OrderScheduleEditor.tsx:189-197` (`slot-one-unverified-propose-warning`) and `app/src/components/FormingConfirmationPanel.tsx:420-428` (`slot-one-unverified-confirm-warning`) |
 | Accessibility: aria labels, keyboard usability | **Met** (after R7-XF-04) | 44x44px reorder buttons with `aria-label` (`OrderScheduleEditor.tsx:247-269`), descriptive address reveal `aria-label` + `aria-controls` (`MemberIdentityBadge.tsx:50-66`), `role="alertdialog"` + `aria-describedby` + `Escape` close (`CancelCircleDialog.tsx:32-47`) |
-| No personal home-directory paths or local file URI links in `docs/notes/r7-forming-ui.md` | **Met** | Verified clean via grep across `docs/notes/r7-forming-ui.md` and all forming UI files |
+| No personal home-directory paths or local file URI links in `docs/archive/notes/r7-forming-ui.md` | **Met** | Verified clean via grep across `docs/archive/notes/r7-forming-ui.md` and all forming UI files |
 
 ## Findings
 
@@ -46,8 +46,8 @@
   3. `OrderScheduleEditor` placed the home timezone only in `aria-label` on date/time inputs with no visible caption directly in the editor.
 - **Status:** **Fixed** — Switched `CancelCircleDialog` to `role="alertdialog"` with `aria-describedby` and `Escape` dismissal; updated `MemberIdentityBadge` to include `{name}` and `{address}` in `aria-label` plus `aria-controls`; added visible `forming.editorTimezoneHint` in `OrderScheduleEditor`.
 
-### R7-XF-05 (Info) — Personal path check in `docs/notes/r7-forming-ui.md`
-- **Location:** `docs/notes/r7-forming-ui.md`
+### R7-XF-05 (Info) — Personal path check in `docs/archive/notes/r7-forming-ui.md`
+- **Location:** `docs/archive/notes/r7-forming-ui.md`
 - **Issue:** Audited for personal home-directory paths or local file URI links.
 - **Status:** **Not an issue** — Zero personal paths or local file URI links found.
 

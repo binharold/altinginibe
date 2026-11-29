@@ -1,6 +1,6 @@
 # F0 contract review, round 3
 
-Reviewer: independent account (not the author). Scope: the `ai-panel/eae63fec-3-2` branch merged into this branch. Files reviewed: `docs/CONTRACT_INTERFACE.md`, `contracts/src/*`, `contracts/tests/scaffold.cairo`, `docs/reviews/F0-review-response.md`, `docs/notes/r3-contracts.md`, `scripts/devnet-smoke.sh` and the contract entries in `docs/DECISIONS.md`. No code was changed.
+Reviewer: independent account (not the author). Scope: the `ai-panel/eae63fec-3-2` branch merged into this branch. Files reviewed: `docs/CONTRACT_INTERFACE.md`, `contracts/src/*`, `contracts/tests/scaffold.cairo`, `docs/reviews/F0-review-response.md`, `docs/archive/notes/r3-contracts.md`, `scripts/devnet-smoke.sh` and the contract entries in `docs/DECISIONS.md`. No code was changed.
 
 ## Runs
 
@@ -25,7 +25,7 @@ The executable surface is small: the constructors, the factory registry, the vie
 
 ## Decisions D1-D12
 
-`docs/DECISIONS.md` does not label these as D1-D12. I mapped them to `docs/notes/r3-contracts.md` and the response table.
+`docs/DECISIONS.md` does not label these as D1-D12. I mapped them to `docs/archive/notes/r3-contracts.md` and the response table.
 
 | # | Decision | In spec | In skeleton | Note |
 |---|---|---|---|---|

@@ -80,7 +80,7 @@ Branch `ai-panel/16786e4e-1-1`, from `main` at `b85b80e`. Scope: `app/**`, the r
 
 ## Decisions
 
-The ten `F2-A` lines appended to [DECISIONS.md](../DECISIONS.md) on 2026-11-29.
+The ten `F2-A` lines appended to [DECISIONS.md](../../DECISIONS.md) on 2026-11-29.
 
 ## Commands and real results (2026-11-29)
 

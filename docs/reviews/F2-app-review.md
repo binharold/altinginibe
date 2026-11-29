@@ -2,7 +2,7 @@
 
 - Reviewer branch: `ai-panel/16786e4e-2-2`, started from `main` at `b85b80e`, then `git merge ai-panel/16786e4e-1-1` (app wiring) and `git merge ai-panel/16786e4e-1-2` (devnet and demo scripts). Both merges were clean.
 - Author of the reviewed code: a different account (F2-A / F2-B). The reviewer edited only `app/**` and this file.
-- Sources: `docs/CONTRACT_INTERFACE.md`, `docs/notes/f2-app.md`, AGENTS.md red lines and trust boundary.
+- Sources: `docs/CONTRACT_INTERFACE.md`, `docs/archive/notes/f2-app.md`, AGENTS.md red lines and trust boundary.
 - Date: 2026-11-29.
 
 ## Summary
@@ -30,11 +30,11 @@ The 4 important findings and 4 of the minor ones are fixed. Each fix has at leas
 | F2R-09 | 1 | minor | The paymaster rate limiter is keyed on the first `x-forwarded-for` value, which a client can set when the app does not run behind Vercel. | `app/src/lib/paymasterHandler.ts:30-36` | left: only matters once sponsorship is on and the app runs off Vercel; there the platform sets the header |
 | F2R-10 | 3 | minor | `decodeURIComponent(vault)` in the three `[vault]` routes throws `URIError` on a malformed `%` sequence. The result is a generic 500 that leaks nothing. | `app/src/app/api/circles/[vault]/*/route.ts` | left: cosmetic |
 | F2R-11 | 3 | minor | `loadWithCode` returns early for an unknown vault before hashing the code. The timing difference could in theory show whether a vault has metadata. Vault existence is public on-chain anyway, and the code itself is compared in constant time. | `handlers.ts` `loadWithCode` | left: negligible |
-| F2R-12 | 4 | minor | `JsonFileMetadataStore` serialises writes inside one Node process only. Several server processes sharing the file would race. It does not persist on Vercel. | `store.ts` | left: already a morning item in `docs/notes/f2-app.md` (persistent free store before Vercel) |
+| F2R-12 | 4 | minor | `JsonFileMetadataStore` serialises writes inside one Node process only. Several server processes sharing the file would race. It does not persist on Vercel. | `store.ts` | left: already a morning item in `docs/archive/notes/f2-app.md` (persistent free store before Vercel) |
 | F2R-13 | 8 | minor | `payoutReleased` is derived as `settled && payoutOwed == 0 && total > 0`. When C-01 netting moved the whole pot to earlier rounds, the round shows "released" although nothing went out to its recipient. | `starknetCircleService.ts` `readDetails` | left: read `PayoutReleased` events in Phase 3 |
 | F2R-14 | 3 | minor | Anyone with the invite code can set an "unverified" display name for any undeployed address. The UI tags such names as unverified and the organizer approves by on-chain address. | `handlers.ts` `handleClaim` | left: inherent to counterfactual accounts; F2R-07 makes real members verified |
 | F2R-15 | 2 | minor | In a build where `NEXT_PUBLIC_STARKNET_NETWORK` is **unset** (mock default), the bundler cannot drop the devnet branch. The devnet wallet module is emitted but never runs, because the runtime check returns `null`. In a Sepolia build it is removed (measured, see below). | `app/src/lib/wallets/session.ts` `loadDevnetModule` | left: unreachable; no keys are bundled in any build |
-| F2R-16 | 7 | minor | Spec tension already reported by the author. CONTRACT_INTERFACE predicate 6 says to keep release in a separate transaction, while AGENTS.md says the last payment releases the pot in the same bundle. The app bundles only when the release cannot revert for netting reasons, and falls back without release. | `docs/notes/f2-app.md` finding 1 | resolved by F2-INT clarification of CONTRACT_INTERFACE predicate 6 |
+| F2R-16 | 7 | minor | Spec tension already reported by the author. CONTRACT_INTERFACE predicate 6 says to keep release in a separate transaction, while AGENTS.md says the last payment releases the pot in the same bundle. The app bundles only when the release cannot revert for netting reasons, and falls back without release. | `docs/archive/notes/f2-app.md` finding 1 | resolved by F2-INT clarification of CONTRACT_INTERFACE predicate 6 |
 
 ### Checklist verdicts
 
@@ -92,7 +92,7 @@ Sepolia: no end-to-end run in this task. Deployment and funding belong to the sc
 
 - F2R-09 to F2R-16 above. Each is minor, has its reason in the table, and none is a red-line or custody issue.
 - No Playwright or browser run of the new InviteView button. It is covered by service and devnet tests; the UI wiring is a thin call to `addDeviceInviteCode`.
-- Cartridge passkey on Sepolia is still untested in a real browser (morning item in `docs/notes/f2-app.md`).
+- Cartridge passkey on Sepolia is still untested in a real browser (morning item in `docs/archive/notes/f2-app.md`).
 
 ## Proposed DECISIONS lines
 

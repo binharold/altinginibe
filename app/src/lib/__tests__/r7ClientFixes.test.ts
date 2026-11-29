@@ -342,7 +342,7 @@ const MOCK_OWNERS = new Set(["lib/mock.ts", "lib/services.ts"]);
 const LAZY_MOCK_IMPORTERS = new Set(["lib/paymasterHandler.ts"]);
 /**
  * Production files still allowed to import mock.ts statically. Empty since R7 round 4
- * (docs/notes/r7-d6-d8.md): every helper and DEFAULT_CIRCLE_ID now come from
+ * (docs/archive/notes/r7-d6-d8.md): every helper and DEFAULT_CIRCLE_ID now come from
  * circleRules.ts. Keep it empty; only services.ts and the lazy paymaster path remain.
  */
 const PENDING_IMPORTERS = new Set<string>([]);
