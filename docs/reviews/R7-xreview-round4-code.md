@@ -49,3 +49,7 @@ Sources for framework and RPC claims:
 | H-4 (b) | Still gated | `/`, `/api/circles`, `/api/circles/0x1/claims`, `/api/paymaster`, `/api/stats`, `/stats`, `/join/abc` are tested. `/blocked` and `/api/circles/` were confirmed by the probe (test gap in XR4-5). |
 | H-4 (c) | Netlify parity | `netlify.toml` `excludedPath = ["/_next/static/*", "/_next/image", "/icons/*", "/sw.js", "/manifest.webmanifest", "/favicon.ico"]` lists the same six exemptions as `proxy.ts`, with exact (anchored) paths [L1]. `app/netlify/edge-functions/country-gate.ts` has no inline `config` that could widen them. Netlify does not exempt `/_next/data` either. No divergence. |
 | env docs | `.env.example` secrets | `PAYMASTER_API_KEY`, `PAYMASTER_URL`, `PAYMASTER_FORWARDER_ADDRESS` and the Redis/KV pairs are all empty and have no `NEXT_PUBLIC_` prefix. No secret value is committed. |
+
+## Verify
+
+`scripts/verify.sh` was run on the merged tree with this doc committed (`6b8a3ad`). Result: **RESULT: OK**. Contracts: 76 snforge tests passed. App: 42 Vitest files and 575 tests passed, plus lint, typecheck and build. The throwaway matcher probe was deleted before the run.
