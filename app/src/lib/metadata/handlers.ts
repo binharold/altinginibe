@@ -109,11 +109,7 @@ export function displayNameKey(name: string): string {
 }
 
 function isExpiredUnverified(claim: MemberClaim, now: number): boolean {
-  return (
-    !claim.verified &&
-    claim.source === "unverifiable" &&
-    now - claim.claimedAt > UNVERIFIED_CLAIM_TTL_SECONDS
-  );
+  return isUnverifiedClaim(claim) && now - claim.claimedAt > UNVERIFIED_CLAIM_TTL_SECONDS;
 }
 
 /** Drops expired unverified claims from a (cloned) record. Never touches verified or seed claims. */
@@ -123,12 +119,37 @@ function pruneExpiredClaims(claims: Record<string, MemberClaim>, now: number): v
   }
 }
 
-/** True when another address already holds this display name (first claim wins). */
-function nameHeldByOther(claims: Record<string, MemberClaim>, address: string, displayName: string): boolean {
+function isUnverifiedClaim(claim: MemberClaim): boolean {
+  return !claim.verified && claim.source === "unverifiable";
+}
+
+interface NameConflict {
+  /** Another address holds the name and may not be displaced: answer 409 NAME_TAKEN. */
+  taken: boolean;
+  /** Other addresses' unverified claims on this name that a verified writer displaces. */
+  evict: string[];
+}
+
+/**
+ * Display-name conflict with other addresses (first claim wins, O-2). R8 F3: a verified
+ * writer (linked on chain) displaces other addresses' UNVERIFIED claims on the same name,
+ * so an unlinked squatter cannot hold a real member's name by renewing its claim. A
+ * verified or seed holder always keeps the name, and an unverified writer never displaces
+ * anyone.
+ */
+function nameConflict(
+  claims: Record<string, MemberClaim>,
+  address: string,
+  displayName: string,
+  writerVerified: boolean
+): NameConflict {
   const key = displayNameKey(displayName);
-  return Object.values(claims).some(
-    (c) => !sameFelt(c.address, address) && displayNameKey(c.displayName) === key
+  const holders = Object.entries(claims).filter(
+    ([, c]) => !sameFelt(c.address, address) && displayNameKey(c.displayName) === key
   );
+  if (holders.length === 0) return { taken: false, evict: [] };
+  if (!writerVerified || holders.some(([, c]) => !isUnverifiedClaim(c))) return { taken: true, evict: [] };
+  return { taken: false, evict: holders.map(([slot]) => slot) };
 }
 
 /** Signature verdict, or null when the chain could not be asked (answer 503, store nothing). */
@@ -191,7 +212,7 @@ function toView(record: CircleMetadataRecord, now: number): CircleMetadataView {
  * Freshness window for every signed write: at most SIGNATURE_MAX_AGE_SECONDS in the past
  * and at most SIGNATURE_MAX_FUTURE_SKEW_SECONDS in the future (R8 A-3), both inclusive.
  */
-async function checkFreshness(issuedAt: unknown, now: number): Promise<boolean> {
+function checkFreshness(issuedAt: unknown, now: number): boolean {
   return (
     typeof issuedAt === "number" &&
     Number.isInteger(issuedAt) &&
@@ -239,7 +260,7 @@ export async function handleRegister(
     return fail(400, "Invalid address.");
   }
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
-  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
   if (!isValidTimeZone(body.homeTimezone)) return fail(400, "Invalid timezone.");
   if (typeof body.localTime !== "string" || !LOCAL_TIME_PATTERN.test(body.localTime)) {
     return fail(400, "Invalid local time.");
@@ -299,9 +320,12 @@ export async function handleRegister(
     const claims: Record<string, MemberClaim> = existing?.claims ?? {};
     pruneExpiredClaims(claims, now);
     // The organizer's name is reserved once registered; it may not take a member's name either.
-    if (nameHeldByOther(claims, address, organizerName)) {
+    // R8 F3: the organizer is verified, so it displaces an unverified squatter on its name.
+    const conflict = nameConflict(claims, address, organizerName, true);
+    if (conflict.taken) {
       return { record: null, result: nameTaken() };
     }
+    for (const slot of conflict.evict) delete claims[slot];
     claims[address] = {
       address,
       displayName: organizerName,
@@ -361,7 +385,7 @@ export async function handleAddInviteCode(
     return fail(400, "Invalid address.");
   }
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
-  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
   if (typeof body.inviteCodeHash !== "string" || !SHA256_PATTERN.test(body.inviteCodeHash)) {
     return fail(400, "Invalid invite code hash.");
   }
@@ -455,7 +479,8 @@ export async function handleView(
  * account (the RPC answers CONTRACT_NOT_FOUND), is stored as unverified, can never
  * replace a verified name, counts against MAX_UNVERIFIED_CLAIMS_PER_CIRCLE and expires
  * after UNVERIFIED_CLAIM_TTL_SECONDS unless upgraded. Any other RPC failure -> 503.
- * Display names are unique per circle (displayNameKey); the first holder keeps the name.
+ * Display names are unique per circle (displayNameKey); the first holder keeps the name,
+ * except that a verified claim evicts other addresses' unverified claims on it (R8 F3).
  */
 export async function handleClaim(
   vaultRaw: unknown,
@@ -471,7 +496,7 @@ export async function handleClaim(
   if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
-  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
   let displayName: string;
   try {
     displayName = validateDisplayName(String(body.displayName ?? ""));
@@ -527,18 +552,19 @@ export async function handleClaim(
     if (existing && !upgradesUnverified && isReplay(issuedAt, existing.issuedAt)) {
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
-    if (nameHeldByOther(current.claims, address, displayName)) {
+    const conflict = nameConflict(current.claims, address, displayName, verified);
+    if (conflict.taken) {
       return { record: null, result: nameTaken() };
     }
+    // Evicted squatters (verified writers only) free their slots before the caps are checked.
+    for (const slot of conflict.evict) delete current.claims[slot];
     if (!existing && Object.keys(current.claims).length >= MAX_CLAIMS_PER_CIRCLE) {
       return { record: null, result: fail(429, "Too many claims for this circle.") };
     }
     // An address replacing its own unverified claim does not take a new slot.
-    const replacesOwnUnverified = existing !== undefined && !existing.verified && existing.source === "unverifiable";
+    const replacesOwnUnverified = existing !== undefined && isUnverifiedClaim(existing);
     if (!verified && !replacesOwnUnverified) {
-      const unverified = Object.values(current.claims).filter(
-        (c) => !c.verified && c.source === "unverifiable"
-      ).length;
+      const unverified = Object.values(current.claims).filter(isUnverifiedClaim).length;
       if (unverified >= MAX_UNVERIFIED_CLAIMS_PER_CIRCLE) {
         return { record: null, result: fail(429, "Too many pending unverified claims for this circle.") };
       }
