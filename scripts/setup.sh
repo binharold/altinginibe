@@ -139,6 +139,8 @@ if [ -f "$ROOT/app/package.json" ]; then
     log "app: npm install (no lockfile yet)"
     (cd "$ROOT/app" && npm install --no-audit --no-fund)
   fi
+  log "app: install Playwright Chromium headless shell"
+  (cd "$ROOT/app" && npx --no-install playwright install --only-shell chromium)
 else
   log "SKIP app deps: app/package.json not found"
 fi
