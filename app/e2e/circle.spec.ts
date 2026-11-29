@@ -38,8 +38,10 @@ test("three members agree a weekly circle and the final payer releases the first
   const origin = `http://127.0.0.1:${process.env.APP_PORT}`;
   const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
   const row = (page: Page, name: string) => page.getByRole("listitem").filter({ hasText: name });
+  const inviteTab = (page: Page) => page.getByRole("navigation").getByRole("link", { name: "Invite", exact: true });
   await organizer.goto(origin + "/create");
   await expect(organizer.getByLabel("Acting as")).toHaveValue("0");
+  await expect(inviteTab(organizer)).toHaveCount(0);
   await organizer.getByLabel("Circle name").fill("Sunday Circle");
   await organizer.getByLabel(/Member capacity/).fill("3");
   await organizer.getByLabel(/Contribution per period/).fill("2");
@@ -56,6 +58,7 @@ test("three members agree a weekly circle and the final payer releases the first
   expect(url.hash).toMatch(/^#t=.+/);
   expect(url.pathname).toMatch(/^\/join\/0x[\da-f]+$/i);
   const vault = url.pathname.split("/").pop()!;
+  await expect(inviteTab(organizer)).toHaveAttribute("href", new URL(organizer.url()).pathname);
   for (const [name, destination, param] of [
     ["Share on WhatsApp", "https://wa.me/", "text"],
     ["Share on Telegram", "https://t.me/share/url", "url"],
@@ -75,9 +78,12 @@ test("three members agree a weekly circle and the final payer releases the first
     await member.getByLabel("Your name in this circle").fill(name);
     await button(member, "Join with the local test wallet").click();
     await expect(member).toHaveURL(/\/\?circle=/);
+    await expect(member.getByText("Sunday Circle", { exact: false }).first()).toBeVisible();
+    await expect(inviteTab(member)).toHaveCount(0);
   }
 
   await organizer.getByRole("link", { name: "Go to circle dashboard" }).click();
+  await expect(inviteTab(organizer)).toHaveAttribute("href", `/invite/${vault}`);
   for (const name of ["Ben", "Cora"]) {
     await row(organizer, name).getByRole("button", { name: "Approve" }).click();
     await expect(row(organizer, name).getByRole("button", { name: "Remove" })).toBeVisible();
@@ -101,6 +107,7 @@ test("three members agree a weekly circle and the final payer releases the first
   await expect(organizer.getByText(/Sunday Circle · 3 members · 2 USDC\/week/)).toBeVisible();
   await expect(organizer.getByText("4 USDC", { exact: true })).toBeVisible();
   await expect(row(organizer, "Amina").getByText("Recipient")).toBeVisible();
+  await expect(inviteTab(organizer)).toHaveCount(0);
   const before = await balance(addresses[0]);
   await b.reload();
   await button(b, "Pay 2 USDC").click();
