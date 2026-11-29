@@ -150,9 +150,13 @@ verify_e2e() {
       process.exit(1);
     });
   ') || probe=$?
+  local chromium_missing=0
   if [[ $probe == 77 ]]; then
-    skip "browser: Chromium missing (cd app && npx playwright install --only-shell chromium)"
-    return
+    if [[ $TARGET == browser ]]; then
+      skip "browser: Chromium missing (cd app && npx playwright install --only-shell chromium)"
+      return
+    fi
+    chromium_missing=1
   elif [[ $probe != 0 ]]; then
     record FAIL "browser: Chromium launch (run scripts/setup.sh)"
     FAILED=1
@@ -241,7 +245,11 @@ verify_e2e() {
       export OFFCHAIN_SEED_FILE="$demo_manifest"
       run "e2e: app devnet integration" "$ROOT/app" npm run test:devnet
     fi
-    run "e2e: Playwright Chromium" "$ROOT/app" npm run test:e2e
+    if [[ $chromium_missing == 1 ]]; then
+      skip "e2e: Playwright Chromium (Chromium missing: cd app && npx playwright install --only-shell chromium)"
+    else
+      run "e2e: Playwright Chromium" "$ROOT/app" npm run test:e2e
+    fi
   fi
 
   cleanup_e2e

@@ -52,6 +52,8 @@ devnet_ver=$(starknet-devnet --version)
 command -v scarb >/dev/null 2>&1 || die "scarb is missing (run scripts/setup.sh)"
 command -v node >/dev/null 2>&1 || die "node is missing (run scripts/setup.sh)"
 command -v npm >/dev/null 2>&1 || die "npm is missing (run scripts/setup.sh)"
+command -v jq >/dev/null 2>&1 || die "jq is missing (install jq, e.g. brew install jq)"
+command -v curl >/dev/null 2>&1 || die "curl is missing (install curl)"
 [[ -d $ROOT/app/node_modules ]] || die "app/node_modules is missing (run scripts/setup.sh)"
 
 export NO_PROXY="127.0.0.1,${NO_PROXY:-}"
