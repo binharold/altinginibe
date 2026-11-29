@@ -28,8 +28,9 @@ const CODE = "0123456789abcdef0123456789abcdef";
  * Minimal Upstash REST emulation: POST / with a JSON command array, Bearer auth,
  * `{ result }` / `{ error }` replies. Supports only HMGET and the two EVAL scripts
  * the store uses, interpreted by their effect (CAS on `version` / bump-and-put).
- * Each command is atomic (single-threaded like Redis); a random delay before and
- * after it interleaves concurrent requests.
+ * Each command is atomic (single-threaded like Redis); deterministic microtask
+ * yields interleave concurrent requests so CAS races always occur without random
+ * timer starvation.
  */
 class FakeRedisRest {
   readonly hashes = new Map<string, Map<string, string>>();
@@ -37,10 +38,13 @@ class FakeRedisRest {
   casFailures = 0;
   failWith: number | null = null;
 
-  constructor(private readonly jitter = true) {}
+  constructor(private readonly interleave = true) {}
 
-  private delay() {
-    return this.jitter ? new Promise((r) => setTimeout(r, Math.random() * 3)) : Promise.resolve();
+  private async yieldTurns(turns: number) {
+    if (!this.interleave) return;
+    for (let i = 0; i < turns; i += 1) {
+      await Promise.resolve();
+    }
   }
 
   private exec(args: string[]): unknown {
@@ -88,15 +92,20 @@ class FakeRedisRest {
       return new Response(JSON.stringify({ error: `boom ${TOKEN}` }), { status: this.failWith });
     }
     const args = JSON.parse(String(init?.body)) as string[];
-    await this.delay();
+    await this.yieldTurns(1);
     this.commands.push(args);
     let reply: Response;
+    let wonCas = false;
     try {
-      reply = new Response(JSON.stringify({ result: this.exec(args) }), { status: 200 });
+      const result = this.exec(args);
+      wonCas = args[0] === "EVAL" && result === 1;
+      reply = new Response(JSON.stringify({ result }), { status: 200 });
     } catch (err) {
       reply = new Response(JSON.stringify({ error: (err as Error).message }), { status: 400 });
     }
-    await this.delay();
+    // Let retrying losers re-enter the microtask queue before the previous winner
+    // starts its next queued update, preventing FIFO starvation while keeping real races.
+    await this.yieldTurns(wonCas ? 3 : 1);
     return reply;
   };
 
