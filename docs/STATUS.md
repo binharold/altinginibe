@@ -4,8 +4,9 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
-## Latest verified results (R8 finish step, merged `main`)
+## Latest verified results (`main`)
 
+- **Docs cleanup finish step (2026-11-30):** `main` = `origin/main` = `21245eb` already contained all three branches (`ai-panel/080729e8-1-1`, `-1-2`, `-2-1`); nothing left to merge. `scripts/verify.sh` re-run on `21245eb`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI checked with `gh run list`: runs `46313025624` (`7535011`) and `46313206078` (`21245eb`) both **success**.
 - **Docs cleanup pushed to `main` (2026-11-30):** `7535011` (plain fast-forward push, `--no-ff` merges of `ai-panel/080729e8-1-1` and `-1-2` plus follow-ups). `scripts/verify.sh` RESULT: OK (76 snforge, 53 files / 702 vitest, 22 enable-ci). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46313025624 — **success** (Contracts, App, Shell scripts).
 - **Merged into `main`** (`--no-ff`, no conflicts): `ai-panel/eff16823-5-1` (all R8 rounds 1-5) with merge commit `be34933`, then `ai-panel/eff16823-5-2` (`docs/reviews/R8-round5-clock-scan.md`) with `0917c12`.
 - **`scripts/verify.sh` on merged `main`: RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. `scripts/verify.sh e2e` was not run in R8.
@@ -21,6 +22,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 - Both worker branches merged with `--no-ff`, no conflicts: `ai-panel/080729e8-1-1` (archive, STATUS trim, review index) and `ai-panel/080729e8-1-2` (short `MORNING.md`; old one verbatim in [archive/MORNING-history.md](archive/MORNING-history.md)), on branch `ai-panel/080729e8-2-1`.
 - Relative link check over all 98 tracked `.md` files, now including `MORNING.md` and `archive/MORNING-history.md`, with `#anchors`: 258 links, 3 broken anchors fixed (`DEPLOY.md`, `PLAN.md` ×2), **0 broken**.
 - `scripts/verify.sh` on the merged tree: **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS / 0 FAIL**. `contracts/` unchanged since `7583ecf`.
+- Checked in the finish step: the A-3 "remaining part" row in [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) already says *Superseded → Fixed in round 4* (`6f29bc6`, `nameConflict()`, `r8NameSquat.test.ts`; `nameHeldByOther` no longer exists in `app/src`). No edit needed.
 
 ## Sepolia deployment (testnet only, 2026-11-29)
 

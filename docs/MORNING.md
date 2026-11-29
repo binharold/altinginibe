@@ -4,17 +4,17 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Şu anki durum
 
-- Her şey `main` dalında ve GitHub'da; otomatik testler (CI) üç bölümde de **yeşil**: https://github.com/binharold/altinginibe/actions/runs/46310458662
+- Her şey `main` dalında ve GitHub'da; otomatik testler (CI) üç bölümde de **yeşil**: https://github.com/binharold/altinginibe/actions/runs/46313206078
 - Testler (`scripts/verify.sh`): **RESULT: OK** — 76 kontrat testi, 53 dosyada 702 uygulama testi, lint, tip kontrolü, build ve 22 CI betiği testi geçti.
 - R7 ve R8 inceleme bulguları düzeltildi: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
 - Kontratlara (`contracts/`) dokunulmadı; Sepolia kontratları ve 1. tur testi aynen duruyor (2 dk 14 sn demo videosu: `demo-output/demo-final.mp4`).
 - Eski tur notları: [archive/MORNING-history.md](archive/MORNING-history.md)
-- Belgeler sadeleşti: biten tur notları `docs/archive/` klasörüne taşındı, hiçbir şey silinmedi; güvenlik inceleme raporları `docs/reviews/` altında duruyor.
+- **Belge temizliği bitti (30 Kasım):** STATUS ~780 satırdan 117 satıra indi, bu dosya da kısaldı. Biten 29 tur notu ve 1 araştırma dosyası `docs/archive/` klasörüne taşındı, hiçbir şey silinmedi. Kalıcı 7 rehber `docs/notes/` içinde kaldı. Güvenlik inceleme raporları kanıt olarak `docs/reviews/` altında duruyor, dizini [reviews/README.md](reviews/README.md). Kırık bağlantı yok. Takılan bir şey yok.
 
 ## Sabah yapılacaklar
 
-1. **Telefonda passkey testi (Sepolia):** Siteyi açın → **Sign in with passkey** → çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** → ödeme yapın; gas istenmediğini, gerekirse **Refresh session** düğmesini ve ilk tarihe 24 saatten az kalınca **Start** düğmesinin kapalı olduğunu kontrol edin (aşağıda 2. madde). Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
-2. **Netlify + başlık taklidi testi:** Netlify'ı kurun (3. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
+1. **Netlify + başlık taklidi testi:** Netlify'ı kurun (3. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
+2. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** Siteyi açın → **Sign in with passkey** → çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** → ödeme yapın; gas istenmediğini, gerekirse **Refresh session** düğmesini ve ilk tarihe 24 saatten az kalınca **Start** düğmesinin kapalı olduğunu kontrol edin (aşağıda 2. madde). Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
 3. **Avukat soruları:** [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölümü gösterin (4. madde).
 4. **Dış insan güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firması kontratları denetlemeli (5. madde).
 5. **Sepolia 2. tur:** 30 Kasım 08:42 – 8 Aralık 08:42 (İstanbul) arasında `cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume` çalıştırın veya ajana "Sepolia 2. turu bitir" deyin (1. madde).
