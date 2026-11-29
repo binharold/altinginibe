@@ -8,11 +8,11 @@ import {
   buildPayArrearsMulticall,
 } from "./contract/callBuilder";
 import {
-  canMemberLeave,
   canStartCircle,
   DEFAULT_CIRCLE_ID,
   doesMemberOweRound,
   generateInviteCode,
+  getLeaveImpact,
   hasMemberPaidRound,
   isRoundRecipient,
   sameAddr,
@@ -1148,9 +1148,9 @@ export class MockCircleService implements CircleService {
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
 
-    const eligibility = canMemberLeave(existing, memberAddress);
-    if (!eligibility.allowed) {
-      throw new Error(`Cannot leave circle: ${eligibility.reason}`);
+    const impact = getLeaveImpact(existing, memberAddress);
+    if (!impact.allowed) {
+      throw new Error(`Cannot leave circle: ${impact.reason}`);
     }
 
     if (existing.circle.phase === "Forming") {
@@ -1189,9 +1189,9 @@ export class MockCircleService implements CircleService {
       return updated;
     }
 
-    // Active phase exit: member's own slot is strictly in the future.
-    // Slot is forfeited, no refunds are issued, and debts up through currentRound remain.
-    const exitEffectiveRound = existing.circle.currentRound + 1;
+    // Active phase exit: member's own slot is strictly after the time-based cursor k.
+    // Slot is forfeited, no refunds are issued, and debts through round k remain.
+    const exitEffectiveRound = impact.exitEffectiveRound;
     const updatedMembers = existing.members.map((m) =>
       sameAddr(m.address, memberAddress)
         ? { ...m, status: "left" as const, exitEffectiveRound }

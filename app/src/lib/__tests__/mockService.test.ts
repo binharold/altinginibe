@@ -236,30 +236,40 @@ describe("MockCircleService aligned with CONTRACT_INTERFACE.md (A-04, A-05, A-08
     expect(arrears[0].unpaidRounds).toEqual([1]);
     expect(arrears[0].totalOwedBaseUnits).toBe("100000000");
 
-    // Viewer (Amina, slot #3) is in Round 2 -> slot #3 is in the future -> can leave
-    expect(canMemberLeave(seeded, MOCK_USER_ADDRESS).allowed).toBe(true);
+    // Evaluate at a timestamp inside Round 2 (between d1 and d2): k = 2, so
+    // Tariq (slot #1) and Marisol (slot #2) cannot leave, while Amina (slot #3)
+    // can leave with exitEffectiveRound = 3 (R8 A-1 time-based k formula).
+    const midRound2 = seeded.circle.deadlines[0] + 3600;
+    expect(canMemberLeave(seeded, MOCK_USER_ADDRESS, midRound2).allowed).toBe(
+      true
+    );
     expect(getMemberTotalPaidBaseUnits(seeded, MOCK_USER_ADDRESS)).toBe(
       BigInt("100000000")
     );
 
-    const impact = getLeaveImpact(seeded, MOCK_USER_ADDRESS);
+    const impact = getLeaveImpact(seeded, MOCK_USER_ADDRESS, midRound2);
     expect(impact.allowed).toBe(true);
     expect(impact.forfeitedPaidBaseUnits).toBe("100000000");
     expect(impact.refundBaseUnits).toBe("0");
     expect(impact.forfeitedSlot).toBe(3);
     expect(impact.exitEffectiveRound).toBe(3);
 
-    // Tariq (slot #1) and Marisol (slot #2) cannot leave
-    expect(canMemberLeave(seeded, seeded.members[0].address)).toEqual({
+    // Tariq (slot #1) and Marisol (slot #2) cannot leave once d1 has passed
+    expect(
+      canMemberLeave(seeded, seeded.members[0].address, midRound2)
+    ).toEqual({
       allowed: false,
       reason: "slotNotInFuture",
     });
-    expect(canMemberLeave(seeded, seeded.members[1].address)).toEqual({
+    expect(
+      canMemberLeave(seeded, seeded.members[1].address, midRound2)
+    ).toEqual({
       allowed: false,
       reason: "slotNotInFuture",
     });
 
-    // Amina leaves -> slot forfeited, exitEffectiveRound = 3, round 3 marked forfeited
+    // Amina leaves via MockCircleService -> records the same exitEffectiveRound as getLeaveImpact
+    const expectedImpactNow = getLeaveImpact(seeded, MOCK_USER_ADDRESS);
     const afterLeave = await service.leaveCircle(
       seeded.circle.id,
       MOCK_USER_ADDRESS
@@ -268,7 +278,9 @@ describe("MockCircleService aligned with CONTRACT_INTERFACE.md (A-04, A-05, A-08
       (m) => m.address.toLowerCase() === MOCK_USER_ADDRESS.toLowerCase()
     );
     expect(aminaAfter?.status).toBe("left");
-    expect(aminaAfter?.exitEffectiveRound).toBe(3);
+    expect(aminaAfter?.exitEffectiveRound).toBe(
+      expectedImpactNow.exitEffectiveRound
+    );
     expect(afterLeave.rounds[2].forfeited).toBe(true);
     expect(afterLeave.rounds[2].expectedPayers).toBe(0);
   });
