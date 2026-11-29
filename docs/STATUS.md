@@ -1,19 +1,20 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 1 vault contract, branch `ai-panel/5dc90be5-1-2`; test merge on `ai-panel/5dc90be5-2-1`). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 1 final integration on `ai-panel/5dc90be5-3-1`: winner `1-2` + ported tests `2-1` + independent review `2-2` + test review + F1-01 cascade gas tests). Update this file when a workstream finishes.
 
-## Phase 1: vault contract (branch `ai-panel/5dc90be5-1-2`, not merged)
+## Phase 1: vault contract (branch `ai-panel/5dc90be5-3-1`, ready for `main`)
 
 Phase 0 outputs were checked on `main` first (factory, vault skeleton, spec, 12 tests, devnet smoke, deploy script, Sepolia deployer account): all present.
 
 | Item | State |
 |---|---|
 | Spec first | `docs/CONTRACT_INTERFACE.md` updated before code: C-01 netting rule, C-03 views `order_hash()` / `proposed_schedule()`, C-04 "Issuer controls", C-06 swap-and-pop roster, C-07 `RequestWithdrawn`, check order. ABI otherwise unchanged. |
-| Vault | All 13 lifecycle writes implemented in `contracts/src/circle_vault.cairo`; no owner, admin, upgrade, pause, sweep or rescue. Factory unchanged. `NOT_IMPLEMENTED` removed. |
-| Tests | 72 snforge tests, 0 ignored: `forming` 12, `schedule` 7, `rounds` 19, `exits` 8, `tokens` 9, `gas` 5, `scaffold` 12. Test token `contracts/src/mocks/test_token.cairo` (pause, blocklist, false return, wrong deltas, reentry from transfer and from `balance_of`). `common::assert_conserved` checks vault balance == Σ(settled ? payout_owed : total) (+ explicit untracked surplus). |
-| Devnet E2E | `scripts/devnet-smoke.sh` now runs the full lifecycle with 3 funded devnet accounts: 12/12 steps PASS (about 4 s). |
+| Vault | Winner `ai-panel/5dc90be5-1-2`: all 13 lifecycle writes implemented in `contracts/src/circle_vault.cairo`; no owner, admin, upgrade, pause, sweep or rescue. Factory unchanged. `NOT_IMPLEMENTED` removed. |
+| Tests | 74 snforge tests, 0 ignored: `forming` 12, `schedule` 7, `rounds` 19, `exits` 8, `tokens` 9, `gas` 7 (includes F1-01 cascade tests), `scaffold` 12. Ported tests from `ai-panel/5dc90be5-2-1` + test-only `contracts/src/mocks/test_token.cairo` (pause, blocklist, false return, wrong deltas, reentry from transfer and from `balance_of`). `common::assert_conserved` checks vault balance == Σ(settled ? payout_owed : total) (+ explicit untracked surplus). |
+| Devnet E2E | `scripts/devnet-smoke.sh` runs the full lifecycle with 3 funded devnet accounts: 12/12 steps PASS. |
 | Sepolia | Deployer `circle-f0` `0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30` exists; STRK balance 0 (read-only check 2026-11-29); `deploy-testnet.sh --sepolia` exits with "Unfunded. No transactions submitted." **Not deployed.** |
-| Independent review | **Pending.** AGENTS.md requires a different account to review `contracts/` before merge. |
+| Independent review (vault) | **MERGE OK** — 0 High, 0 Medium, 1 Low (F1-01 cascade gas, tests now added), 3 Info (F1-02..F1-04 accepted as Info, no MVP code change). Report: [docs/reviews/F1-vault-review.md](reviews/F1-vault-review.md) (`ai-panel/5dc90be5-2-2`). |
+| Independent review (2-1 tests) | **MERGE OK** — 0 High, 0 Medium, 0 Low, 1 Info (F1T-01). Report: [docs/reviews/F1-tests-review.md](reviews/F1-tests-review.md). |
 
 Required scenarios → tests:
 
@@ -57,18 +58,20 @@ Gas at 30 members (C-08), measured per call with `get_available_gas` in `tests/g
 | `contribute` + 28 skipped rounds + Completed | 10,382,690 |
 | `contribute` + 29 netted debts + Completed | 20,974,430 |
 | `release_payout` of 29 × max u128 | 1,843,050 |
+| `settle_round(1)` + drain 29 full rounds + 29 nettings + Completed (F1-01) | 105,258,530 |
+| `settle_round(15)` + drain 15 full rounds + 225 nettings + Completed (F1-01) | 166,658,920 |
 
 Class hashes (Scarb 2.22.0, dev profile, this branch): CircleFactory `0x025146ebc30fb038dab329bd29d0e895480c2a5582a84945f0467989fc4e1f42`, CircleVault `0x0353f7297aeb9ed6995e346f0d5404a8b214d67ee78bf751ce5be4216ef0828d`, MockUSDC `0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190`. Development only; not published for release.
 
 | Command (2026-11-29, this branch) | Result |
 |---|---|
-| `scripts/verify.sh all` | RESULT: OK (12 s, branch `ai-panel/5dc90be5-2-1`). fmt, build, snforge (72 passed, 0 failed, 0 ignored); app lint, typecheck, tests (10 files, 64 passed), build PASS |
-| `scripts/verify.sh e2e` | RESULT: OK, devnet smoke 12/12 PASS (re-run on `ai-panel/5dc90be5-2-1`) |
+| `scripts/verify.sh all` | RESULT: OK (branch `ai-panel/5dc90be5-3-1`). fmt, build, snforge (74 passed, 0 failed, 0 ignored); app lint, typecheck, tests (10 files, 64 passed), build PASS |
+| `scripts/verify.sh e2e` | RESULT: OK, devnet smoke 12/12 PASS (re-run on `ai-panel/5dc90be5-3-1`) |
 | `DEVNET_PORT=5061 scripts/deploy-testnet.sh` (local devnet, seed 42) | exit 0; factory and `is_circle(vault) == true` verified (throwaway node) |
 | `scripts/deploy-testnet.sh --sepolia` | exit 0, balance 0, no transactions |
 | `shellcheck scripts/*.sh` | no findings |
 
-Follow-ups outside `contracts/`: `app/src/lib/contract/names.ts` now has `order_hash`, `proposed_schedule`, `RequestWithdrawn` (done on `ai-panel/5dc90be5-2-1`); it should still drop `NOT_IMPLEMENTED`; the app should show the expected pot after exits (C-12) and the net pot after C-01 netting.
+Follow-ups outside `contracts/`: `app/src/lib/contract/names.ts` now has `order_hash`, `proposed_schedule`, `RequestWithdrawn` (done on `ai-panel/5dc90be5-2-1`); it should still drop `NOT_IMPLEMENTED`; the app must check `phase() == Forming` before showing `is_pending` (F1-03), and show the expected pot after exits (C-12) and the net pot after C-01 netting.
 
 
 ## Phase 0 on `main` (2026-11-29)
@@ -127,7 +130,7 @@ Devnet deployment (throwaway node, gone after the run; manifest in gitignored `c
 
 | ID | Severity | Summary | State |
 |---|---|---|---|
-| C-01 | high | A member who never paid can still collect a full pot | **applied in Phase 1** (netting at settlement), review pending |
+| C-01 | high | A member who never paid can still collect a full pot | **closed in Phase 1** (netting at settlement, reviewed MERGE OK) |
 | C-02 | medium | DECISIONS.md contradicts the spec | **closed** (superseding lines added 2026-11-29) |
 | C-03 | medium | Proposed order and deadlines not readable on-chain before start | **applied in Phase 1** |
 | C-04 | medium | USDC pause / blacklist behaviour incomplete | **applied in Phase 1** |
@@ -168,7 +171,7 @@ Devnet deployment (throwaway node, gone after the run; manifest in gitignored `c
 | Item | State |
 |---|---|
 | Email login vs non-custodial signer | open decision: passkey first; email pending counsel |
-| Phase 1 lifecycle implementation + independent review | implemented on `ai-panel/5dc90be5-1-2`; independent review pending |
+| Phase 1 lifecycle implementation + independent review | implemented on `ai-panel/5dc90be5-1-2`, integrated on `ai-panel/5dc90be5-3-1`; vault & test reviews MERGE OK |
 | CI on GitHub, Vercel, paymaster keys, Sepolia funding | owner actions in MORNING.md |
 
 ## History

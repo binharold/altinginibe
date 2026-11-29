@@ -1,34 +1,30 @@
 # Sabah okunacak not
 
-Son güncelleme: 2026-11-29 (Faz 1 kasa kontratı bitti, `ai-panel/5dc90be5-1-2` dalında; inceleme bekliyor). Bu dosya sade Türkçe.
+Son güncelleme: 2026-11-29 (Faz 1 kasa kontratı, port edilen testler, bağımsız incelemeler ve F1-01 gas testleri `ai-panel/5dc90be5-3-1` dalında birleştirildi). Bu dosya sade Türkçe.
 
-## Ne bitti (Faz 1: kasa kontratı, dal `ai-panel/5dc90be5-1-2`)
+## Ne bitti (Faz 1: kasa kontratı, son entegrasyon `ai-panel/5dc90be5-3-1`)
 
-- Önce `main`'i kontrol ettim: Faz 0'ın bütün çıktıları yerinde.
+- Önce `main` kontrol edildi: Faz 0'ın bütün çıktıları yerinde.
+- Yarışın kazananı `ai-panel/5dc90be5-1-2` seçildi; diğer çözümlerdeki iyi testler (`ai-panel/5dc90be5-2-1`) ve bağımsız güvenlik incelemesi (`ai-panel/5dc90be5-2-2`) bu dalda birleştirildi.
 - Önce `docs/CONTRACT_INTERFACE.md` güncellendi, sonra kod yazıldı. İncelemede kabul edilen bulgular uygulandı:
   - **C-01 (yüksek):** Önceki turlarda ödeme yapmamış bir üyenin sırası gelince, borcu kendi potundan kesilip o turların sahiplerine aktarılıyor. Faiz yok, ceza yok.
   - **C-03:** Önerilen sıra ve tarihler artık zincirde okunabiliyor (`proposed_schedule`, `order_hash`).
   - **C-04:** USDC duraklatma ve kara liste davranışı yazıldı ve test edildi.
 - Kasada 13 işlemin hepsi çalışıyor: katılma, onay, sıra, onaylama, başlatma, ödeme, tur kapama, pot ödemesi, borç ödeme, çıkış ve iptal. Admin anahtarı, yükseltme veya parayı çekme yolu yok.
+- **Bağımsız incelemeler tamamlandı:**
+  - Kasa kontratı (`docs/reviews/F1-vault-review.md`): **MERGE OK** (0 Yüksek, 0 Orta, 1 Düşük, 3 Bilgi). Düşük bulgu (F1-01 zincirleme tur kapama gas'ı) için 2 yeni gas testi eklendi; 3 Bilgi bulgusu MVP'de kod değişikliği olmadan kabul edildi (uygulama `is_pending` göstermeden önce `phase` kontrolü yapacak).
+  - Port edilen testler (`docs/reviews/F1-tests-review.md`): **MERGE OK** (0 Yüksek, 0 Orta, 0 Düşük, 1 Bilgi).
 - Testler:
-  - **68 kontrat testi geçti** (0 hata, 0 atlanan).
-  - İstenen bütün senaryolar kapsandı: geç ödeme, hiç ödememe, potu alanın ödemeyi kesmesi, çıkış, çift ödeme, yanlış tutar, sıra dışı çekim, reentrancy, yuvarlama ve son turun kapanışı.
-  - Ek olarak duraklatma, kara liste ve 30 üyede gas ölçümü test edildi.
-- **Gas:** 30 üyede en ağır işlem yaklaşık 21 milyon gas harcıyor. Starknet'in işlem başı sınırı 1 milyar, yani sınırın yaklaşık %2'si.
-- **Devnet'te uçtan uca test: 12/12 adım geçti.** Senaryo:
-  - 3 gerçek hesap davet edilip onaylandı, sıra ve tarihler önerildi, herkes onayladı ve çember başladı.
-  - 1. tur tam ödendi ve pot ödendi.
-  - 2. turda bir üye ödemedi, tur kısmi kapandı.
-  - 3. turda aynı üyenin borcu kendi potundan kesildi ve çember tamamlandı.
-  - Sonunda kimse para kaybetmedi, kasada para kalmadı.
+  - **74 kontrat testi geçti** (0 hata, 0 atlanan) ve **64 uygulama testi geçti**.
+  - İstenen bütün senaryolar kapsandı: geç ödeme, hiç ödememe, potu alanın ödemeyi kesmesi, çıkış, çift ödeme, yanlış tutar, sıra dışı çekim, reentrancy (`transfer` ve `balance_of` üzerinden), yuvarlama, doğrudan token gönderimi, duraklatma/kara liste ve son turun kapanışı.
+- **Gas:** 30 üyede en ağır tek işlem (F1-01: 15 dolu turun zincirleme kapanıp 225 borcun mahsup edilmesi) **166,7 milyon gas** harcıyor (500 milyonluk test bütçesinin ve 1 milyarlık Starknet sınırının oldukça altında). 29 dolu turun tek işlemde kapanması **105,3 milyon gas**.
+- **Devnet'te uçtan uca test: 12/12 adım geçti.**
 - `scripts/verify.sh all` ve `scripts/verify.sh e2e` ikisi de OK.
 
 ## Ne takıldı
 
 - **Sepolia:** Deploy edilmedi. Hesap hazır ama bakiyesi hâlâ 0; faucet CAPTCHA istiyor. Adımlar aşağıda, 2. maddede.
-- **Bağımsız inceleme bekliyor:** Kurallara göre kontratı yazandan farklı bir hesap incelemeli. Bu inceleme olmadan dal `main`'e birleştirilmemeli.
-- **Uygulama tarafında küçük iş:** `app/src/lib/contract/names.ts` dosyasına yeni görünümler (`order_hash`, `proposed_schedule`) ve `RequestWithdrawn` olayı eklenmeli, `NOT_IMPLEMENTED` silinmeli. Klasör kuralı yüzünden ben dokunmadım; uygulama testleri şu haliyle de geçiyor.
-- Bu bir yarıştı ama diğer işçilerin çözümlerini göremedim. Bu yüzden hakem karşılaştırmasını ve onların iyi testlerini eklemeyi yapamadım.
+- **Uygulama tarafında küçük işler (Faz 2):** `app/src/lib/contract/names.ts` yeni görünümleri ve `RequestWithdrawn` olayını aldı; `NOT_IMPLEMENTED` silinmeli ve arayüz `is_pending` göstermeden önce `Forming` aşamasını kontrol etmeli.
 - Mainnet'e hiçbir şey gönderilmedi, gerçek para kullanılmadı.
 
 ## Sabah yapılacaklar
