@@ -146,7 +146,7 @@ Circle names, home time zones, invite-code hashes and display names live off-cha
 
 ### 3. Environment variables
 
-In Netlify: **Project configuration** → **Environment variables** → **Add a variable**. Add each variable for all deploy contexts and leave **All scopes**. On the Free plan you cannot choose scopes: every variable applies to All scopes (Builds, Functions, Runtime, Post processing); scope selection is a Pro-and-above feature. Both Builds and Functions are needed: `NEXT_PUBLIC_*` values are compiled into the browser bundle at build time, and the server-only values are read by functions at request time. Do not put these in `netlify.toml`: variables declared there only get the Builds and Post processing scopes.
+In Netlify: **Site configuration** (or **Project configuration**) → **Environment variables** → **Add a variable**. Add each variable for all deploy contexts and ensure the **Functions** scope is included (on the Free plan you cannot choose scopes: every variable applies to All scopes — Builds, Functions, Runtime, Post processing; on Pro+, select a scope that includes **Functions**). Both Builds and Functions are needed: `NEXT_PUBLIC_*` values are compiled into the browser bundle at build time, and the server-only values are read by functions at request time. Do not put these in `netlify.toml`: variables declared there only get the Builds and Post processing scopes.
 
 Public values for the current Sepolia deployment (not secrets; same values as [Sepolia deployment](../README.md#sepolia-deployment), `app/.env.example` and `docs/STATUS.md`):
 
@@ -166,9 +166,12 @@ NEXT_PUBLIC_APP_URL=https://<name>.netlify.app
 Server-only values (never prefix with `NEXT_PUBLIC_`; Netlify can mark them as secret):
 
 ```dotenv
+# Off-chain metadata store AND shared rate limiter (/api/circles/**, /api/paymaster)
 UPSTASH_REDIS_REST_URL=<REST URL from Upstash>
 UPSTASH_REDIS_REST_TOKEN=<REST token from Upstash>
-# Optional: gasless sponsorship through /api/paymaster
+# Optional: gasless sponsorship through /api/paymaster.
+# Set PAYMASTER_FORWARDER_ADDRESS BEFORE PAYMASTER_API_KEY (take it only from AVNU's official source).
+PAYMASTER_FORWARDER_ADDRESS=<AVNU Sepolia forwarder address>
 PAYMASTER_API_KEY=<paymaster key>
 PAYMASTER_URL=<paymaster endpoint>
 ```
@@ -191,6 +194,11 @@ Check each item after the first real deploy:
 - **(d) If everyone is redirected to `/blocked`:** check that the deploy is from the latest `main` and that `country-gate` appears in the deploy's Edge Functions list. Do not work around this with `GEO_MISSING_POLICY=allow`.
 - **(e) If gasless (sponsored) transactions return HTTP `429` for everyone:** open **Netlify → Logs → Functions** and look for the text `[paymaster] Netlify edge meta header is not bound to this request`; it means the edge and server request IDs differ — record it as a bug to fix.
 - **(f) Optional API 404 check:** `curl -s -i -X POST -H 'content-type: application/json' --data '{}' https://<name>.netlify.app/api/circles/0x0123abc/view | head -5` returns HTTP `404`. A JSON body (`{"error":"Not found."}`) or the HTML not-found page are both fine: the app reads the status code, so a wrong invite is still handled as "not found" (finding F1 in [notes/netlify-local-smoke.md](notes/netlify-local-smoke.md)). Record which one you saw.
+- **(g) Security headers check (no duplicates):** run `curl -sI https://<site>/` and verify that each security header (`x-frame-options`, `x-content-type-options`, `referrer-policy`, `strict-transport-security`, `permissions-policy`, `content-security-policy`, `content-security-policy-report-only`) appears **exactly once**:
+
+  ```sh
+  curl -sI https://<site>/ | grep -iE '^(x-frame-options|x-content-type-options|referrer-policy|strict-transport-security|permissions-policy|content-security-policy(-report-only)?):'
+  ```
 
 ### Troubleshooting
 
@@ -218,14 +226,22 @@ Circle names, home time zones, invite-code hashes and display names live off-cha
 
 Local dev, devnet and tests keep the JSON file store unless the two variables are set. The URL must be `https://` (plain `http://` only for `localhost`/`127.0.0.1`).
 
-## Paymaster sponsorship (`/api/paymaster`)
+## Paymaster sponsorship (`/api/paymaster`) and shared rate limiting
 
-Server-proxied gasless sponsorship requires two server-only variables (never prefix with `NEXT_PUBLIC_`):
+Server-proxied gasless sponsorship requires server-only variables (never prefix with `NEXT_PUBLIC_`):
 
-- `PAYMASTER_API_KEY`
-- `PAYMASTER_URL`
+- `PAYMASTER_FORWARDER_ADDRESS`: the AVNU Sepolia forwarder contract address (or comma-separated forwarder addresses). Without it, `paymaster_executeTransaction` is refused by design (fail closed) whenever the signed SNIP-9 `Caller` is not `ANY_CALLER`. Take the address only from AVNU's official source, and set it **before** `PAYMASTER_API_KEY`.
+- `PAYMASTER_API_KEY`: paymaster API key (read only by `/api/paymaster` on the server).
+- `PAYMASTER_URL`: paymaster RPC endpoint URL.
 
-**On Vercel (`VERCEL === "1"`):** `/api/paymaster` trusts a single valid IP from Vercel's overwritten `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent) to enforce a per-client rate limit (30 requests / 60 s) alongside an overall sponsor cap (120 requests / 60 s). Both the per-client limiter and the overall cap are **in-memory per process**. Missing, multi-value, or invalid IP headers fall back to a shared bucket.
+**Shared rate limiting (`app/src/lib/rateLimit.ts`):** `/api/circles/**` and `/api/paymaster` enforce fixed-window rate limits (per-client IP, per-vault where applicable, and an overall cap for paymaster) using Redis REST so counts hold across serverless instances. `rateLimit.ts` reads the same server-only Redis pair as the metadata store (never `NEXT_PUBLIC_`):
+
+- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (preferred; wins if both pairs are set), **or**
+- `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Vercel KV integration fallback).
+
+Without a complete Redis pair (or if a Redis call fails), `rateLimit.ts` falls back to a **per-instance in-memory limit** (logged once per process).
+
+**On Vercel (`VERCEL === "1"`):** `/api/paymaster` trusts a single valid IP from Vercel's overwritten `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent) to enforce a per-client rate limit (30 requests / 60 s) alongside an overall sponsor cap (120 requests / 60 s). Missing, multi-value, or invalid IP headers fall back to a shared bucket.
 
 **On Netlify (detected automatically):** `/api/paymaster` also enforces a per-client rate limit, keyed on a client identity that Netlify supplies, alongside the same overall cap. Which data is trusted: [notes/netlify-hosting.md](notes/netlify-hosting.md).
 
