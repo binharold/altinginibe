@@ -153,6 +153,11 @@ export async function handleRegister(
   const homeTimezone = body.homeTimezone;
   const localTime = body.localTime;
   const inviteCodeHash = body.inviteCodeHash;
+  const deployBlock = deps.config.deployBlock;
+  const factoryBound =
+    typeof deployBlock === "number" && Number.isInteger(deployBlock) && deployBlock > 0
+      ? deployBlock
+      : undefined;
   // Atomic read-modify-write: a concurrent claim can never be lost (F2-REV).
   return deps.store.update<HandlerResult<{ ok: true }>>(vault, (existing) => {
     if (isReplay(issuedAt, existing?.organizerIssuedAt)) {
@@ -178,7 +183,10 @@ export async function handleRegister(
         organizer,
         createdAt: existing?.createdAt ?? now,
         organizerIssuedAt: issuedAt,
-        fromBlock: existing?.fromBlock,
+        // R5-C-01: only a bound that is guaranteed <= the vault's creation block.
+        // The vault passed the pin check for this factory, so the factory deploy
+        // block qualifies; anything else (including an older stored value) is dropped.
+        ...(factoryBound === undefined ? {} : { fromBlock: factoryBound }),
         claims,
       },
       result: { status: 200, body: { ok: true as const } },

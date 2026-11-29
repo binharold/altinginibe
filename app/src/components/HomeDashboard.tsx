@@ -220,6 +220,9 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     (r) => actions.canRelease && r.settled && !r.payoutReleased && BigInt(r.payoutOwed) > BigInt(0)
   );
 
+  // R5-C-01: null means the release could not be confirmed without event history.
+  const releaseUnknownRounds = rounds.filter((r) => r.payoutReleased === null);
+
   const leaveImpact = getLeaveImpact(details, user.address);
   const forfeitedPaidUsdc = formatUsdcAmount(leaveImpact.forfeitedPaidBaseUnits);
   const refundUsdc = formatUsdcAmount(leaveImpact.refundBaseUnits);
@@ -422,6 +425,23 @@ function CircleDashboard({ requestedCircleId, wallet }: {
         </div>
       )}
 
+      {circle.eventHistoryAvailable === false && (
+        <section
+          data-testid="history-unavailable"
+          className="space-y-1 rounded-2xl border border-slate-300 bg-slate-50 p-4 text-xs text-slate-700"
+        >
+          <p className="font-semibold">{tHome("historyUnavailableTitle")}</p>
+          <p>{tHome("historyUnavailableBody")}</p>
+          {releaseUnknownRounds.length > 0 && (
+            <ul className="list-disc pl-4">
+              {releaseUnknownRounds.map((r) => (
+                <li key={r.round}>{tHome("payoutReleaseUnknown", { round: r.round })}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {settleableRound && (
         <section className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
           <p>{tHome("settleRoundHint")}</p>
@@ -530,6 +550,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 } else if (contribution?.paid && contribution.late) {
                   statusText = tHome("statusPaidLate");
                   statusClass = "bg-amber-100 text-amber-800";
+                } else if (contribution?.paid && contribution.late === null) {
+                  // Paid is exact (has_paid); only the late flag is unknown.
+                  statusText = tHome("statusPaidLateUnknown");
+                  statusClass = "bg-emerald-50 text-emerald-800";
                 } else if (contribution?.paid) {
                   statusText = tHome("statusPaid");
                   statusClass = "bg-emerald-100 text-emerald-800";

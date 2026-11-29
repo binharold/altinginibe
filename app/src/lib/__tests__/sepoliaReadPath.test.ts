@@ -60,7 +60,8 @@ describe("factory deploy block (Sepolia event scans)", () => {
     });
     await service.readDetails(VAULT, null);
     expect(chain.fromBlocks).toEqual([18866511]);
-    // A recorded creation block still wins.
+    // R5-C-01: the earliest known bound wins, so a later metadata value can never
+    // hide events emitted between the factory deploy and that value.
     chain.fromBlocks.length = 0;
     await service.readDetails(VAULT, {
       name: "x",
@@ -69,7 +70,16 @@ describe("factory deploy block (Sepolia event scans)", () => {
       claims: [],
       fromBlock: 18866600,
     } as never);
-    expect(chain.fromBlocks).toEqual([18866600]);
+    expect(chain.fromBlocks).toEqual([18866511]);
+    chain.fromBlocks.length = 0;
+    await service.readDetails(VAULT, {
+      name: "x",
+      homeTimezone: "UTC",
+      localTime: "12:00",
+      claims: [],
+      fromBlock: 18866000,
+    } as never);
+    expect(chain.fromBlocks).toEqual([18866000]);
     vi.spyOn(chain, "getEvents").mockRejectedValueOnce(new Error("429"));
     await expect(service.readDetails(VAULT, null)).rejects.toThrow("429");
   });

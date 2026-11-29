@@ -32,7 +32,7 @@ export function TxStatusToast() {
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const unsubscribe = txStatusBus.subscribe((event) => {
       setEvents((prev) => [event, ...prev.filter((e) => e.id !== event.id)].slice(0, 3));
-      if (event.status === "confirmed") {
+      if (event.status === "confirmed" || event.status === "recorded") {
         const timer = setTimeout(() => {
           timers.delete(timer);
           setEvents((prev) => prev.filter((e) => e.id !== event.id));
@@ -56,15 +56,25 @@ export function TxStatusToast() {
         const tone =
           e.status === "failed"
             ? "border-rose-200 bg-rose-50 text-rose-900"
-            : e.status === "confirmed"
+            : e.status === "confirmed" || e.status === "recorded"
               ? "border-emerald-200 bg-emerald-50 text-emerald-900"
               : "border-slate-200 bg-white text-slate-800";
+        // "recorded" (R5-C-02) is not a transaction confirmation: no hash, own wording,
+        // settlement and payout release shown separately.
         const text =
           e.status === "pending"
             ? t("pending")
             : e.status === "confirmed"
               ? t("confirmed")
-              : t("failed", { reason: tErr((e.errorKey ?? "UNKNOWN") as "UNKNOWN") });
+              : e.status === "recorded"
+                ? [
+                    t("alreadyRecorded"),
+                    e.settlement ? t(`settlement.${e.settlement}`) : null,
+                    e.release ? t(`release.${e.release}`) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
+                : t("failed", { reason: tErr((e.errorKey ?? "UNKNOWN") as "UNKNOWN") });
         return (
           <div key={e.id} role="status" className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs shadow-sm ${tone}`}>
             <div>

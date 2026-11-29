@@ -182,7 +182,7 @@ describe("F2R-13: payoutReleased derived from PayoutReleased events", () => {
     expect(unreleased.map((r) => r.round)).toEqual([1]);
   });
 
-  it("never scans from block 0 on Sepolia when no lower bound exists, and reports false (never released)", async () => {
+  it("never scans from block 0 on Sepolia when no lower bound exists, and reports unknown (R5-C-01)", async () => {
     const chain = new RecordingEventsChain();
     installVault(chain, {
       organizer: ORG,
@@ -212,7 +212,8 @@ describe("F2R-13: payoutReleased derived from PayoutReleased events", () => {
     const { service } = makeService(chain, null, { config: sepoliaNoBound });
     const d = await service.readDetails(VAULT, null);
     expect(chain.eventFilters).toHaveLength(0);
-    expect(d.rounds[0].payoutReleased).toBe(false);
+    expect(d.rounds[0].payoutReleased).toBeNull();
+    expect(d.circle.eventHistoryAvailable).toBe(false);
   });
 });
 
@@ -371,12 +372,16 @@ describe("X-03: alreadyPaidResult reports real round state or unknown, with accu
     expect(res.roundSettled).toBe(true);
     expect(res.payoutReleased).toBe(true);
 
+    // R5-C-02: the failed toast for our hash stays; a separate hash-less notice follows.
     const last = seen[seen.length - 1];
     const failed = seen.find((e) => e.status === "failed");
-    expect(last.status).toBe("confirmed");
-    expect(last.id).toBe(failed?.id);
-    expect(last.label).toContain("settled");
-    expect(last.label).toContain("released");
+    expect(seen.some((e) => e.status === "confirmed")).toBe(false);
+    expect(failed?.transactionHash).toBeDefined();
+    expect(last.status).toBe("recorded");
+    expect(last.id).not.toBe(failed?.id);
+    expect(last.transactionHash).toBeUndefined();
+    expect(last.settlement).toBe("settled");
+    expect(last.release).toBe("released");
   });
 
   it("reports settled + NOT released when C-01 full netting left payoutOwed == 0 with no PayoutReleased event", async () => {
@@ -389,8 +394,9 @@ describe("X-03: alreadyPaidResult reports real round state or unknown, with accu
     expect(res.alreadyOnChain).toBe(true);
     expect(res.roundSettled).toBe(true);
     expect(res.payoutReleased).toBe(false);
-    expect(seen[seen.length - 1].status).toBe("confirmed");
-    expect(seen[seen.length - 1].label).not.toContain("released");
+    expect(seen[seen.length - 1].status).toBe("recorded");
+    expect(seen[seen.length - 1].settlement).toBe("settled");
+    expect(seen[seen.length - 1].release).toBe("notReleased");
   });
 
   it("reports unknown (undefined, not false) when reading round_info after landing fails", async () => {
@@ -407,8 +413,9 @@ describe("X-03: alreadyPaidResult reports real round state or unknown, with accu
     expect(res.alreadyOnChain).toBe(true);
     expect(res.roundSettled).toBeUndefined();
     expect(res.payoutReleased).toBeUndefined();
-    expect(seen[seen.length - 1].status).toBe("confirmed");
-    expect(seen[seen.length - 1].label).toMatch(/unknown/i);
+    expect(seen[seen.length - 1].status).toBe("recorded");
+    expect(seen[seen.length - 1].settlement).toBe("unknown");
+    expect(seen[seen.length - 1].release).toBeUndefined();
   });
 
   it("reports payoutReleased as unknown on Sepolia when no bounded block exists (never scans from 0)", async () => {

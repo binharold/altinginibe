@@ -26,6 +26,35 @@ export interface ChainConfig {
 
 const HEX = /^0x[0-9a-fA-F]{1,64}$/;
 
+/**
+ * Known public testnet deployments (docs/DEPLOY.md). When the configured network and
+ * factory match one of these and NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK is unset, the
+ * factory deploy block is used as the event-scan lower bound (R5-C-01). Every vault
+ * of a factory is created after the factory itself, so this bound is never later
+ * than a vault's creation block.
+ */
+export const KNOWN_FACTORY_DEPLOYMENTS: ReadonlyArray<{
+  network: SupportedNetwork;
+  factoryAddress: Address;
+  deployBlock: number;
+}> = [
+  {
+    network: "sepolia",
+    factoryAddress: "0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83",
+    deployBlock: 18866511,
+  },
+];
+
+/** Deploy block of a known deployment for this network + factory, if any. */
+export function knownFactoryDeployBlock(
+  network: SupportedNetwork,
+  factoryAddress: Address
+): number | undefined {
+  return KNOWN_FACTORY_DEPLOYMENTS.find(
+    (d) => d.network === network && sameFelt(d.factoryAddress, factoryAddress)
+  )?.deployBlock;
+}
+
 export function normalizeFelt(value: string | bigint | number): string {
   const big = typeof value === "string" ? BigInt(value.trim()) : BigInt(value);
   return `0x${big.toString(16)}`;
@@ -97,6 +126,9 @@ export function readChainConfig(
       throw new Error("NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK must be a non-negative block number.");
     }
     deployBlock = Number(deployBlockRaw);
+  } else if (network !== "devnet") {
+    // R5-C-01: default bound for the known Sepolia deployment; devnet is unchanged.
+    deployBlock = knownFactoryDeployBlock(network, factoryAddress);
   }
 
   return {

@@ -102,7 +102,7 @@ Each Sepolia write is a named step recorded in the gitignored `contracts/target/
 
   Declaring is expensive on Sepolia. CircleVault cost 49.94 test STRK and MockUSDC 11.3. sncast's default fee cap for CircleVault exceeded the balance, so pass explicit bounds (`--l2-gas`, `--l2-gas-price` and so on) a little above the current block's L2 gas price.
 - `https://api.cartridge.gg/x/starknet/sepolia` answers "starknet sepolia is discontinued". Use the ZAN URL as `NEXT_PUBLIC_STARKNET_RPC_URL`.
-- Without off-chain metadata, set `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` (the factory deploy block) so the app does not scan vault events from block 0.
+- Set `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` (the factory deploy block) for this factory, with or without off-chain metadata. It is the lower bound for vault event scans (join requests, late flags, payout releases). The app never scans from block 0 on Sepolia. If the variable is unset and the factory address matches this deployment, the app falls back to 18866511. For any other factory with no bound, those three items show as "history unavailable" instead of an empty list. Metadata records only store a `fromBlock` taken from this configured factory bound, because only that bound is certain to be at or before the vault's creation block.
 
 ## Sepolia end-to-end (`scripts/sepolia-e2e.sh`)
 
@@ -134,5 +134,7 @@ Circle names, home time zones, invite-code hashes and display names live off-cha
 
    Never prefix them with `NEXT_PUBLIC_`. The read-only token (`KV_REST_API_READ_ONLY_TOKEN`) is not used.
 3. Redeploy. Registering a circle should then succeed. Without a complete pair, every metadata write on Vercel answers HTTP 503 `metadata store not configured`, and reads return nothing. The app never falls back to an ephemeral file there.
+
+4. **Required for the current Sepolia factory:** set the public variable `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` together with the other `NEXT_PUBLIC_*` chain values (RPC URL, factory, token, vault class hash). Connecting Redis does not replace it, because metadata records only carry this same bound. Without it, organizers may not see pending join requests (R5-C-01). For a new factory deployment, use that factory's deploy block instead.
 
 Local dev, devnet and tests keep the JSON file store unless the two variables are set. The URL must be `https://` (plain `http://` only for `localhost`/`127.0.0.1`).

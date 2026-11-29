@@ -51,6 +51,7 @@
     "inviteMembersButton": "Invite members",
     "statusPaid": "Paid",
     "statusPaidLate": "Paid late",
+    "statusPaidLateUnknown": "Paid · on-time status unavailable",
     "statusLate": "Late",
     "statusUnpaid": "Unpaid",
     "statusRecipient": "Recipient",
@@ -93,7 +94,10 @@
     "circleTimeLabel": "Circle time: {date}",
     "netPotHint": "Net amount after earlier debts are settled",
     "configError": "The app is misconfigured for this network.",
-    "loadError": "Could not reach the Starknet network. Please reload the page in a moment."
+    "loadError": "Could not reach the Starknet network. Please reload the page in a moment.",
+    "historyUnavailableTitle": "Some history is unavailable",
+    "historyUnavailableBody": "This app could not read the circle's event history, so late flags and some payout releases are unknown. Paid status and amounts owed are read from the contract and are exact.",
+    "payoutReleaseUnknown": "Round {round}: payout status unavailable"
   },
   "forming": {
     "title": "Confirm payout order & schedule",
@@ -118,7 +122,8 @@
     "unknownRequestsHint": "No invite claim matches these addresses. Approve only people you invited.",
     "unknownAddress": "Unknown address {address}",
     "unverifiedName": "{name} (unverified)",
-    "proposeWindowHint": "Start within a day after everyone confirms, or propose again."
+    "proposeWindowHint": "Start within a day after everyone confirms, or propose again.",
+    "pendingRequestsUnavailable": "Join requests can't be listed right now: this app can't read the circle's event history. Waiting requests may exist. The app operator needs to set the event start block (NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK)."
   },
   "create": {
     "title": "Create a savings circle",
@@ -229,6 +234,17 @@
     "pending": "Transaction pending…",
     "confirmed": "Transaction confirmed",
     "failed": "Transaction failed: {reason}",
+    "alreadyRecorded": "Contribution already recorded on-chain. Nothing was charged twice.",
+    "settlement": {
+      "settled": "Round settled.",
+      "open": "Round still open.",
+      "unknown": "Round status could not be read."
+    },
+    "release": {
+      "released": "Payout sent.",
+      "notReleased": "Payout not sent yet.",
+      "unknown": "Payout status unavailable (no event history)."
+    },
     "dismiss": "Dismiss",
     "labels": {
       "createCircle": "Create circle",

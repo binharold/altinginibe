@@ -16,13 +16,23 @@ export interface CircleSigner {
   signTypedData(typedData: TypedData): Promise<string[]>;
 }
 
-export type TxStatus = "pending" | "confirmed" | "failed";
+/**
+ * "recorded": the chain already shows the user's contribution although this
+ * submission failed or lost its receipt (R5-C-02). It is NOT a confirmation of
+ * any transaction and never carries a transaction hash.
+ */
+export type TxStatus = "pending" | "confirmed" | "failed" | "recorded";
 
 export interface TxEvent {
   id: number;
   label: string;
   status: TxStatus;
+  /** Only for this submission's own pending/confirmed/failed outcome. */
   transactionHash?: string;
+  /** status "recorded": round settlement read from the contract. */
+  settlement?: "settled" | "open" | "unknown";
+  /** status "recorded": payout release; "unknown" when event history is unavailable. */
+  release?: "released" | "notReleased" | "unknown";
   /** i18n key from chain/errors.ts when status is failed. */
   errorKey?: string;
 }

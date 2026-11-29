@@ -54,6 +54,12 @@ export interface Circle {
   chainTime?: number;
   /** False when the off-chain name/timezone could not be loaded (chain mode only). */
   metadataAvailable?: boolean;
+  /**
+   * Chain mode: false when vault events could not be scanned (no safe lower bound,
+   * R5-C-01). Pending join requests, late flags and some payout releases are then
+   * unknown, not empty. Contract views (paid bits, owed amounts, phase) stay exact.
+   */
+  eventHistoryAvailable?: boolean;
 }
 
 export interface Member {
@@ -80,7 +86,8 @@ export interface Contribution {
   round: number;
   member: Address;
   paid: boolean;
-  late: boolean;
+  /** null = unknown (chain mode without event history); never read null as "on time". */
+  late: boolean | null;
   /** Unix timestamp in seconds (UTC) when paid. */
   paidAt?: number;
 }
@@ -101,8 +108,11 @@ export interface RoundState {
   forfeited?: boolean;
   /** Recorded payout owed to the recipient in 6-decimal integer base units. */
   payoutOwed: string;
-  /** True after release_payout(r) transfers payoutOwed to the recipient. */
-  payoutReleased: boolean;
+  /**
+   * True after release_payout(r) transfers payoutOwed to the recipient.
+   * null = unknown (chain mode without event history); never read null as "not released".
+   */
+  payoutReleased: boolean | null;
   /** Number of members expected to pay in this round (recipient does not pay). */
   expectedPayers: number;
   /** Number of expected payers who have paid this round. */

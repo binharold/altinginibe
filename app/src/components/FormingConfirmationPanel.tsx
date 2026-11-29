@@ -264,6 +264,15 @@ export function FormingConfirmationPanel({
         </button>
       )}
 
+      {isOrganizer && circle.eventHistoryAvailable === false && (
+        <p
+          data-testid="pending-requests-unavailable"
+          className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700"
+        >
+          {t("pendingRequestsUnavailable")}
+        </p>
+      )}
+
       {isOrganizer && pendingMembers.length > 0 && (
         <div className="border-t border-slate-100 pt-3">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
