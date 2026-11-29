@@ -1,5 +1,6 @@
 import {
   MetadataError,
+  type AddInviteCodeBody,
   type CircleMetadataClient,
   type CircleMetadataView,
   type ClaimBody,
@@ -43,5 +44,13 @@ export class HttpMetadataClient implements CircleMetadataClient {
     );
     if (status !== 200) throw new MetadataError(status, json.error ?? "Claim failed");
     return { verified: Boolean(json.verified) };
+  }
+
+  async addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void> {
+    const { status, json } = await this.post<{ error?: string }>(
+      `/api/circles/${encodeURIComponent(vault)}/codes`,
+      body
+    );
+    if (status !== 200) throw new MetadataError(status, json.error ?? "Adding the invite code failed");
   }
 }

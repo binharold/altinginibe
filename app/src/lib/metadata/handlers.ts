@@ -11,6 +11,7 @@ import {
   validateDisplayName,
 } from "./typedData";
 import type {
+  AddInviteCodeBody,
   CircleMetadataRecord,
   CircleMetadataView,
   ClaimBody,
@@ -33,6 +34,8 @@ export interface HandlerResult<T = unknown> {
 
 /** Hard cap so a leaked invite code cannot grow one record without bound. */
 export const MAX_CLAIMS_PER_CIRCLE = 64;
+/** Extra invite codes an organizer may add from other devices (device-bound invites). */
+export const MAX_EXTRA_INVITE_CODES = 4;
 const INVITE_CODE_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const LOCAL_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -146,27 +149,112 @@ export async function handleRegister(
   const verdict = await verifyAccountSignature(deps.rpc, address, typedData, body.signature);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
 
-  const existing = await deps.store.get(vault);
-  const claims: Record<string, MemberClaim> = existing?.claims ?? {};
-  claims[address] = {
-    address,
-    displayName: organizerName,
-    verified: true,
-    source: "signature",
-    claimedAt: now,
-  };
-  await deps.store.put({
-    vault,
-    name,
-    homeTimezone: body.homeTimezone,
-    localTime: body.localTime,
-    inviteCodeHash: body.inviteCodeHash,
-    organizer,
-    createdAt: existing?.createdAt ?? now,
-    fromBlock: existing?.fromBlock,
-    claims,
+  const issuedAt = body.issuedAt as number;
+  const homeTimezone = body.homeTimezone;
+  const localTime = body.localTime;
+  const inviteCodeHash = body.inviteCodeHash;
+  // Atomic read-modify-write: a concurrent claim can never be lost (F2-REV).
+  return deps.store.update<HandlerResult<{ ok: true }>>(vault, (existing) => {
+    if (isReplay(issuedAt, existing?.organizerIssuedAt)) {
+      return { record: null, result: fail(409, "Stale or replayed signature.") };
+    }
+    const claims: Record<string, MemberClaim> = existing?.claims ?? {};
+    claims[address] = {
+      address,
+      displayName: organizerName,
+      verified: true,
+      source: "signature",
+      claimedAt: now,
+      issuedAt,
+    };
+    return {
+      record: {
+        vault,
+        name,
+        homeTimezone,
+        localTime,
+        inviteCodeHash,
+        extraInviteCodeHashes: existing?.extraInviteCodeHashes,
+        organizer,
+        createdAt: existing?.createdAt ?? now,
+        organizerIssuedAt: issuedAt,
+        fromBlock: existing?.fromBlock,
+        claims,
+      },
+      result: { status: 200, body: { ok: true as const } },
+    };
   });
-  return { status: 200, body: { ok: true } };
+}
+
+/**
+ * Replay guard on top of the freshness window: a signature is accepted only if
+ * its issued_at is strictly newer than the last accepted one for the same slot
+ * (organizer writes per circle, claims per member). A captured request can
+ * therefore never be replayed, nor roll back a newer write.
+ */
+function isReplay(issuedAt: number, lastAccepted: number | undefined): boolean {
+  return lastAccepted !== undefined && issuedAt <= lastAccepted;
+}
+
+/**
+ * Organizer adds one more invite code, typically from a second device that does
+ * not hold the original code. Signed by vault.organizer() (SNIP-12, action
+ * "add_code"). Only the SHA-256 travels; old codes keep working so members are
+ * not cut off. Capped at MAX_EXTRA_INVITE_CODES. This never lists anything and
+ * only the on-chain organizer can do it, so invite-only is unchanged.
+ */
+export async function handleAddInviteCode(
+  vaultRaw: unknown,
+  raw: unknown,
+  deps: MetadataDeps
+): Promise<HandlerResult<{ ok: true }>> {
+  const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
+  if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
+  const body = raw as Partial<AddInviteCodeBody>;
+  if (!isHexAddress(vaultRaw) || !isHexAddress(body.address)) {
+    return fail(400, "Invalid address.");
+  }
+  if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
+  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  if (typeof body.inviteCodeHash !== "string" || !SHA256_PATTERN.test(body.inviteCodeHash)) {
+    return fail(400, "Invalid invite code hash.");
+  }
+  const vault = normalizeFelt(vaultRaw);
+  const address = normalizeFelt(body.address);
+  const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+  if (!pin.ok) return fail(404, "Not found.");
+  const organizer = await readVaultOrganizer(deps.rpc, vault);
+  if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
+  const typedData = buildCircleActionTypedData({
+    chainId: await deps.rpc.getChainId(),
+    action: "add_code",
+    vault,
+    fields: { inviteCodeHash: body.inviteCodeHash },
+    issuedAt: body.issuedAt as number,
+  });
+  const verdict = await verifyAccountSignature(deps.rpc, address, typedData, body.signature);
+  if (verdict !== "valid") return fail(401, "Signature rejected.");
+
+  const issuedAt = body.issuedAt as number;
+  const hash = body.inviteCodeHash;
+  return deps.store.update<HandlerResult<{ ok: true }>>(vault, (existing) => {
+    // Same 404 as an unknown vault: nothing registered yet means nothing to extend.
+    if (!existing) return { record: null, result: fail(404, "Not found.") };
+    if (isReplay(issuedAt, existing.organizerIssuedAt)) {
+      return { record: null, result: fail(409, "Stale or replayed signature.") };
+    }
+    const extra = existing.extraInviteCodeHashes ?? [];
+    if (hash === existing.inviteCodeHash || extra.includes(hash)) {
+      return { record: null, result: { status: 200, body: { ok: true as const } } };
+    }
+    if (extra.length >= MAX_EXTRA_INVITE_CODES) {
+      return { record: null, result: fail(429, "Too many invite codes for this circle.") };
+    }
+    return {
+      record: { ...existing, extraInviteCodeHashes: [...extra, hash], organizerIssuedAt: issuedAt },
+      result: { status: 200, body: { ok: true as const } },
+    };
+  });
 }
 
 async function loadWithCode(
@@ -179,8 +267,17 @@ async function loadWithCode(
   }
   const record = await deps.store.get(normalizeFelt(vaultRaw));
   if (!record) return null;
-  const hash = await sha256Hex(code);
-  return safeEqualHex(hash, record.inviteCodeHash) ? record : null;
+  return matchingCodeHash(record, await sha256Hex(code)) ? record : null;
+}
+
+/** Constant-time match against every accepted code hash; returns the matching hash. */
+function matchingCodeHash(record: CircleMetadataRecord, hash: string): string | null {
+  let found: string | null = null;
+  for (const candidate of [record.inviteCodeHash, ...(record.extraInviteCodeHashes ?? [])]) {
+    // Compare against all candidates (no early exit) so timing does not reveal which one matched.
+    if (safeEqualHex(hash, candidate) && found === null) found = candidate;
+  }
+  return found;
 }
 
 /**
@@ -226,35 +323,47 @@ export async function handleClaim(
 
   const vault = normalizeFelt(record.vault);
   const address = normalizeFelt(body.address);
+  const codeHash = await sha256Hex(String(body.inviteCode));
   const typedData = buildCircleActionTypedData({
     chainId: await deps.rpc.getChainId(),
     action: "claim",
     vault,
     fields: {
       displayName: String(body.displayName),
-      inviteCodeHash: record.inviteCodeHash,
+      inviteCodeHash: codeHash,
     },
     issuedAt: body.issuedAt as number,
   });
   const verdict = await verifyAccountSignature(deps.rpc, address, typedData, body.signature);
   if (verdict === "invalid") return fail(401, "Signature rejected.");
 
-  const existing = record.claims[address];
-  if (verdict === "unverifiable" && existing?.verified) {
-    return fail(409, "A verified name already exists for this account.");
-  }
-  if (!existing && Object.keys(record.claims).length >= MAX_CLAIMS_PER_CIRCLE) {
-    return fail(429, "Too many claims for this circle.");
-  }
-  record.claims[address] = {
-    address,
-    displayName,
-    verified: verdict === "valid",
-    source: verdict === "valid" ? "signature" : "unverifiable",
-    claimedAt: now,
-  };
-  await deps.store.put(record);
-  return { status: 200, body: { verified: verdict === "valid" } };
+  const issuedAt = body.issuedAt as number;
+  // Atomic read-modify-write on the CURRENT record: concurrent claims are never lost
+  // and the cap cannot be overshot by racing requests (F2-REV).
+  return deps.store.update<HandlerResult<{ verified: boolean }>>(vault, (current) => {
+    if (!current || !matchingCodeHash(current, codeHash)) {
+      return { record: null, result: fail(404, "Not found.") };
+    }
+    const existing = current.claims[address];
+    if (verdict === "unverifiable" && existing?.verified) {
+      return { record: null, result: fail(409, "A verified name already exists for this account.") };
+    }
+    if (existing && isReplay(issuedAt, existing.issuedAt)) {
+      return { record: null, result: fail(409, "Stale or replayed signature.") };
+    }
+    if (!existing && Object.keys(current.claims).length >= MAX_CLAIMS_PER_CIRCLE) {
+      return { record: null, result: fail(429, "Too many claims for this circle.") };
+    }
+    current.claims[address] = {
+      address,
+      displayName,
+      verified: verdict === "valid",
+      source: verdict === "valid" ? "signature" : "unverifiable",
+      claimedAt: now,
+      issuedAt,
+    };
+    return { record: current, result: { status: 200, body: { verified: verdict === "valid" } } };
+  });
 }
 
 export interface DemoManifest {

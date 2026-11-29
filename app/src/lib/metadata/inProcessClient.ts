@@ -1,4 +1,5 @@
 import {
+  handleAddInviteCode,
   handleClaim,
   handleRegister,
   handleView,
@@ -7,6 +8,7 @@ import {
 } from "./handlers";
 import {
   MetadataError,
+  type AddInviteCodeBody,
   type CircleMetadataClient,
   type CircleMetadataView,
   type ClaimBody,
@@ -39,5 +41,9 @@ export class InProcessMetadataClient implements CircleMetadataClient {
 
   async claim(vault: string, body: ClaimBody): Promise<{ verified: boolean }> {
     return unwrap(await handleClaim(vault, JSON.parse(JSON.stringify(body)), this.deps));
+  }
+
+  async addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void> {
+    unwrap(await handleAddInviteCode(vault, JSON.parse(JSON.stringify(body)), this.deps));
   }
 }

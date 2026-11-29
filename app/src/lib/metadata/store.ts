@@ -10,27 +10,75 @@ import type { CircleMetadataRecord } from "./types";
 export interface MetadataStore {
   get(vault: string): Promise<CircleMetadataRecord | null>;
   put(record: CircleMetadataRecord): Promise<void>;
+  /**
+   * Atomic read-modify-write of one record. `mutate` sees the current record (or
+   * null) and returns the record to store (null = leave unchanged) plus a result.
+   * Concurrent updates are serialised, so two claims never overwrite each other.
+   */
+  update<T>(
+    vault: string,
+    mutate: (current: CircleMetadataRecord | null) => Promise<StoreUpdate<T>> | StoreUpdate<T>
+  ): Promise<T>;
+}
+
+export interface StoreUpdate<T> {
+  record: CircleMetadataRecord | null;
+  result: T;
+}
+
+/** In-process mutex: runs tasks one after another, a failure never blocks later tasks. */
+class SerialQueue {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  run<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(task, task);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+
+  idle(): Promise<unknown> {
+    return this.tail;
+  }
 }
 
 export class MemoryMetadataStore implements MetadataStore {
   private readonly records = new Map<string, CircleMetadataRecord>();
+  private readonly queue = new SerialQueue();
 
   async get(vault: string): Promise<CircleMetadataRecord | null> {
+    await this.queue.idle();
     const found = this.records.get(normalizeFelt(vault));
     return found ? structuredClone(found) : null;
   }
 
   async put(record: CircleMetadataRecord): Promise<void> {
-    this.records.set(normalizeFelt(record.vault), structuredClone(record));
+    await this.queue.run(async () => {
+      this.records.set(normalizeFelt(record.vault), structuredClone(record));
+    });
+  }
+
+  update<T>(
+    vault: string,
+    mutate: (current: CircleMetadataRecord | null) => Promise<StoreUpdate<T>> | StoreUpdate<T>
+  ): Promise<T> {
+    const key = normalizeFelt(vault);
+    return this.queue.run(async () => {
+      const found = this.records.get(key);
+      const { record, result } = await mutate(found ? structuredClone(found) : null);
+      if (record) this.records.set(key, structuredClone(record));
+      return result;
+    });
   }
 }
 
 /**
  * Development store: one JSON file (default app/.data/circles.json, gitignored).
- * Writes are serialised in-process and replaced atomically via rename.
+ * Writes (including whole read-modify-write updates) are serialised in-process
+ * and the file is replaced atomically via rename. One Node process only: several
+ * server processes sharing the file would need a real database (see review).
  */
 export class JsonFileMetadataStore implements MetadataStore {
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly queue = new SerialQueue();
 
   constructor(private readonly filePath: string) {}
 
@@ -47,23 +95,43 @@ export class JsonFileMetadataStore implements MetadataStore {
     }
   }
 
+  private async writeAll(all: Record<string, CircleMetadataRecord>): Promise<void> {
+    await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+    const tmp = `${this.filePath}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
+    await fs.rename(tmp, this.filePath);
+  }
+
   async get(vault: string): Promise<CircleMetadataRecord | null> {
-    await this.queue;
+    await this.queue.idle();
     const all = await this.readAll();
-    return all[normalizeFelt(vault)] ?? null;
+    return Object.prototype.hasOwnProperty.call(all, normalizeFelt(vault))
+      ? all[normalizeFelt(vault)]
+      : null;
   }
 
   async put(record: CircleMetadataRecord): Promise<void> {
-    const run = async () => {
+    await this.queue.run(async () => {
       const all = await this.readAll();
       all[normalizeFelt(record.vault)] = record;
-      await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
-      const tmp = `${this.filePath}.${process.pid}.tmp`;
-      await fs.writeFile(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
-      await fs.rename(tmp, this.filePath);
-    };
-    const next = this.queue.then(run, run);
-    this.queue = next.catch(() => undefined);
-    await next;
+      await this.writeAll(all);
+    });
+  }
+
+  update<T>(
+    vault: string,
+    mutate: (current: CircleMetadataRecord | null) => Promise<StoreUpdate<T>> | StoreUpdate<T>
+  ): Promise<T> {
+    const key = normalizeFelt(vault);
+    return this.queue.run(async () => {
+      const all = await this.readAll();
+      const current = Object.prototype.hasOwnProperty.call(all, key) ? all[key] : null;
+      const { record, result } = await mutate(current);
+      if (record) {
+        all[key] = record;
+        await this.writeAll(all);
+      }
+      return result;
+    });
   }
 }

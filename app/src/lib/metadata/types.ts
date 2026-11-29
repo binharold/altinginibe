@@ -13,6 +13,8 @@ export interface MemberClaim {
   verified: boolean;
   source: ClaimSource;
   claimedAt: number;
+  /** issued_at of the accepted signature; later claims must be strictly newer (replay guard). */
+  issuedAt?: number;
 }
 
 export interface CircleMetadataRecord {
@@ -23,8 +25,15 @@ export interface CircleMetadataRecord {
   localTime: string;
   /** Lowercase hex SHA-256 of the invite code. The code itself is never stored. */
   inviteCodeHash: string;
+  /**
+   * Extra invite-code hashes the organizer added from another device (F2-REV,
+   * device-bound invites). Every listed code is as valid as the primary one.
+   */
+  extraInviteCodeHashes?: string[];
   organizer: string;
   createdAt: number;
+  /** issued_at of the last accepted organizer signature (register / add-code); replay guard. */
+  organizerIssuedAt?: number;
   /** Lowest block worth scanning for this vault's events (optional optimisation). */
   fromBlock?: number;
   claims: Record<string, MemberClaim>;
@@ -58,6 +67,11 @@ export interface RegisterCircleBody extends SignedEnvelope {
   organizerName: string;
 }
 
+/** Organizer adds one more invite code (e.g. on a second device). The code itself never leaves the device. */
+export interface AddInviteCodeBody extends SignedEnvelope {
+  inviteCodeHash: string;
+}
+
 export interface ClaimBody extends SignedEnvelope {
   inviteCode: string;
   displayName: string;
@@ -68,6 +82,7 @@ export interface CircleMetadataClient {
   /** Returns null when the vault is unknown or the code is wrong (indistinguishable). */
   view(vault: string, inviteCode: string): Promise<CircleMetadataView | null>;
   claim(vault: string, body: ClaimBody): Promise<{ verified: boolean }>;
+  addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void>;
 }
 
 export class MetadataError extends Error {
