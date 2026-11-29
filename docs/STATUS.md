@@ -1,6 +1,29 @@
 # STATUS
 
-Last updated: 2026-11-29.
+Last updated: 2026-11-30.
+
+## R8 — done (round 5, final tree on branch `ai-panel/eff16823-5-1`, not on `main` yet)
+
+- **Base:** fast-forward to `ai-panel/eff16823-4-1`, then the five doc-only cross-review branches merged (`r8-xreview-chain-metadata`, `r8-xreview-leave`, `r8-xreview-start-session`, `r8-xreview-round3-client`, `r8-xreview-round3-leave`), no conflicts.
+- **Fixed:** F4 (issued_at wait on the injected clock; burst test file run 20 times in a loop: 20/20 passed), S-2 (mock leave test pinned + after-d2 refusal case), F3 client (join continues past another address's unverified name squat; verified/seed holder or unreadable list keeps 409). Tests: `r8Round3ChainClient.test.ts`, `r8LeaveRules.test.ts`, `r8Round5NameSquatJoin.test.ts`.
+- **Clock scan** (whole vitest suite, only `Date` faked): 2027-01-02, 2027-02-02, 2027-03-02, 2027-07-01 all **53 files / 702 tests passed** after pinning one more test (`mockService.test.ts`, broke from 2027-02-02). No product bug found; demo seed dates noted in the response doc.
+- **Verify:** `scripts/verify.sh` **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. e2e not run. `contracts/` unchanged.
+- Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) section 5. Not pushed, not merged into `main`.
+
+## R8 rounds 3 + 4 — cross-review follow-ups (branch `ai-panel/eff16823-4-1`, not on `main` yet)
+
+- **Merged** onto `d1d6777` (round-2 integration) with `--no-ff`, no conflicts: `ai-panel/eff16823-3-1` (`608c493`: F1, F2, F4, F5), `ai-panel/eff16823-3-2` (`6f29bc6`: F3, F6), `ai-panel/eff16823-3-3` (`332fa2f`: S-1, S-2, N-1, N-2, Start nits 1-4). Verify after the merges: RESULT: OK.
+- **Round-4 follow-ups:** Forming-specific truncated-history text; `serverOffsetSeconds?()` moved to the shared `CircleMetadataClient` interface; `/Users/` path check (none found, now guarded by a test). Tests: `app/src/lib/__tests__/r8Round4FollowUps.test.ts`.
+- **Verify on this branch:** **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **52 files / 688 tests passed**, lint, typecheck, build, enable-ci tests PASS. e2e not run. `contracts/` unchanged.
+- **Deferred:** "Verify my name" button (UI not in scope). Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) section 4. Round 5 merges this branch into `main`.
+
+## R8 — owner review fixes (branch `ai-panel/eff16823-2-1-r8-integrate`, not on `main` yet)
+
+- **Merged** (base `main` `0a381e0`, `--no-ff`, no conflicts): owner review copy `2c31a81` (`docs/reviews/R8-owner-review.tr.md`, byte-identical to the main-checkout file, checked with `cmp`), then `ai-panel/eff16823-1-1` (A-1), `ai-panel/eff16823-1-2` (A-2/A-3/A-4), `ai-panel/eff16823-1-3` (A-7 + README note). Merged commit `ff0c3b8`.
+- **Fixed (app only; `contracts/` unchanged since `0a381e0`):** A-1 leave eligibility/impact use the contract's time-based `k` (grace-period test), A-2 `is_pending` capped and read 20 at a time, A-3 30 s future skew + verified beats same-address unverified + verified only for organizer/member/pending, A-4 RPC failure on `is_valid_signature` → 503, A-7 Refresh session button and 24 h Start gate (chain mode). README notes that `/api/paymaster` is passive under Cartridge sponsorship; the proxy is kept. Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
+- **Verify on `ff0c3b8`** (SIGHUP reset to `SIG_DFL` via a wrapper): **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **48 files / 642 tests passed**, lint 0 errors / 0 warnings, typecheck, build, enable-ci tests 22 PASS. e2e not run.
+- **Deferred:** A-3 cross-address name hold and orphan cleanup (bounded by 1 h TTL and cap 10), A-5, A-6, A-8, F-2, F-3, F-4, npm audit `zod`, Section 4 RFP gaps. **Owner actions:** A-9 (N-2 header spoof, R8-BUG-02a, Cartridge gasless phone test), PAT revoke, commit e-mail.
+- **Cross-review:** pending (round 3). Nothing pushed; not merged into `main`.
 
 ## R7 — finish step: rounds 1-5 merged into `main`
 

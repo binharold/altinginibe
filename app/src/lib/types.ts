@@ -66,6 +66,10 @@ export interface Circle {
    * join requests, late flags, payout-release confirmation) may then be incomplete;
    * missing entries are reported as unknown, never as "absent". Contract views
    * (paid bits, owed amounts, phase, roster) stay exact.
+   * Also true while Forming when some join requesters were not checked with is_pending
+   * because of the read caps (R8 round 3 F1: MAX_UNCLAIMED_PENDING_CHECKS for requesters
+   * without a metadata claim, including every requester when metadata is unavailable,
+   * and MAX_CLAIMED_PENDING_CHECKS), so the pending join-request list may be incomplete.
    */
   eventHistoryTruncated?: boolean;
 }

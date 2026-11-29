@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
+import { VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
 import type { ChainRpc } from "../chain/rpc";
 import { isHexAddress, readVaultOrganizer, verifyVaultPin } from "../chain/vaultPin";
 import { validateCircleName } from "../circleRules";
@@ -8,6 +9,7 @@ import {
   buildCircleActionTypedData,
   sha256Hex,
   SIGNATURE_MAX_AGE_SECONDS,
+  SIGNATURE_MAX_FUTURE_SKEW_SECONDS,
   validateDisplayName,
 } from "./typedData";
 import type {
@@ -19,6 +21,7 @@ import type {
   MetadataErrorCode,
   RegisterCircleBody,
 } from "./types";
+import { displayNameKey } from "./displayNameKey";
 import { NAME_TAKEN_ERROR } from "./types";
 import { SignatureCheckUnavailableError, verifyAccountSignature, type SignatureVerdict } from "./verify";
 
@@ -88,30 +91,11 @@ function nameTaken(): HandlerResult<never> {
   return fail(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
 }
 
-/**
- * Comparison key for display-name uniqueness (O-2): NFKC (folds full-width and other
- * compatibility forms), drop invisible characters, trim, collapse whitespace, case-fold.
- * "Ada", " ADA ", "Ａｄａ" and "A\u00adda" are the same name.
- */
-export function displayNameKey(name: string): string {
-  return name
-    .normalize("NFKC")
-    // Invisible characters (zero-width space/joiners, soft hyphen, variation selectors,
-    // BOM, Hangul fillers) would otherwise make "Ada" and "Ada\u200b" two names that look
-    // the same on screen (R7 cross-review X-5). Removed from the comparison key only.
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-    .trim()
-    .replace(/\s+/gu, " ")
-    .toLowerCase()
-    .normalize("NFKC");
-}
+// displayNameKey moved to ./displayNameKey (shared with the client, R8 round 5 F3).
+export { displayNameKey };
 
 function isExpiredUnverified(claim: MemberClaim, now: number): boolean {
-  return (
-    !claim.verified &&
-    claim.source === "unverifiable" &&
-    now - claim.claimedAt > UNVERIFIED_CLAIM_TTL_SECONDS
-  );
+  return isUnverifiedClaim(claim) && now - claim.claimedAt > UNVERIFIED_CLAIM_TTL_SECONDS;
 }
 
 /** Drops expired unverified claims from a (cloned) record. Never touches verified or seed claims. */
@@ -121,12 +105,37 @@ function pruneExpiredClaims(claims: Record<string, MemberClaim>, now: number): v
   }
 }
 
-/** True when another address already holds this display name (first claim wins). */
-function nameHeldByOther(claims: Record<string, MemberClaim>, address: string, displayName: string): boolean {
+function isUnverifiedClaim(claim: MemberClaim): boolean {
+  return !claim.verified && claim.source === "unverifiable";
+}
+
+interface NameConflict {
+  /** Another address holds the name and may not be displaced: answer 409 NAME_TAKEN. */
+  taken: boolean;
+  /** Other addresses' unverified claims on this name that a verified writer displaces. */
+  evict: string[];
+}
+
+/**
+ * Display-name conflict with other addresses (first claim wins, O-2). R8 F3: a verified
+ * writer (linked on chain) displaces other addresses' UNVERIFIED claims on the same name,
+ * so an unlinked squatter cannot hold a real member's name by renewing its claim. A
+ * verified or seed holder always keeps the name, and an unverified writer never displaces
+ * anyone.
+ */
+function nameConflict(
+  claims: Record<string, MemberClaim>,
+  address: string,
+  displayName: string,
+  writerVerified: boolean
+): NameConflict {
   const key = displayNameKey(displayName);
-  return Object.values(claims).some(
-    (c) => !sameFelt(c.address, address) && displayNameKey(c.displayName) === key
+  const holders = Object.entries(claims).filter(
+    ([, c]) => !sameFelt(c.address, address) && displayNameKey(c.displayName) === key
   );
+  if (holders.length === 0) return { taken: false, evict: [] };
+  if (!writerVerified || holders.some(([, c]) => !isUnverifiedClaim(c))) return { taken: true, evict: [] };
+  return { taken: false, evict: holders.map(([slot]) => slot) };
 }
 
 /** Signature verdict, or null when the chain could not be asked (answer 503, store nothing). */
@@ -185,12 +194,41 @@ function toView(record: CircleMetadataRecord, now: number): CircleMetadataView {
   };
 }
 
-async function checkFreshness(issuedAt: unknown, now: number): Promise<boolean> {
+/**
+ * Freshness window for every signed write: at most SIGNATURE_MAX_AGE_SECONDS in the past
+ * and at most SIGNATURE_MAX_FUTURE_SKEW_SECONDS in the future (R8 A-3), both inclusive.
+ */
+function checkFreshness(issuedAt: unknown, now: number): boolean {
   return (
     typeof issuedAt === "number" &&
     Number.isInteger(issuedAt) &&
-    Math.abs(now - issuedAt) <= SIGNATURE_MAX_AGE_SECONDS
+    now - issuedAt <= SIGNATURE_MAX_AGE_SECONDS &&
+    issuedAt - now <= SIGNATURE_MAX_FUTURE_SKEW_SECONDS
   );
+}
+
+function isTrueFelt(felts: string[]): boolean {
+  try {
+    return BigInt(felts[0] ?? "0") !== BigInt(0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when the address is linked to the vault on-chain (R8 A-3): vault.organizer(),
+ * is_member (stays true after start, also for members who exited) or is_pending.
+ * Throws on any RPC failure; the caller answers 503 and stores nothing (fail closed).
+ */
+async function isLinkedOnChain(rpc: ChainRpc, vault: string, address: string): Promise<boolean> {
+  const view = (entrypoint: string) =>
+    rpc.callContract({ contractAddress: vault, entrypoint, calldata: [address] });
+  const [organizer, member, pending] = await Promise.all([
+    readVaultOrganizer(rpc, vault),
+    view(VAULT_VIEW_ENTRYPOINTS.isMember),
+    view(VAULT_VIEW_ENTRYPOINTS.isPending),
+  ]);
+  return sameFelt(organizer, address) || isTrueFelt(member) || isTrueFelt(pending);
 }
 
 /**
@@ -208,7 +246,7 @@ export async function handleRegister(
     return fail(400, "Invalid address.");
   }
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
-  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
   if (!isValidTimeZone(body.homeTimezone)) return fail(400, "Invalid timezone.");
   if (typeof body.localTime !== "string" || !LOCAL_TIME_PATTERN.test(body.localTime)) {
     return fail(400, "Invalid local time.");
@@ -268,9 +306,12 @@ export async function handleRegister(
     const claims: Record<string, MemberClaim> = existing?.claims ?? {};
     pruneExpiredClaims(claims, now);
     // The organizer's name is reserved once registered; it may not take a member's name either.
-    if (nameHeldByOther(claims, address, organizerName)) {
+    // R8 F3: the organizer is verified, so it displaces an unverified squatter on its name.
+    const conflict = nameConflict(claims, address, organizerName, true);
+    if (conflict.taken) {
       return { record: null, result: nameTaken() };
     }
+    for (const slot of conflict.evict) delete claims[slot];
     claims[address] = {
       address,
       displayName: organizerName,
@@ -330,7 +371,7 @@ export async function handleAddInviteCode(
     return fail(400, "Invalid address.");
   }
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
-  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
   if (typeof body.inviteCodeHash !== "string" || !SHA256_PATTERN.test(body.inviteCodeHash)) {
     return fail(400, "Invalid invite code hash.");
   }
@@ -418,11 +459,14 @@ export async function handleView(
 
 /**
  * Member join claim: binds a display name to the signing account under a valid
- * invite code. A deployed account must produce a VALID signature; an undeployed
- * account (the RPC answers CONTRACT_NOT_FOUND) is stored as unverified, can never
+ * invite code. A deployed account must produce a VALID signature; the claim is verified
+ * only if the address is also vault.organizer(), is_member or is_pending (R8 A-3).
+ * A valid signature from an address not linked yet, and an undeployed
+ * account (the RPC answers CONTRACT_NOT_FOUND), is stored as unverified, can never
  * replace a verified name, counts against MAX_UNVERIFIED_CLAIMS_PER_CIRCLE and expires
  * after UNVERIFIED_CLAIM_TTL_SECONDS unless upgraded. Any other RPC failure -> 503.
- * Display names are unique per circle (displayNameKey); the first holder keeps the name.
+ * Display names are unique per circle (displayNameKey); the first holder keeps the name,
+ * except that a verified claim evicts other addresses' unverified claims on it (R8 F3).
  */
 export async function handleClaim(
   vaultRaw: unknown,
@@ -438,7 +482,7 @@ export async function handleClaim(
   if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
-  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
   let displayName: string;
   try {
     displayName = validateDisplayName(String(body.displayName ?? ""));
@@ -459,9 +503,21 @@ export async function handleClaim(
     },
     issuedAt: body.issuedAt as number,
   });
-  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
-  if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
-  if (verdict === "invalid") return fail(401, "Signature rejected.");
+  const signatureVerdict = await checkSignature(deps.rpc, address, typedData, body.signature);
+  if (signatureVerdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
+  if (signatureVerdict === "invalid") return fail(401, "Signature rejected.");
+  // R8 A-3: a valid signature is "verified" only for an address linked to the vault on
+  // chain. A deployed account that has not sent request_join yet (the client claims
+  // first) is stored like an undeployed one: unverified, capped, expiring. The re-claim
+  // after request_join upgrades it.
+  let verified = false;
+  if (signatureVerdict === "valid") {
+    try {
+      verified = await isLinkedOnChain(deps.rpc, vault, address);
+    } catch {
+      return fail(503, SIGNATURE_UNAVAILABLE);
+    }
+  }
 
   const issuedAt = body.issuedAt as number;
   // Atomic read-modify-write on the CURRENT record: concurrent claims are never lost
@@ -472,24 +528,29 @@ export async function handleClaim(
     }
     pruneExpiredClaims(current.claims, now);
     const existing = current.claims[address];
-    if (verdict === "unverifiable" && existing?.verified) {
+    if (!verified && existing?.verified) {
       return { record: null, result: fail(409, "A verified name already exists for this account.") };
     }
-    if (existing && isReplay(issuedAt, existing.issuedAt)) {
+    // R8 A-3: a verified claim always replaces the same address's unverified one, even
+    // if that one carries a newer (future-dated) issued_at; otherwise anyone could lock
+    // an undeployed address's slot. The replay guard stays for every other pair.
+    const upgradesUnverified = verified && existing !== undefined && !existing.verified;
+    if (existing && !upgradesUnverified && isReplay(issuedAt, existing.issuedAt)) {
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
-    if (nameHeldByOther(current.claims, address, displayName)) {
+    const conflict = nameConflict(current.claims, address, displayName, verified);
+    if (conflict.taken) {
       return { record: null, result: nameTaken() };
     }
+    // Evicted squatters (verified writers only) free their slots before the caps are checked.
+    for (const slot of conflict.evict) delete current.claims[slot];
     if (!existing && Object.keys(current.claims).length >= MAX_CLAIMS_PER_CIRCLE) {
       return { record: null, result: fail(429, "Too many claims for this circle.") };
     }
     // An address replacing its own unverified claim does not take a new slot.
-    const replacesOwnUnverified = existing !== undefined && !existing.verified && existing.source === "unverifiable";
-    if (verdict === "unverifiable" && !replacesOwnUnverified) {
-      const unverified = Object.values(current.claims).filter(
-        (c) => !c.verified && c.source === "unverifiable"
-      ).length;
+    const replacesOwnUnverified = existing !== undefined && isUnverifiedClaim(existing);
+    if (!verified && !replacesOwnUnverified) {
+      const unverified = Object.values(current.claims).filter(isUnverifiedClaim).length;
       if (unverified >= MAX_UNVERIFIED_CLAIMS_PER_CIRCLE) {
         return { record: null, result: fail(429, "Too many pending unverified claims for this circle.") };
       }
@@ -497,12 +558,12 @@ export async function handleClaim(
     current.claims[address] = {
       address,
       displayName,
-      verified: verdict === "valid",
-      source: verdict === "valid" ? "signature" : "unverifiable",
+      verified,
+      source: verified ? "signature" : "unverifiable",
       claimedAt: now,
       issuedAt,
     };
-    return { record: current, result: { status: 200, body: { verified: verdict === "valid" } } };
+    return { record: current, result: { status: 200, body: { verified } } };
   });
 }
 

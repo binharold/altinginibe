@@ -1,6 +1,6 @@
 import { typedData as snTypedData, type TypedData } from "starknet";
 import { normalizeFelt } from "../chain/config";
-import { isContractNotFoundError, type ChainRpc } from "../chain/rpc";
+import { isContractNotFoundError, isContractRejectionError, type ChainRpc } from "../chain/rpc";
 
 export type SignatureVerdict = "valid" | "invalid" | "unverifiable";
 
@@ -25,10 +25,13 @@ const SRC6_VALID = BigInt("0x56414c4944");
  * works without the server knowing its key scheme.
  *
  * - "valid": the account returned 'VALID' (or legacy 1).
- * - "invalid": the account answered with anything else or reverted.
+ * - "invalid": the account answered with anything else, reverted (RPC CONTRACT_ERROR, 40)
+ *   or has no is_valid_signature (ENTRYPOINT_NOT_FOUND, 21).
  * - "unverifiable": the RPC answered CONTRACT_NOT_FOUND (code 20): the account is not
  *   deployed yet, so no contract can answer.
- * - throws SignatureCheckUnavailableError on any other getClassHashAt failure.
+ * - throws SignatureCheckUnavailableError on any other getClassHashAt failure and on any
+ *   is_valid_signature failure that is not the account's own answer (network error,
+ *   timeout, 5xx, other RPC errors; R8 A-4), so an outage is a 503, never a 401.
  */
 export async function verifyAccountSignature(
   rpc: ChainRpc,
@@ -51,8 +54,9 @@ export async function verifyAccountSignature(
     if (isContractNotFoundError(err)) return "unverifiable";
     throw new SignatureCheckUnavailableError();
   }
+  let result: string[];
   try {
-    const result = await rpc.callContract({
+    result = await rpc.callContract({
       contractAddress: normalizeFelt(address),
       entrypoint: "is_valid_signature",
       calldata: [
@@ -61,6 +65,12 @@ export async function verifyAccountSignature(
         ...signature.map((s) => normalizeFelt(s)),
       ],
     });
+  } catch (err) {
+    if (isContractRejectionError(err)) return "invalid";
+    throw new SignatureCheckUnavailableError();
+  }
+  // The account answered: anything that is not VALID (including a malformed felt) is invalid.
+  try {
     const value = BigInt(result[0] ?? "0");
     return value === SRC6_VALID || value === BigInt(1) ? "valid" : "invalid";
   } catch {

@@ -81,6 +81,7 @@
     "leaveFormingSummary": "Leaving before the circle starts costs 0 {token} and returns 0 {token}. No funds have been collected yet.",
     "leaveConfirmNoRefund": "You have already paid {amount} {token} into this circle. Leaving forfeits your future payout slot, and this {amount} {token} will not be refunded.",
     "leaveConfirmDebtsRemain": "Any unpaid contributions from current or earlier rounds remain owed.",
+    "leaveImpactChangedNotice": "The leave terms changed while this dialog was open. Review the updated amounts below and confirm again.",
     "leaveConfirmButton": "Confirm leave",
     "leaveCancelButton": "Stay in circle",
     "leftNotice": "You have left this circle. Your future payout slot was forfeited.",
@@ -100,6 +101,7 @@
     "historyUnavailableBody": "This app could not read the circle's event history, so late flags and some payout releases are unknown. Paid status and amounts owed are read from the contract and are exact.",
     "historyTruncatedTitle": "Some activity could not be loaded",
     "historyTruncatedBody": "This circle has more on-chain activity than the app reads at once, so not all of it could be loaded. Late flags and some payout releases may show as unknown. Paid status and amounts owed are read straight from the contract and are exact.",
+    "historyTruncatedFormingBody": "This circle has more on-chain activity than the app reads at once, so not all of it could be loaded. Some join requests may be missing from the list. Approved members are read straight from the contract and are exact.",
     "payoutReleaseUnknown": "Round {round}: payout status unavailable"
   },
   "forming": {
@@ -119,6 +121,8 @@
     "removeButton": "Remove",
     "startCircleButton": "Start circle",
     "startDisabledHint": "Start stays disabled until every approved member confirms the current order and dates.",
+    "startDisabledTooFarHint": "Round #1 deadline is too far out for this schedule. Propose updated dates before starting.",
+    "startDisabledScheduleHint": "The proposed dates are outside the allowed schedule window. Propose updated dates before starting.",
     "membershipResetNote": "Approving or removing a member clears the proposed order and resets all confirmations.",
     "mockPersonaLabel": "Acting as (mock preview)",
     "unknownRequestsTitle": "{count} request(s) from unknown addresses",
@@ -283,7 +287,10 @@
     "getTestUsdc": "Get test USDC",
     "gettingTestUsdc": "Minting 1,000 test USDC…",
     "gotTestUsdc": "1,000 test USDC added to your wallet.",
-    "testUsdcFailed": "Could not mint test USDC. Try again."
+    "testUsdcFailed": "Could not mint test USDC. Try again.",
+    "refreshSessionButton": "Refresh session",
+    "refreshingSession": "Refreshing session…",
+    "sessionRefreshedNotice": "Session refreshed. Tap the action again to continue."
   },
   "tx": {
     "pending": "Transaction pending…",

@@ -195,6 +195,9 @@ export function installVault(
   chain.setView(vault, "is_confirmed", ["0x0"]);
   chain.setView(vault, "exit_round", ["0x0"]);
   chain.setView(vault, "is_pending", ["0x1"]);
+  chain.setView(vault, "is_member", (cd) =>
+    roster.some((m) => BigInt(m) === BigInt(cd[0] ?? "0")) ? ["0x1"] : ["0x0"]
+  );
   chain.setView(vault, "has_paid", ["0x0"]);
   chain.setView(vault, "owes", ["0x0"]);
 }

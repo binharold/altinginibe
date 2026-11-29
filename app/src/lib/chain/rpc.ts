@@ -73,6 +73,24 @@ export function isContractNotFoundError(err: unknown): boolean {
   return e.code === RPC_CONTRACT_NOT_FOUND || e.baseError?.code === RPC_CONTRACT_NOT_FOUND;
 }
 
+/** Starknet JSON-RPC error codes for a call the contract itself rejected (starknet.js 10.x `RPCSPEC09.errorCodes`). */
+export const RPC_ENTRYPOINT_NOT_FOUND = 21;
+export const RPC_CONTRACT_ERROR = 40;
+
+/**
+ * True only when the node answered a starknet_call with the contract's own verdict:
+ * CONTRACT_ERROR (40, the call reverted) or ENTRYPOINT_NOT_FOUND (21, the contract has no
+ * such function). Same shape check as isContractNotFoundError (`code` / `baseError.code`).
+ * Transport failures, timeouts, HTTP 5xx and every other RPC error return false: they say
+ * nothing about the contract (R8 A-4).
+ */
+export function isContractRejectionError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; baseError?: { code?: unknown } };
+  const code = e.baseError?.code ?? e.code;
+  return code === RPC_CONTRACT_ERROR || code === RPC_ENTRYPOINT_NOT_FOUND;
+}
+
 export function selectorOf(name: string): string {
   return normalizeFelt(hash.getSelectorFromName(name));
 }

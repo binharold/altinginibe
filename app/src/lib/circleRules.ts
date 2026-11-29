@@ -192,6 +192,90 @@ export function getMemberTotalPaidBaseUnits(
   return computePotBaseUnits(details.circle.contribution, paidCount);
 }
 
+export interface ChainClockEstimateInput {
+  /** Last observed on-chain block timestamp (Unix seconds), if any. */
+  chainTime: number | undefined;
+  /** Local wall-clock time (Unix seconds) when `chainTime` was fetched. */
+  fetchedAtWallSeconds: number;
+  /** Current local wall-clock time (Unix seconds). */
+  wallNowSeconds: number;
+}
+
+/**
+ * Estimates current chain time (Unix seconds) by extrapolating the last
+ * observed `chainTime` forward by elapsed local wall time, then taking the
+ * maximum against the current wall clock:
+ * `max(chainTime + max(0, wallNow - fetchedAt), wallNow)` (or `wallNow` when
+ * `chainTime` is unavailable).
+ *
+ * Taking the larger value is conservative for both leave (locks earlier,
+ * shows at least as much debt) and Start (disables earlier near the 24h cutoff).
+ */
+export function estimateChainNowSeconds({
+  chainTime,
+  fetchedAtWallSeconds,
+  wallNowSeconds,
+}: ChainClockEstimateInput): number {
+  const wall =
+    Number.isFinite(wallNowSeconds) && wallNowSeconds > 0
+      ? Math.floor(wallNowSeconds)
+      : 0;
+  if (
+    typeof chainTime !== "number" ||
+    !Number.isFinite(chainTime) ||
+    chainTime <= 0
+  ) {
+    return wall;
+  }
+  const fetched =
+    Number.isFinite(fetchedAtWallSeconds) && fetchedAtWallSeconds > 0
+      ? Math.floor(fetchedAtWallSeconds)
+      : wall;
+  const elapsed = Math.max(0, wall - fetched);
+  return Math.max(Math.floor(chainTime) + elapsed, wall);
+}
+
+/**
+ * Safety margin (seconds) added to `now` when evaluating leave eligibility and impact
+ * off-chain (R8 A-1). Advancing `now` by this margin pushes `k` upward to cover block
+ * inclusion latency (locking exit earlier or overstating remaining debt). That
+ * fail-safe guarantee holds only when `now` is refreshed at submit time — which
+ * `confirmLeaveWithFreshCheck` enforces before sending `leave()`.
+ */
+export const LEAVE_SAFETY_MARGIN_SECONDS = 600;
+
+/**
+ * Ports `CircleVault::leave`'s time-based round cursor `k` (`circle_vault.cairo:640-644`):
+ * `k = 1; while (k < size && (deadlines[k - 1] ?? 0) <= nowSeconds) { k += 1; }`
+ *
+ * `deadlines` is 0-based in the app (`deadlines[k - 1]` is Cairo's 1-based `deadlines[k]`),
+ * missing entries default to `0` (matching Cairo storage reads), and `size` is the circle
+ * size frozen at `start()`. Returns `k >= 1`, capped at `Math.max(1, size)`.
+ */
+export function leaveRoundK(
+  deadlines: readonly number[],
+  size: number,
+  nowSeconds: number
+): number {
+  let k = 1;
+  while (k < size && (deadlines[k - 1] ?? 0) <= nowSeconds) {
+    k += 1;
+  }
+  return k;
+}
+
+function resolveLeaveNowSeconds(circle: Circle, nowSeconds?: number): number {
+  if (nowSeconds !== undefined) {
+    return nowSeconds;
+  }
+  const wallNow = Math.floor(Date.now() / 1000);
+  return estimateChainNowSeconds({
+    chainTime: circle.chainTime,
+    fetchedAtWallSeconds: wallNow,
+    wallNowSeconds: wallNow,
+  });
+}
+
 export interface CanLeaveResult {
   allowed: boolean;
   reason?:
@@ -205,11 +289,14 @@ export interface CanLeaveResult {
  * Exit rules:
  * - Forming: any non-organizer approved/pending member can leave.
  * - Active: only allowed while the member's own payout slot is strictly in the future
- *   (slot > currentRound). Slot is forfeited, no refunds, debts remain.
+ *   (`slot > k` and the slot round is not settled), where `k` is the contract's
+ *   time-based cursor `leaveRoundK(deadlines, size, now + LEAVE_SAFETY_MARGIN_SECONDS)`.
+ *   Slot is forfeited, no refunds, debts through round `k` remain.
  */
 export function canMemberLeave(
   details: CircleDetails,
-  memberAddress: Address
+  memberAddress: Address,
+  nowSeconds?: number
 ): CanLeaveResult {
   const { circle, members } = details;
   const member = members.find((m) => sameAddr(m.address, memberAddress));
@@ -225,8 +312,14 @@ export function canMemberLeave(
   if (circle.phase !== "Active") {
     return { allowed: false, reason: "notActiveOrForming" };
   }
+  const now = resolveLeaveNowSeconds(circle, nowSeconds);
+  const k = leaveRoundK(
+    circle.deadlines,
+    circle.size,
+    now + LEAVE_SAFETY_MARGIN_SECONDS
+  );
   const slot = getMemberSlot(circle, memberAddress);
-  if (slot <= circle.currentRound) {
+  if (slot <= k) {
     return { allowed: false, reason: "slotNotInFuture" };
   }
   const slotRound = details.rounds.find((r) => r.round === slot);
@@ -248,9 +341,9 @@ export interface LeaveImpact {
   forfeitedSlot: number;
   /** Explicit UTC deadline of the forfeited slot, if any. */
   forfeitedSlotDeadline: number | null;
-  /** First exempt round after exit (currentRound + 1 in Active, 0 in Forming). */
+  /** First exempt round after exit (`k + 1` in Active, 0 in Forming). */
   exitEffectiveRound: number;
-  /** Unpaid arrears that remain owed after leaving. */
+  /** Unpaid obligations through round `k` (including open/unsettled rounds) that remain owed after leaving. */
   remainingDebtBaseUnits: string;
 }
 
@@ -258,16 +351,18 @@ export interface LeaveImpact {
  * Computes the exact financial and schedule impact of leaving the circle per CONTRACT_INTERFACE.md:
  * - Forming: 0 paid, 0 forfeited, 0 refunded, effective round 0.
  * - Active: no refunds ("0"), all prior paid contributions are forfeited, future payout slot is forfeited,
- *   debts through the current round remain owed.
+ *   effective round is `k + 1`, and unpaid obligations in rounds `1..k` (including open/unsettled rounds)
+ *   remain owed after exit.
  */
 export function getLeaveImpact(
   details: CircleDetails,
-  memberAddress: Address
+  memberAddress: Address,
+  nowSeconds?: number
 ): LeaveImpact {
-  const eligibility = canMemberLeave(details, memberAddress);
   const { circle } = details;
+  const effectiveNow = resolveLeaveNowSeconds(circle, nowSeconds);
+  const eligibility = canMemberLeave(details, memberAddress, effectiveNow);
   const totalPaid = getMemberTotalPaidBaseUnits(details, memberAddress);
-  const arrears = getMemberArrears(details, memberAddress);
 
   if (circle.phase === "Forming") {
     return {
@@ -287,6 +382,40 @@ export function getLeaveImpact(
   const slotDeadline =
     slot >= 1 ? (circle.deadlines[slot - 1] ?? null) : null;
 
+  if (circle.phase === "Active") {
+    const k = leaveRoundK(
+      circle.deadlines,
+      circle.size,
+      effectiveNow + LEAVE_SAFETY_MARGIN_SECONDS
+    );
+    let unpaidCount = 0;
+    for (let r = 1; r <= k; r += 1) {
+      if (
+        doesMemberOweRound(details, r, memberAddress) &&
+        !hasMemberPaidRound(details, r, memberAddress)
+      ) {
+        unpaidCount += 1;
+      }
+    }
+    const remainingDebtBaseUnits = computePotBaseUnits(
+      circle.contribution,
+      unpaidCount
+    ).toString();
+
+    return {
+      allowed: eligibility.allowed,
+      reason: eligibility.reason,
+      phase: circle.phase,
+      forfeitedPaidBaseUnits: totalPaid.toString(),
+      refundBaseUnits: "0",
+      forfeitedSlot: slot,
+      forfeitedSlotDeadline: slotDeadline,
+      exitEffectiveRound: k + 1,
+      remainingDebtBaseUnits,
+    };
+  }
+
+  const arrears = getMemberArrears(details, memberAddress);
   return {
     allowed: eligibility.allowed,
     reason: eligibility.reason,
@@ -295,9 +424,86 @@ export function getLeaveImpact(
     refundBaseUnits: "0",
     forfeitedSlot: slot,
     forfeitedSlotDeadline: slotDeadline,
-    exitEffectiveRound: circle.phase === "Active" ? circle.currentRound + 1 : 0,
+    exitEffectiveRound: 0,
     remainingDebtBaseUnits: arrears.totalOwedBaseUnits,
   };
+}
+
+export type LeaveImpactSnapshot = Pick<
+  LeaveImpact,
+  "allowed" | "remainingDebtBaseUnits" | "exitEffectiveRound"
+>;
+
+/**
+ * Returns true when a freshly recomputed leave impact still matches the
+ * eligibility, effective exit round, and remaining debt the user confirmed.
+ */
+export function leaveImpactMatchesConfirmed(
+  confirmed: LeaveImpactSnapshot,
+  fresh: LeaveImpactSnapshot
+): boolean {
+  return (
+    confirmed.allowed === fresh.allowed &&
+    confirmed.remainingDebtBaseUnits === fresh.remainingDebtBaseUnits &&
+    confirmed.exitEffectiveRound === fresh.exitEffectiveRound
+  );
+}
+
+export type ConfirmLeaveCheckResult =
+  | { status: "unavailable" }
+  | {
+      status: "changed";
+      freshDetails: CircleDetails;
+      freshImpact: LeaveImpact;
+      freshWallSeconds: number;
+    }
+  | { status: "left"; updatedDetails: CircleDetails };
+
+/**
+ * Re-reads the circle before submitting `leave()` and recomputes `getLeaveImpact`
+ * with a fresh chain-clock estimate. Only submits `leaveCircle` when `allowed`
+ * is still true and the fresh impact matches what the user confirmed; otherwise
+ * returns the fresh snapshot so the UI can update the dialog and ask again.
+ */
+export async function confirmLeaveWithFreshCheck(params: {
+  circleId: string;
+  memberAddress: Address;
+  confirmedImpact: LeaveImpactSnapshot;
+  getCircle: (circleId: string) => Promise<CircleDetails | null>;
+  leaveCircle: (
+    circleId: string,
+    memberAddress: Address
+  ) => Promise<CircleDetails>;
+  getWallNowSeconds?: () => number;
+}): Promise<ConfirmLeaveCheckResult> {
+  const {
+    circleId,
+    memberAddress,
+    confirmedImpact,
+    getCircle,
+    leaveCircle,
+    getWallNowSeconds = () => Math.floor(Date.now() / 1000),
+  } = params;
+
+  const freshDetails = await getCircle(circleId);
+  if (!freshDetails) {
+    return { status: "unavailable" };
+  }
+  const freshWallSeconds = getWallNowSeconds();
+  const freshNow = estimateChainNowSeconds({
+    chainTime: freshDetails.circle.chainTime,
+    fetchedAtWallSeconds: freshWallSeconds,
+    wallNowSeconds: freshWallSeconds,
+  });
+  const freshImpact = getLeaveImpact(freshDetails, memberAddress, freshNow);
+  if (
+    !freshImpact.allowed ||
+    !leaveImpactMatchesConfirmed(confirmedImpact, freshImpact)
+  ) {
+    return { status: "changed", freshDetails, freshImpact, freshWallSeconds };
+  }
+  const updatedDetails = await leaveCircle(circleId, memberAddress);
+  return { status: "left", updatedDetails };
 }
 
 export interface StartReadiness {
@@ -354,4 +560,18 @@ export function eventHistoryNotice(
   if (circle.eventHistoryAvailable === false) return "unavailable";
   if (circle.eventHistoryTruncated === true) return "truncated";
   return null;
+}
+
+/**
+ * en.json `home` key for the body of the event-history notice (R8 round 4). Before any
+ * round exists (Forming) there are no late flags or payout releases to lose, so a
+ * truncated scan only means some join requests may be missing; Active / Completed /
+ * Cancelled keep the late-flag / payout-release wording.
+ */
+export function eventHistoryNoticeBodyKey(
+  notice: Exclude<EventHistoryNotice, null>,
+  phase: Circle["phase"]
+): "historyUnavailableBody" | "historyTruncatedBody" | "historyTruncatedFormingBody" {
+  if (notice === "unavailable") return "historyUnavailableBody";
+  return phase === "Forming" ? "historyTruncatedFormingBody" : "historyTruncatedBody";
 }

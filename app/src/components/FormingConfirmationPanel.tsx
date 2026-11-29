@@ -1,8 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import { CircleTxError } from "@/lib/chain/errors";
+import { useEffect, useState } from "react";
 import { formatDeadlineForViewer } from "@/lib/dates";
 import { canStartCircle, eventHistoryNotice } from "@/lib/circleRules";
 import {
@@ -12,7 +11,14 @@ import {
   validateProposalDeadlines,
 } from "@/lib/schedule";
 import { getCircleService, isChainMode } from "@/lib/services";
+import {
+  estimateChainNowSeconds,
+  evaluateStartGate,
+  getStartWindowBanner,
+} from "@/lib/startGate";
+import { classifyActionError, type ActionErrorUi } from "@/lib/txErrorUi";
 import type { Address, CircleDetails } from "@/lib/types";
+import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
 import { CancelCircleDialog } from "./forming/CancelCircleDialog";
 import {
   buildInitialDraftDeadlines,
@@ -31,27 +37,48 @@ function getCurrentUnixSeconds(): number {
 interface FormingConfirmationPanelProps {
   details: CircleDetails;
   currentUserAddress: Address;
+  fetchedAtWallSeconds?: number;
   onUpdated: (next: CircleDetails) => void;
 }
 
 export function FormingConfirmationPanel({
   details,
   currentUserAddress,
+  fetchedAtWallSeconds,
   onUpdated,
 }: FormingConfirmationPanelProps) {
   const t = useTranslations("forming");
   const tHome = useTranslations("home");
   const tErr = useTranslations("txErrors");
+  const tJoin = useTranslations("join");
+  const tWallet = useTranslations("wallet");
 
   const [actingAs, setActingAs] = useState<Address>(currentUserAddress);
   const [busy, setBusy] = useState(false);
-  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<ActionErrorUi | null>(null);
+  const [refreshingSession, setRefreshingSession] = useState(false);
+  const [sessionRefreshed, setSessionRefreshed] = useState(false);
+  const [localFetchedAt, setLocalFetchedAt] = useState<number>(
+    getCurrentUnixSeconds
+  );
+  const [wallNowSeconds, setWallNowSeconds] = useState<number>(
+    getCurrentUnixSeconds
+  );
   const [editingOrder, setEditingOrder] = useState(false);
   const [reproposedBanner, setReproposedBanner] = useState<{
     circleId: string;
     version: number;
   } | null>(null);
   const chainMode = isChainMode();
+  const actionBusy = busy || refreshingSession;
+  const snapshotFetchedAt = fetchedAtWallSeconds ?? localFetchedAt;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setWallNowSeconds(getCurrentUnixSeconds());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const { circle, members } = details;
   const approvedMembers = members.filter((m) => m.status === "approved");
@@ -80,16 +107,39 @@ export function FormingConfirmationPanel({
     actingMember!.confirmedOrderVersion === circle.orderVersion;
 
   async function runAction(action: () => Promise<CircleDetails>) {
-    if (busy) return;
+    if (busy || refreshingSession) return;
     setBusy(true);
-    setErrorKey(null);
+    setActionError(null);
+    setSessionRefreshed(false);
     try {
       const updated = await action();
+      const nowWall = getCurrentUnixSeconds();
+      setLocalFetchedAt(nowWall);
+      setWallNowSeconds(nowWall);
       onUpdated(updated);
     } catch (err) {
-      setErrorKey(err instanceof CircleTxError ? err.key : "UNKNOWN");
+      setActionError(classifyActionError(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleRefreshSession() {
+    if (actionError?.kind !== "session" || refreshingSession) return;
+    const vault = actionError.vault;
+    setRefreshingSession(true);
+    setSessionRefreshed(false);
+    try {
+      await ensureSessionCovers(vault);
+      setActionError(null);
+      setSessionRefreshed(true);
+    } catch (err) {
+      setActionError({
+        kind: "session",
+        vault: err instanceof SessionRefreshError ? err.vault : vault,
+      });
+    } finally {
+      setRefreshingSession(false);
     }
   }
   const circleService = getCircleService();
@@ -99,10 +149,12 @@ export function FormingConfirmationPanel({
     circle.deadlines.length === approvedMembers.length &&
     approvedMembers.length >= 2;
 
-  const referenceNowSeconds =
-    chainMode && typeof circle.chainTime === "number" && circle.chainTime > 0
-      ? circle.chainTime
-      : getCurrentUnixSeconds();
+  const startNowSeconds = estimateChainNowSeconds({
+    chainTime: circle.chainTime,
+    fetchedAtWallSeconds: snapshotFetchedAt,
+    wallNowSeconds,
+  });
+  const referenceNowSeconds = chainMode ? startNowSeconds : wallNowSeconds;
 
   const initialDraftOrder = buildInitialDraftOrder(circle, approvedMembers);
   const initialDraftDeadlines = buildInitialDraftDeadlines(
@@ -128,6 +180,16 @@ export function FormingConfirmationPanel({
         nowSeconds: referenceNowSeconds,
       })
     : null;
+
+  const startGate = evaluateStartGate({
+    canStart: readiness.canStart,
+    enforceSchedule: chainMode,
+    deadlines: circle.deadlines,
+    expectedCount: approvedMembers.length,
+    periodKind: circle.periodKind,
+    nowSeconds: startNowSeconds,
+  });
+  const startWindowBanner = getStartWindowBanner(chainMode, proposedValidation);
 
   const warnings = getFormingWarnings({
     isOrganizer,
@@ -224,12 +286,37 @@ export function FormingConfirmationPanel({
         </p>
       </div>
 
-      {errorKey && (
+      {actionError && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
+          className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
         >
-          {tErr(errorKey as "UNKNOWN")}
+          <p>
+            {actionError.kind === "session"
+              ? tJoin("sessionApprovalRequired")
+              : tErr(actionError.key as "UNKNOWN")}
+          </p>
+          {actionError.kind === "session" && (
+            <button
+              type="button"
+              disabled={refreshingSession}
+              onClick={() => void handleRefreshSession()}
+              className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+            >
+              {refreshingSession
+                ? tWallet("refreshingSession")
+                : tWallet("refreshSessionButton")}
+            </button>
+          )}
+        </div>
+      )}
+
+      {sessionRefreshed && !actionError && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900"
+        >
+          {tWallet("sessionRefreshedNotice")}
         </div>
       )}
 
@@ -270,11 +357,11 @@ export function FormingConfirmationPanel({
           initialOrder={initialDraftOrder}
           initialDeadlines={initialDraftDeadlines}
           nowSeconds={referenceNowSeconds}
-          busy={busy}
+          busy={actionBusy}
           isReproposing={hasProposedOrder}
           onFetchSuggestedDeadlines={handleFetchSuggestedDeadlines}
           onResetError={(err) =>
-            setErrorKey(err instanceof CircleTxError ? err.key : "NETWORK")
+            setActionError(classifyActionError(err, "NETWORK"))
           }
           onSubmit={handleSubmitOrder}
           onCancelEdit={hasProposedOrder ? () => setEditingOrder(false) : undefined}
@@ -294,22 +381,18 @@ export function FormingConfirmationPanel({
             </div>
           )}
 
-          {hasProposedOrder &&
-            proposedValidation &&
-            proposedValidation.startWindowRemainingSeconds !== null &&
-            proposedValidation.startWindowRemainingSeconds < 0 && (
-              <div
-                role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
-              >
-                {t("firstDeadlineExpiredWarning")}
-              </div>
-            )}
+          {startWindowBanner === "expired" && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
+            >
+              {t("firstDeadlineExpiredWarning")}
+            </div>
+          )}
 
-          {hasProposedOrder &&
-            proposedValidation &&
-            proposedValidation.firstDeadlineClose &&
-            proposedValidation.startWindowRemainingSeconds !== null && (
+          {startWindowBanner === "close" &&
+            proposedValidation?.startWindowRemainingSeconds !== null &&
+            proposedValidation?.startWindowRemainingSeconds !== undefined && (
               <div
                 role="status"
                 className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
@@ -326,7 +409,7 @@ export function FormingConfirmationPanel({
             <div className="flex justify-end">
               <button
                 type="button"
-                disabled={busy}
+                disabled={actionBusy}
                 onClick={() => {
                   setReproposedBanner(null);
                   setEditingOrder(true);
@@ -399,7 +482,7 @@ export function FormingConfirmationPanel({
                     {isOrganizer && !isMemberOrganizer && (
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={actionBusy}
                         onClick={() =>
                           runAction(() =>
                             circleService.removeMember(
@@ -441,7 +524,7 @@ export function FormingConfirmationPanel({
           )}
           <button
             type="button"
-            disabled={busy}
+            disabled={actionBusy}
             onClick={() =>
               runAction(() =>
                 circleService.confirmOrder(
@@ -500,7 +583,7 @@ export function FormingConfirmationPanel({
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={actionBusy}
                     onClick={() =>
                       runAction(() =>
                         circleService.approveMember(circle.id, pending.address)
@@ -512,7 +595,7 @@ export function FormingConfirmationPanel({
                   </button>
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={actionBusy}
                     onClick={() =>
                       runAction(() =>
                         circleService.rejectRequest(circle.id, pending.address)
@@ -551,7 +634,7 @@ export function FormingConfirmationPanel({
                 </span>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={actionBusy}
                   onClick={() =>
                     runAction(() =>
                       circleService.rejectRequest(circle.id, pending.address)
@@ -576,7 +659,7 @@ export function FormingConfirmationPanel({
           )}
           <button
             type="button"
-            disabled={!readiness.canStart || busy}
+            disabled={!startGate.canClickStart || actionBusy}
             onClick={() =>
               runAction(() => circleService.startCircle(circle.id))
             }
@@ -584,14 +667,38 @@ export function FormingConfirmationPanel({
           >
             {t("startCircleButton")}
           </button>
-          {!readiness.canStart && (
+          {startGate.reason === "notReady" && (
             <p className="text-center text-xs text-slate-500">
               {t("startDisabledHint")}
             </p>
           )}
+          {startGate.reason === "firstTooSoon" && (
+            <p
+              data-testid="start-disabled-schedule-hint"
+              className="text-center text-xs text-rose-700"
+            >
+              {t("firstDeadlineExpiredWarning")}
+            </p>
+          )}
+          {startGate.reason === "firstTooFar" && (
+            <p
+              data-testid="start-disabled-schedule-hint"
+              className="text-center text-xs text-rose-700"
+            >
+              {t("startDisabledTooFarHint")}
+            </p>
+          )}
+          {startGate.reason === "invalidSchedule" && (
+            <p
+              data-testid="start-disabled-schedule-hint"
+              className="text-center text-xs text-rose-700"
+            >
+              {t("startDisabledScheduleHint")}
+            </p>
+          )}
           {canShowCancelCircle(circle.phase, isOrganizer) && (
             <CancelCircleDialog
-              busy={busy}
+              busy={actionBusy}
               onConfirmCancel={() =>
                 runAction(() => circleService.cancelCircle(circle.id))
               }

@@ -54,27 +54,37 @@ export async function getMetadataDeps(): Promise<MetadataDeps | null> {
   return cached.deps;
 }
 
+/**
+ * X-Server-Time header (R8 round 3 F4): this server's clock in UNIX seconds, so the
+ * client can sign issued_at within SIGNATURE_MAX_FUTURE_SKEW_SECONDS even when the
+ * device clock runs fast. Public information; carries nothing about the request.
+ */
+export function serverTimeHeader(nowMs: number = Date.now()): Record<string, string> {
+  return { "x-server-time": String(Math.floor(nowMs / 1000)) };
+}
+
 export async function readJsonBody(request: Request): Promise<unknown | Response> {
+  const headers = serverTimeHeader();
   const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
   if (Number.isFinite(declared) && declared > METADATA_MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "Body too large." }, { status: 413 });
+    return NextResponse.json({ error: "Body too large." }, { status: 413, headers });
   }
   const text = await request.text().catch(() => null);
-  if (text === null) return NextResponse.json({ error: "Unreadable body." }, { status: 400 });
+  if (text === null) return NextResponse.json({ error: "Unreadable body." }, { status: 400, headers });
   if (Buffer.byteLength(text, "utf8") > METADATA_MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "Body too large." }, { status: 413 });
+    return NextResponse.json({ error: "Body too large." }, { status: 413, headers });
   }
   try {
     return JSON.parse(text);
   } catch {
-    return NextResponse.json({ error: "Malformed JSON." }, { status: 400 });
+    return NextResponse.json({ error: "Malformed JSON." }, { status: 400, headers });
   }
 }
 
 export function toResponse(result: HandlerResult): Response {
   return NextResponse.json(result.body, {
     status: result.status,
-    headers: { ...result.headers, "cache-control": "no-store" },
+    headers: { ...result.headers, ...serverTimeHeader(), "cache-control": "no-store" },
   });
 }
 
@@ -91,7 +101,7 @@ export async function respond(run: () => Promise<HandlerResult>): Promise<Respon
       console.error(err.message);
       return NextResponse.json(
         { error: err.publicMessage },
-        { status: 503, headers: { "cache-control": "no-store" } }
+        { status: 503, headers: { ...serverTimeHeader(), "cache-control": "no-store" } }
       );
     }
     throw err;
@@ -101,7 +111,7 @@ export async function respond(run: () => Promise<HandlerResult>): Promise<Respon
 export function notConfigured(): Response {
   return NextResponse.json(
     { error: "Circle metadata is not available in this mode." },
-    { status: 503, headers: { "cache-control": "no-store" } }
+    { status: 503, headers: { ...serverTimeHeader(), "cache-control": "no-store" } }
   );
 }
 
@@ -118,7 +128,15 @@ export async function limitMetadataRequest(
 ): Promise<Response | null> {
   const ip = clientBucketId(getPaymasterClientKey(request, options.env ?? runtimeEnv()));
   const rule = kind === "write" ? METADATA_WRITE_PER_IP : METADATA_VIEW_PER_IP;
-  return enforceRateLimit([{ rule, id: ip }], { limiter: options.limiter, nowMs: options.nowMs });
+  const limited = await enforceRateLimit([{ rule, id: ip }], { limiter: options.limiter, nowMs: options.nowMs });
+  if (limited) {
+    try {
+      for (const [k, v] of Object.entries(serverTimeHeader())) limited.headers.set(k, v);
+    } catch {
+      // Immutable headers: the client simply keeps its previous offset.
+    }
+  }
+  return limited;
 }
 
 const VAULT_RULES = {
@@ -156,6 +174,6 @@ export function methodNotAllowed(): Response {
   // There is deliberately no listing or search endpoint (red line 4).
   return NextResponse.json(
     { error: "Method not allowed." },
-    { status: 405, headers: { allow: "POST", "cache-control": "no-store" } }
+    { status: 405, headers: { allow: "POST", ...serverTimeHeader(), "cache-control": "no-store" } }
   );
 }
