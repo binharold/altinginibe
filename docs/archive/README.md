@@ -3,6 +3,7 @@
 Finished round notes and the old status history, kept for reference only.
 
 - [STATUS-history.md](STATUS-history.md): the full `docs/STATUS.md` as it stood on 2026-11-30 (every phase and round, all Sepolia transaction tables), copied verbatim; only relative links were adjusted for this folder.
+- [MORNING-history.md](MORNING-history.md): the old full `docs/MORNING.md` as of 2026-11-30, copied verbatim; only relative links were adjusted.
 - [notes/](notes/): per-round worker notes from finished phases and rounds (F2, F3, R3, R5, R6, R7).
 - [research/R4_CHECKS.md](research/R4_CHECKS.md): round-4 check list, finished.
 

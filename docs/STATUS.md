@@ -17,7 +17,9 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 ## Docs cleanup (2026-11-30)
 
 - Docs only, nothing deleted: 29 finished notes from `docs/notes/` and `docs/research/R4_CHECKS.md` moved with `git mv` to [archive/](archive/README.md); the old STATUS (738 lines) is [archive/STATUS-history.md](archive/STATUS-history.md). Reviews stay in place, indexed in [reviews/README.md](reviews/README.md). App changes are doc-path comments only; `contracts/` untouched.
-- `scripts/verify.sh`: **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests PASS. Relative markdown links in tracked `.md` files (except `MORNING.md`): 0 broken.
+- Both worker branches merged with `--no-ff`, no conflicts: `ai-panel/080729e8-1-1` (archive, STATUS trim, review index) and `ai-panel/080729e8-1-2` (short `MORNING.md`; old one verbatim in [archive/MORNING-history.md](archive/MORNING-history.md)), on branch `ai-panel/080729e8-2-1`.
+- Relative link check over all 98 tracked `.md` files, now including `MORNING.md` and `archive/MORNING-history.md`, with `#anchors`: 258 links, 3 broken anchors fixed (`DEPLOY.md`, `PLAN.md` ×2), **0 broken**.
+- `scripts/verify.sh` on the merged tree: **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS / 0 FAIL**. `contracts/` unchanged since `7583ecf`.
 
 ## Sepolia deployment (testnet only, 2026-11-29)
 

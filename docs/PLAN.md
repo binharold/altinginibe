@@ -1,6 +1,6 @@
 # PLAN: Global savings circles on Starknet
 
-Working name: `altinginibe` (repo name). Final brand name: see [Brand name proposals](#brand-name-proposals).
+Working name: `altinginibe` (repo name). Final brand name: see [Brand name proposals](#9-brand-name-proposals).
 
 ## 1. What we are building
 
@@ -128,7 +128,7 @@ This plan only summarizes it.
 ### 3.6 Exit
 
 - **Before start**: a member can leave freely; nothing has been paid.
-- **After start**: a member may leave only while their own payout slot is still in the future; the exit takes effect from the next round, they forfeit their payout slot, get no refund and keep earlier debts. Exact rules are in [docs/CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-and-accounting). The guiding principle: no one can take more than they are owed, and no one, including us, can sweep the vault.
+- **After start**: a member may leave only while their own payout slot is still in the future; the exit takes effect from the next round, they forfeit their payout slot, get no refund and keep earlier debts. Exact rules are in [docs/CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#lifecycle-calls-and-reverts). The guiding principle: no one can take more than they are owed, and no one, including us, can sweep the vault.
 
 ## 4. Data model
 
