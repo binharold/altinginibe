@@ -152,3 +152,5 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | app | F2-REV: device-bound invites are solved by organizer-signed add_code (SNIP-12, signer == vault.organizer(), max 4 extra code hashes); old links keep working; the server still never stores a code.
 - 2026-11-29 | app | F2-REV: after a failed contribution bundle the app checks has_paid before any retry and shows an existing payment as paid; only release-side errors (WRONG_ROUND, NOTHING_OWED, TOKEN_FAILED, unknown) get the one release-free retry.
 - 2026-11-29 | app | F2-REV: contract deadlines are displayed in the viewer's own time zone; the circle's home-zone time is shown as a second line when it differs. Supersedes the F2-A home-zone rendering.
+- 2026-11-29 | app | F2-XCHK: minor notes X-01..X-03 from `docs/reviews/F2-fix-crosscheck.md` are deferred (no red-line or custody impact; no app code change).
+- 2026-11-29 | git | Phase 2 was a split task, so every Phase 2 branch (`1-1`, `1-2` -> `2-1`, `2-2` -> `3-1`, `3-2`) lands on `main` by fast-forwarding to `ai-panel/16786e4e-4-1`.

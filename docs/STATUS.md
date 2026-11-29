@@ -1,15 +1,29 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 2 final integration on branch `ai-panel/16786e4e-3-1`: F2-A + F2-B + independent F2-REV review fixes merged cleanly, full verify + e2e + live HTTP devnet tests PASS; not yet merged to `main`). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 2 on `main`: app wired to contracts, devnet demo seed, independent F2-REV review + fixes, and independent F2-XCHK cross-check merged cleanly and fast-forwarded to `main`; full verify + e2e + live HTTP devnet tests PASS). Update this file when a workstream finishes.
 
-## Phase 2: app wired to contracts + devnet demo seed + independent review fixes (branch `ai-panel/16786e4e-3-1`)
+## Phase 2 on `main` (2026-11-29)
+
+Task type: split (each worker had a distinct folder/scope), so every Phase 2 branch reached `main` through this integration branch (`ai-panel/16786e4e-4-1`): merge chain `ai-panel/16786e4e-1-1` (F2-A app) + `ai-panel/16786e4e-1-2` (F2-B devnet/demo scripts) → `ai-panel/16786e4e-2-1` (F2-INT) + `ai-panel/16786e4e-2-2` (F2-REV review & fixes) → `ai-panel/16786e4e-3-1` (final integration) + `ai-panel/16786e4e-3-2` (F2-XCHK cross-check) → `ai-panel/16786e4e-4-1` (fast-forwarded onto `main` from `b85b80e`, no conflicts, no rewritten history).
+
+Checks run on `ai-panel/16786e4e-4-1` before fast-forwarding `main` (2026-11-29):
+
+| Command | Result |
+|---|---|
+| `scripts/verify.sh` (all) | **RESULT: OK** (21 s). `contracts`: `scarb fmt --check` PASS, `scarb build` PASS, `snforge test` PASS (`74 passed, 0 failed, 0 ignored, 0 filtered out`). `app`: `npm run lint` PASS, `npm run typecheck` PASS, `npm test` PASS (`Test Files 14 passed (14)`, `Tests 136 passed (136)`), `npm run build` PASS. |
+| `scripts/verify.sh e2e` | **RESULT: OK** (28 s). `e2e: scripts/devnet-smoke.sh` PASS (12/12), `e2e: deploy-testnet.sh` PASS, `e2e: scripts/demo-seed.sh` PASS, `e2e: app devnet integration` PASS (`Test Files 1 passed \| 1 skipped (2)`, `Tests 3 passed \| 1 skipped (4)` — `httpMetadata.devnet.test.ts` skipped without `APP_BASE_URL`). |
+| Live HTTP `test:devnet` (`DEVNET_PORT=5097 scripts/devnet-up.sh --write-app-env`, devnet `npm --prefix app run build`, `GEO_MISSING_POLICY=allow npx next start -p 3097`, `APP_BASE_URL=http://127.0.0.1:3097 npm --prefix app run test:devnet`) | **PASS**: `Test Files 2 passed (2)`, `Tests 4 passed (4)` (17.38 s) — both `circleFlow.devnet.test.ts` (3/3) and `httpMetadata.devnet.test.ts` (1/1) passed. Server, devnet, `app/.env.development.local` and `app/.data` cleaned up afterwards. |
+| `SNCAST_ACCOUNTS_FILE=~/.altinginibe-secrets/sepolia-accounts.json scripts/deploy-testnet.sh --sepolia` | **0 balance, no tx sent** (`Sepolia deployer 0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30 has 0 fri (10^18 fri per test STRK). Unfunded. No transactions submitted.`). |
+| Secret scan (`b85b80e..HEAD`) | **CLEAN**: only `app/.env.example` (no secrets), no account JSON, keystore, `.pem`/`.key` or private-key material; 0 occurrences of the Sepolia deployer private key. |
+
+## Phase 2: app wired to contracts + devnet demo seed + independent review fixes (now merged to `main`)
 
 Integrated from `main` (`b85b80e`):
 - `ai-panel/16786e4e-2-1` (fast-forward): `ai-panel/16786e4e-1-1` (F2-A: `StarknetCircleService`, devnet local test wallet, Starkzap `4.0.1` + Cartridge `0.13.16` passkey wallet, chain-backed paymaster allowlist, SNIP-12 off-chain metadata API `/api/circles/**`, country gate route coverage, `app/scripts/test-devnet.mjs`), `ai-panel/16786e4e-1-2` (F2-B: `scripts/devnet-up.sh`, `scripts/demo-seed.sh` with MockUSDC + 3 demo circles, `scripts/verify.sh e2e` wiring, `docs/DEPLOY.md`), and `docs/CONTRACT_INTERFACE.md` predicate 6 clarification (optimistic `[contribute (+ settle_round) + release_payout]` bundling with mandatory retry without `release_payout` on revert; no contract change).
 - `ai-panel/16786e4e-2-2` (F2-REV, clean merge `7ef0753`, 0 conflicts): independent review of the Phase 2 app by a different account ([docs/reviews/F2-app-review.md](reviews/F2-app-review.md)) plus fixes and tests (`app/src/lib/__tests__/f2ReviewFixes.test.ts`, 26 tests) for all 4 important findings (F2R-01 chain-id guard `withChainGuard`, F2R-02 atomic metadata store `MetadataStore.update`, F2R-03 payment fallback checking `has_paid` first, F2R-04 viewer local timezone rendering) and 4 minor findings (F2R-05 replay guard, F2R-06 organizer-signed `add_code` for second-device invites, F2R-07 post-join claim re-verification, F2R-08 CSPRNG-only invite codes). F2R-16 is resolved by the F2-INT predicate 6 clarification.
-- A cross-check of the F2-REV review fixes is in progress.
-- Open minor findings from [docs/reviews/F2-app-review.md](reviews/F2-app-review.md): **F2R-09..15** (F2R-09 paymaster rate-limit header off Vercel, F2R-10 malformed `%` in `[vault]` route, F2R-11 unknown-vault timing before code hash, F2R-12 single-process JSON file store / Vercel persistence, F2R-13 `payoutReleased` heuristic when C-01 nets full pot, F2R-14 unverified name claim for undeployed address, F2R-15 unreachable devnet module emitted when `NEXT_PUBLIC_STARKNET_NETWORK` is unset). None is a red-line or custody issue.
-- Details: [docs/reviews/F2-app-review.md](reviews/F2-app-review.md), [docs/notes/f2-integration.md](notes/f2-integration.md), [docs/notes/f2-app.md](notes/f2-app.md), [docs/notes/f2-scripts.md](notes/f2-scripts.md).
+- `ai-panel/16786e4e-3-2` (F2-XCHK, clean merge `d2adf23`, 0 conflicts): independent cross-check of the F2-REV review fixes by a different account than the F2-REV author — **no important findings**, app code unchanged ([docs/reviews/F2-fix-crosscheck.md](reviews/F2-fix-crosscheck.md)).
+- Open minor findings from [docs/reviews/F2-app-review.md](reviews/F2-app-review.md) and [docs/reviews/F2-fix-crosscheck.md](reviews/F2-fix-crosscheck.md): **F2R-09..15** (F2R-09 paymaster rate-limit header off Vercel, F2R-10 malformed `%` in `[vault]` route, F2R-11 unknown-vault timing before code hash, F2R-12 single-process JSON file store / Vercel persistence, F2R-13 `payoutReleased` heuristic when C-01 nets full pot, F2R-14 unverified name claim for undeployed address, F2R-15 unreachable devnet module emitted when `NEXT_PUBLIC_STARKNET_NETWORK` is unset) and **X-01..X-03** (X-01 same-second re-claim 409 in `requestJoin`, X-02 cross-device clock skew on `organizerIssuedAt`, X-03 `alreadyPaidResult` generic toast flags). None is a red-line or custody issue.
+- Details: [docs/reviews/F2-app-review.md](reviews/F2-app-review.md), [docs/reviews/F2-fix-crosscheck.md](reviews/F2-fix-crosscheck.md), [docs/notes/f2-integration.md](notes/f2-integration.md), [docs/notes/f2-app.md](notes/f2-app.md), [docs/notes/f2-scripts.md](notes/f2-scripts.md).
 
 Checks run on `ai-panel/16786e4e-3-1` (2026-11-29):
 
@@ -20,7 +34,7 @@ Checks run on `ai-panel/16786e4e-3-1` (2026-11-29):
 | Live HTTP `test:devnet` (`scripts/devnet-up.sh --write-app-env`, devnet `next build`, `GEO_MISSING_POLICY=allow next start -p 3097`, `APP_BASE_URL=http://127.0.0.1:3097 npm --prefix app run test:devnet`) | **PASS**: `Test Files 2 passed (2)`, `Tests 4 passed (4)` (17.41 s) — both `httpMetadata.devnet.test.ts` (1/1) and `circleFlow.devnet.test.ts` (3/3) passed; without `GEO_MISSING_POLICY=allow`, production mode failed closed as designed (`Service unavailable in your region.`). Devnet, server, `app/.env.development.local` and `app/.data` cleaned up afterwards. |
 | `scripts/deploy-testnet.sh --sepolia` | **0 balance, no tx sent** (`Sepolia deployer 0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30 has 0 fri (10^18 fri per test STRK). Unfunded. No transactions submitted.`). |
 
-Still open: Sepolia funding (faucet CAPTCHA) + Sepolia deploy/seed, real-browser Cartridge passkey test on Sepolia, optional AVNU paymaster key, email login key-custody decision, free persistent metadata store for Vercel, open minor review items F2R-09..15, Playwright browser E2E (Phase 3), CI activation (`workflow` scope).
+Still open: Sepolia funding (faucet CAPTCHA) + Sepolia deploy/seed, real-browser Cartridge passkey test on Sepolia, optional AVNU paymaster key, email login key-custody decision, free persistent metadata store for Vercel, open minor review items F2R-09..15 and X-01..X-03, Playwright browser E2E (Phase 3), CI activation (`workflow` scope).
 
 ## Phase 1 on `main` (2026-11-29)
 
