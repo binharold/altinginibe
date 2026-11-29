@@ -7,6 +7,17 @@ import { seedFromManifest, type DemoManifest, type HandlerResult, type MetadataD
 import { MetadataStoreError } from "./redisStore";
 import { createMetadataStore } from "./storeConfig";
 import { runtimeEnv } from "../hostingPlatform";
+import { isHexAddress } from "../chain/vaultPin";
+import { normalizeFelt } from "../chain/config";
+import { getPaymasterClientKey } from "../paymasterHandler";
+import {
+  enforceRateLimit,
+  METADATA_VIEW_PER_IP,
+  METADATA_WRITE_PER_IP,
+  METADATA_WRITE_PER_VAULT,
+  type RateLimitHit,
+  type RateLimiter,
+} from "../rateLimit";
 
 export const METADATA_MAX_BODY_BYTES = 4_096;
 
@@ -88,6 +99,34 @@ export function notConfigured(): Response {
     { error: "Circle metadata is not available in this mode." },
     { status: 503, headers: { "cache-control": "no-store" } }
   );
+}
+
+/**
+ * Shared rate limit for every POST under /api/circles/** (R7 O-1). Writes count per
+ * trusted client IP and, when the vault is a valid address, per vault; view reads count
+ * per IP. Runs before any RPC or store work. Returns a 429 response or null.
+ */
+export async function limitMetadataRequest(
+  request: Request,
+  kind: "write" | "view",
+  vault?: unknown,
+  options: { limiter?: RateLimiter; env?: Record<string, string | undefined>; nowMs?: number } = {}
+): Promise<Response | null> {
+  const ip = getPaymasterClientKey(request, options.env ?? runtimeEnv());
+  const hits: RateLimitHit[] = [{ rule: kind === "write" ? METADATA_WRITE_PER_IP : METADATA_VIEW_PER_IP, id: ip }];
+  if (kind === "write" && isHexAddress(vault)) {
+    hits.push({ rule: METADATA_WRITE_PER_VAULT, id: normalizeFelt(vault) });
+  }
+  return enforceRateLimit(hits, { limiter: options.limiter, nowMs: options.nowMs });
+}
+
+/** Per-vault write limit alone (register: the vault only arrives in the body). */
+export async function limitVaultWrite(
+  vault: unknown,
+  options: { limiter?: RateLimiter; nowMs?: number } = {}
+): Promise<Response | null> {
+  if (!isHexAddress(vault)) return null;
+  return enforceRateLimit([{ rule: METADATA_WRITE_PER_VAULT, id: normalizeFelt(vault) }], options);
 }
 
 export function decodeVaultParam(raw: string): string | null {
