@@ -558,7 +558,7 @@ export default function CreateCirclePage() {
 
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || Boolean(pendingSessionVault)}
           className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60"
         >
           {submitting && chainMode ? t("creating") : t("submitButton")}
