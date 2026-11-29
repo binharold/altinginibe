@@ -39,6 +39,32 @@ export function buildSessionPolicies(
   return policies;
 }
 
+/**
+ * Cartridge's hosted Sepolia RPC (`api.cartridge.gg/x/starknet/sepolia...`) answers
+ * HTTP 410 "starknet sepolia is discontinued". @cartridge/controller 0.13.x still lists
+ * it as the built-in Sepolia chain, but a `chains: [{ rpcUrl }]` entry for the same
+ * chain ID replaces it. Starkzap forwards its `rpcUrl` there, so the Controller must
+ * get the app's own NEXT_PUBLIC_STARKNET_RPC_URL and never the dead default.
+ */
+export function controllerRpcUrl(config: Pick<ChainConfig, "network" | "rpcUrl">): string {
+  let url: URL;
+  try {
+    url = new URL(config.rpcUrl);
+  } catch {
+    throw new Error("NEXT_PUBLIC_STARKNET_RPC_URL is not a valid URL.");
+  }
+  if (url.protocol !== "https:" && config.network === "sepolia") {
+    throw new Error("The Sepolia RPC URL for the passkey wallet must use https.");
+  }
+  const segments = url.pathname.toLowerCase().split("/");
+  if (url.hostname.toLowerCase() === "api.cartridge.gg" && segments.includes("sepolia")) {
+    throw new Error(
+      "Cartridge's Sepolia RPC is discontinued; set NEXT_PUBLIC_STARKNET_RPC_URL to another public Sepolia RPC."
+    );
+  }
+  return config.rpcUrl;
+}
+
 export interface StarkzapConnection {
   signer: CircleSigner;
   vaults: string[];
@@ -61,10 +87,13 @@ export async function connectStarkzapCartridge(
     // Cartridge documents mainnet/sepolia only; a local devnet uses the test wallet.
     throw new Error("Cartridge Controller is not available on this network.");
   }
+  const rpcUrl = controllerRpcUrl(config);
   const { StarkZap } = await import("starkzap");
   const sdk = new StarkZap({
     network: "sepolia",
-    rpcUrl: config.rpcUrl,
+    // Explicit rpcUrl beats the preset (Cartridge's discontinued Sepolia RPC). Starkzap
+    // forwards it to the Cartridge Controller as `chains: [{ rpcUrl }]`.
+    rpcUrl,
     // AVNU sponsorship only via our server proxy (key stays server-side). The
     // Cartridge strategy below uses Cartridge's own policy sponsorship instead.
     paymaster: { nodeUrl: `${window.location.origin}/api/paymaster` },
