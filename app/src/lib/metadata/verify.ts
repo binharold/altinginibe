@@ -1,8 +1,20 @@
 import { typedData as snTypedData, type TypedData } from "starknet";
 import { normalizeFelt } from "../chain/config";
-import type { ChainRpc } from "../chain/rpc";
+import { isContractNotFoundError, type ChainRpc } from "../chain/rpc";
 
 export type SignatureVerdict = "valid" | "invalid" | "unverifiable";
+
+/**
+ * The chain could not tell whether the account exists (RPC outage, timeout, wrong chain,
+ * unexpected error). Handlers answer 503 and store nothing: an outage must never turn a
+ * claim into an "unverifiable" one (R7 O-1, fail closed).
+ */
+export class SignatureCheckUnavailableError extends Error {
+  constructor() {
+    super("Signature check temporarily unavailable.");
+    this.name = "SignatureCheckUnavailableError";
+  }
+}
 
 /** SRC-6 magic value: the short string 'VALID'. */
 const SRC6_VALID = BigInt("0x56414c4944");
@@ -14,7 +26,9 @@ const SRC6_VALID = BigInt("0x56414c4944");
  *
  * - "valid": the account returned 'VALID' (or legacy 1).
  * - "invalid": the account answered with anything else or reverted.
- * - "unverifiable": the account is not deployed yet, so no contract can answer.
+ * - "unverifiable": the RPC answered CONTRACT_NOT_FOUND (code 20): the account is not
+ *   deployed yet, so no contract can answer.
+ * - throws SignatureCheckUnavailableError on any other getClassHashAt failure.
  */
 export async function verifyAccountSignature(
   rpc: ChainRpc,
@@ -33,8 +47,9 @@ export async function verifyAccountSignature(
   }
   try {
     await rpc.getClassHashAt(address);
-  } catch {
-    return "unverifiable";
+  } catch (err) {
+    if (isContractNotFoundError(err)) return "unverifiable";
+    throw new SignatureCheckUnavailableError();
   }
   try {
     const result = await rpc.callContract({

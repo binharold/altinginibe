@@ -20,7 +20,7 @@
 
 ### Static safety check (`scripts/sepolia-e2e.sh`)
 
-Confirmed from `scripts/sepolia-e2e.sh` (identical to `/Users/akay/Desktop/altinginibe/scripts/sepolia-e2e.sh`, `diff -u` empty) that in `--resume` mode the time check happens before any state write or on-chain transaction:
+Confirmed from `scripts/sepolia-e2e.sh` (identical to `<repo>/scripts/sepolia-e2e.sh`, `diff -u` empty) that in `--resume` mode the time check happens before any state write or on-chain transaction:
 
 - Lines 24–25: sets `mode=resume`.
 - Lines 50–76: read-only `starknet_chainId` check (`SN_SEPOLIA`), mode-600 check on `~/.altinginibe-secrets/sepolia-accounts.json` (addresses only, never printed), and read-only validation of `sepolia.json`.
@@ -32,11 +32,11 @@ Confirmed from `scripts/sepolia-e2e.sh` (identical to `/Users/akay/Desktop/altin
 
 ### Dry-run result
 
-Executed once against the deployment checkout (`/Users/akay/Desktop/altinginibe`, where the gitignored `contracts/target/deployments/sepolia.json` and `sepolia-e2e.json` live) with `HOME=/Users/akay`:
+Executed once against the deployment checkout (`<repo>`, where the gitignored `contracts/target/deployments/sepolia.json` and `sepolia-e2e.json` live):
 
 ```text
 Round 2 is not open yet. Latest block time: 2026-11-29 09:37:31 UTC = 2026-11-29 12:37:31 Europe/Istanbul.
-Round 2 opens at 2026-11-30 05:42:01 UTC = 2026-11-30 08:42:01 Europe/Istanbul. Rerun /Users/akay/Desktop/altinginibe/scripts/sepolia-e2e.sh --resume after that. No transactions sent.
+Round 2 opens at 2026-11-30 05:42:01 UTC = 2026-11-30 08:42:01 Europe/Istanbul. Rerun <repo>/scripts/sepolia-e2e.sh --resume after that. No transactions sent.
 ```
 
 Exit code: `0`. No transactions were sent, no deployment state file was modified, and nothing from `~/.altinginibe-secrets` was printed or copied.
