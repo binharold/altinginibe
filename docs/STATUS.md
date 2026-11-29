@@ -5,12 +5,13 @@ Last updated: 2026-11-29.
 ## Round 5 integration (branch `ai-panel/47b5a601-2-1`, not yet on `main`)
 
 - Merged onto `main` (`1ef5fe8`) with `--no-ff` in order, **no conflicts**: 1-1 (`997a570`) as `146e435`, 1-2 (`260a614`) as `c44c017`, 1-3 (`9b30ca4`) as `28b8cbe`, 1-4 (`ccbb051`) as `13e000b`, 1-5 (`085ac6c`) as `bc8808c`. App and contract code from these branches unchanged here; the branches are under independent review this round. `contracts/` unchanged.
-  - **1-1 (R4-09):** bottom-nav `Invite` shows only for the connected organizer of the loaded Forming circle (`app/src/lib/navInvite.ts`, `app/src/components/navInvite.tsx`, `AppShell.tsx`), plus unit and Playwright checks.
+  - **1-1 (R4-09):** fixed — bottom-nav `Invite` now appears only for the connected organizer of a circle in the `Forming` phase (hidden while loading, on read errors, when signed out, and after start; `app/src/lib/navInvite.ts`, `app/src/components/navInvite.tsx`, `AppShell.tsx`), plus unit and Playwright checks. Independent review: `merge OK` ([reviews/R5-navinvite-review.md](reviews/R5-navinvite-review.md)).
   - **1-2 (F2R-13, X-01, X-03):** `StarknetCircleService` derives `payoutReleased` from one bounded event scan, makes SNIP-12 metadata `issued_at` monotonic per instance, and reads `round_info` once in `alreadyPaidResult` (`r5ServiceFixes.test.ts`).
   - **1-3 (F2R-09):** paymaster rate limiter trusts `x-forwarded-for`/`x-real-ip` only on Vercel and fails closed into one shared bucket elsewhere (`paymasterRateLimit.test.ts`).
   - **1-4:** plain-Turkish `docs/MORNING.md` rewrite, verifiable facts prefilled in `docs/GRANT_DRAFT.md`, owner-run `scripts/enable-ci.sh` (fast-forward push only).
   - **1-5:** `docs/research/EMAIL_LOGIN_R5.md` — email sign-in stays disabled; passkey covers "email or passkey".
 - **X-02** (`register`/`add_code` sharing `organizerIssuedAt` across two organizer devices with clock skew) stays **open on purpose**: not a lock-out, and changing the replay guard is riskier (see `docs/notes/r5-paymaster-ratelimit.md`).
+- **N-01** (open low-priority follow-up from [reviews/R5-navinvite-review.md](reviews/R5-navinvite-review.md)): bottom-nav `Invite` visibility currently relies on a DOM link scan; later replace with an explicit data attribute or context.
 - `docs/DECISIONS.md`: added the 7 proposed lines from `docs/notes/r5-*.md` and `docs/research/EMAIL_LOGIN_R5.md`.
 - `scripts/verify.sh` (own run on this branch): `RESULT: OK` — scarb fmt/build, snforge **76 passed / 0 failed**, app lint, typecheck, vitest **22 files / 205 tests passed**, build.
 - `scripts/verify.sh e2e` (own run, `DEVNET_PORT=49436`): `RESULT: OK` — devnet-smoke, deploy-testnet, demo-seed, app devnet integration (**3 passed, 1 skipped** by its `skipIf` config guard), Playwright Chromium **1 passed**.
@@ -40,7 +41,7 @@ Last updated: 2026-11-29.
 - CI: `gh auth status` token scopes are `gist, read:org, repo` (no `workflow`), so `scripts/ci/github-ci.yml` stays staged.
 - Read-only Sepolia check: STRK `balanceOf` for `circle-f0` at block 18869268 (2026-11-29 05:49 UTC) = `0xab864be3b31568820` = **197.754394699185424416 STRK**. No transaction sent; `--resume` not run (round 2 opens 2026-11-30 08:42:01 Europe/Istanbul).
 - **Open items:**
-  - **R4-09** (bottom-nav `Invite` tab visible to everyone): not fixed. `AppShell.tsx` has no circle data; gating it like `homeActions.canInvite` needs AppShell to load the circle (new data fetching), which is out of scope for this round.
+  - **R4-09** (bottom-nav `Invite` tab): **fixed in Round 5 (1-1)** — now appears only for the connected organizer of a circle in the `Forming` phase, and is hidden while loading, on read errors, when signed out, and after start ([reviews/R5-navinvite-review.md](reviews/R5-navinvite-review.md)).
   - Sepolia round 2: window 2026-11-30 08:42:01 → before 2026-12-08 08:42:01 Istanbul. Not automatic: the owner runs `scripts/sepolia-e2e.sh --resume` in the deployment checkout or asks an agent to do it.
   - Owner-only: `gh auth refresh -h github.com -s workflow` (CI), device passkey test on Sepolia, Vercel + Upstash (`docs/DEPLOY.md`), `[OWNER]` fields in `docs/GRANT_DRAFT.md`, repo visibility, license and brand.
 - Push: one normal `git push origin main` attempt follows this commit; if it fails, the exact error is recorded below.
