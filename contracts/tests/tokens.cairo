@@ -254,3 +254,32 @@ fn blocked_vault_freezes_everything() {
     assert_eq!(bal(@e, e.vault.contract_address), 2 * c256());
     assert_conserved(@e);
 }
+
+#[test]
+#[feature("safe_dispatcher")]
+fn blocked_later_recipient_still_nets_earlier_debts() {
+    // m(3) skips round 1 and is later blocklisted on the token. Round 3 still settles
+    // (zero token calls), C-01 nets c to unblocked m(1), and m(1) can release it while
+    // m(3)'s remaining credit stays locked in the vault.
+    let e = env();
+    pay(@e, m(2), 1); // m(3) owes round 1
+    warp(closes(1));
+    settle(@e, 1);
+    release(@e, 1);
+    assert_eq!(e.vault.payout_owed(1), 0);
+    pay_all(@e, 2);
+    release(@e, 2);
+    control(@e).set_blocked(m(3), true);
+    warp(opens(3));
+    pay_all(@e, 3); // m(1) and m(2) pay; round 3 closes and nets c to round 1
+    assert_eq!(e.vault.payout_owed(1), c256());
+    assert_eq!(e.vault.payout_owed(3), c256());
+    assert!(!e.vault.owes(1, m(3)));
+    release(@e, 1); // unblocked m(1) receives their netted arrears
+    assert_eq!(bal(@e, m(1)), FUNDS);
+    cheat(@e, m(2));
+    assert_eq!(err(e.safe.release_payout(3)), 'BLOCKED'); // m(3)'s credit remains locked
+    assert_eq!(e.vault.payout_owed(3), c256());
+    assert_eq!(bal(@e, e.vault.contract_address), c256());
+    assert_conserved(@e);
+}
