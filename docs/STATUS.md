@@ -1,6 +1,95 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 3 finish step: every Phase 3 branch confirmed on `main`, `scripts/verify.sh` and `scripts/verify.sh e2e` re-run on `main` = `1d8ec39`, both OK; Sepolia still unfunded). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Sepolia deployed: factory, MockUSDC, demo circles and on-chain E2E round 1; round 2 resume due 2026-11-30 08:42 Istanbul). Update this file when a workstream finishes.
+
+## Sepolia deployment, demo seed, on-chain E2E and app read check (2026-11-29)
+
+Branch `sepolia-deploy-e2e` from `main` (`70be062`). Only this worker sent Sepolia transactions. Chain ID `SN_SEPOLIA` (`0x534e5f5345504f4c4941`), Starknet 0.14.4. Mainnet: never. The accounts file was backed up first to `~/.altinginibe-secrets/sepolia-accounts.backup-20261129T042531Z.json` (mode 600).
+
+| Item | Address / class hash |
+|---|---|
+| Deployer / organizer `circle-f0` | [`0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30`](https://sepolia.voyager.online/contract/0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30) |
+| Member `circle-m1` | [`0x149a043a71e73733b0dbac0a1d2e7e788ff5ee3f9d0d94b603e7fceed47aae9`](https://sepolia.voyager.online/contract/0x149a043a71e73733b0dbac0a1d2e7e788ff5ee3f9d0d94b603e7fceed47aae9) |
+| MockUSDC (6 decimals, public test mint) | [`0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0`](https://sepolia.voyager.online/contract/0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0) |
+| CircleFactory | [`0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83`](https://sepolia.voyager.online/contract/0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83) |
+| CircleVault class hash (pinned by the app) | [`0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f`](https://sepolia.voyager.online/class/0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f) |
+| MockUSDC class hash | [`0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190`](https://sepolia.voyager.online/class/0x0742d7d7e61bb81a2aac436d0e88f5ff71bee51162342e370f37cc3547dcc190) |
+| CircleFactory class hash | [`0x03e20c2a8dd2c53ffe25cf550c410dd5bb0adb608f07ddae839d4694c17eb1a4`](https://sepolia.voyager.online/class/0x03e20c2a8dd2c53ffe25cf550c410dd5bb0adb608f07ddae839d4694c17eb1a4) |
+| Deploy-check vault (3 members, 1.25 USDC/month, Forming) | [`0xe141d8b0ba6095fef4f6fd24d47a74364598fe0d7c0c8b67a2eadbd44a24de`](https://sepolia.voyager.online/contract/0xe141d8b0ba6095fef4f6fd24d47a74364598fe0d7c0c8b67a2eadbd44a24de) |
+| Demo `forming` vault (capacity 4, 50 USDC/month, 1 approved) | [`0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096`](https://sepolia.voyager.online/contract/0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096) |
+| Demo `active` vault (2 members, 25 USDC/week, started, round 1 open) | [`0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a`](https://sepolia.voyager.online/contract/0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a) |
+| E2E vault (2 members, 10 USDC/week, round 1 paid out) | [`0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55`](https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55) |
+
+**Deployment transactions**
+
+| Step | Tx |
+|---|---|
+| deploy account `circle-f0` | [`0x05d7860ec45812443a3811e2809cc2bd86011833f24b3c0aa5fe3d6bcc7853ca`](https://sepolia.voyager.online/tx/0x05d7860ec45812443a3811e2809cc2bd86011833f24b3c0aa5fe3d6bcc7853ca) |
+| declare MockUSDC | [`0x0645b1ddc65db156dd5aa5b4ef9baab9e9b66ce4f30763990b684e1807914fde`](https://sepolia.voyager.online/tx/0x0645b1ddc65db156dd5aa5b4ef9baab9e9b66ce4f30763990b684e1807914fde) |
+| declare CircleVault | [`0x00927928a25df6261454025e8cba9c8b79899df47980ee29dbfcdfdd4828d194`](https://sepolia.voyager.online/tx/0x00927928a25df6261454025e8cba9c8b79899df47980ee29dbfcdfdd4828d194) |
+| declare CircleFactory | [`0x034f21b4fe02c3bdf8a50fa9f644288229ed7f5c5e7b3d0d72089b215351bc87`](https://sepolia.voyager.online/tx/0x034f21b4fe02c3bdf8a50fa9f644288229ed7f5c5e7b3d0d72089b215351bc87) |
+| deploy MockUSDC | [`0x0158e025d0a0d6e65944bf833ce5fcc4abd1e9b92f36da41ff8ec0c4bfadcc03`](https://sepolia.voyager.online/tx/0x0158e025d0a0d6e65944bf833ce5fcc4abd1e9b92f36da41ff8ec0c4bfadcc03) |
+| deploy CircleFactory | [`0x01a39cd28c707f012d9a2b1578fe54657067097e77e6b9ea56e3597e9de7807c`](https://sepolia.voyager.online/tx/0x01a39cd28c707f012d9a2b1578fe54657067097e77e6b9ea56e3597e9de7807c) |
+| create_circle (deploy check) | [`0x01880d6c0660972b7d10f58a63c92177198708bca8a4ac531fa9a848eb33c0cc`](https://sepolia.voyager.online/tx/0x01880d6c0660972b7d10f58a63c92177198708bca8a4ac531fa9a848eb33c0cc) |
+| fund `circle-m1` with 3 STRK | [`0x03ce31526cacc4abb9c4b0b0314976555246d57530c8f2ba60e225f02547d5dd`](https://sepolia.voyager.online/tx/0x03ce31526cacc4abb9c4b0b0314976555246d57530c8f2ba60e225f02547d5dd) |
+| deploy account `circle-m1` | [`0x03a1601999cee4f0e0753b7b3f67796dd84477a80a6d4400fa500ce10cfab603`](https://sepolia.voyager.online/tx/0x03a1601999cee4f0e0753b7b3f67796dd84477a80a6d4400fa500ce10cfab603) |
+
+**Demo seed (`scripts/demo-seed.sh --sepolia`)**
+
+| Step | Tx |
+|---|---|
+| `mint_organizer` | [`0x0648ac649701c3617ddc931ddf5ec1683e17630b21d8db334fb81a3c43aa36ca`](https://sepolia.voyager.online/tx/0x0648ac649701c3617ddc931ddf5ec1683e17630b21d8db334fb81a3c43aa36ca) |
+| `create_forming` | [`0x079cd7b7847fb40da284fb7e6b9735000b4f693501d22858f977010e45a984a9`](https://sepolia.voyager.online/tx/0x079cd7b7847fb40da284fb7e6b9735000b4f693501d22858f977010e45a984a9) |
+| `forming_join_organizer` | [`0x072f65912aa4d24258a12d3a90758f3bf51a32c8891a4d0046808aab0ba3a3d9`](https://sepolia.voyager.online/tx/0x072f65912aa4d24258a12d3a90758f3bf51a32c8891a4d0046808aab0ba3a3d9) |
+| `forming_approve_organizer` | [`0x0244d96e965d5762ef9d316f7a5a967d0881d73c2d111c145767e1708ab93099`](https://sepolia.voyager.online/tx/0x0244d96e965d5762ef9d316f7a5a967d0881d73c2d111c145767e1708ab93099) |
+| `mint_member` | [`0x04aa11102323938d28345c9715d6e76860e7a62fa04fe8da4f336bd4c28f30ee`](https://sepolia.voyager.online/tx/0x04aa11102323938d28345c9715d6e76860e7a62fa04fe8da4f336bd4c28f30ee) |
+| `create_active` | [`0x0447cf56c4db3e4a810298d0a2358d5f3eabc3de468a343b53fe6229280c7f8e`](https://sepolia.voyager.online/tx/0x0447cf56c4db3e4a810298d0a2358d5f3eabc3de468a343b53fe6229280c7f8e) |
+| `active_join_organizer` | [`0x01a6ee4573eb7ccdc0cca060277e5469ebd6468560d44f4378c6ff7f281c6c5e`](https://sepolia.voyager.online/tx/0x01a6ee4573eb7ccdc0cca060277e5469ebd6468560d44f4378c6ff7f281c6c5e) |
+| `active_join_member` | [`0x0325bcd213d68ab1fd4e7e033d19fbcaadcccd35665bef327e65b8e0804f5621`](https://sepolia.voyager.online/tx/0x0325bcd213d68ab1fd4e7e033d19fbcaadcccd35665bef327e65b8e0804f5621) |
+| `active_approve_organizer` | [`0x016cf86bc7edd0582b20824d044ebc8e6944c60eb622de6780edd32310bcc3e0`](https://sepolia.voyager.online/tx/0x016cf86bc7edd0582b20824d044ebc8e6944c60eb622de6780edd32310bcc3e0) |
+| `active_approve_member` | [`0x06a9d5e9564bf4a59c24d1e82363c72f70dd01f1e092412a7d70e22443538f48`](https://sepolia.voyager.online/tx/0x06a9d5e9564bf4a59c24d1e82363c72f70dd01f1e092412a7d70e22443538f48) |
+| `active_set_order` | [`0x0152744116195cad1c3a47395e83924ab833e57bc8e8bde003134ce985b0b16d`](https://sepolia.voyager.online/tx/0x0152744116195cad1c3a47395e83924ab833e57bc8e8bde003134ce985b0b16d) |
+| `active_confirm_organizer` | [`0x051242173b22a8d9c169cdd6f28bac2273e7bb32e87f23100b6f1f2ea1c6bef2`](https://sepolia.voyager.online/tx/0x051242173b22a8d9c169cdd6f28bac2273e7bb32e87f23100b6f1f2ea1c6bef2) |
+| `active_confirm_member` | [`0x059038b7529b2e4d3b604b3736e653e3c579ed5d961cf945b41c650cec5b1bac`](https://sepolia.voyager.online/tx/0x059038b7529b2e4d3b604b3736e653e3c579ed5d961cf945b41c650cec5b1bac) |
+| `active_start` | [`0x06fa877d75cc3a516b559e293fd9ef8c97580d77fd59c4ed37e73deb90261dee`](https://sepolia.voyager.online/tx/0x06fa877d75cc3a516b559e293fd9ef8c97580d77fd59c4ed37e73deb90261dee) |
+
+**On-chain E2E round 1 (`scripts/sepolia-e2e.sh`)**
+
+| Step | Tx |
+|---|---|
+| `mint_organizer` | [`0x072fd6734e3588ee045f6cc853044ba0efd1c42b6cfff82c354b54e3b5d51477`](https://sepolia.voyager.online/tx/0x072fd6734e3588ee045f6cc853044ba0efd1c42b6cfff82c354b54e3b5d51477) |
+| `mint_member` | [`0x00bc6866b4cc00ab0c7e1ca1df4f67a9d6c0ab04a40c5a2c20afaf0271df78de`](https://sepolia.voyager.online/tx/0x00bc6866b4cc00ab0c7e1ca1df4f67a9d6c0ab04a40c5a2c20afaf0271df78de) |
+| `create_circle` | [`0x0303256f8f0fb87067499afa499a1b42ef66efa02016bb765f8e96930718dc19`](https://sepolia.voyager.online/tx/0x0303256f8f0fb87067499afa499a1b42ef66efa02016bb765f8e96930718dc19) |
+| `join_organizer` | [`0x017404f48a55d8cb951b4fff2010e78129c77b6d2b825099f19d23d93f656381`](https://sepolia.voyager.online/tx/0x017404f48a55d8cb951b4fff2010e78129c77b6d2b825099f19d23d93f656381) |
+| `join_member` | [`0x04be9754e3edc93a4f8e2350aea73b40960500a1b872b30ae7cda89d0d54ee35`](https://sepolia.voyager.online/tx/0x04be9754e3edc93a4f8e2350aea73b40960500a1b872b30ae7cda89d0d54ee35) |
+| `approve_organizer` | [`0x03ea1289b3d909c1dc066f414bbe21950a01e039df58a52b30f457573699ebb8`](https://sepolia.voyager.online/tx/0x03ea1289b3d909c1dc066f414bbe21950a01e039df58a52b30f457573699ebb8) |
+| `approve_member` | [`0x018253f16a2f61157d45e1fea0a6da8edfa3ce43361fbc5e95e871fe11830425`](https://sepolia.voyager.online/tx/0x018253f16a2f61157d45e1fea0a6da8edfa3ce43361fbc5e95e871fe11830425) |
+| `set_payout_order` | [`0x0073cecaaf0e6732dbc30e1b2ef5bfd2d452df58e545b77b5f5ff3d320fa6d97`](https://sepolia.voyager.online/tx/0x0073cecaaf0e6732dbc30e1b2ef5bfd2d452df58e545b77b5f5ff3d320fa6d97) |
+| `confirm_organizer` | [`0x05343019404edf337ebae3de745dff321fa224e33ff09d98e75846b98e8931a2`](https://sepolia.voyager.online/tx/0x05343019404edf337ebae3de745dff321fa224e33ff09d98e75846b98e8931a2) |
+| `confirm_member` | [`0x01545c4c85f81d37b4efc6822ae4eafc0fea00918b238f38d92cc4e056bae1ef`](https://sepolia.voyager.online/tx/0x01545c4c85f81d37b4efc6822ae4eafc0fea00918b238f38d92cc4e056bae1ef) |
+| `start` | [`0x022f51db80bc8ffaa43e2f705c5c0d8d23afb904cd80097eca26156a7b330d89`](https://sepolia.voyager.online/tx/0x022f51db80bc8ffaa43e2f705c5c0d8d23afb904cd80097eca26156a7b330d89) |
+| `pay_round1` | [`0x06a47912b6490f8feec10dfb2f8965354819449a957bb6b18461412ef6dc512a`](https://sepolia.voyager.online/tx/0x06a47912b6490f8feec10dfb2f8965354819449a957bb6b18461412ef6dc512a) |
+
+**Round-1 result (asserted on-chain by the script):** recipient (`circle-f0`, slot 1) MockUSDC balance 1,020,000,000 → 1,030,000,000 base units = **+10,000,000 = required_payers (1) × contribution (10 USDC)**; `round_info(1)`: settled, not forfeited, payers 1/1, payout_owed 0; `current_round() = 2`; vault MockUSDC balance **0**. The pot left in the same multicall as the last contribution (`approve` + `contribute(1)` + `release_payout(1)`). Deadlines: round 1 `1796017321` (2026-11-30 05:42:01 UTC = 08:42:01 Europe/Istanbul), round 2 `1796622121` (2026-12-07 05:42:01 UTC); round 2 closes at 2026-12-08 05:42:01 UTC. **Round 2 is open from 2026-11-30 08:42:01 Europe/Istanbul; run `scripts/sepolia-e2e.sh --resume` then** (before 2026-12-08 08:42 Istanbul). The resume run is expected to end in phase Completed with vault balance 0.
+
+**STRK used** (sum of `actual_fee` over all 35 receipts above, all `SUCCEEDED`): **69.52 test STRK** = declares and deploys 64.91 (CircleVault declare alone 49.70, MockUSDC declare 11.34, CircleFactory declare 2.94), demo seed 2.33, E2E round 1 2.07, `circle-m1` funding transfer fee 0.08 and account deploy 0.12. In addition 3 STRK were moved to `circle-m1` (2.17 left there). `circle-f0` read 197.75 STRK at the end: more test STRK reached the address from outside during the run (expected without the top-up: about 28.3).
+
+| Check | Result |
+|---|---|
+| `deploy-testnet.sh --sepolia` | declare via the script's ZAN RPC failed (`-32603 Internal error`, no tx sent, nonce unchanged); classes then declared once via `https://starknet-sepolia.drpc.org` with explicit fee bounds and recorded in the manifest; rerun deployed token, factory and the check circle and verified `factory.token()`, `vault_class_hash()`, `is_circle(vault)`. Second rerun: **no new transaction** (nonce 0x7 before and after). |
+| `demo-seed.sh --sepolia` | PASS (14 steps); rerun **no-op** (nonces `circle-f0` 0x14, `circle-m1` 0x3 unchanged) |
+| `sepolia-e2e.sh` | PASS round 1; rerun prints "Round 1 already complete", no tx; `--resume` before opening prints the opening time in UTC and Europe/Istanbul and exits 0, no tx (nonces 0x1d / 0x6 unchanged) |
+| `shellcheck scripts/*.sh` | clean |
+| App read path (`next build && next start`, `NEXT_PUBLIC_WALLET_MODE=starkzap`, network sepolia, ZAN RPC, temporary gitignored env file removed afterwards) | `/?circle=<vault>` shows on-chain state for all three Sepolia circles: forming (1 member, 50 USDC/month, 1 of 4 capacity, order not set), active (25 USDC/week, round 1 of 2, recipient `0x37b8…ac30`, `0x149a…aae9` unpaid, 0 of 1 paid), E2E (10 USDC/week, round 2 of 2, recipient `0x149a…aae9`, organizer unpaid for round 2). Passkey sign-in not automated (human step). |
+| `scripts/verify.sh` | **RESULT: OK**. fmt, build, snforge **76 passed**; app lint, typecheck, Vitest **15 files, 141 tests passed**, build PASS |
+
+App fixes found during the read check (tests in `app/src/lib/__tests__/sepoliaReadPath.test.ts`):
+- Without off-chain metadata the vault event scan started at block 0, which on Sepolia pages through millions of empty blocks and triggers the public RPC rate limit (HTTP 429). New optional `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK` (Sepolia: `18866511`, the factory deploy block) is the lower bound; a recorded creation block still wins.
+- A failed read (e.g. 429) was shown as "The app is misconfigured for this network." The home page now separates configuration errors from network errors (`app/src/lib/circleLoad.ts`, message `home.loadError`).
+
+Script changes: `scripts/demo-seed.sh --sepolia` is now step-logged and resumable (pending guard, 20 STRK floor, read-only verification and no-op on rerun); new `scripts/sepolia-e2e.sh` (see DEPLOY.md).
+
+Still open: `sepolia-e2e.sh --resume` after 2026-11-30 08:42 Istanbul; human Cartridge passkey test on Sepolia; the script's ZAN RPC cannot declare classes (documented workaround in DEPLOY.md); the Cartridge public Sepolia RPC answers "starknet sepolia is discontinued" (the app uses the ZAN URL instead).
 
 ## Phase 3 finish step: re-verify on `main` and push (2026-11-29)
 

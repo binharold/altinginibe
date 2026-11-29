@@ -87,7 +87,8 @@
     "homeTimezoneLabel": "Circle home time zone: {timezone}",
     "circleTimeLabel": "Circle time: {date}",
     "netPotHint": "Net amount after earlier debts are settled",
-    "configError": "The app is misconfigured for this network."
+    "configError": "The app is misconfigured for this network.",
+    "loadError": "Could not reach the Starknet network. Please reload the page in a moment."
   },
   "forming": {
     "title": "Confirm payout order & schedule",

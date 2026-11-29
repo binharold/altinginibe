@@ -270,7 +270,8 @@ export class StarknetCircleService implements CircleService {
       .getEvents({
         address: vault,
         keys: [[SEL.joinRequested, SEL.contributed]],
-        fromBlock: metadata?.fromBlock,
+        // Without a recorded creation block, never scan from genesis on a public network.
+        fromBlock: metadata?.fromBlock ?? this.config.deployBlock,
       })
       .catch(() => [] as ChainEvent[]);
 

@@ -17,6 +17,11 @@ export interface ChainConfig {
   tokenAddress: Address;
   /** Pinned CircleVault class hash; invites to any other class are refused. */
   vaultClassHash: string;
+  /**
+   * Optional block of the factory deployment. No vault of this factory can be older,
+   * so event scans without a recorded creation block start here instead of block 0.
+   */
+  deployBlock?: number;
 }
 
 const HEX = /^0x[0-9a-fA-F]{1,64}$/;
@@ -59,6 +64,7 @@ export function readChainConfig(
   const factoryAddress = env.NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS?.trim();
   const tokenAddress = env.NEXT_PUBLIC_USDC_TOKEN_ADDRESS?.trim();
   const vaultClassHash = env.NEXT_PUBLIC_VAULT_CLASS_HASH?.trim();
+  const deployBlockRaw = env.NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK?.trim();
 
   if (!rpcUrl || !factoryAddress || !tokenAddress || !vaultClassHash) {
     return null;
@@ -85,12 +91,21 @@ export function readChainConfig(
     throw new Error("NEXT_PUBLIC_STARKNET_RPC_URL must use http(s).");
   }
 
+  let deployBlock: number | undefined;
+  if (deployBlockRaw) {
+    if (!/^\d{1,15}$/.test(deployBlockRaw)) {
+      throw new Error("NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK must be a non-negative block number.");
+    }
+    deployBlock = Number(deployBlockRaw);
+  }
+
   return {
     network,
     rpcUrl,
     factoryAddress: normalizeFelt(factoryAddress),
     tokenAddress: normalizeFelt(tokenAddress),
     vaultClassHash: normalizeFelt(vaultClassHash),
+    ...(deployBlock === undefined ? {} : { deployBlock }),
   };
 }
 
@@ -109,6 +124,7 @@ export function publicEnv(): Record<string, string | undefined> {
       process.env.NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS,
     NEXT_PUBLIC_USDC_TOKEN_ADDRESS: process.env.NEXT_PUBLIC_USDC_TOKEN_ADDRESS,
     NEXT_PUBLIC_VAULT_CLASS_HASH: process.env.NEXT_PUBLIC_VAULT_CLASS_HASH,
+    NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK: process.env.NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK,
     NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION:
       process.env.NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,

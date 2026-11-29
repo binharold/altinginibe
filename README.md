@@ -4,7 +4,7 @@ An invite-only savings circle (ROSCA — *tanda, susu, pardner, stokvel, kameti*
 
 An organizer creates a circle with fixed rules (member capacity, USDC per round, weekly or monthly schedule), shares a private invite link, and proposes the payout order and dates. Every approved member confirms the order on-chain before the circle starts. In each round, eligible members contribute exact USDC amounts; when the last contribution closes the round, the pot is released to that round's fixed recipient.
 
-> **Status note:** This repository is a working local devnet MVP. It has **not** been deployed to Sepolia yet (the deployer account is unfunded because the faucet requires a CAPTCHA) and is **never** deployed to mainnet.
+> **Status note:** This repository is a working testnet MVP: end to end on a local devnet, and deployed to **Starknet Sepolia** with mock USDC (see [Sepolia deployment](#sepolia-deployment)). It is **never** deployed to mainnet.
 
 ## Product red lines & enforcement
 
@@ -93,13 +93,29 @@ Facts from [docs/STATUS.md](docs/STATUS.md) (Phase 3 integration branch, measure
 
 - **Phase 3 done** (quality and grant file): contract hardening after an independent security review, browser end-to-end test, this README, a demo video script and a Seed Grant draft.
 - **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**76 passed, 0 failed, 0 ignored**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds.
-- **Web app:** `npm run lint`, `npm run typecheck`, `npm test` (**136 unit tests across 14 files passed**), and `npm run build` pass.
+- **Web app:** `npm run lint`, `npm run typecheck`, `npm test` (**141 unit tests across 15 files passed**, 2026-11-29 Sepolia branch), and `npm run build` pass.
 - **Devnet E2E:** `scripts/verify.sh e2e` passes (`devnet-smoke.sh` 12/12, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, and Playwright Chromium).
 - **Browser golden path (Playwright, `scripts/verify.sh browser`):** on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction. **1 passed.**
 - **Security reviews (Phase 3):** [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low fixed without ABI change, 2 Info open. Fix cross-check ([docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md)): **`MERGE OK`**, no important findings; XC-01 (interface wording) fixed, XC-02 (stronger factory salt-0 test) in progress, XC-03/04 doc nits fixed. Docs fact-check: [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md).
-- **Sepolia:** **Not deployed yet** — deployer account `circle-f0` (`0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30`) has `0` test STRK because the official faucet requires a CAPTCHA.
+- **Sepolia:** deployed 2026-11-29 with mock USDC. A fresh 2-member circle ran on-chain through start and a round-1 payout (`scripts/sepolia-e2e.sh`). See [Sepolia deployment](#sepolia-deployment).
 - **Mainnet:** Never deployed (forbidden by project rules).
 - **Email sign-in:** Disabled (`coming soon`) until a non-custodial signer option is approved; passkey sign-in via Starkzap + Cartridge Controller is used on testnet.
+
+## Sepolia deployment
+
+Testnet only. The token is a mock USDC with public test minting. Full transaction list and explorer links: [docs/STATUS.md](docs/STATUS.md). How to run it: [docs/DEPLOY.md](docs/DEPLOY.md).
+
+| Item | Address |
+|---|---|
+| CircleFactory | [`0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83`](https://sepolia.voyager.online/contract/0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83) |
+| MockUSDC | [`0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0`](https://sepolia.voyager.online/contract/0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0) |
+| CircleVault class hash | [`0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f`](https://sepolia.voyager.online/class/0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f) |
+| Factory deploy block | `18866511` (`NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK`) |
+| Demo forming vault | [`0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096`](https://sepolia.voyager.online/contract/0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096) |
+| Demo active vault | [`0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a`](https://sepolia.voyager.online/contract/0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a) |
+| E2E vault (round 1 paid out) | [`0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55`](https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55) |
+
+Open a circle read-only at `/?circle=<vault>` with `NEXT_PUBLIC_STARKNET_NETWORK=sepolia` and `NEXT_PUBLIC_STARKNET_RPC_URL=https://api.zan.top/public/starknet-sepolia/rpc/v0_10`.
 
 ## Security model
 

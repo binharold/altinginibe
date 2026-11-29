@@ -55,6 +55,11 @@ selector() {
 }
 
 # ------------------------------------------------------------------ Sepolia path
+# Every write is a named step recorded in the gitignored demo manifest. The step key
+# is saved as `pending` before sending, so an interrupted run is never retried blindly:
+# check the receipt on Sepolia, then record the hash under `.steps` or clear `pending`.
+# A completed manifest is verified read-only and the rerun submits nothing.
+# shellcheck disable=SC2016 # jq filters below are intentionally single-quoted
 if [[ $network == sepolia ]]; then
     chain=$(rpc starknet_chainId '[]' | jq -er '.')
     [[ $chain == 0x534e5f5345504f4c4941 ]] || die "Refusing chain ID $chain (expected SN_SEPOLIA)"
@@ -70,14 +75,20 @@ if [[ $network == sepolia ]]; then
     name='circle-f0'
     address=$(jq -er --arg n "$name" '."alpha-sepolia"[$n].address | select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))' "$account")
     strk=0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d
-    params=$(jq -cn --arg a "$address" --arg t "$strk" --arg s "$(selector balanceOf)" \
-        '[{contract_address:$t,entry_point_selector:$s,calldata:[$a]},"latest"]')
-    balance=$(rpc starknet_call "$params" | python3 -c 'import sys,json; lo,hi=map(lambda x:int(x,16),json.load(sys.stdin)); print(lo+(hi<<128))')
+    strk_balance() {
+        local params
+        params=$(jq -cn --arg a "$1" --arg t "$strk" --arg s "$(selector balanceOf)" \
+            '[{contract_address:$t,entry_point_selector:$s,calldata:[$a]},"latest"]')
+        rpc starknet_call "$params" | python3 -c 'import sys,json; lo,hi=map(lambda x:int(x,16),json.load(sys.stdin)); print(lo+(hi<<128))'
+    }
+    balance=$(strk_balance "$address")
     echo "Sepolia deployer $address has $balance fri (10^18 fri per test STRK)."
     if [[ $balance == 0 ]]; then
         echo "Unfunded. Fund this address at $FAUCET_URL and rerun. No transactions submitted."
         exit 0
     fi
+    # Minimum organizer balance (fri) before any write; default 20 test STRK.
+    min_fri=${SEPOLIA_MIN_FRI:-20000000000000000000}
 
     deploy_manifest=${DEPLOY_MANIFEST:-$ROOT/contracts/target/deployments/sepolia.json}
     demo_manifest=${DEMO_MANIFEST:-$ROOT/contracts/target/deployments/demo-sepolia.json}
@@ -88,8 +99,8 @@ if [[ $network == sepolia ]]; then
     token=$(jq -er '.token' "$deploy_manifest")
     vault_class=$(jq -er '.vault_class' "$deploy_manifest")
 
-    # Find a second Sepolia account if present so we can also start a 2-member circle.
-    second_name=$(jq -r '."alpha-sepolia" | keys[] | select(. != "circle-f0")' "$account" | head -n 1)
+    # Second Sepolia account (e.g. circle-m1) enables the started 2-member circle.
+    second_name=$(jq -r '."alpha-sepolia" | to_entries[] | select(.key != "circle-f0" and .value.deployed == true) | .key' "$account" | head -n 1)
     second_addr=""
     if [[ -n $second_name ]]; then
         second_addr=$(jq -er --arg n "$second_name" '."alpha-sepolia"[$n].address' "$account")
@@ -101,70 +112,151 @@ if [[ $network == sepolia ]]; then
         shift
         sncast --json --scarb-profile dev --accounts-file "$account" --account "$who" --wait "$@" --url "$url"
     }
-    create_sepolia_circle() {
-        local cap=$1 contrib=$2 kind=$3 tx ev
-        tx=$(sepolia_cast "$name" invoke --contract-address "$factory" --function create_circle \
-            --calldata "$cap" "$contrib" "$kind" | field transaction_hash)
+    s_call() {
+        sepolia_cast "$name" call --contract-address "$1" --function "$2" "${@:3}" | field response_raw
+    }
+    s_assert() {
+        local target=$1 method=$2 expected=$3 actual
+        shift 3
+        actual=$(s_call "$target" "$method" "$@")
+        python3 - "$actual" "$expected" "$method" <<'PY'
+import json, sys
+actual = [int(f, 0) for f in json.loads(sys.argv[1])]
+expected = [int(f, 0) for f in sys.argv[2].split()]
+if actual != expected:
+    sys.exit(f"{sys.argv[3]}: expected {expected}, got {actual}")
+PY
+    }
+
+    lock="$demo_manifest.lock"
+    mkdir -p "$(dirname "$demo_manifest")"
+    mkdir "$lock" 2>/dev/null || die "Demo seed locked. Inspect $lock before retrying."
+    trap 'rm -f "$demo_manifest.tmp"; rmdir "$lock"' EXIT
+    mset() { # mset <jq filter> [jq args...]: atomically update the manifest
+        local filter=$1
+        shift
+        jq "$@" "$filter" "$demo_manifest" >"$demo_manifest.tmp" && mv "$demo_manifest.tmp" "$demo_manifest"
+    }
+    if [[ -f $demo_manifest ]]; then
+        jq -e --arg c "$chain" --arg f "$factory" --arg t "$token" --arg v "$vault_class" \
+            '.network == "sepolia" and .chain_id == $c and .factory == $f and .token == $t and .vault_class_hash == $v' \
+            "$demo_manifest" >/dev/null || die "Demo manifest does not match $deploy_manifest. Archive it before reseeding."
+        jq -e '.pending == null' "$demo_manifest" >/dev/null ||
+            die "Pending step $(jq -r .pending "$demo_manifest"). Check the organizer's latest transaction receipt on Sepolia, record its hash under .steps or clear .pending, then rerun."
+    else
+        jq -n --arg c "$chain" --arg f "$factory" --arg t "$token" --arg v "$vault_class" \
+            --arg icf "$(python3 -c 'import secrets; print(secrets.token_hex(16))')" \
+            --arg ica "$(python3 -c 'import secrets; print(secrets.token_hex(16))')" \
+            '{network:"sepolia",chain_id:$c,factory:$f,token:$t,vault_class_hash:$v,complete:false,
+              steps:{},vaults:{},invite_codes:{forming:$icf,active:$ica}}' >"$demo_manifest.tmp"
+        mv "$demo_manifest.tmp" "$demo_manifest"
+    fi
+
+    verify_sepolia() {
+        local fv av
+        fv=$(jq -er '.vaults.forming' "$demo_manifest")
+        echo "Verifying forming circle ($fv)..."
+        s_assert "$factory" is_circle 1 --calldata "$fv"
+        s_assert "$fv" phase 0
+        s_assert "$fv" approved_count 1
+        s_assert "$fv" is_member 1 --calldata "$address"
+        s_assert "$token" balance_of "0 0" --calldata "$fv"
+        av=$(jq -r '.vaults.active // empty' "$demo_manifest")
+        if [[ -n $av ]]; then
+            echo "Verifying active circle ($av)..."
+            s_assert "$factory" is_circle 1 --calldata "$av"
+            s_assert "$av" phase 1
+            s_assert "$av" size 2
+            s_assert "$av" current_round 1
+            s_assert "$av" is_member 1 --calldata "$second_addr"
+        fi
+    }
+
+    if jq -e '.complete == true' "$demo_manifest" >/dev/null; then
+        verify_sepolia
+        echo "PASS demo-seed --sepolia (no-op, already seeded): $demo_manifest"
+        exit 0
+    fi
+
+    # step <key> <who> <sncast invoke args...>: send once and record the tx hash.
+    step() {
+        local key=$1 who=$2 tx bal
+        shift 2
+        if jq -e --arg k "$key" '.steps[$k] != null' "$demo_manifest" >/dev/null; then
+            return 0
+        fi
+        bal=$(strk_balance "$address")
+        python3 -c 'import sys; sys.exit(int(sys.argv[1]) < int(sys.argv[2]))' "$bal" "$min_fri" ||
+            die "Organizer balance $bal fri is below the $min_fri fri minimum. No transaction sent for $key."
+        mset '.pending=$k' --arg k "$key"
+        tx=$(sepolia_cast "$who" invoke "$@" | field transaction_hash) || die "Step $key failed; inspect its receipt before retrying."
+        rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -e '.execution_status=="SUCCEEDED"' >/dev/null ||
+            die "Step $key transaction $tx did not succeed; inspect it before retrying."
+        mset '.steps[$k]=$v | del(.pending)' --arg k "$key" --arg v "$tx"
+        echo "  $key: $tx"
+    }
+    # create_step <key> <capacity> <contribution> <period_kind>: create a circle once.
+    create_step() {
+        local key=$1 tx ev vault
+        if jq -e --arg k "$key" '.vaults[$k] != null' "$demo_manifest" >/dev/null; then
+            return 0
+        fi
+        step "create_$key" "$name" --contract-address "$factory" --function create_circle --calldata "$2" "$3" "$4"
+        tx=$(jq -er --arg k "create_$key" '.steps[$k]' "$demo_manifest")
         ev=$(selector CircleCreated)
-        rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -er --arg f "$factory" --arg a "$address" --arg e "$ev" '
+        vault=$(rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -er --arg f "$factory" --arg a "$address" --arg e "$ev" '
             def norm: ascii_downcase | sub("^0x0*"; "0x");
             select(.execution_status=="SUCCEEDED") | [.events[] | select((.from_address|norm)==($f|norm)
             and (.keys|length)==3 and (.keys[0]|norm)==($e|norm) and (.keys[1]|norm)==($a|norm)) | .keys[2]]
-            | select(length==1) | .[0]'
+            | select(length==1) | .[0]')
+        mset '.vaults[$k]=$v' --arg k "$key" --arg v "$vault"
+        echo "  $key vault: $vault"
     }
 
-    sepolia_cast "$name" invoke --contract-address "$token" --function mint --calldata "$address" 1000000000 0 | field transaction_hash >/dev/null
-    forming_vault=$(create_sepolia_circle 4 50000000 1)
-    sepolia_cast "$name" invoke --contract-address "$forming_vault" --function request_join | field transaction_hash >/dev/null
-    sepolia_cast "$name" invoke --contract-address "$forming_vault" --function approve_member --calldata "$address" | field transaction_hash >/dev/null
+    echo "Seeding Sepolia forming circle (capacity 4, 50 USDC/month)..."
+    step mint_organizer "$name" --contract-address "$token" --function mint --calldata "$address" 1000000000 0
+    create_step forming 4 50000000 1
+    forming_vault=$(jq -er '.vaults.forming' "$demo_manifest")
+    step forming_join_organizer "$name" --contract-address "$forming_vault" --function request_join
+    step forming_approve_organizer "$name" --contract-address "$forming_vault" --function approve_member --calldata "$address"
 
-    circles_json=$(jq -cn \
-        --arg v "$forming_vault" \
-        --arg ic "$(python3 -c 'import secrets; print(secrets.token_hex(16))')" \
-        --arg o "$address" \
-        '[{key:"forming",vault:$v,name:"Sepolia Forming Circle",timezone:"Europe/London",invite_code:$ic,organizer:$o,members:[$o]}]')
+    circles_json=$(jq -c --arg o "$address" \
+        '[{key:"forming",vault:.vaults.forming,name:"Sepolia Forming Circle",timezone:"Europe/London",invite_code:.invite_codes.forming,organizer:$o,members:[$o]}]' \
+        "$demo_manifest")
 
     if [[ -n $second_name && -n $second_addr ]]; then
-        sepolia_cast "$name" invoke --contract-address "$token" --function mint --calldata "$second_addr" 1000000000 0 | field transaction_hash >/dev/null
-        active_vault=$(create_sepolia_circle 2 25000000 0)
-        sepolia_cast "$name" invoke --contract-address "$active_vault" --function request_join | field transaction_hash >/dev/null
-        sepolia_cast "$second_name" invoke --contract-address "$active_vault" --function request_join | field transaction_hash >/dev/null
-        sepolia_cast "$name" invoke --contract-address "$active_vault" --function approve_member --calldata "$address" | field transaction_hash >/dev/null
-        sepolia_cast "$name" invoke --contract-address "$active_vault" --function approve_member --calldata "$second_addr" | field transaction_hash >/dev/null
-        now_ts=$(date +%s)
-        sd1=$((now_ts + 2 * 86400))
-        sd2=$((sd1 + 7 * 86400))
-        sepolia_cast "$name" invoke --contract-address "$active_vault" --function set_payout_order \
-            --calldata 2 "$address" "$second_addr" 2 "$sd1" "$sd2" | field transaction_hash >/dev/null
-        ver=$(sepolia_cast "$name" call --contract-address "$active_vault" --function order_version | field response_raw | jq -er '.[0]')
-        sepolia_cast "$name" invoke --contract-address "$active_vault" --function confirm_order --calldata "$ver" | field transaction_hash >/dev/null
-        sepolia_cast "$second_name" invoke --contract-address "$active_vault" --function confirm_order --calldata "$ver" | field transaction_hash >/dev/null
-        sepolia_cast "$name" invoke --contract-address "$active_vault" --function start | field transaction_hash >/dev/null
-        circles_json=$(jq -cn --argjson base "$circles_json" \
-            --arg v "$active_vault" \
-            --arg ic "$(python3 -c 'import secrets; print(secrets.token_hex(16))')" \
-            --arg o "$address" \
-            --arg m2 "$second_addr" \
-            '$base + [{key:"active",vault:$v,name:"Sepolia Active Circle",timezone:"Europe/London",invite_code:$ic,organizer:$o,members:[$o,$m2]}]')
+        echo "Seeding Sepolia active circle (2 members, 25 USDC/week) with $second_name..."
+        step mint_member "$name" --contract-address "$token" --function mint --calldata "$second_addr" 1000000000 0
+        create_step active 2 25000000 0
+        active_vault=$(jq -er '.vaults.active' "$demo_manifest")
+        step active_join_organizer "$name" --contract-address "$active_vault" --function request_join
+        step active_join_member "$second_name" --contract-address "$active_vault" --function request_join
+        step active_approve_organizer "$name" --contract-address "$active_vault" --function approve_member --calldata "$address"
+        step active_approve_member "$name" --contract-address "$active_vault" --function approve_member --calldata "$second_addr"
+        if ! jq -e '.deadlines.active' "$demo_manifest" >/dev/null; then
+            sd1=$(($(date +%s) + 2 * 86400))
+            mset '.deadlines.active=[$a,$b]' --argjson a "$sd1" --argjson b "$((sd1 + 7 * 86400))"
+        fi
+        sd1=$(jq -er '.deadlines.active[0]' "$demo_manifest")
+        sd2=$(jq -er '.deadlines.active[1]' "$demo_manifest")
+        step active_set_order "$name" --contract-address "$active_vault" --function set_payout_order \
+            --calldata 2 "$address" "$second_addr" 2 "$sd1" "$sd2"
+        ver=$(s_call "$active_vault" order_version | jq -er '.[0]')
+        step active_confirm_organizer "$name" --contract-address "$active_vault" --function confirm_order --calldata "$ver"
+        step active_confirm_member "$second_name" --contract-address "$active_vault" --function confirm_order --calldata "$ver"
+        step active_start "$name" --contract-address "$active_vault" --function start
+        circles_json=$(jq -c --argjson base "$circles_json" --arg o "$address" --arg m2 "$second_addr" \
+            '$base + [{key:"active",vault:.vaults.active,name:"Sepolia Active Circle",timezone:"Europe/London",invite_code:.invite_codes.active,organizer:$o,members:[$o,$m2]}]' \
+            "$demo_manifest")
     else
-        echo "Note: only one Sepolia account ($name) found in $account; created forming circle only (starting requires >= 2 member accounts)."
+        echo "Note: only one deployed Sepolia account ($name) found in $account; created forming circle only (starting requires >= 2 member accounts)."
     fi
 
+    verify_sepolia
     accounts_json=$(jq -cn --arg a0 "$address" --arg a1 "$second_addr" \
         '[{index:0,address:$a0,display_name:"Amina"}] + (if $a1 != "" then [{index:1,address:$a1,display_name:"Mateo"}] else [] end)')
-
-    mkdir -p "$(dirname "$demo_manifest")"
-    jq -n \
-        --arg chain "$chain" \
-        --arg factory "$factory" \
-        --arg token "$token" \
-        --arg vch "$vault_class" \
-        --argjson accounts "$accounts_json" \
-        --argjson circles "$circles_json" \
-        '{network:"sepolia",chain_id:$chain,factory:$factory,token:$token,vault_class_hash:$vch,accounts:$accounts,circles:$circles}' \
-        >"$demo_manifest.tmp"
-    mv "$demo_manifest.tmp" "$demo_manifest"
-    echo "Sepolia demo manifest written to $demo_manifest"
+    mset '.accounts=$a | .circles=$c | .complete=true' --argjson a "$accounts_json" --argjson c "$circles_json"
+    echo "PASS demo-seed --sepolia: manifest written to $demo_manifest"
     exit 0
 fi
 

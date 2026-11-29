@@ -86,5 +86,39 @@ rm -f contracts/target/deployments/demo-devnet.json
 scripts/devnet-up.sh --seed-demo --write-app-env
 ```
 
-For Sepolia, run `scripts/demo-seed.sh --sepolia`. It performs a read-only STRK balance check on `circle-f0` first; if the balance is 0, it prints the address and the official faucet URL (`https://starknet-faucet.vercel.app/`) and exits 0 without submitting any transaction. When funded, it seeds a forming circle and (when a second Sepolia account is configured) a started circle with real future dates and no time travel.
+For Sepolia, run `scripts/demo-seed.sh --sepolia`. It performs a read-only STRK balance check on `circle-f0` first; if the balance is 0, it prints the address and the official faucet URL (`https://starknet-faucet.vercel.app/`) and exits 0 without submitting any transaction. When funded, it seeds a forming circle (capacity 4, 50 USDC/month, organizer approved) and, when a second deployed Sepolia account exists in the same accounts file, a started 2-member weekly circle (25 USDC/week) with real future dates and no time travel.
 
+Each Sepolia write is a named step recorded in the gitignored `contracts/target/deployments/demo-sepolia.json`. The step key is saved as `pending` before sending; if a run stops with `pending`, check the sender's latest receipt on Sepolia, then record the hash under `.steps` or clear `.pending`, and rerun. The script refuses to send while `circle-f0` holds less than 20 STRK (`SEPOLIA_MIN_FRI` overrides the floor in fri). A completed manifest is verified read-only and the rerun submits nothing.
+
+## Sepolia notes (2026-11-29)
+
+- The script's RPC (`https://api.zan.top/public/starknet-sepolia/rpc/v0_10`) handles deploys, invokes and calls, but rejects `declare` with `-32603 Internal error`. Sepolia (Starknet 0.14.4) accepts only Sierra 1.10.0, which the pinned Cairo 2.22 build produces. If a contract changes and must be redeclared, declare it once through another public RPC, then add the class hash to `sepolia.json` (`token_class`, `vault_class` or `factory_class`) before rerunning `deploy-testnet.sh --sepolia`:
+
+  ```sh
+  cd contracts
+  sncast --accounts-file ~/.altinginibe-secrets/sepolia-accounts.json --account circle-f0 --wait \
+    declare --contract-name CircleVault --url https://starknet-sepolia.drpc.org
+  ```
+
+  Declaring is expensive on Sepolia. CircleVault cost 49.7 test STRK and MockUSDC 11.3. sncast's default fee cap for CircleVault exceeded the balance, so pass explicit bounds (`--l2-gas`, `--l2-gas-price` and so on) a little above the current block's L2 gas price.
+- `https://api.cartridge.gg/x/starknet/sepolia` answers "starknet sepolia is discontinued". Use the ZAN URL as `NEXT_PUBLIC_STARKNET_RPC_URL`.
+- Without off-chain metadata, set `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` (the factory deploy block) so the app does not scan vault events from block 0.
+
+## Sepolia end-to-end (`scripts/sepolia-e2e.sh`)
+
+Requires `contracts/target/deployments/sepolia.json` and two deployed accounts in the mode-600 accounts file: `circle-f0` (organizer) and `circle-m1` (member). The script uses the same guards as `deploy-testnet.sh`: chain ID must be `SN_SEPOLIA`, the accounts file must be an owned regular file with mode 600, and the manifest path must be gitignored.
+
+```sh
+scripts/sepolia-e2e.sh           # round 1
+scripts/sepolia-e2e.sh --resume  # round 2, once it has opened
+```
+
+- **Round 1 (no argument):** mints 20 MockUSDC to each account and creates a fresh 2-member weekly circle with 10 USDC per round. Both accounts `request_join`, the organizer approves both and calls `set_payout_order([circle-f0, circle-m1], [d1, d1 + 7 days])` with `d1 = latest block time + 86400 + 3600`, both `confirm_order`, then the organizer calls `start`. Round 1's only eligible payer (`circle-m1`) sends one multicall: `approve` (exactly one contribution) + `contribute(1)` + `release_payout(1)`. If that bundle is rejected and `has_paid` is still false, the script resubmits without `release_payout` and then releases separately (CONTRACT_INTERFACE predicate 6). It then asserts on-chain:
+  - the recipient's MockUSDC gain equals `required_payers × contribution`;
+  - round 1 is settled with `payout_owed = 0`;
+  - `current_round = 2`;
+  - the vault holds 0 MockUSDC.
+
+  It prints when round 2 opens.
+- **`--resume`:** if the latest block is before round 2's opening, it prints the opening time in UTC and Europe/Istanbul and exits 0 without sending anything. Otherwise the organizer pays round 2 the same way, and the script asserts the member's exact gain, phase `Completed`, `current_round = 0` and vault balance 0. If the run comes after round 2 closes (deadline + 24 h), it stops with an error.
+- **State:** every transaction hash, the vault, the deadlines and the balances before and after go to the gitignored `contracts/target/deployments/sepolia-e2e.json`. Each write is saved as `pending` before sending; after an interruption, check the receipt and record or clear the step as above. Reruns skip recorded steps, and finished phases are re-verified read-only. The organizer must hold at least 20 STRK and the member at least 0.2 STRK before any write.

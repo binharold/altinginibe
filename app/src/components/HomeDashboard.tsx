@@ -21,6 +21,7 @@ import {
   getMemberSlot,
   isRoundRecipient,
 } from "@/lib/mock";
+import { loadCircleForHome } from "@/lib/circleLoad";
 import { getCircleService } from "@/lib/services";
 import type { CircleDetails } from "@/lib/types";
 import { useWallet } from "@/lib/wallets/useWallet";
@@ -41,6 +42,7 @@ export function HomeDashboard() {
   const [loaded, setLoaded] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [configError, setConfigError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const tErr = useTranslations("txErrors");
 
   const wallet = useWallet();
@@ -50,21 +52,15 @@ export function HomeDashboard() {
   useEffect(() => {
     let active = true;
     async function load() {
-      try {
-        const service = getCircleService();
-        const fromQuery = requestedCircleId
-          ? await service.getCircle(requestedCircleId)
-          : null;
-        const resolved = fromQuery ?? (await service.getDefaultCircle());
-        if (active) {
-          setDetails(resolved);
-          setShowLeaveConfirm(false);
-        }
-      } catch {
-        if (active) setConfigError(true);
-      } finally {
-        if (active) setLoaded(true);
+      const result = await loadCircleForHome(getCircleService, requestedCircleId);
+      if (!active) return;
+      setConfigError(result.kind === "config");
+      setLoadError(result.kind === "network");
+      if (result.kind === "ok") {
+        setDetails(result.details);
+        setShowLeaveConfirm(false);
       }
+      setLoaded(true);
     }
     load();
     return () => {
@@ -85,6 +81,14 @@ export function HomeDashboard() {
     return (
       <div role="alert" className="rounded-2xl border border-rose-200 bg-white p-6 text-center text-sm text-rose-800">
         {tHome("configError")}
+      </div>
+    );
+  }
+
+  if (loadError && !details) {
+    return (
+      <div role="alert" className="rounded-2xl border border-amber-200 bg-white p-6 text-center text-sm text-amber-900">
+        {tHome("loadError")}
       </div>
     );
   }

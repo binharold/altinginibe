@@ -1,6 +1,6 @@
 # Sabah okunacak not (son hâli)
 
-Son güncelleme: 2026-11-29 (bitiş adımı). Faz 3 bitti, `main`'de ve GitHub'a gönderildi. Bitiş adımında testler `main` üzerinde bir kez daha çalıştırıldı, hepsi geçti. Bu dosya sade Türkçe.
+Son güncelleme: 2026-11-29 (Sepolia adımı, dal `sepolia-deploy-e2e`; `main`'e henüz alınmadı). **Sepolia'ya deploy yapıldı**, demo çemberler kuruldu, gerçek zincirde 1. tur ödendi. Ayrıntı aşağıda, 1. maddede. Faz 3 bitti, `main`'de ve GitHub'a gönderildi. Bitiş adımında testler `main` üzerinde bir kez daha çalıştırıldı, hepsi geçti. Bu dosya sade Türkçe.
 
 ## Ne bitti
 
@@ -24,7 +24,7 @@ Son güncelleme: 2026-11-29 (bitiş adımı). Faz 3 bitti, `main`'de ve GitHub'a
   - `scripts/verify.sh browser`: **OK** — Chromium testi geçti.
   - `shellcheck scripts/*.sh`: temiz.
   - `scripts/demo.sh` 5091/3091 portlarında: ana sayfa 200 döndü; dolu port doğru yakalandı; kapanınca portlar boşaldı ve önceden var olan env dosyası aynen geri kondu.
-- Sepolia'ya hâlâ deploy yok (test parası yok). Mainnet'e hiçbir şey gönderilmedi, gerçek para kullanılmadı.
+- (O sırada Sepolia'ya deploy yoktu; 29 Kasım'da yapıldı, yukarıda 1. madde.) Mainnet'e hiçbir şey gönderilmedi, gerçek para kullanılmadı.
 
 ### Açık küçük maddeler
 
@@ -46,7 +46,7 @@ Hiçbiri para güvenliği veya kırmızı çizgi sorunu değil.
 ## Ne takıldı
 
 - Kod veya test tarafında takılan bir şey yok.
-- **Sepolia:** Test parası (faucet) CAPTCHA istiyor. Ajanlar bunu çözemez, bu yüzden Sepolia'ya deploy yapılmadı. Her şey yerel test ağında (devnet) uçtan uca denendi.
+- **Sepolia:** Gönderdiğiniz 100 test STRK ile deploy yapıldı (1. madde). Takılan iki şey vardı, ikisi de çözüldü. Birincisi: betiğin kullandığı ücretsiz RPC (ZAN) kontrat yüklemeyi (`declare`) reddetti. Yüklemeyi bir kez başka bir ücretsiz RPC'den (drpc) yaptım. İkincisi: Cartridge'ın ücretsiz Sepolia RPC'si "kapatıldı" diyor. Uygulama artık ZAN adresini kullanıyor.
 - **CI:** GitHub oturumunda `workflow` izni yok. CI dosyası şimdilik `scripts/ci/github-ci.yml` içinde bekliyor.
 - **Passkey, Vercel, hibe başvurusu, video:** Bunlar giriş, hesap veya sizin kararınızı gerektiriyor. Aşağıdaki "Sabah yapılacaklar" listesinde.
 
@@ -66,26 +66,45 @@ Testleri çalıştırmak için:
 
 ## Sabah yapılacaklar
 
-### 1. Sepolia test parası, sonra deploy ve demo verisi
-- Deployer hesap ADRESİ: `0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30` (anahtar sadece `~/.altinginibe-secrets/` altında; kimseyle paylaşmayın).
-- Adımlar:
-  1. https://starknet-faucet.vercel.app/ açın. CAPTCHA'yı çözün. GitHub ile giriş isteğe bağlı (girerseniz daha çok STRK veriyor).
-  2. Sepolia STRK seçin, yukarıdaki adresi yapıştırın.
-  3. Kontrol: https://sepolia.voyager.online/contract/0x00037b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30
-  4. Repo klasöründe: `./scripts/deploy-testnet.sh --sepolia`, ardından `./scripts/demo-seed.sh --sepolia`.
-  5. Çıkan adresler `contracts/target/deployments/sepolia.json` içinde olur; bunları `docs/STATUS.md`'ye yazın (veya bana söyleyin).
+### 1. ✅ Sepolia deploy, demo verisi ve gerçek zincir testi (YAPILDI, 2026-11-29)
+- Kontratlar Sepolia'da. Bağlantılar (Voyager):
+  - Factory: https://sepolia.voyager.online/contract/0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83
+  - Test USDC (MockUSDC): https://sepolia.voyager.online/contract/0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0
+  - Kasa sınıfı (CircleVault class): https://sepolia.voyager.online/class/0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f
+  - Demo "kuruluyor" çemberi: https://sepolia.voyager.online/contract/0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096
+  - Demo "başladı" çemberi (2 kişi, haftalık 25 USDC): https://sepolia.voyager.online/contract/0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a
+  - Uçtan uca test çemberi (2 kişi, haftalık 10 USDC): https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55
+- İkinci test hesabı `circle-m1` açıldı (adres `0x149a043a71e73733b0dbac0a1d2e7e788ff5ee3f9d0d94b603e7fceed47aae9`). Anahtarı yine sadece `~/.altinginibe-secrets/` altında. Bu hesaba 3 STRK gönderildi.
+- Gerçek zincir testi (1. tur): çember kuruldu, iki kişi katıldı, sıra ve tarihler iki kişi tarafından da onaylandı, çember başladı, üye ödedi. Pot aynı işlemde sıradaki kişiye gitti: tam +10 USDC. Kasada artan para yok (0).
+- Harcanan test STRK'si: **69,52**. Bunun çoğu kontratları zincire yüklemeye gitti; tek başına kasa kontratı 49,7 tuttu. Ayrıca `circle-m1`'e 3 STRK aktarıldı.
+- Not: Test sırasında `circle-f0` adresine dışarıdan yaklaşık 169 STRK daha geldi; şu an bakiye 197,75 STRK. Bunu siz gönderdiyseniz sorun yok. Siz göndermediyseniz de tehlike yok, sadece bilginize.
+- Bütün işlem numaraları (tx hash) `docs/STATUS.md` içinde.
+
+### 1b. Yarın sabah: 2. turu bitirin (tek komut)
+- 2. tur **30 Kasım 2026 Pazartesi, saat 08:42 (İstanbul)** itibarıyla açılıyor.
+- O saatten sonra, en geç **8 Aralık 2026 saat 08:42 (İstanbul)** öncesinde, repo klasöründe şunu çalıştırın:
+  - `scripts/sepolia-e2e.sh --resume`
+- Komut, organizatörün 2. tur ödemesini yapar ve potu üyeye gönderir. Sonra çemberin "Completed" (bitti) olduğunu ve kasada para kalmadığını kontrol eder.
+- Saatinden önce çalıştırırsanız hiçbir şey göndermez. Sadece açılış saatini (UTC ve İstanbul) yazar.
+- Bitince sonucu `docs/STATUS.md`'ye ekleyin veya bana söyleyin.
 
 ### 2. Gerçek tarayıcıda passkey testi (Sepolia)
-- Sepolia deploy'undan sonra:
-  1. `app/.env.local` içine yazın (adresler `contracts/target/deployments/sepolia.json` dosyasından):
-     - `NEXT_PUBLIC_WALLET_MODE=starkzap`
-     - `NEXT_PUBLIC_STARKNET_NETWORK=sepolia`
-     - `NEXT_PUBLIC_STARKNET_RPC_URL=https://api.cartridge.gg/x/starknet/sepolia`
-     - `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS=<factory>`
-     - `NEXT_PUBLIC_USDC_TOKEN_ADDRESS=<token>`
-     - `NEXT_PUBLIC_VAULT_CLASS_HASH=<vault_class>`
+- Bu adımı bir insanın yapması gerekiyor. Ajanlar passkey girişini otomatik yapmaz.
+  1. `app/.env.local` dosyasını oluşturun ve içine aynen şunu yazın (adresler gerçek):
+     ```
+     NEXT_PUBLIC_WALLET_MODE=starkzap
+     NEXT_PUBLIC_STARKNET_NETWORK=sepolia
+     NEXT_PUBLIC_STARKNET_RPC_URL=https://api.zan.top/public/starknet-sepolia/rpc/v0_10
+     NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83
+     NEXT_PUBLIC_USDC_TOKEN_ADDRESS=0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0
+     NEXT_PUBLIC_VAULT_CLASS_HASH=0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f
+     NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511
+     ```
   2. `cd app && npm run build && npm start`
-  3. "Sign in with passkey" düğmesine basıp bir çember kurmayı deneyin.
+  3. Önce okumayı deneyin. Giriş gerekmez: http://localhost:3000/?circle=0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55 adresinde çemberin zincirdeki durumu görünmeli. Bunu ben de denedim, çalışıyor.
+  4. Sonra "Sign in with passkey" düğmesine basın ve bir çember kurmayı deneyin.
+- **Dikkat:** Cartridge'ın kendi Sepolia RPC adresi (`api.cartridge.gg/x/starknet/sepolia`) "kapatıldı" yanıtı veriyor. Uygulama ZAN adresini kullanıyor, ama Cartridge'ın kendi içinde bu adresi kullanıp kullanmadığını doğrulayamadım. Passkey girişi hata verirse sebep büyük ihtimalle budur. Hatayı bana yazın.
+- Ücretsiz RPC bazen "çok fazla istek" (429) hatası veriyor. Ekranda "Could not reach the Starknet network" yazarsa biraz bekleyip sayfayı yenileyin.
 - Dokümanlar: https://docs.starknet.io/build/starkzap/integrations/cartridge-controller ve https://docs.cartridge.gg/controller/overview
 
 ### 3. CI'yı açın (bunu siz yaparsınız)
