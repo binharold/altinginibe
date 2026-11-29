@@ -108,7 +108,7 @@ Testleri çalıştırmak için:
 - Dokümanlar: https://docs.starknet.io/build/starkzap/integrations/cartridge-controller ve https://docs.cartridge.gg/controller/overview
 
 ### 3. CI'yı açın (bunu siz yaparsınız)
-- GitHub oturumunda `workflow` izni yok; CI dosyası geçici olarak `scripts/ci/github-ci.yml` içinde.
+- Güncel `main` dalı `ci/enable-actions` dalına alındı. GitHub gönderimi `workflow` izni eksik olduğu için reddetti. Kurulu SSH anahtarı yok. Üç CI işi de henüz başlamadı.
   1. `gh auth refresh -h github.com -s workflow` çalıştırın ve tarayıcıda onaylayın. [GitHub CLI yardım sayfası](https://cli.github.com/manual/gh_auth_refresh)
   2. Repo klasöründe `git push origin ci/enable-actions` çalıştırın. Dal hazır.
   3. Ajanlar üç işi izleyip hepsi geçince birleştirmeyi tamamlayabilir. [GitHub Actions](https://github.com/binharold/altinginibe/actions)

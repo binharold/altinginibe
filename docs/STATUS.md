@@ -8,7 +8,7 @@ The reviewed deployment commit is `532e363`. Faucet funding is complete. Codex i
 
 - Agents will try `scripts/sepolia-e2e.sh --resume` in the original deployment checkout after 30 November 2026 08:42:01 Istanbul and before 8 December 08:42:01 Istanbul.
 - Real-browser Sepolia passkey sign-in is pending. The Vercel persistent store, grant draft owner fields, demo video, repository visibility, license and brand are still open.
-- CI activation is tracked separately on `ci/enable-actions`. If GitHub requires workflow scope, the owner runs `gh auth refresh -h github.com -s workflow`, approves in the browser, then runs `git push origin ci/enable-actions`. Agents can verify the three jobs and finish the merge.
+- The CI branch incorporated main without conflicts. GitHub rejected its HTTPS push with ``refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope``. No SSH key was configured and no hosted jobs started. To publish the branch, the owner runs `gh auth refresh -h github.com -s workflow`, approves in the browser, then runs `git push origin ci/enable-actions`. Agents can verify the three jobs and finish the merge.
 
 ## Sepolia deployment, demo seed, on-chain E2E and app read check (2026-11-29)
 
