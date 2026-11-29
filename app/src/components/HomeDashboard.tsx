@@ -19,6 +19,8 @@ import {
   type ContributionStatusKey,
 } from "@/lib/chain/historyStatus";
 import {
+  confirmLeaveWithFreshCheck,
+  estimateChainNowSeconds,
   getAllMembersArrears,
   getLeaveImpact,
   getMemberArrears,
@@ -51,6 +53,10 @@ const STATUS_CLASS: Record<ContributionStatusKey, string> = {
   statusUnpaid: "bg-slate-100 text-slate-700",
 };
 
+function getCurrentUnixSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
 export function HomeDashboard() {
   const searchParams = useSearchParams();
   const requestedCircleId = searchParams.get("circle");
@@ -67,9 +73,16 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const tCommon = useTranslations("common");
 
   const [details, setDetails] = useState<CircleDetails | null>(null);
+  const [detailsFetchedAt, setDetailsFetchedAt] = useState<number>(
+    getCurrentUnixSeconds
+  );
+  const [wallNowSeconds, setWallNowSeconds] = useState<number>(
+    getCurrentUnixSeconds
+  );
   const [payingRound, setPayingRound] = useState<number | null>(null);
   const [releasingRound, setReleasingRound] = useState<number | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [leaveImpactChangedNotice, setLeaveImpactChangedNotice] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [settlingRound, setSettlingRound] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -83,6 +96,15 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const tJoin = useTranslations("join");
   const tWallet = useTranslations("wallet");
 
+  function applyDetails(
+    next: CircleDetails | null,
+    fetchedAt: number = getCurrentUnixSeconds()
+  ) {
+    setDetails(next);
+    setDetailsFetchedAt(fetchedAt);
+    setWallNowSeconds(fetchedAt);
+  }
+
   const isMockMode = wallet.mode === "mock";
   const walletConnected = wallet.status === "connected" && Boolean(wallet.address);
   const user = { address: walletConnected && wallet.address ? wallet.address : "0x0" };
@@ -95,8 +117,9 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       setConfigError(result.kind === "config");
       setLoadError(result.kind === "network");
       if (result.kind === "ok") {
-        setDetails(result.details);
+        applyDetails(result.details);
         setShowLeaveConfirm(false);
+        setLeaveImpactChangedNotice(false);
       }
       setLoaded(true);
     }
@@ -274,13 +297,18 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     ? getNextDueRoundForMember(details, user.address)
     : null;
 
-  const leaveImpact = getLeaveImpact(details, user.address);
+  const leaveNowSeconds = estimateChainNowSeconds({
+    chainTime: circle.chainTime,
+    fetchedAtWallSeconds: detailsFetchedAt,
+    wallNowSeconds,
+  });
+  const leaveImpact = getLeaveImpact(details, user.address, leaveNowSeconds);
   const forfeitedPaidUsdc = formatUsdcAmount(leaveImpact.forfeitedPaidBaseUnits);
   const refundUsdc = formatUsdcAmount(leaveImpact.refundBaseUnits);
   const remainingDebtUsdc = formatUsdcAmount(leaveImpact.remainingDebtBaseUnits);
 
   async function handlePayRound(roundNumber: number, arrears = false) {
-    if (!details || payingRound !== null) return;
+    if (!details || payingRound !== null || refreshingSession) return;
     setPayingRound(roundNumber);
     await runTx(async () => {
       const service = getCircleService();
@@ -290,25 +318,29 @@ function CircleDashboard({ requestedCircleId, wallet }: {
         await service.payContribution(details.circle.id, roundNumber, user.address);
       }
       const refreshed = await service.getCircle(details.circle.id);
-      if (refreshed) setDetails(refreshed);
+      if (refreshed) applyDetails(refreshed);
     });
     setPayingRound(null);
   }
 
   async function handleReleasePayout(roundNumber: number) {
-    if (!details || releasingRound !== null) return;
+    if (!details || releasingRound !== null || refreshingSession) return;
     setReleasingRound(roundNumber);
     await runTx(async () => {
-      setDetails(await getCircleService().releasePayout(details.circle.id, roundNumber));
+      applyDetails(
+        await getCircleService().releasePayout(details.circle.id, roundNumber)
+      );
     });
     setReleasingRound(null);
   }
 
   async function handleSettleRound(roundNumber: number) {
-    if (!details || settlingRound !== null) return;
+    if (!details || settlingRound !== null || refreshingSession) return;
     setSettlingRound(roundNumber);
     await runTx(async () => {
-      setDetails(await getCircleService().settleRound(details.circle.id, roundNumber));
+      applyDetails(
+        await getCircleService().settleRound(details.circle.id, roundNumber)
+      );
     });
     setSettlingRound(null);
   }
@@ -324,10 +356,31 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   }
 
   async function handleConfirmLeave() {
-    if (!details || leaving) return;
+    if (!details || leaving || refreshingSession) return;
+    const confirmedImpact = leaveImpact;
     setLeaving(true);
+    setLeaveImpactChangedNotice(false);
     await runTx(async () => {
-      setDetails(await getCircleService().leaveCircle(details.circle.id, user.address));
+      const service = getCircleService();
+      const result = await confirmLeaveWithFreshCheck({
+        circleId: details.circle.id,
+        memberAddress: user.address,
+        confirmedImpact,
+        getCircle: (id) => service.getCircle(id),
+        leaveCircle: (id, addr) => service.leaveCircle(id, addr),
+        getWallNowSeconds: getCurrentUnixSeconds,
+      });
+      if (result.status === "changed") {
+        applyDetails(result.freshDetails, result.freshWallSeconds);
+        setLeaveImpactChangedNotice(true);
+        return;
+      }
+      if (result.status === "left") {
+        applyDetails(result.updatedDetails);
+        setShowLeaveConfirm(false);
+        setLeaveImpactChangedNotice(false);
+        return;
+      }
       setShowLeaveConfirm(false);
     });
     setLeaving(false);
@@ -444,7 +497,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
               <button
                 type="button"
                 onClick={() => handlePayRound(circle.currentRound)}
-                disabled={payingRound !== null}
+                disabled={payingRound !== null || refreshingSession}
                 className="w-full rounded-xl bg-white px-4 py-3 text-sm font-semibold text-teal-800 shadow-sm transition hover:bg-teal-50 disabled:opacity-60"
               >
                 {payingRound === circle.currentRound
@@ -534,7 +587,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
           <p>{tHome("settleRoundHint")}</p>
           <button
             type="button"
-            disabled={settlingRound !== null}
+            disabled={settlingRound !== null || refreshingSession}
             onClick={() => handleSettleRound(settleableRound.round)}
             className="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800 disabled:opacity-60"
           >
@@ -556,7 +609,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
               </span>
               <button
                 type="button"
-                disabled={releasingRound !== null}
+                disabled={releasingRound !== null || refreshingSession}
                 onClick={() => handleReleasePayout(r.round)}
                 className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
               >
@@ -585,7 +638,8 @@ function CircleDashboard({ requestedCircleId, wallet }: {
           <FormingConfirmationPanel
             details={details}
             currentUserAddress={user.address}
-            onUpdated={setDetails}
+            fetchedAtWallSeconds={detailsFetchedAt}
+            onUpdated={applyDetails}
           />
         </>
       )}
@@ -718,7 +772,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                       {isMe && userArrears.unpaidRounds.length > 0 && (
                         <button
                           type="button"
-                          disabled={payingRound !== null}
+                          disabled={payingRound !== null || refreshingSession}
                           onClick={() =>
                             handlePayRound(userArrears.unpaidRounds[0], true)
                           }
@@ -749,8 +803,13 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 {leaveImpact.allowed ? (
                   <button
                     type="button"
-                    onClick={() => setShowLeaveConfirm(true)}
-                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    disabled={refreshingSession}
+                    onClick={() => {
+                      setWallNowSeconds(getCurrentUnixSeconds());
+                      setLeaveImpactChangedNotice(false);
+                      setShowLeaveConfirm(true);
+                    }}
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
                   >
                     {tHome("leaveButton")}
                   </button>
@@ -765,6 +824,20 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 <h3 className="text-sm font-semibold text-rose-800">
                   {tHome("leaveConfirmTitle")}
                 </h3>
+                {leaveImpactChangedNotice && (
+                  <div
+                    role="alert"
+                    data-testid="leave-impact-changed-notice"
+                    className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+                  >
+                    {tHome("leaveImpactChangedNotice")}
+                  </div>
+                )}
+                {!leaveImpact.allowed && (
+                  <p className="text-xs font-medium text-rose-800">
+                    {tHome("leaveBlockedPastSlot")}
+                  </p>
+                )}
                 {circle.phase === "Forming" ? (
                   <p className="text-xs text-slate-700">
                     {tHome("leaveFormingSummary", {
@@ -830,7 +903,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={leaving}
+                    disabled={leaving || refreshingSession || !leaveImpact.allowed}
                     onClick={handleConfirmLeave}
                     className="rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
                   >
@@ -838,7 +911,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowLeaveConfirm(false)}
+                    onClick={() => {
+                      setShowLeaveConfirm(false);
+                      setLeaveImpactChangedNotice(false);
+                    }}
                     className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     {tHome("leaveCancelButton")}

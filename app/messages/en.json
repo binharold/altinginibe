@@ -81,6 +81,7 @@
     "leaveFormingSummary": "Leaving before the circle starts costs 0 {token} and returns 0 {token}. No funds have been collected yet.",
     "leaveConfirmNoRefund": "You have already paid {amount} {token} into this circle. Leaving forfeits your future payout slot, and this {amount} {token} will not be refunded.",
     "leaveConfirmDebtsRemain": "Any unpaid contributions from current or earlier rounds remain owed.",
+    "leaveImpactChangedNotice": "The leave terms changed while this dialog was open. Review the updated amounts below and confirm again.",
     "leaveConfirmButton": "Confirm leave",
     "leaveCancelButton": "Stay in circle",
     "leftNotice": "You have left this circle. Your future payout slot was forfeited.",

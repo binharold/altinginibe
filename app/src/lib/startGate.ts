@@ -1,8 +1,11 @@
+import { estimateChainNowSeconds } from "./circleRules";
 import {
   validateProposalDeadlines,
   type ProposalScheduleValidation,
 } from "./schedule";
 import type { PeriodKind } from "./types";
+
+export { estimateChainNowSeconds };
 
 /**
  * Safety margin (seconds) subtracted from the contract's 24-hour minimum lead
@@ -17,6 +20,8 @@ export type StartDisableReason =
   | "firstTooFar"
   | "invalidSchedule";
 
+export type StartWindowBanner = "expired" | "close" | null;
+
 export interface StartGateInput {
   /** Result of `canStartCircle(details).canStart`. */
   canStart: boolean;
@@ -27,7 +32,7 @@ export interface StartGateInput {
   /** Approved member count. */
   expectedCount: number;
   periodKind: PeriodKind;
-  /** Effective current time: `Math.max(chainTime ?? 0, wallClockSeconds)`. */
+  /** Effective current time from `estimateChainNowSeconds`. */
   nowSeconds: number;
   /** Override safety margin (defaults to `START_SAFETY_MARGIN_SECONDS`). */
   safetyMarginSeconds?: number;
@@ -40,22 +45,44 @@ export interface StartGateResult {
 }
 
 /**
- * Computes the effective "now" (Unix seconds) for start-window gating:
- * the later of the last observed chain block timestamp and the local wall clock.
+ * Computes the effective "now" (Unix seconds) for start-window gating when
+ * `chainTime` was just fetched (`fetchedAtWallSeconds === wallClockSeconds`).
  */
 export function effectiveStartNowSeconds(
   chainTime: number | undefined,
-  wallClockSeconds: number
+  wallClockSeconds: number,
+  fetchedAtWallSeconds: number = wallClockSeconds
 ): number {
-  const chain =
-    typeof chainTime === "number" && Number.isFinite(chainTime) && chainTime > 0
-      ? Math.floor(chainTime)
-      : 0;
-  const wall =
-    Number.isFinite(wallClockSeconds) && wallClockSeconds > 0
-      ? Math.floor(wallClockSeconds)
-      : 0;
-  return Math.max(chain, wall);
+  return estimateChainNowSeconds({
+    chainTime,
+    fetchedAtWallSeconds,
+    wallNowSeconds: wallClockSeconds,
+  });
+}
+
+/**
+ * Selects which 24-hour start-window banner to show in `FormingConfirmationPanel`.
+ * Only active when `enforceSchedule` is true (chain mode), matching `evaluateStartGate`.
+ */
+export function getStartWindowBanner(
+  enforceSchedule: boolean,
+  validation: ProposalScheduleValidation | null,
+  safetyMarginSeconds: number = START_SAFETY_MARGIN_SECONDS
+): StartWindowBanner {
+  if (!enforceSchedule || !validation) {
+    return null;
+  }
+  const remaining = validation.startWindowRemainingSeconds;
+  if (remaining === null) {
+    return null;
+  }
+  if (remaining < safetyMarginSeconds) {
+    return "expired";
+  }
+  if (validation.firstDeadlineClose) {
+    return "close";
+  }
+  return null;
 }
 
 /**

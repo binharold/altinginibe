@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   canMemberLeave,
+  confirmLeaveWithFreshCheck,
+  estimateChainNowSeconds,
   getLeaveImpact,
   LEAVE_SAFETY_MARGIN_SECONDS,
+  leaveImpactMatchesConfirmed,
   leaveRoundK,
 } from "../circleRules";
 import { MockCircleService } from "../mock";
@@ -311,17 +314,206 @@ describe("R8 A-1: time-based leave eligibility and impact (CircleVault::leave k 
     expect(impactM3.remainingDebtBaseUnits).toBe("100000000");
   });
 
-  it("omitted nowSeconds uses max(circle.chainTime, floor(Date.now()/1000))", () => {
-    const circle = makeActiveCircle({
-      currentRound: 1,
-      chainTime: D1 + 3600,
-    });
-    // Even without passing nowSeconds, chainTime (D1 + 3600 > Date.now()) drives k = 2.
-    expect(canMemberLeave(circle, M2)).toEqual({
+  it("omitted nowSeconds uses max(circle.chainTime, floor(Date.now()/1000)) — chainTime ahead (S-2 pinned clock)", () => {
+    vi.useFakeTimers();
+    try {
+      // Pin wall clock well before D1 so this test never drifts as real dates pass.
+      vi.setSystemTime((BASE_START + DAY) * 1000);
+      const circle = makeActiveCircle({
+        currentRound: 1,
+        chainTime: D1 + 3600,
+      });
+      // chainTime (D1 + 3600) > wall clock (BASE_START + DAY), so chainTime drives k = 2.
+      expect(canMemberLeave(circle, M2)).toEqual({
+        allowed: false,
+        reason: "slotNotInFuture",
+      });
+      expect(getLeaveImpact(circle, M3).exitEffectiveRound).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("omitted nowSeconds uses wall clock when wall clock is ahead of chainTime (S-2 max branch)", () => {
+    vi.useFakeTimers();
+    try {
+      // Wall clock is past D2 while chainTime is still before D1.
+      vi.setSystemTime((D2 + 3600) * 1000);
+      const circle = makeActiveCircle({
+        currentRound: 1,
+        chainTime: BASE_START + DAY,
+      });
+      // Wall clock wins max(chainTime, wall) -> k = 3, locking M3 and pushing M4 to effective round 4.
+      expect(canMemberLeave(circle, M3)).toEqual({
+        allowed: false,
+        reason: "slotNotInFuture",
+      });
+      expect(getLeaveImpact(circle, M4).exitEffectiveRound).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("N-1: leaveRoundK treats missing deadlines as 0 (passed), matching Cairo storage", () => {
+    const truncated = [D1, D2];
+    const now = D2 + 3600;
+    // k=1 (D1<=now) -> 2, k=2 (D2<=now) -> 3, k=3 (missing -> 0<=now) -> 4 (capped at size=4).
+    expect(leaveRoundK(truncated, 4, now)).toBe(4);
+
+    const circle = makeActiveCircle({ currentRound: 1 });
+    const truncatedCircle: CircleDetails = {
+      ...circle,
+      circle: { ...circle.circle, deadlines: truncated },
+    };
+    expect(canMemberLeave(truncatedCircle, M4, now)).toEqual({
       allowed: false,
       reason: "slotNotInFuture",
     });
-    expect(getLeaveImpact(circle, M3).exitEffectiveRound).toBe(3);
+  });
+
+  it("estimateChainNowSeconds extrapolates chainTime by elapsed wall time and takes max with wallNow", () => {
+    // Chain 2h ahead of wall at fetch; 30m later wall advances by 1800s -> extrapolated chain advances by 1800s.
+    expect(
+      estimateChainNowSeconds({
+        chainTime: 10_000,
+        fetchedAtWallSeconds: 2_800,
+        wallNowSeconds: 4_600,
+      })
+    ).toBe(11_800);
+
+    // Chain behind wall clock -> wall clock wins.
+    expect(
+      estimateChainNowSeconds({
+        chainTime: 1_500,
+        fetchedAtWallSeconds: 2_000,
+        wallNowSeconds: 2_100,
+      })
+    ).toBe(2_100);
+
+    // Missing or zero chainTime -> falls back to wallNowSeconds.
+    expect(
+      estimateChainNowSeconds({
+        chainTime: undefined,
+        fetchedAtWallSeconds: 2_000,
+        wallNowSeconds: 2_500,
+      })
+    ).toBe(2_500);
+    expect(
+      estimateChainNowSeconds({
+        chainTime: 0,
+        fetchedAtWallSeconds: 2_000,
+        wallNowSeconds: 2_500,
+      })
+    ).toBe(2_500);
+
+    // Backwards wall clock jump clamps elapsed to 0.
+    expect(
+      estimateChainNowSeconds({
+        chainTime: 10_000,
+        fetchedAtWallSeconds: 5_000,
+        wallNowSeconds: 4_000,
+      })
+    ).toBe(10_000);
+  });
+
+  it("S-1: leaveImpactMatchesConfirmed detects changes in allowed, remainingDebtBaseUnits, or exitEffectiveRound", () => {
+    const base = {
+      allowed: true,
+      remainingDebtBaseUnits: "100000000",
+      exitEffectiveRound: 2,
+    };
+    expect(leaveImpactMatchesConfirmed(base, { ...base })).toBe(true);
+    expect(
+      leaveImpactMatchesConfirmed(base, { ...base, allowed: false })
+    ).toBe(false);
+    expect(
+      leaveImpactMatchesConfirmed(base, {
+        ...base,
+        remainingDebtBaseUnits: "200000000",
+      })
+    ).toBe(false);
+    expect(
+      leaveImpactMatchesConfirmed(base, { ...base, exitEffectiveRound: 3 })
+    ).toBe(false);
+  });
+
+  it("S-1: confirmLeaveWithFreshCheck blocks send when impact changed between render and confirm", async () => {
+    // At render (before D1): M3 sees k=1 -> exitEffectiveRound=2, debt=100 USDC.
+    const initialCircle = makeActiveCircle({
+      currentRound: 1,
+      chainTime: D1 - 3600,
+    });
+    const confirmedImpact = getLeaveImpact(initialCircle, M3, D1 - 3600);
+    expect(confirmedImpact.allowed).toBe(true);
+    expect(confirmedImpact.exitEffectiveRound).toBe(2);
+    expect(confirmedImpact.remainingDebtBaseUnits).toBe("100000000");
+
+    // By confirm time, D1 has passed -> fresh snapshot has chainTime = D1 + 3600 (k=2, debt=200 USDC).
+    const freshCircle = makeActiveCircle({
+      currentRound: 1,
+      chainTime: D1 + 3600,
+    });
+    const leaveCircle = vi.fn(async () => freshCircle);
+    const result = await confirmLeaveWithFreshCheck({
+      circleId: initialCircle.circle.id,
+      memberAddress: M3,
+      confirmedImpact,
+      getCircle: async () => freshCircle,
+      leaveCircle,
+      getWallNowSeconds: () => D1 + 3600,
+    });
+
+    expect(leaveCircle).not.toHaveBeenCalled();
+    expect(result.status).toBe("changed");
+    if (result.status === "changed") {
+      expect(result.freshImpact.allowed).toBe(true);
+      expect(result.freshImpact.exitEffectiveRound).toBe(3);
+      expect(result.freshImpact.remainingDebtBaseUnits).toBe("200000000");
+    }
+  });
+
+  it("S-1: confirmLeaveWithFreshCheck blocks send when exit becomes locked and sends when unchanged", async () => {
+    const beforeD1 = D1 - 3600;
+    const initialCircle = makeActiveCircle({
+      currentRound: 1,
+      chainTime: beforeD1,
+    });
+
+    // M2 was allowed before D1, but after D1 M2 is locked (k=2 >= slot 2).
+    const confirmedM2 = getLeaveImpact(initialCircle, M2, beforeD1);
+    expect(confirmedM2.allowed).toBe(true);
+
+    const afterD1Circle = makeActiveCircle({
+      currentRound: 1,
+      chainTime: D1 + 3600,
+    });
+    const leaveM2 = vi.fn(async () => afterD1Circle);
+    const lockedRes = await confirmLeaveWithFreshCheck({
+      circleId: initialCircle.circle.id,
+      memberAddress: M2,
+      confirmedImpact: confirmedM2,
+      getCircle: async () => afterD1Circle,
+      leaveCircle: leaveM2,
+      getWallNowSeconds: () => D1 + 3600,
+    });
+    expect(leaveM2).not.toHaveBeenCalled();
+    expect(lockedRes.status).toBe("changed");
+    if (lockedRes.status === "changed") {
+      expect(lockedRes.freshImpact.allowed).toBe(false);
+    }
+
+    // When fresh impact still matches confirmed, leaveCircle is sent once.
+    const leaveOk = vi.fn(async () => initialCircle);
+    const okRes = await confirmLeaveWithFreshCheck({
+      circleId: initialCircle.circle.id,
+      memberAddress: M2,
+      confirmedImpact: confirmedM2,
+      getCircle: async () => initialCircle,
+      leaveCircle: leaveOk,
+      getWallNowSeconds: () => beforeD1 + 10,
+    });
+    expect(leaveOk).toHaveBeenCalledTimes(1);
+    expect(okRes.status).toBe("left");
   });
 
   it("MockCircleService.leaveCircle uses the time-based k formula in Active phase", async () => {

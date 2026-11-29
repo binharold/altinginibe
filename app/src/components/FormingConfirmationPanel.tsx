@@ -12,9 +12,9 @@ import {
 } from "@/lib/schedule";
 import { getCircleService, isChainMode } from "@/lib/services";
 import {
-  effectiveStartNowSeconds,
+  estimateChainNowSeconds,
   evaluateStartGate,
-  START_SAFETY_MARGIN_SECONDS,
+  getStartWindowBanner,
 } from "@/lib/startGate";
 import { classifyActionError, type ActionErrorUi } from "@/lib/txErrorUi";
 import type { Address, CircleDetails } from "@/lib/types";
@@ -37,12 +37,14 @@ function getCurrentUnixSeconds(): number {
 interface FormingConfirmationPanelProps {
   details: CircleDetails;
   currentUserAddress: Address;
+  fetchedAtWallSeconds?: number;
   onUpdated: (next: CircleDetails) => void;
 }
 
 export function FormingConfirmationPanel({
   details,
   currentUserAddress,
+  fetchedAtWallSeconds,
   onUpdated,
 }: FormingConfirmationPanelProps) {
   const t = useTranslations("forming");
@@ -56,6 +58,9 @@ export function FormingConfirmationPanel({
   const [actionError, setActionError] = useState<ActionErrorUi | null>(null);
   const [refreshingSession, setRefreshingSession] = useState(false);
   const [sessionRefreshed, setSessionRefreshed] = useState(false);
+  const [localFetchedAt, setLocalFetchedAt] = useState<number>(
+    getCurrentUnixSeconds
+  );
   const [wallNowSeconds, setWallNowSeconds] = useState<number>(
     getCurrentUnixSeconds
   );
@@ -65,6 +70,8 @@ export function FormingConfirmationPanel({
     version: number;
   } | null>(null);
   const chainMode = isChainMode();
+  const actionBusy = busy || refreshingSession;
+  const snapshotFetchedAt = fetchedAtWallSeconds ?? localFetchedAt;
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -100,12 +107,15 @@ export function FormingConfirmationPanel({
     actingMember!.confirmedOrderVersion === circle.orderVersion;
 
   async function runAction(action: () => Promise<CircleDetails>) {
-    if (busy) return;
+    if (busy || refreshingSession) return;
     setBusy(true);
     setActionError(null);
     setSessionRefreshed(false);
     try {
       const updated = await action();
+      const nowWall = getCurrentUnixSeconds();
+      setLocalFetchedAt(nowWall);
+      setWallNowSeconds(nowWall);
       onUpdated(updated);
     } catch (err) {
       setActionError(classifyActionError(err));
@@ -139,10 +149,11 @@ export function FormingConfirmationPanel({
     circle.deadlines.length === approvedMembers.length &&
     approvedMembers.length >= 2;
 
-  const startNowSeconds = effectiveStartNowSeconds(
-    circle.chainTime,
-    wallNowSeconds
-  );
+  const startNowSeconds = estimateChainNowSeconds({
+    chainTime: circle.chainTime,
+    fetchedAtWallSeconds: snapshotFetchedAt,
+    wallNowSeconds,
+  });
   const referenceNowSeconds = chainMode ? startNowSeconds : wallNowSeconds;
 
   const initialDraftOrder = buildInitialDraftOrder(circle, approvedMembers);
@@ -178,6 +189,7 @@ export function FormingConfirmationPanel({
     periodKind: circle.periodKind,
     nowSeconds: startNowSeconds,
   });
+  const startWindowBanner = getStartWindowBanner(chainMode, proposedValidation);
 
   const warnings = getFormingWarnings({
     isOrganizer,
@@ -345,7 +357,7 @@ export function FormingConfirmationPanel({
           initialOrder={initialDraftOrder}
           initialDeadlines={initialDraftDeadlines}
           nowSeconds={referenceNowSeconds}
-          busy={busy}
+          busy={actionBusy}
           isReproposing={hasProposedOrder}
           onFetchSuggestedDeadlines={handleFetchSuggestedDeadlines}
           onResetError={(err) =>
@@ -369,25 +381,18 @@ export function FormingConfirmationPanel({
             </div>
           )}
 
-          {hasProposedOrder &&
-            proposedValidation &&
-            proposedValidation.startWindowRemainingSeconds !== null &&
-            proposedValidation.startWindowRemainingSeconds <
-              START_SAFETY_MARGIN_SECONDS && (
-              <div
-                role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
-              >
-                {t("firstDeadlineExpiredWarning")}
-              </div>
-            )}
+          {startWindowBanner === "expired" && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
+            >
+              {t("firstDeadlineExpiredWarning")}
+            </div>
+          )}
 
-          {hasProposedOrder &&
-            proposedValidation &&
-            proposedValidation.firstDeadlineClose &&
-            proposedValidation.startWindowRemainingSeconds !== null &&
-            proposedValidation.startWindowRemainingSeconds >=
-              START_SAFETY_MARGIN_SECONDS && (
+          {startWindowBanner === "close" &&
+            proposedValidation?.startWindowRemainingSeconds !== null &&
+            proposedValidation?.startWindowRemainingSeconds !== undefined && (
               <div
                 role="status"
                 className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
@@ -404,7 +409,7 @@ export function FormingConfirmationPanel({
             <div className="flex justify-end">
               <button
                 type="button"
-                disabled={busy}
+                disabled={actionBusy}
                 onClick={() => {
                   setReproposedBanner(null);
                   setEditingOrder(true);
@@ -477,7 +482,7 @@ export function FormingConfirmationPanel({
                     {isOrganizer && !isMemberOrganizer && (
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={actionBusy}
                         onClick={() =>
                           runAction(() =>
                             circleService.removeMember(
@@ -519,7 +524,7 @@ export function FormingConfirmationPanel({
           )}
           <button
             type="button"
-            disabled={busy}
+            disabled={actionBusy}
             onClick={() =>
               runAction(() =>
                 circleService.confirmOrder(
@@ -578,7 +583,7 @@ export function FormingConfirmationPanel({
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={actionBusy}
                     onClick={() =>
                       runAction(() =>
                         circleService.approveMember(circle.id, pending.address)
@@ -590,7 +595,7 @@ export function FormingConfirmationPanel({
                   </button>
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={actionBusy}
                     onClick={() =>
                       runAction(() =>
                         circleService.rejectRequest(circle.id, pending.address)
@@ -629,7 +634,7 @@ export function FormingConfirmationPanel({
                 </span>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={actionBusy}
                   onClick={() =>
                     runAction(() =>
                       circleService.rejectRequest(circle.id, pending.address)
@@ -654,7 +659,7 @@ export function FormingConfirmationPanel({
           )}
           <button
             type="button"
-            disabled={!startGate.canClickStart || busy}
+            disabled={!startGate.canClickStart || actionBusy}
             onClick={() =>
               runAction(() => circleService.startCircle(circle.id))
             }
@@ -693,7 +698,7 @@ export function FormingConfirmationPanel({
           )}
           {canShowCancelCircle(circle.phase, isOrganizer) && (
             <CancelCircleDialog
-              busy={busy}
+              busy={actionBusy}
               onConfirmCancel={() =>
                 runAction(() => circleService.cancelCircle(circle.id))
               }

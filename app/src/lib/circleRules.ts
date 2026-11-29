@@ -192,22 +192,65 @@ export function getMemberTotalPaidBaseUnits(
   return computePotBaseUnits(details.circle.contribution, paidCount);
 }
 
+export interface ChainClockEstimateInput {
+  /** Last observed on-chain block timestamp (Unix seconds), if any. */
+  chainTime: number | undefined;
+  /** Local wall-clock time (Unix seconds) when `chainTime` was fetched. */
+  fetchedAtWallSeconds: number;
+  /** Current local wall-clock time (Unix seconds). */
+  wallNowSeconds: number;
+}
+
+/**
+ * Estimates current chain time (Unix seconds) by extrapolating the last
+ * observed `chainTime` forward by elapsed local wall time, then taking the
+ * maximum against the current wall clock:
+ * `max(chainTime + max(0, wallNow - fetchedAt), wallNow)` (or `wallNow` when
+ * `chainTime` is unavailable).
+ *
+ * Taking the larger value is conservative for both leave (locks earlier,
+ * shows at least as much debt) and Start (disables earlier near the 24h cutoff).
+ */
+export function estimateChainNowSeconds({
+  chainTime,
+  fetchedAtWallSeconds,
+  wallNowSeconds,
+}: ChainClockEstimateInput): number {
+  const wall =
+    Number.isFinite(wallNowSeconds) && wallNowSeconds > 0
+      ? Math.floor(wallNowSeconds)
+      : 0;
+  if (
+    typeof chainTime !== "number" ||
+    !Number.isFinite(chainTime) ||
+    chainTime <= 0
+  ) {
+    return wall;
+  }
+  const fetched =
+    Number.isFinite(fetchedAtWallSeconds) && fetchedAtWallSeconds > 0
+      ? Math.floor(fetchedAtWallSeconds)
+      : wall;
+  const elapsed = Math.max(0, wall - fetched);
+  return Math.max(Math.floor(chainTime) + elapsed, wall);
+}
+
 /**
  * Safety margin (seconds) added to `now` when evaluating leave eligibility and impact
- * off-chain (R8 A-1). Because a transaction lands in a later block than when the UI
- * renders, advancing `now` by this margin can only lock exit earlier or overstate
- * remaining debt — it can never understate debt or advertise an exit the contract
- * will reject with `EXIT_LOCKED`.
+ * off-chain (R8 A-1). Advancing `now` by this margin pushes `k` upward to cover block
+ * inclusion latency (locking exit earlier or overstating remaining debt). That
+ * fail-safe guarantee holds only when `now` is refreshed at submit time — which
+ * `confirmLeaveWithFreshCheck` enforces before sending `leave()`.
  */
 export const LEAVE_SAFETY_MARGIN_SECONDS = 600;
 
 /**
  * Ports `CircleVault::leave`'s time-based round cursor `k` (`circle_vault.cairo:640-644`):
- * `k = 1; while (k < size && deadlines[k - 1] <= nowSeconds) { k += 1; }`
+ * `k = 1; while (k < size && (deadlines[k - 1] ?? 0) <= nowSeconds) { k += 1; }`
  *
  * `deadlines` is 0-based in the app (`deadlines[k - 1]` is Cairo's 1-based `deadlines[k]`),
- * and `size` is the circle size frozen at `start()`.
- * Returns `k >= 1`, capped at `Math.max(1, size)`.
+ * missing entries default to `0` (matching Cairo storage reads), and `size` is the circle
+ * size frozen at `start()`. Returns `k >= 1`, capped at `Math.max(1, size)`.
  */
 export function leaveRoundK(
   deadlines: readonly number[],
@@ -215,11 +258,7 @@ export function leaveRoundK(
   nowSeconds: number
 ): number {
   let k = 1;
-  while (
-    k < size &&
-    k - 1 < deadlines.length &&
-    deadlines[k - 1] <= nowSeconds
-  ) {
+  while (k < size && (deadlines[k - 1] ?? 0) <= nowSeconds) {
     k += 1;
   }
   return k;
@@ -229,7 +268,12 @@ function resolveLeaveNowSeconds(circle: Circle, nowSeconds?: number): number {
   if (nowSeconds !== undefined) {
     return nowSeconds;
   }
-  return Math.max(circle.chainTime ?? 0, Math.floor(Date.now() / 1000));
+  const wallNow = Math.floor(Date.now() / 1000);
+  return estimateChainNowSeconds({
+    chainTime: circle.chainTime,
+    fetchedAtWallSeconds: wallNow,
+    wallNowSeconds: wallNow,
+  });
 }
 
 export interface CanLeaveResult {
@@ -383,6 +427,83 @@ export function getLeaveImpact(
     exitEffectiveRound: 0,
     remainingDebtBaseUnits: arrears.totalOwedBaseUnits,
   };
+}
+
+export type LeaveImpactSnapshot = Pick<
+  LeaveImpact,
+  "allowed" | "remainingDebtBaseUnits" | "exitEffectiveRound"
+>;
+
+/**
+ * Returns true when a freshly recomputed leave impact still matches the
+ * eligibility, effective exit round, and remaining debt the user confirmed.
+ */
+export function leaveImpactMatchesConfirmed(
+  confirmed: LeaveImpactSnapshot,
+  fresh: LeaveImpactSnapshot
+): boolean {
+  return (
+    confirmed.allowed === fresh.allowed &&
+    confirmed.remainingDebtBaseUnits === fresh.remainingDebtBaseUnits &&
+    confirmed.exitEffectiveRound === fresh.exitEffectiveRound
+  );
+}
+
+export type ConfirmLeaveCheckResult =
+  | { status: "unavailable" }
+  | {
+      status: "changed";
+      freshDetails: CircleDetails;
+      freshImpact: LeaveImpact;
+      freshWallSeconds: number;
+    }
+  | { status: "left"; updatedDetails: CircleDetails };
+
+/**
+ * Re-reads the circle before submitting `leave()` and recomputes `getLeaveImpact`
+ * with a fresh chain-clock estimate. Only submits `leaveCircle` when `allowed`
+ * is still true and the fresh impact matches what the user confirmed; otherwise
+ * returns the fresh snapshot so the UI can update the dialog and ask again.
+ */
+export async function confirmLeaveWithFreshCheck(params: {
+  circleId: string;
+  memberAddress: Address;
+  confirmedImpact: LeaveImpactSnapshot;
+  getCircle: (circleId: string) => Promise<CircleDetails | null>;
+  leaveCircle: (
+    circleId: string,
+    memberAddress: Address
+  ) => Promise<CircleDetails>;
+  getWallNowSeconds?: () => number;
+}): Promise<ConfirmLeaveCheckResult> {
+  const {
+    circleId,
+    memberAddress,
+    confirmedImpact,
+    getCircle,
+    leaveCircle,
+    getWallNowSeconds = () => Math.floor(Date.now() / 1000),
+  } = params;
+
+  const freshDetails = await getCircle(circleId);
+  if (!freshDetails) {
+    return { status: "unavailable" };
+  }
+  const freshWallSeconds = getWallNowSeconds();
+  const freshNow = estimateChainNowSeconds({
+    chainTime: freshDetails.circle.chainTime,
+    fetchedAtWallSeconds: freshWallSeconds,
+    wallNowSeconds: freshWallSeconds,
+  });
+  const freshImpact = getLeaveImpact(freshDetails, memberAddress, freshNow);
+  if (
+    !freshImpact.allowed ||
+    !leaveImpactMatchesConfirmed(confirmedImpact, freshImpact)
+  ) {
+    return { status: "changed", freshDetails, freshImpact, freshWallSeconds };
+  }
+  const updatedDetails = await leaveCircle(circleId, memberAddress);
+  return { status: "left", updatedDetails };
 }
 
 export interface StartReadiness {
