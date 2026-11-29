@@ -74,3 +74,7 @@ RESULT: OK
 ```text
 - 2026-11-29 | app | F2R-09: paymaster rate limiter trusts `x-forwarded-for`/`x-real-ip` only when `VERCEL` or `VERCEL_ENV` is set (matching `metadata/storeConfig.ts`, per https://vercel.com/docs/headers/request-headers) and fails closed into one shared bucket off Vercel; X-02 stays open on purpose (not a lock-out; changing the replay guard is riskier).
 ```
+
+## R6 follow-up
+
+R5 cross-check findings `R5-C-04` (strict `VERCEL === "1"` check and single-IP `node:net` `isIP` validation) and `R5-C-05` (off-Vercel sponsorship refusal without explicit `PAYMASTER_ALLOW_SELF_HOSTED=1` opt-in, plus an overall process-wide sponsor cap) are addressed in `docs/notes/r6-paymaster.md`.

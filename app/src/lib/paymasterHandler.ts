@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { readChainConfig, type ChainConfig } from "./chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "./chain/rpc";
@@ -10,41 +11,66 @@ import { circleService } from "./mock";
 import {
   InMemoryRateLimiter,
   PAYMASTER_MAX_BODY_BYTES,
+  PAYMASTER_RATE_LIMIT_WINDOW_MS,
   redactSecrets,
   validatePaymasterRequest,
   type PaymasterPolicyDeps,
 } from "./paymasterPolicy";
 
-const defaultRateLimiter = new InMemoryRateLimiter();
+export const PAYMASTER_OVERALL_RATE_LIMIT_MAX_REQUESTS = 120;
+export const OVERALL_RATE_LIMIT_KEY = "__overall__";
 
-function getPaymasterApiKey(): string | null {
-  const key = process.env.PAYMASTER_API_KEY?.trim();
+const defaultRateLimiter = new InMemoryRateLimiter();
+const defaultOverallRateLimiter = new InMemoryRateLimiter(
+  PAYMASTER_OVERALL_RATE_LIMIT_MAX_REQUESTS,
+  PAYMASTER_RATE_LIMIT_WINDOW_MS
+);
+
+type Env = Record<string, string | undefined>;
+
+function getPaymasterApiKey(env: Env = process.env): string | null {
+  const key = env.PAYMASTER_API_KEY?.trim();
   return key && key.length > 0 ? key : null;
 }
 
-function getPaymasterUrl(): string | null {
-  const url = process.env.PAYMASTER_URL?.trim();
+function getPaymasterUrl(env: Env = process.env): string | null {
+  const url = env.PAYMASTER_URL?.trim();
   return url && url.length > 0 ? url : null;
 }
-
-type Env = Record<string, string | undefined>;
 
 export const SHARED_RATE_LIMIT_KEY = "shared";
 
 /**
- * Detects Vercel deployment the same way as metadata/storeConfig.ts.
- * Forwarding headers are only trusted when running behind Vercel's edge network.
+ * Detects Vercel deployment using the exact same platform marker as the country gate
+ * (`app/src/lib/countryBlock.ts`: `env.VERCEL === "1"`).
+ * `VERCEL_ENV` alone, `VERCEL="0"`, or any other value is not trusted.
  */
 export function isRunningOnVercel(env: Env = process.env): boolean {
-  return Boolean(env.VERCEL?.trim() || env.VERCEL_ENV?.trim());
+  return env.VERCEL === "1";
 }
 
 /**
- * Resolves the rate-limit bucket key for a paymaster request (F2R-09).
- * - On Vercel: uses platform-overwritten `x-forwarded-for` (first entry) or `x-real-ip`
- *   (https://vercel.com/docs/headers/request-headers), falling back to the shared bucket.
- * - Off Vercel: ignores all client-supplied forwarding headers and fails closed into one
- *   shared bucket so clients cannot mint fresh buckets by spoofing headers.
+ * Validates that a header contains exactly one IPv4 or IPv6 address.
+ * Comma-separated multi-value headers and malformed values return null.
+ */
+function parseSingleIp(raw: string | null): string | null {
+  if (!raw || raw.includes(",")) {
+    return null;
+  }
+  const candidate = raw.trim();
+  if (candidate.length === 0) {
+    return null;
+  }
+  return isIP(candidate) !== 0 ? candidate : null;
+}
+
+/**
+ * Resolves the rate-limit bucket key for a paymaster request (F2R-09, R5-C-04).
+ * - On Vercel (`VERCEL === "1"`): accepts only a single valid IP from platform-overwritten
+ *   `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent). Missing,
+ *   comma-separated multi-value, or invalid values fall back to `SHARED_RATE_LIMIT_KEY`.
+ * - Off Vercel: ignores all client-supplied forwarding headers and fails closed into
+ *   `SHARED_RATE_LIMIT_KEY`.
  */
 export function getPaymasterClientKey(
   request: Request,
@@ -54,13 +80,32 @@ export function getPaymasterClientKey(
     return SHARED_RATE_LIMIT_KEY;
   }
   const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+  if (forwarded !== null && forwarded.trim().length > 0) {
+    return parseSingleIp(forwarded) ?? SHARED_RATE_LIMIT_KEY;
   }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+  const realIp = request.headers.get("x-real-ip");
+  if (realIp !== null && realIp.trim().length > 0) {
+    return parseSingleIp(realIp) ?? SHARED_RATE_LIMIT_KEY;
+  }
   return SHARED_RATE_LIMIT_KEY;
+}
+
+/**
+ * Determines whether server-proxied paymaster sponsorship is allowed in this runtime (R5-C-05).
+ * - On Vercel (`VERCEL === "1"`): allowed (per-IP rate limit + overall sponsor cap).
+ * - Off Vercel: disabled by default because all clients share one process-wide bucket.
+ *   Requires the server-only opt-in `PAYMASTER_ALLOW_SELF_HOSTED=1` (intended for local
+ *   testing; never `NEXT_PUBLIC_`). Unit tests running under Vitest with default process.env
+ *   remain enabled so existing policy tests run without mutating global env.
+ */
+export function isPaymasterSponsorshipAllowed(env: Env = process.env): boolean {
+  if (isRunningOnVercel(env)) {
+    return true;
+  }
+  if (env.PAYMASTER_ALLOW_SELF_HOSTED === "1") {
+    return true;
+  }
+  return env.NODE_ENV === "test" && env.VITEST === "true";
 }
 
 /** On-chain policy reads: full vault pin check and exact contribution from vault.config(). */
@@ -115,10 +160,15 @@ export function getDefaultPolicyDeps(
 
 export function resetPaymasterRateLimiter(): void {
   defaultRateLimiter.reset();
+  defaultOverallRateLimiter.reset();
 }
 
-export function handlePaymasterGet() {
-  const sponsored = Boolean(getPaymasterApiKey() && getPaymasterUrl());
+export function handlePaymasterGet(env: Env = process.env) {
+  const sponsored = Boolean(
+    isPaymasterSponsorshipAllowed(env) &&
+      getPaymasterApiKey(env) &&
+      getPaymasterUrl(env)
+  );
   return NextResponse.json({ sponsored }, { status: 200 });
 }
 
@@ -126,7 +176,8 @@ export async function handlePaymasterPost(
   request: Request,
   deps: PaymasterPolicyDeps = getDefaultPolicyDeps(),
   limiter: InMemoryRateLimiter = defaultRateLimiter,
-  env: Env = process.env
+  env: Env = process.env,
+  overallLimiter: InMemoryRateLimiter = defaultOverallRateLimiter
 ) {
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader) {
@@ -160,7 +211,10 @@ export async function handlePaymasterPost(
   }
 
   const clientKey = getPaymasterClientKey(request, env);
-  if (!limiter.check(clientKey)) {
+  if (
+    !limiter.check(clientKey) ||
+    !overallLimiter.check(OVERALL_RATE_LIMIT_KEY)
+  ) {
     return NextResponse.json(
       { error: "Too many paymaster requests. Please try again shortly." },
       { status: 429 }
@@ -185,8 +239,15 @@ export async function handlePaymasterPost(
     );
   }
 
-  const apiKey = getPaymasterApiKey();
-  const paymasterUrl = getPaymasterUrl();
+  if (!isPaymasterSponsorshipAllowed(env)) {
+    return NextResponse.json(
+      { error: "Paymaster sponsorship is disabled in self-hosted environments." },
+      { status: 503 }
+    );
+  }
+
+  const apiKey = getPaymasterApiKey(env);
+  const paymasterUrl = getPaymasterUrl(env);
   if (!apiKey || !paymasterUrl) {
     return NextResponse.json(
       { error: "Paymaster sponsorship is not configured." },

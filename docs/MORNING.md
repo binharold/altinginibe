@@ -160,7 +160,7 @@ Yerel test ağını açar, örnek çemberleri kurar ve uygulamayı http://127.0.
 
 ## Açık kalan küçük işler
 
-- ~~Alttaki menüdeki "Invite" sekmesi herkese görünüyor (R4-09).~~ **Düzeltildi:** artık sadece çemberi kuran kişi, çember henüz başlamamışken görüyor. (Bu düzeltme ve diğer küçük uygulama düzeltmeleri başka bir ajan tarafından inceleniyor; sonra `main`'e alınacak.)
+- Alttaki menüdeki "Invite" sekmesi düzeltildi ve incelendi (R4-09): artık sadece çemberi kuran kişi, çember henüz başlamamışken görüyor; yüklenirken, okuma hatasında, çıkış yapıldığında ve çember başladıktan sonra gizleniyor.
 - E-posta ile giriş kapalı kalıyor. Bugünkü e-posta seçenekleri imzayı bizim sunucumuz üzerinden atıyor; bu "para bizde durmaz" kuralına aykırı. Kuralda "e-posta **veya** passkey" yazıyor, passkey girişi bunu karşılıyor ve çalışıyor.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
 - CI dosyası hazır ama GitHub'da kapalı (4. madde).
