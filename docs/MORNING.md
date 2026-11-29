@@ -5,6 +5,8 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 ## Ne bitti (R7: sizin denetim raporunuzun düzeltmeleri)
 
+**Son adım (bu gece):** R7'nin bütün dalları `main`'e çakışmasız birleştirildi ve testler `main` üzerinde yeniden çalıştırıldı: **RESULT: OK**. Kontratlara (`contracts/`) yine dokunulmadı. GitHub'a gönderim ve CI sonucu aşağıda, "GitHub durumu" satırında.
+
 Raporunuzdaki ([reviews/R7-owner-audit.tr.md](reviews/R7-owner-audit.tr.md)) her bulgu önce koddan kontrol edildi. Her bulgunun durumu İngilizce olarak [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) dosyasında. Kontratlara (`contracts/`) **hiç dokunulmadı**; Sepolia'daki kontratlar aynen duruyor.
 
 - **Paymaster kapısı:** İşlem ücretini ödeyen servise (paymaster) artık kullanıcının gönderdiği ham istek gitmiyor. Sunucu isteği kontrol ediyor, sadece izin verilen çember işlemlerinden yeni bir istek kuruyor. Bilinmeyen alan veya izinsiz işlem (ör. başka yere token gönderme) reddediliyor.
@@ -20,8 +22,9 @@ Raporunuzdaki ([reviews/R7-owner-audit.tr.md](reviews/R7-owner-audit.tr.md)) her
 - **Geçmiş taraması uyarısı:** Bir çemberde çok fazla olay birikirse uygulama bunu sessizce saklamıyor, "geçmiş eksik olabilir" uyarısı gösteriyor. Hatalı bir sunucu aynı sayfayı tekrar tekrar gönderirse istatistikler şişmiyor.
 - **Dokümanlar:** Kişisel Mac yolları temizlendi, kök dizine MIT LICENSE eklendi. Hibe taslağındaki sayılar son testlerden yeniden alındı. "Independent review" ifadesi "farklı yapay zeka hesaplarının çapraz incelemesi; henüz dış insan denetimi yok" olarak düzeltildi. Kasanın kurallarla yönetilmesi tercihi ve riskler (T-1, T-3, T-4, T-6) anlatıldı. Avukat soruları eklendi.
 - **Testlerin hepsi geçiyor:** 76 kontrat testi, 598 uygulama testi (45 dosya), CI betiği için 22 test. Sonuç: `RESULT: OK`. Her düzeltme kendi testiyle geldi; her düzeltme bir kez geri alınıp testin gerçekten hata yakaladığı kontrol edildi.
-- **Telefonda denenmedi.** Bu düzeltmeler kodda ve testlerde doğrulandı; gerçek telefonda ve canlı AVNU ile henüz denenmedi (aşağıda 3. madde).
-- **R7'de GitHub'a hiçbir şey gönderilmedi.** Bütün iş bilgisayardaki `ai-panel/e95d89ce-5-1` dalında duruyor (aşağıda 2. madde).
+- **Birleştirmede ayrıca kontrol edildi:** Yasak listedeki gerçek (native) USDC adresi Circle'ın resmi adres tablosundakiyle birebir aynı. GitHub Actions'ın sabitlendiği dört commit kodu, resmi sürüm etiketleriyle birebir aynı.
+- **Telefonda denenmedi.** Bu düzeltmeler kodda ve testlerde doğrulandı; gerçek telefonda ve canlı AVNU ile henüz denenmedi (aşağıda 2. madde).
+- **GitHub durumu:** R7 işi `main`'e birleştirildi. Gönderim (push) ve CI sonucu bir sonraki kayıtta buraya yazılacak.
 - Önceden bitenler hâlâ geçerli: kontratlar Sepolia test ağında kurulu ve 1. tur baştan sona denendi (para doğru kişiye gitti); GitHub CI açık ve yeşil (https://github.com/binharold/altinginibe/actions); Netlify desteği `main`'de; 2 dk 14 sn'lik demo videosu bilgisayarda: `demo-output/demo-final.mp4` (GitHub'a gönderilmez).
 
 ## Sizin yapmanız gerekenler
@@ -45,17 +48,7 @@ cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 - Erken çalıştırırsanız "Round 2 is not open yet" yazar ve hiçbir şey göndermez. Zararı yok, sonra tekrar deneyin.
 - **Sonra ajana:** "Sepolia 2. tur bitti, sonucu STATUS'a ve hibe taslağına yaz."
 
-### 2. R7 işini `main`'e birleştirtin · ~5 dakika (ajan yapar)
-
-R7'de GitHub'a hiçbir şey gönderilmedi. Bir ajana aynen şunu söyleyin:
-
-> **"R7 dalını (`ai-panel/e95d89ce-5-1`) main'e birleştir ve GitHub'a gönder."**
-
-Ajan için not [STATUS.md](STATUS.md) içinde var (bilgisayardaki `main` klasöründe fazladan duran rapor kopyası önce silinmeli; içerik aynı).
-
-- **Başarı:** ajan CI'ın yeşil olduğunu söyler.
-
-### 3. Telefonda passkey testi · ~20 dakika · 2. maddeden ve Netlify'dan (4. madde) sonra
+### 2. Telefonda passkey testi · ~20 dakika · Netlify'dan (3. madde) sonra
 
 Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Hem **iPhone (Safari)** hem **Android (Chrome)** ile deneyin. Kontrol listesi (İngilizce): [reviews/R7-xreview-passkey.md → Owner Checklist](reviews/R7-xreview-passkey.md#needs-a-real-phone-test-owner-checklist).
 
@@ -64,11 +57,11 @@ Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Hem **iPhone 
 - **Başarı:** her adım ek ücret (gas) istemeden tamamlanır; katılan kişinin isminin yanında **Verified** rozeti çıkar.
 - **Sonra ajana:** "Passkey testini yaptım, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz. Konsolda CSP uyarısı var mı bak."
 
-### 4. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika · 2. maddeden sonra
+### 3. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika
 
 Uygulamayı internette yayınlar. Ayrıntılı İngilizce rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın.** Kredi kartı isteyen bir ekran çıkarsa durun ve o adımı atlayın.
 
-**Önemli sıra:** önce `PAYMASTER_FORWARDER_ADDRESS` (AVNU'dan), sonra `PAYMASTER_API_KEY`. Anahtarı **R7 birleşmeden (2. madde) girmeyin.**
+**Önemli sıra:** önce `PAYMASTER_FORWARDER_ADDRESS` (AVNU'dan), sonra `PAYMASTER_API_KEY`. R7 düzeltmeleri artık `main`'de; yine de anahtarı forwarder adresinden **önce girmeyin.**
 
 1. **Ücretsiz Netlify hesabı açın:** https://app.netlify.com/signup adresine gidin. GitHub hesabınızla kaydolun ve **Free** (ücretsiz) planı seçin.
 2. **GitHub deposunu bağlayın:** Netlify panelinde **Add new site** (veya **Add new project**) → **Import from Git** (Git'ten aktar) → **GitHub** yolunu izleyin. İzin ekranını onaylayın, `binharold/altinginibe` deposunu ve **`main`** dalını (branch) seçin.
@@ -94,7 +87,7 @@ Uygulamayı internette yayınlar. Ayrıntılı İngilizce rehber: [DEPLOY.md →
    - `UPSTASH_REDIS_REST_URL` — Upstash Redis adresi (`https://...`). Değer 4. adımda Upstash'tan kopyaladığınız REST URL.
    - `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis erişim anahtarı (normal token). Değer 4. adımda Upstash'tan kopyaladığınız REST Token.
    - `PAYMASTER_FORWARDER_ADDRESS` *(paymaster kullanacaksanız önce bu)* — AVNU'nun Sepolia "forwarder" kontrat adresi. **Sadece AVNU'nun resmi kaynağından** alın. Bu ayar yokken imzalı sponsorlu işlemler bilerek reddedilir (güvenli taraf).
-   - `PAYMASTER_API_KEY` *(isteğe bağlı, en son)* — Gassız işlem (paymaster: işlem ücretini kullanıcı yerine ödeyen servis) anahtarı. **R7 dalı `main`'e birleşmeden ve `PAYMASTER_FORWARDER_ADDRESS` girilmeden bu anahtarı girmeyin.** Yoksa boş bırakın, uygulama onsuz da çalışır.
+   - `PAYMASTER_API_KEY` *(isteğe bağlı, en son)* — Gassız işlem (paymaster: işlem ücretini kullanıcı yerine ödeyen servis) anahtarı. **`PAYMASTER_FORWARDER_ADDRESS` girilmeden bu anahtarı girmeyin.** Yoksa boş bırakın, uygulama onsuz da çalışır.
    - `PAYMASTER_URL` *(isteğe bağlı)* — Paymaster sunucu adresi. Paymaster sağlayıcınızdan gelir; yoksa boş bırakın.
 
    *Not:* `BLOCKED_COUNTRIES` boş bırakılırsa Hindistan (`IN`), Gana (`GH`) ve Güney Afrika (`ZA`) varsayılan olarak engellenir. `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV`, `ALLOW_MOCK_IN_PRODUCTION` ve `GEO_MISSING_POLICY` ayarlarını Netlify'a eklemeyin.
@@ -117,7 +110,7 @@ Uygulamayı internette yayınlar. Ayrıntılı İngilizce rehber: [DEPLOY.md →
 
 - **Sonra ajana:** "Netlify adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
 
-### 5. Avukat · hibeden önce önerilir
+### 4. Avukat · hibeden önce önerilir
 
 [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) dosyasının **5. bölümünü** bir avukata gösterin. Üç ana soru:
 
@@ -125,11 +118,11 @@ Uygulamayı internette yayınlar. Ayrıntılı İngilizce rehber: [DEPLOY.md →
 - **Ülke engeli yeterli mi?** Hindistan, Gana ve Güney Afrika engelli; bu liste yasal açıdan yeterli mi?
 - **Kurallarla yönetilen kasa:** RFP "organizatörün tuttuğu kasa" diyor; bizde kasayı kontrattaki kurallar yönetiyor, organizatör sadece izin verilen adımları atıyor. Bu fark hukuken bir şey değiştirir mi?
 
-### 6. Dış güvenlik denetimi · **mainnet'ten önce şart**
+### 5. Dış güvenlik denetimi · **mainnet'ten önce şart**
 
 Şimdiye kadarki incelemeler farklı yapay zeka hesaplarının çapraz incelemeleri; **henüz insan bir dış denetim yok.** Kontratta admin anahtarı olmadığı için hatalar sonradan düzeltilemez. Gerçek parayla (mainnet) çalışmadan önce bağımsız bir güvenlik firmasına kontratları denetletin. Teklif almadan hibe bütçesine rakam yazmayın.
 
-### 7. Hibe alanları, repo görünürlüğü, eski commit bilgileri · ~1 saat
+### 6. Hibe alanları, repo görünürlüğü, eski commit bilgileri · ~1 saat
 
 - **Hibe `[OWNER]` alanları:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içinde `[OWNER: ...]` yazan yerleri doldurun (açıklama aşağıdaki tabloda). Başvuruyu **siz** gönderirsiniz.
 - **Repo görünürlüğü:** repo şu an gizli. **MIT LICENSE artık kök dizinde**, kişisel yollar temizlendi. Açıp açmamak sizin kararınız; ayarı siz değiştirirsiniz. Açmadan önce bir ajana "gizli bilgi taraması yap" deyin.
@@ -185,8 +178,8 @@ Yerel test ağını açar, örnek çemberleri kurar ve uygulamayı http://127.0.
 Hiçbiri acil değil; para kaybı riski yok. Ayrıntılar ve gerekçeler İngilizce olarak [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) dosyasında.
 
 - **"Verify my name" (ismimi doğrula) düğmesi** sonraya kaldı. Şimdilik ismi doğrulanmamış kalan kişide **Unverified** rozeti ve "tanıyor musun?" uyarısı görünür; bu güvenli taraf.
-- **Davet spamı:** biri çembere çok sayıda sahte katılma isteği gönderirse ödeme geçmişinin bir kısmı "bilinmiyor" görünebilir. Para ve "kim ödedi" bilgisi etkilenmez. Kalıcı çözüm kontrat değişikliği istiyor; kontratlar dondurulduğu için sonraya kaldı.
-- **Canlı AVNU testi** yapılmadı; `PAYMASTER_API_KEY` gerekiyor (4. madde).
+- **Davet spamı (XR4-1):** biri çembere çok sayıda sahte katılma isteği gönderirse ödeme geçmişinin bir kısmı (geç ödeme, potun gönderilip gönderilmediği) "bilinmiyor" görünebilir. Para, "kim ödedi" bilgisi ve borç tutarları etkilenmez; uygulama yanlış bir "ödendi/ödenmedi" göstermez. Uygulama tarafında bir iyileştirme (taramayı ikiye bölmek) mümkün, ama Sepolia 2. turunun hemen öncesinde incelenmemiş yeni kod eklememek için sonraya bırakıldı. Spamı tamamen engellemek kontrat değişikliği istiyor.
+- **Canlı AVNU testi** yapılmadı; `PAYMASTER_API_KEY` gerekiyor (3. madde).
 - Birkaç küçük test/kalite iyileştirmesi sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
 - E-posta ile giriş kapalı kalıyor. Bugünkü e-posta seçenekleri imzayı bizim sunucumuz üzerinden atıyor; bu "para bizde durmaz" kuralına aykırı. Passkey girişi kuralı karşılıyor.
 - CI kaydında 4 "eski sürüm" satırı (`npm warn deprecated`) kalıyor; kaynağı Cartridge ve ESLint kütüphaneleri. Testleri etkilemez. Starkzap Cartridge 0.14'ü destekleyince ajana "Cartridge 0.14'e geç ve passkey girişini test et" deyin.
