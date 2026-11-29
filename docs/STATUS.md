@@ -6,6 +6,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 
 ## Latest verified results (R8 finish step, merged `main`)
 
+- **Docs cleanup pushed to `main` (2026-11-30):** `7535011` (plain fast-forward push, `--no-ff` merges of `ai-panel/080729e8-1-1` and `-1-2` plus follow-ups). `scripts/verify.sh` RESULT: OK (76 snforge, 53 files / 702 vitest, 22 enable-ci). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46313025624 — **success** (Contracts, App, Shell scripts).
 - **Merged into `main`** (`--no-ff`, no conflicts): `ai-panel/eff16823-5-1` (all R8 rounds 1-5) with merge commit `be34933`, then `ai-panel/eff16823-5-2` (`docs/reviews/R8-round5-clock-scan.md`) with `0917c12`.
 - **`scripts/verify.sh` on merged `main`: RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. `scripts/verify.sh e2e` was not run in R8.
 - Former F4 flaky file `r8Round3ChainClient.test.ts` run 20 times: **20/20 passed**. Whole vitest suite with only `Date` faked to 2027-02-02 and 2027-07-01: **702/702 passed** both times.
