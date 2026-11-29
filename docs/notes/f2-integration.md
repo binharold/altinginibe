@@ -44,7 +44,7 @@ RESULT: OK
 1. Ran `scripts/devnet-up.sh --seed-demo --write-app-env` (port 5050, seed 42, 10 accounts).
    - Factory: `0x03ddee1d2f5369216c9daf483b394d62ee57e8bb5a899c4be5e0d8bcfa6a76a9`
    - MockUSDC: `0x02cec1ca15bfc7f83b8c23245a47f5dd4b865bd16cd9be2c65ca10f60f992ff2`
-   - Vault class: `0x0353f7297aeb9ed6995e346f0d5404a8b214d67ee78bf751ce5be4216ef0828d`
+   - Vault class: `0x0353f7297aeb9ed6995e346f0d5404a8b214d67ee78bf751ce5be4216ef0828d` (Phase 2; superseded in Phase 3 by `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f`)
    - Manifest: `contracts/target/deployments/demo-devnet.json`
    - Env files written: `contracts/target/deployments/devnet.env` and `app/.env.development.local`.
 2. Confirmed gitignore and clean `git status`:

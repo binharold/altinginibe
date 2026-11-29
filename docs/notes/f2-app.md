@@ -91,7 +91,7 @@ starknet-devnet --host 127.0.0.1 --port 5071 --chain-id TESTNET --seed 42 --acco
 DEVNET_PORT=5071 scripts/deploy-testnet.sh
 ```
 
-The deploy printed `Verified factory.token()=0x0679…01c1af and factory.is_circle(0x2055…24cf6)=true`. Vault class hash: `0x0353f7297aeb9ed6995e346f0d5404a8b214d67ee78bf751ce5be4216ef0828d`. The existing `~/.altinginibe-secrets/devnet-accounts.json` already held the seed-42 account 0, so it was read and not rewritten. No secret file was created or changed.
+The deploy printed `Verified factory.token()=0x0679…01c1af and factory.is_circle(0x2055…24cf6)=true`. Vault class hash: `0x0353f7297aeb9ed6995e346f0d5404a8b214d67ee78bf751ce5be4216ef0828d` (Phase 2; superseded in Phase 3 by `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f`). The existing `~/.altinginibe-secrets/devnet-accounts.json` already held the seed-42 account 0, so it was read and not rewritten. No secret file was created or changed.
 
 | Command | Result copied from output |
 |---|---|

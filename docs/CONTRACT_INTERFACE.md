@@ -21,7 +21,7 @@ fn constructor(ref self: ContractState, vault_class_hash: ClassHash, token: Cont
 fn constructor(ref self: ContractState, config: Config);
 ```
 
-The factory constructor rejects zero class hash or token with `INVALID_CONFIG`. Any account can call `create_circle`. It serializes the caller as organizer and the factory's token into Config, deploys with a factory-bound salt and registers the address only upon success. Native deployment errors propagate and roll back the salt. The vault constructor stores its immediate deployer as factory, checks nonzero organizer and token, inclusive capacity 2–30 and positive contribution (`INVALID_CONFIG`), and enters Forming with an empty roster. A direct deployment is absent from the registry. The test token exposes public test minting in integer base units.
+The factory constructor rejects zero class hash or token with `INVALID_CONFIG`. Any account can call `create_circle`. Before deploying, it rejects a zero organizer, a capacity outside 2–30 and a zero contribution with `INVALID_CONFIG`; it then serializes the caller as organizer and the factory's token into Config, deploys with a factory-bound salt and registers the address only upon success. Native deployment errors propagate and roll back the salt. The vault constructor stores its immediate deployer as factory, checks nonzero organizer and token, inclusive capacity 2–30 and positive contribution (`INVALID_CONFIG`), and enters Forming with an empty roster; it keeps these checks for direct deployments. A direct deployment is absent from the registry. The test token exposes public test minting in integer base units.
 
 
 ```cairo
