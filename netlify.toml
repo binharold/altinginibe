@@ -1,0 +1,24 @@
+# Netlify build settings for the Next.js PWA in app/ (no secrets here).
+# Netlify installs the Next.js adapter (@netlify/plugin-nextjs, OpenNext) automatically for
+# Next.js sites and recommends not pinning it, so there is no [[plugins]] entry.
+# `publish` is relative to `base`. Netlify's Next.js detection uses ".next"; setting it here
+# keeps local `netlify build` runs (no site config) working, where the adapter otherwise fails
+# with "publish directory cannot be the same as the base directory". See
+# docs/notes/netlify-hosting.md.
+
+[build]
+  base = "app"
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Regional gate on Netlify. Netlify runs the adapter's Next.js proxy (src/proxy.ts) first,
+# and the proxy gets no geo data there. This edge function reads Netlify's platform geo
+# (context.geo), blocks with 307 /blocked or 451 on /api/*, and hands the request-bound
+# country and client IP to the server functions. Paths are relative to the base ("app").
+[[edge_functions]]
+  function = "country-gate"
+  path = "/*"
+  excludedPath = ["/_next/static/*", "/_next/image*", "/icons/*", "/sw.js", "/manifest.webmanifest", "/favicon.ico"]

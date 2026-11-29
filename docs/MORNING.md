@@ -8,6 +8,8 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 - **Her şey `main` dalında ve GitHub'da.** Son tur (6. tur incelemeleri ve düzeltmeleri) birleştirildi.
 - Bu gecenin 19 dalının hepsi artık `main`'de. Sonda kalan 3 dal sadece inceleme notu içeriyordu, onlar da eklendi. Bir not dosyası başka bir notla aynı adı taşıyordu; ikisi de korundu, biri yeni adla kaydedildi. Kodda ve kontratlarda değişiklik yok.
 - **CI açıldı:** GitHub her gönderimde testleri otomatik çalıştırıyor. Şimdiye kadarki 3 çalışmanın 3'ü de yeşil (en sonuncusu `2aff567`).
+- **GitHub'daki "eski sürüm" (Node 20) uyarısı için adım atıldı:** CI (otomatik test) adımları Node 24 sürümüne geçirildi. Dal üzerindeki deneme çalışması yeşil: https://github.com/binharold/altinginibe/actions/runs/46255124086. `main`'e birleştikten sonra son onay [STATUS.md](STATUS.md) dosyasına yazılacak.
+- **Netlify ile yayın (dalda, son düzeltme sürüyor):** Uygulama Netlify'da çalışacak şekilde ayarlandı (ülke engeli dahil). Proxy (istek yönlendirici) sağlamlaştırma düzeltmesi ayrı bir dalda sürüyor; `main`'e birleştirilip CI kontrolü yapılınca hazır olacak.
 - **CI işi kapandı:** CI dalı zaten `main`'deydi, birleştirilecek ek bir şey yoktu. `main` üzerinde tüm testler yeniden çalıştırıldı ve geçti.
 - Uygulama ve kontratlar çalışıyor. Testlerin hepsi geçiyor: 76 kontrat testi, 245 uygulama testi, CI betiği için 21 test. Yerel test ağında baştan sona deneme de geçti.
 - Ara sıra kendiliğinden düşen bir test vardı. Sebebi bulundu (testin beklentisi yanlıştı, uygulamada hata yok) ve düzeltildi: 20 denemede 20'si geçti.
@@ -49,39 +51,54 @@ cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 
 Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Telefonda denemek için uygulamanın `https://` adresi gerekir (aşağıdaki 4. madde). Ondan önce Mac'te Touch ID ile deneyebilirsiniz.
 
-- **Telefonda (4. maddeden sonra):** Vercel adresini telefonda açın → **Sign in with passkey** → bir Cartridge kullanıcı adı seçin → telefonunuz passkey oluşturur.
+- **Telefonda (4. maddeden sonra):** Netlify adresinizi (`https://<ad>.netlify.app`) telefonda açın → **Sign in with passkey** → bir Cartridge kullanıcı adı seçin → telefonunuz passkey oluşturur.
 - **Mac'te:** [tam adımlar ve ayar satırları](notes/sepolia-passkey-and-ui.md#3-owners-passkey-test-on-sepolia--exact-env-lines).
 - **Başarı:** Cartridge penceresi kapanır ve uygulama sizi giriş yapmış olarak gösterir.
 - **Sonra ajana:** "Passkey girişini denedim, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz."
 
-### 4. Vercel + ücretsiz Upstash Redis kurulumu · ~30 dakika
+### 4. Netlify + ücretsiz Upstash Redis kurulumu (ana yayın yolu) · ~30 dakika
 
-Ayrıntılı adımlar: [DEPLOY.md → Vercel + free Redis](DEPLOY.md#vercel--free-redis-store-off-chain-metadata) ve [DEPLOY.md → Paymaster sponsorship](DEPLOY.md#paymaster-sponsorship-apipaymaster). **Sadece ücretsiz planlar.** Kredi kartı isteyen her adımda durun.
+Uygulamayı internette yayınlar. **Netlify ana yayın yoludur**; Vercel seçenek olarak duruyor ([DEPLOY.md → Vercel](DEPLOY.md#vercel--free-redis-store-off-chain-metadata)). Ayrıntılı İngilizce rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis).
 
-1. https://vercel.com/signup → **Continue with GitHub** → **Hobby** (ücretsiz) planı seçin.
-2. **Add New… → Project** → `binharold/altinginibe` → **Import**.
-3. **Root Directory** alanına `app` yazın.
-4. **Environment Variables** bölümüne şu genel ayarları ekleyin (gizli bilgi değildir; `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` mevcut Sepolia factory için gereklidir):
+**Önce:** Netlify değişiklikleri `main` dalına birleşene kadar bekleyin (emin değilseniz ajana "Netlify dalı main'de mi?" diye sorun). **Sadece ücretsiz planları kullanın.** Kredi kartı isteyen bir ekran çıkarsa durun ve o adımı atlayın.
 
-   ```dotenv
-   NEXT_PUBLIC_WALLET_MODE=starkzap
-   NEXT_PUBLIC_STARKNET_NETWORK=sepolia
-   NEXT_PUBLIC_STARKNET_RPC_URL=https://api.zan.top/public/starknet-sepolia/rpc/v0_10
-   NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83
-   NEXT_PUBLIC_USDC_TOKEN_ADDRESS=0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0
-   NEXT_PUBLIC_VAULT_CLASS_HASH=0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f
-   NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511
-   ```
+1. **Ücretsiz Netlify hesabı açın:** https://app.netlify.com/signup adresine gidin. GitHub hesabınızla kaydolun ve **Free** (ücretsiz) planı seçin.
+2. **GitHub deposunu bağlayın:** Netlify panelinde **Add new site** (veya **Add new project**) → **Import from Git** (Git'ten aktar) → **GitHub** yolunu izleyin. İzin ekranını onaylayın, `binharold/altinginibe` deposunu ve **`main`** dalını (branch) seçin.
+   - Depo listede yoksa **Configure Netlify on GitHub**'a tıklayın → **Only select repositories** → `binharold/altinginibe` → **Save**. (Bu izni sonra https://github.com/settings/installations adresinden değiştirebilirsiniz.)
+3. **Derleme (build) ayarlarına dokunmayın:** Depodaki `netlify.toml` dosyası klasörü (`app`), derleme komutunu (`npm run build`), yayın klasörünü (`.next`), Node 22 sürümünü ve ülke engelini (`country-gate`) otomatik ayarlar. Ekranda gelen ayarları değiştirmeyin.
+4. **Ücretsiz Upstash Redis veritabanı açın** (çember adlarını, saat dilimlerini ve davet kodu özetlerini saklar; Netlify sunucularında kalıcı disk yoktur):
+   - https://console.upstash.com adresine gidin ve GitHub (veya Google / e-posta) ile kaydolun.
+   - **Redis** sekmesinde **+ Create Database**'e basın. Ad olarak örneğin `altinginibe` yazın, size yakın bir bölge seçin, **Free** (ücretsiz) planı seçip oluşturun.
+   - Veritabanı sayfasında **Connect** → **REST** sekmesini açın. `UPSTASH_REDIS_REST_URL` ve `UPSTASH_REDIS_REST_TOKEN` değerlerini kopyalayın ("Read Only" yani salt okunur olanı değil, normal token'ı alın).
+5. **Ortam değişkenlerini (environment variables) Netlify'a girin:** Site ayarlarında **Environment variables** → **Add a variable** bölümünü açın. Ücretsiz planda kapsam (scope) seçimi yoktur; eklediğiniz her değişken tüm kapsamlar için geçerli olur. Bu değerleri **asla** `netlify.toml` dosyasına yazmayın.
 
-5. İsteğe bağlı: gas sponsorluğu (`/api/paymaster`) için yalnızca sunucuya özel şu iki değişkeni ekleyin (**asla** `NEXT_PUBLIC_` öneki koymayın):
-   - `PAYMASTER_API_KEY`
-   - `PAYMASTER_URL`
-   (`PAYMASTER_ALLOW_SELF_HOSTED=1` sadece Vercel dışı yerel test içindir; herkese açık sunucuda açmayın.)
-6. **Deploy**'a basın.
-7. Proje sayfasında **Storage** → **Upstash for Redis** → **Free** → projeye bağlayın. Sonra **Deployments** → en üstteki → **Redeploy**.
+   **Genel ayarlar (gizli değil, tarayıcıya gider):**
+   - `NEXT_PUBLIC_WALLET_MODE` = `starkzap` — Cüzdan giriş modu (passkey ile giriş). Sabit değer.
+   - `NEXT_PUBLIC_STARKNET_NETWORK` = `sepolia` — Starknet test ağı. Sabit değer.
+   - `NEXT_PUBLIC_STARKNET_RPC_URL` = `https://api.zan.top/public/starknet-sepolia/rpc/v0_10` — Uygulamanın Starknet test ağına bağlandığı genel sunucu adresi. Değer [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
+   - `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS` = `0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83` — Çemberleri kuran fabrika kontratının Sepolia adresi. Değer [STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
+   - `NEXT_PUBLIC_USDC_TOKEN_ADDRESS` = `0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0` — Test ağı sahte USDC (MockUSDC) kontrat adresi. Değer [STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
+   - `NEXT_PUBLIC_VAULT_CLASS_HASH` = `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f` — Kasa kontratının doğrulanan kod özeti (sahte kontratlı davetleri engeller). Değer [STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
+   - `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK` = `18866511` — Fabrika kontratının kurulduğu blok numarası (yoksa bekleyen katılma istekleri ve geç ödeme geçmişi görünmez). Değer [DEPLOY.md](DEPLOY.md#3-environment-variables)'den gelir.
+   - `NEXT_PUBLIC_APP_URL` = `https://<ad>.netlify.app` — Davet linklerinin başına yazılan kendi site adresiniz (`https://` ile başlar, sonunda `/` olmaz). Değer Netlify'ın sitenize verdiği adrestir (ilk yayından sonra netleşir; sonradan eklerseniz veya değiştirirseniz 6. adımdaki önbellekli yeniden yayını yapın).
 
-- **Başarı:** `https://<proje-adınız>.vercel.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` adresi "25 USDC/week" çemberini gösterir.
-- **Sonra ajana:** "Vercel adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
+   **Yalnızca sunucu ayarları (gizli; başına ASLA `NEXT_PUBLIC_` koymayın):**
+   - `UPSTASH_REDIS_REST_URL` — Upstash Redis adresi (`https://...`). Değer 4. adımda Upstash'tan kopyaladığınız REST URL.
+   - `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis erişim anahtarı (normal token). Değer 4. adımda Upstash'tan kopyaladığınız REST Token.
+   - `PAYMASTER_API_KEY` *(isteğe bağlı)* — Gassız işlem (paymaster: işlem ücretini kullanıcı yerine ödeyen servis) anahtarı. AVNU veya Cartridge paymaster hesabınız varsa oradan gelir; yoksa boş bırakın, uygulama onsuz da çalışır.
+   - `PAYMASTER_URL` *(isteğe bağlı)* — Paymaster sunucu adresi. Paymaster sağlayıcınızdan gelir; yoksa boş bırakın.
+
+   *Not:* `BLOCKED_COUNTRIES` boş bırakılırsa Hindistan (`IN`), Gana (`GH`) ve Güney Afrika (`ZA`) varsayılan olarak engellenir. `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV`, `ALLOW_MOCK_IN_PRODUCTION` ve `GEO_MISSING_POLICY` ayarlarını Netlify'a eklemeyin.
+
+6. **Yayınlayın (Deploy):** **Deploy** düğmesine basın. İlk yayından sonra `NEXT_PUBLIC_APP_URL` gibi `NEXT_PUBLIC_` ile başlayan bir değişken eklediyseniz veya değiştirdiyseniz **Deploys** → **Trigger deploy** → **Clear cache and deploy** (önbelleği temizle ve yayınla) seçeneğini kullanın.
+7. **İlk yayından sonra kontrol listesi:**
+   - **(a) İzinli ülkeden normal açılış:** Engelli olmayan bir ülkeden ana sayfa (`/`) ve bir davet `/join` linki normal açılır (`/blocked` sayfasına yönlenmez). Test çemberi kontrolü: `https://<ad>.netlify.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` adresinde **25 USDC/week** görünür. Davet linkleri `https://<ad>.netlify.app` ile başlar ve çember oluştururken `metadata store not configured` hatası çıkmaz.
+   - **(b) Engel sayfası:** `/blocked` adresi doğrudan açıldığında sorunsuz yüklenir.
+   - **(c) İsteğe bağlı VPN (farklı ülkeden bağlanma aracı) kontrolü:** VPN ile Hindistan (`IN`), Gana (`GH`) veya Güney Afrika (`ZA`) seçtiğinizde sayfalar `/blocked` adresine yönlenir ve `/api/paymaster` adresi `451` (bölgesel engel) kodu döner.
+   - **(d) Herkes `/blocked` sayfasına yönleniyorsa:** Yayının en güncel `main` dalından yapıldığını ve yayının **Edge Functions** (uç işlevler) listesinde `country-gate` işlevinin göründüğünü kontrol edin. (`GEO_MISSING_POLICY` ayarını değiştirmeyin; ayrıntı: [DEPLOY.md → Troubleshooting](DEPLOY.md#troubleshooting).)
+   - **(e) Gassız (sponsorlu) işlemler herkes için `429` (çok fazla istek) hatası veriyorsa:** Netlify panelinde **Logs → Functions** (Günlükler → İşlevler) ekranını açın ve `[paymaster] Netlify edge meta header is not bound to this request` yazısını arayın. Bu yazı görünüyorsa uç işlev (edge) ile sunucunun istek kimlikleri birbirinden farklı demektir; bunu düzeltilecek bir hata olarak not alıp ajana bildirin.
+
+- **Sonra ajana:** "Netlify adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
 
 ### 5. Hibe taslağındaki `[OWNER]` alanlarını doldurun · **hibe için gerekli** · ~1 saat
 
@@ -162,5 +179,5 @@ Hiçbiri acil değil; para kaybı riski yok.
 - Üç küçük iyileştirme sonraya bırakıldı (R6-07, R6-08, N-01): çok nadir bir zamanlama durumunda isim kaydının bir kez reddedilmesi, bozuk bir sunucunun geçmiş taramasını yavaşlatabilmesi ve alttaki "Invite" sekmesinin görünürlük kontrolünün daha sağlam yazılması.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
 - CI açık ve bütün çalışmalar yeşil (2. madde, tamamlandı).
-- GitHub, CI dosyasındaki iki hazır adım için (`actions/checkout@v4`, `actions/setup-node@v4`) "Node 20 eskidi" uyarısı veriyor. Şu an engel değil, testler çalışıyor. Bu adımların sürüm yükseltmesi ayrı bir iş olarak bırakıldı.
-- Lint, `storeConfig.ts` dosyasında kullanılmayan 2 parametre için uyarı veriyor. Bunlar hata değil.
+- "Node 20 eskidi" uyarısı için CI adımları Node 24'e geçirildi; `main`'e birleştikten sonra son onay [STATUS.md](STATUS.md)'de yer alacak.
+- Netlify proxy sağlamlaştırma düzeltmesi ayrı dalda sürüyor; `main`'e birleştirilip CI kontrolü yapılınca hazır olacak.

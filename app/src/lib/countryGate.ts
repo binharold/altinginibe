@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import {
+  BLOCKED_API_ERROR,
   extractTrustedCountryHeader,
   shouldBlockRequest,
   type GeoEnv,
 } from "./countryBlock";
+import { isNetlifyRuntime, runtimeEnv } from "./hostingPlatform";
 
 /**
  * Evaluates regional access restrictions for a NextRequest:
@@ -12,20 +14,35 @@ import {
  * - Trusts x-vercel-ip-country only when VERCEL === "1" (or TRUST_GEO_HEADER_IN_DEV === "1" in non-prod).
  * - Fails closed in production when the geo header is missing unless GEO_MISSING_POLICY=allow.
  * - Returns HTTP 451 JSON for /api/* requests and redirects page requests to /blocked.
+ *
+ * Netlify (build-time marker): this proxy ALWAYS defers (`NextResponse.next()`). The only
+ * country gate there is `app/netlify/edge-functions/country-gate.ts` (logic:
+ * `src/lib/netlifyEdgeGate.ts`), which reads Netlify's platform `context.geo`, blocks IN/GH/ZA
+ * (BLOCKED_COUNTRIES) and missing geo (unless GEO_MISSING_POLICY=allow) with 307 /blocked or
+ * 451 on /api/*, and strips any client copy of the edge meta header. Reasons:
+ * - The adapter (@netlify/plugin-nextjs 5.16.9) runs a Node.js proxy as a framework edge
+ *   function, which Netlify runs BEFORE user edge functions, and Next 16 gives it no geo. So the
+ *   proxy normally never sees our edge meta; a header it does see came from the client.
+ * - Evaluating the meta here adds no security (a client able to skip the edge function could
+ *   simply omit the header) but can block everyone: if the proxy ever runs where the
+ *   `x-nf-request-id` differs from the one the edge function bound (seen in local
+ *   `netlify dev`), every allowed request would be redirected to /blocked.
+ * See docs/notes/netlify-hosting.md.
  */
 export function handleCountryGate(
   request: NextRequest,
-  env: GeoEnv = process.env
+  env: GeoEnv = runtimeEnv()
 ): NextResponse {
+  if (isNetlifyRuntime(env)) {
+    return NextResponse.next();
+  }
+
   const { pathname } = request.nextUrl;
   const trustedCountry = extractTrustedCountryHeader(request.headers, env);
 
   if (shouldBlockRequest(pathname, trustedCountry, env)) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json(
-        { error: "Service unavailable in your region." },
-        { status: 451 }
-      );
+      return NextResponse.json({ error: BLOCKED_API_ERROR }, { status: 451 });
     }
 
     const blockedUrl = request.nextUrl.clone();
