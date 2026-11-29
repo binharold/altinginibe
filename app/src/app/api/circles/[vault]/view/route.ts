@@ -4,7 +4,7 @@ import {
   methodNotAllowed,
   notConfigured,
   readJsonBody,
-  toResponse,
+  respond,
 } from "@/lib/metadata/server";
 
 export const dynamic = "force-dynamic";
@@ -23,5 +23,5 @@ export async function POST(
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
   const { vault } = await params;
-  return toResponse(await handleView(decodeURIComponent(vault), body, deps));
+  return respond(() => handleView(decodeURIComponent(vault), body, deps));
 }
