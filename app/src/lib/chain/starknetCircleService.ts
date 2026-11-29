@@ -1,0 +1,753 @@
+import type {
+  CircleService,
+  InviteLookupResult,
+  PayContributionResult,
+} from "../circleService";
+import {
+  buildApproveMemberCall,
+  buildCancelCall,
+  buildConfirmOrderCall,
+  buildContributeMulticall,
+  buildCreateCircleCall,
+  buildLeaveCall,
+  buildPayArrearsMulticall,
+  buildRejectRequestCall,
+  buildReleasePayoutCall,
+  buildRemoveMemberCall,
+  buildRequestJoinCall,
+  buildSetPayoutOrderCall,
+  buildSettleRoundCall,
+  buildStartCall,
+  type ContractCall,
+} from "../contract/callBuilder";
+import { CONTRACT_EVENTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
+import { MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, parseUsdcAmount } from "../dates";
+import { generateInviteCode, validateCircleName } from "../mock";
+import {
+  buildCircleActionTypedData,
+  sha256Hex,
+  validateDisplayName,
+} from "../metadata/typedData";
+import type { CircleMetadataClient, CircleMetadataView } from "../metadata/types";
+import type {
+  Address,
+  Circle,
+  CircleDetails,
+  Contribution,
+  CreateCircleInput,
+  Member,
+  Phase,
+  RoundState,
+} from "../types";
+import {
+  decodeConfig,
+  decodePhase,
+  decodeRoundInfo,
+  decodeSchedule,
+  FeltReader,
+  type RoundInfo,
+  type VaultConfig,
+} from "./codec";
+import { normalizeFelt, sameFelt, type ChainConfig } from "./config";
+import { CircleTxError, toCircleTxError } from "./errors";
+import type { InviteKeyring } from "./keyring";
+import { selectorOf, type ChainEvent, type ChainReceipt, type ChainRpc } from "./rpc";
+import { txStatusBus, type CircleSigner } from "./signer";
+import {
+  isHexAddress,
+  isRegisteredCircle,
+  verifyVaultPin,
+  type VaultCheck,
+} from "./vaultPin";
+
+export type { VaultCheck };
+
+export interface StarknetCircleServiceDeps {
+  config: ChainConfig;
+  rpc: ChainRpc;
+  /** Returns the connected account, or null when read-only. */
+  getSigner: () => CircleSigner | null;
+  metadata: CircleMetadataClient;
+  keyring: InviteKeyring;
+  /** Injectable clock for metadata signatures (UNIX seconds). */
+  now?: () => number;
+}
+
+const SEL = {
+  circleCreated: selectorOf(CONTRACT_EVENTS.circleCreated),
+  joinRequested: selectorOf(CONTRACT_EVENTS.joinRequested),
+  contributed: selectorOf(CONTRACT_EVENTS.contributed),
+  roundSettled: selectorOf(CONTRACT_EVENTS.roundSettled),
+  payoutReleased: selectorOf(CONTRACT_EVENTS.payoutReleased),
+};
+
+function shortAddress(address: string): string {
+  const hex = normalizeFelt(address);
+  return `${hex.slice(0, 6)}…${hex.slice(-4)}`;
+}
+
+/**
+ * Reads CircleCreated(organizer, vault) emitted by `factory` in a receipt.
+ * Exactly one matching event is required; anything else is treated as failure.
+ */
+export function parseCircleCreated(
+  events: readonly ChainEvent[],
+  factory: Address,
+  organizer: Address
+): Address {
+  const matches = events.filter(
+    (e) =>
+      sameFelt(e.fromAddress, factory) &&
+      e.keys.length === 3 &&
+      sameFelt(e.keys[0], SEL.circleCreated) &&
+      sameFelt(e.keys[1], organizer)
+  );
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected exactly one CircleCreated event from the factory, found ${matches.length}`
+    );
+  }
+  return normalizeFelt(matches[0].keys[2]);
+}
+
+/**
+ * Amount the round's recipient would actually be owed after C-01 arrears netting,
+ * given the round total after this contribution and the recipient's open debts.
+ */
+export function predictNetPayout(
+  totalAfter: bigint,
+  contribution: bigint,
+  recipientDebts: number
+): bigint {
+  if (contribution <= BigInt(0)) return totalAfter;
+  const coverable = totalAfter / contribution;
+  const netted = BigInt(Math.max(0, recipientDebts)) < coverable
+    ? BigInt(Math.max(0, recipientDebts))
+    : coverable;
+  return totalAfter - netted * contribution;
+}
+
+export class StarknetCircleService implements CircleService {
+  private readonly config: ChainConfig;
+  private readonly rpc: ChainRpc;
+  private readonly getSigner: () => CircleSigner | null;
+  private readonly metadata: CircleMetadataClient;
+  private readonly keyring: InviteKeyring;
+  private readonly now: () => number;
+  private chainIdCache: string | null = null;
+
+  constructor(deps: StarknetCircleServiceDeps) {
+    this.config = deps.config;
+    this.rpc = deps.rpc;
+    this.getSigner = deps.getSigner;
+    this.metadata = deps.metadata;
+    this.keyring = deps.keyring;
+    this.now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  }
+
+  // ------------------------------------------------------------------ reads
+
+  private async view(
+    contractAddress: Address,
+    entrypoint: string,
+    calldata: string[] = []
+  ): Promise<string[]> {
+    return this.rpc.callContract({ contractAddress, entrypoint, calldata });
+  }
+
+  private async viewBool(
+    contractAddress: Address,
+    entrypoint: string,
+    calldata: string[] = []
+  ): Promise<boolean> {
+    return new FeltReader(await this.view(contractAddress, entrypoint, calldata)).bool(
+      entrypoint
+    );
+  }
+
+  private async viewInt(
+    contractAddress: Address,
+    entrypoint: string,
+    calldata: string[] = []
+  ): Promise<number> {
+    return new FeltReader(await this.view(contractAddress, entrypoint, calldata)).int(
+      entrypoint
+    );
+  }
+
+  async isCircle(vaultAddress: Address): Promise<boolean> {
+    return isRegisteredCircle(this.rpc, this.config, vaultAddress);
+  }
+
+  /** Invite acceptance pin check (class hash, registry, factory, token). */
+  async verifyVault(vaultAddress: Address): Promise<VaultCheck> {
+    return verifyVaultPin(this.rpc, this.config, vaultAddress);
+  }
+
+  async getChainTime(): Promise<number> {
+    return this.rpc.getBlockTimestamp();
+  }
+
+  async readVaultConfig(vault: Address): Promise<VaultConfig> {
+    return decodeConfig(await this.view(vault, VAULT_VIEW_ENTRYPOINTS.config));
+  }
+
+  async readPhase(vault: Address): Promise<Phase> {
+    return decodePhase(await this.view(vault, VAULT_VIEW_ENTRYPOINTS.phase));
+  }
+
+  async readRoundInfo(vault: Address, round: number): Promise<RoundInfo> {
+    return decodeRoundInfo(
+      await this.view(vault, VAULT_VIEW_ENTRYPOINTS.roundInfo, [String(round)])
+    );
+  }
+
+  async hasPaid(vault: Address, round: number, member: Address): Promise<boolean> {
+    return this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.hasPaid, [
+      String(round),
+      normalizeFelt(member),
+    ]);
+  }
+
+  async owes(vault: Address, round: number, member: Address): Promise<boolean> {
+    return this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.owes, [
+      String(round),
+      normalizeFelt(member),
+    ]);
+  }
+
+  private async loadMetadata(vault: Address): Promise<CircleMetadataView | null> {
+    const code = this.keyring.get(vault);
+    if (!code) return null;
+    try {
+      return await this.metadata.view(vault, code);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Builds the UI model entirely from chain state plus optional off-chain names. */
+  async readDetails(
+    vaultAddress: Address,
+    meta?: CircleMetadataView | null
+  ): Promise<CircleDetails> {
+    const vault = normalizeFelt(vaultAddress);
+    const metadata = meta === undefined ? await this.loadMetadata(vault) : meta;
+
+    const [cfg, phase, size, approvedCount, currentRound, startedAt, grace, roster, orderVersion, schedule, now] =
+      await Promise.all([
+        this.readVaultConfig(vault),
+        this.readPhase(vault),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.approvedCount),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.currentRound),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.startedAt),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.graceSeconds),
+        this.view(vault, VAULT_VIEW_ENTRYPOINTS.members).then((f) =>
+          new FeltReader(f).addressArray("members")
+        ),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.orderVersion),
+        this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule).then(decodeSchedule),
+        this.rpc.getBlockTimestamp(),
+      ]);
+
+    const events = await this.rpc
+      .getEvents({
+        address: vault,
+        keys: [[SEL.joinRequested, SEL.contributed]],
+        fromBlock: metadata?.fromBlock,
+      })
+      .catch(() => [] as ChainEvent[]);
+
+    const claims = new Map(
+      (metadata?.claims ?? []).map((c) => [normalizeFelt(c.address), c])
+    );
+    const nameOf = (addr: Address) =>
+      claims.get(normalizeFelt(addr))?.displayName ?? shortAddress(addr);
+
+    const [confirmed, exitRounds] = await Promise.all([
+      Promise.all(
+        roster.map((m) =>
+          this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m])
+        )
+      ),
+      Promise.all(
+        roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m]))
+      ),
+    ]);
+
+    const members: Member[] = roster.map((address, i) => {
+      const claim = claims.get(address);
+      return {
+        address,
+        displayName: nameOf(address),
+        status: exitRounds[i] > 0 ? "left" : "approved",
+        confirmedOrderVersion: confirmed[i] ? orderVersion : 0,
+        exitEffectiveRound: exitRounds[i],
+        nameVerified: claim?.verified ?? false,
+        nameSource: claim?.source,
+        claimMatched: Boolean(claim),
+      };
+    });
+
+    // F1-03: pending requests only exist while Forming; is_pending is meaningless afterwards.
+    if (phase === "Forming") {
+      const requested = Array.from(
+        new Set(
+          events
+            .filter((e) => sameFelt(e.keys[0], SEL.joinRequested) && e.keys[1])
+            .map((e) => normalizeFelt(e.keys[1]))
+        )
+      ).filter((a) => !roster.some((m) => sameFelt(m, a)));
+      const stillPending = await Promise.all(
+        requested.map((a) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [a]))
+      );
+      requested.forEach((address, i) => {
+        if (!stillPending[i]) return;
+        const claim = claims.get(address);
+        members.push({
+          address,
+          displayName: nameOf(address),
+          status: "pending",
+          confirmedOrderVersion: 0,
+          exitEffectiveRound: 0,
+          nameVerified: claim?.verified ?? false,
+          nameSource: claim?.source,
+          claimMatched: Boolean(claim),
+        });
+      });
+    }
+
+    const lateFlags = new Map<string, boolean>();
+    for (const e of events) {
+      if (!sameFelt(e.keys[0], SEL.contributed) || e.keys.length < 3) continue;
+      const round = Number(BigInt(e.keys[1]));
+      const member = normalizeFelt(e.keys[2]);
+      lateFlags.set(`${round}:${member}`, BigInt(e.data[1] ?? "0") === BigInt(1));
+    }
+
+    const rounds: RoundState[] = [];
+    const contributions: Contribution[] = [];
+    if (size > 0) {
+      const infos = await Promise.all(
+        Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1))
+      );
+      for (let i = 0; i < infos.length; i += 1) {
+        const r = i + 1;
+        const info = infos[i];
+        rounds.push({
+          round: r,
+          recipient: info.recipient,
+          deadline: info.deadline,
+          opensAt: info.opensAt,
+          closesAt: info.closesAt,
+          settled: info.settled,
+          forfeited: info.forfeited,
+          payoutOwed: info.payoutOwed.toString(),
+          payoutReleased:
+            info.settled && info.payoutOwed === BigInt(0) && info.total > BigInt(0),
+          expectedPayers: info.requiredPayers,
+          paidCount: info.payers,
+        });
+      }
+      const pairs: Array<{ r: number; m: Address }> = [];
+      for (const round of rounds) {
+        if (round.forfeited || (round.opensAt ?? 0) > now) continue;
+        roster.forEach((m, idx) => {
+          if (sameFelt(m, round.recipient)) return;
+          if (exitRounds[idx] > 0 && round.round >= exitRounds[idx]) return;
+          pairs.push({ r: round.round, m });
+        });
+      }
+      const paid = await Promise.all(pairs.map((p) => this.hasPaid(vault, p.r, p.m)));
+      pairs.forEach((p, i) => {
+        contributions.push({
+          round: p.r,
+          member: p.m,
+          paid: paid[i],
+          late: lateFlags.get(`${p.r}:${p.m}`) ?? false,
+        });
+      });
+    }
+
+    const circle: Circle = {
+      id: vault,
+      vaultAddress: vault,
+      inviteCode: this.keyring.get(vault) ?? "",
+      name: metadata?.name ?? `Circle ${shortAddress(vault)}`,
+      organizer: cfg.organizer,
+      token: cfg.token,
+      tokenSymbol: "USDC",
+      memberCapacity: cfg.memberCapacity,
+      size: size > 0 ? size : approvedCount,
+      contribution: cfg.contribution.toString(),
+      periodKind: cfg.periodKind,
+      homeTimezone: metadata?.homeTimezone ?? "UTC",
+      localTime: metadata?.localTime ?? "12:00",
+      startedAt,
+      graceSeconds: grace,
+      phase,
+      currentRound,
+      orderVersion,
+      payoutOrder: schedule.order,
+      deadlines: schedule.deadlines,
+      chainTime: now,
+      metadataAvailable: Boolean(metadata),
+    };
+
+    return { circle, members, contributions, rounds };
+  }
+
+  async getCircle(circleIdOrVault: string): Promise<CircleDetails | null> {
+    if (!isHexAddress(circleIdOrVault)) return null;
+    const check = await this.verifyVault(circleIdOrVault);
+    if (!check.ok) return null;
+    return this.readDetails(circleIdOrVault);
+  }
+
+  async getDefaultCircle(): Promise<CircleDetails | null> {
+    const last = this.keyring.lastUsed();
+    return last ? this.getCircle(last) : null;
+  }
+
+  async getCircleByInvite(
+    vaultAddress: Address,
+    inviteCode?: string | null
+  ): Promise<InviteLookupResult> {
+    const check = await this.verifyVault(vaultAddress);
+    if (!check.ok) {
+      return { verifiedVault: false, validInviteCode: false, details: null };
+    }
+    const vault = normalizeFelt(vaultAddress);
+    if (!inviteCode) return { verifiedVault: true, validInviteCode: false, details: null };
+    const meta = await this.metadata.view(vault, inviteCode).catch(() => null);
+    if (!meta) return { verifiedVault: true, validInviteCode: false, details: null };
+    this.keyring.set(vault, inviteCode);
+    const details = await this.readDetails(vault, meta);
+    return { verifiedVault: true, validInviteCode: true, details };
+  }
+
+  // ------------------------------------------------------------------ writes
+
+  private requireSigner(expected?: Address): CircleSigner {
+    const signer = this.getSigner();
+    if (!signer) throw new CircleTxError("WRONG_ACCOUNT", { message: "No wallet connected" });
+    if (expected && !sameFelt(signer.address, expected)) {
+      throw new CircleTxError("WRONG_ACCOUNT", {
+        message: "Connected account does not match the requested member",
+      });
+    }
+    return signer;
+  }
+
+  /** Submits calls, emits pending/confirmed/failed and returns the successful receipt. */
+  async send(label: string, calls: ContractCall[], expected?: Address): Promise<ChainReceipt> {
+    const signer = this.requireSigner(expected);
+    const id = txStatusBus.newId();
+    txStatusBus.emit({ id, label, status: "pending" });
+    let transactionHash: string | undefined;
+    try {
+      ({ transactionHash } = await signer.execute(calls));
+      txStatusBus.emit({ id, label, status: "pending", transactionHash });
+      const receipt = await this.rpc.waitForTransaction(transactionHash);
+      if (receipt.executionStatus !== "SUCCEEDED") {
+        throw new Error(receipt.revertReason ?? "Transaction reverted");
+      }
+      txStatusBus.emit({ id, label, status: "confirmed", transactionHash });
+      return receipt;
+    } catch (err) {
+      const mapped = toCircleTxError(err);
+      txStatusBus.emit({ id, label, status: "failed", transactionHash, errorKey: mapped.key });
+      throw mapped;
+    }
+  }
+
+  private async chainId(): Promise<string> {
+    if (!this.chainIdCache) this.chainIdCache = await this.rpc.getChainId();
+    return this.chainIdCache;
+  }
+
+  private async signAction(
+    signer: CircleSigner,
+    action: "register" | "claim",
+    vault: Address,
+    fields: Record<string, string>
+  ): Promise<{ issuedAt: number; signature: string[] }> {
+    const issuedAt = this.now();
+    const typedData = buildCircleActionTypedData({
+      chainId: await this.chainId(),
+      action,
+      vault,
+      fields,
+      issuedAt,
+    });
+    const signature = await signer.signTypedData(typedData);
+    return { issuedAt, signature: signature.map((s) => normalizeFelt(s)) };
+  }
+
+  async createCircle(
+    input: CreateCircleInput,
+    organizerAddress: Address
+  ): Promise<CircleDetails> {
+    const signer = this.requireSigner(organizerAddress);
+    const name = validateCircleName(input.name);
+    const organizerName = validateDisplayName(
+      input.organizerDisplayName ?? input.memberNames[input.organizerSlotIndex ?? 0] ?? "Organizer"
+    );
+    if (
+      !Number.isInteger(input.memberCapacity) ||
+      input.memberCapacity < MIN_MEMBER_COUNT ||
+      input.memberCapacity > MAX_MEMBER_COUNT
+    ) {
+      throw new CircleTxError("INVALID_CONFIG");
+    }
+    const contribution = BigInt(parseUsdcAmount(input.contributionUsdc));
+    const receipt = await this.send(
+      "createCircle",
+      [
+        buildCreateCircleCall(
+          this.config.factoryAddress,
+          input.memberCapacity,
+          contribution,
+          input.periodKind
+        ),
+      ],
+      organizerAddress
+    );
+    const vault = parseCircleCreated(receipt.events, this.config.factoryAddress, signer.address);
+    const check = await this.verifyVault(vault);
+    if (!check.ok) throw new Error(`New vault failed the pin check: ${check.reason}`);
+
+    const inviteCode = generateInviteCode();
+    this.keyring.set(vault, inviteCode);
+    this.keyring.setLastUsed(vault);
+
+    const fields = {
+      name,
+      homeTimezone: input.homeTimezone,
+      localTime: input.localTime,
+      inviteCodeHash: await sha256Hex(inviteCode),
+      organizerName,
+    };
+    const signed = await this.signAction(signer, "register", vault, fields);
+    await this.metadata.register({
+      vault,
+      ...fields,
+      address: normalizeFelt(signer.address),
+      ...signed,
+    });
+
+    if (input.organizerIsMember !== false) {
+      // The organizer joins through the same on-chain request/approval as everyone else.
+      await this.send("requestJoin", [buildRequestJoinCall(vault)], organizerAddress);
+      await this.send(
+        "approveMember",
+        [buildApproveMemberCall(vault, normalizeFelt(signer.address))],
+        organizerAddress
+      );
+    }
+    return this.readDetails(vault);
+  }
+
+  /** Registers a display name for the connected account under a valid invite code. */
+  async claimName(vault: Address, displayName: string): Promise<{ verified: boolean }> {
+    const signer = this.requireSigner();
+    const code = this.keyring.get(vault);
+    if (!code) throw new Error("Invite code missing for this circle");
+    const clean = validateDisplayName(displayName);
+    const signed = await this.signAction(signer, "claim", normalizeFelt(vault), {
+      displayName: clean,
+      inviteCodeHash: await sha256Hex(code),
+    });
+    return this.metadata.claim(normalizeFelt(vault), {
+      address: normalizeFelt(signer.address),
+      inviteCode: code,
+      displayName: clean,
+      ...signed,
+    });
+  }
+
+  async requestJoin(
+    circleId: string,
+    member: { address: Address; displayName: string }
+  ): Promise<CircleDetails> {
+    this.requireSigner(member.address);
+    const vault = normalizeFelt(circleId);
+    await this.claimName(vault, member.displayName);
+    await this.send("requestJoin", [buildRequestJoinCall(vault)], member.address);
+    this.keyring.setLastUsed(vault);
+    return this.readDetails(vault);
+  }
+
+  private async organizerAction(
+    label: string,
+    circleId: string,
+    call: (vault: Address) => ContractCall
+  ): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    await this.send(label, [call(vault)]);
+    return this.readDetails(vault);
+  }
+
+  approveMember(circleId: string, memberAddress: Address) {
+    return this.organizerAction("approveMember", circleId, (v) =>
+      buildApproveMemberCall(v, normalizeFelt(memberAddress))
+    );
+  }
+
+  rejectRequest(circleId: string, memberAddress: Address) {
+    return this.organizerAction("rejectRequest", circleId, (v) =>
+      buildRejectRequestCall(v, normalizeFelt(memberAddress))
+    );
+  }
+
+  removeMember(circleId: string, memberAddress: Address) {
+    return this.organizerAction("removeMember", circleId, (v) =>
+      buildRemoveMemberCall(v, normalizeFelt(memberAddress))
+    );
+  }
+
+  setPayoutOrder(circleId: string, order: Address[], deadlines: number[]) {
+    return this.organizerAction("setPayoutOrder", circleId, (v) =>
+      buildSetPayoutOrderCall(v, order.map((a) => normalizeFelt(a)), deadlines)
+    );
+  }
+
+  async confirmOrder(
+    circleId: string,
+    memberAddress: Address,
+    orderVersion: number
+  ): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    await this.send("confirmOrder", [buildConfirmOrderCall(vault, orderVersion)], memberAddress);
+    return this.readDetails(vault);
+  }
+
+  startCircle(circleId: string) {
+    return this.organizerAction("start", circleId, buildStartCall);
+  }
+
+  cancelCircle(circleId: string) {
+    return this.organizerAction("cancel", circleId, buildCancelCall);
+  }
+
+  async leaveCircle(circleId: string, memberAddress: Address): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    await this.send("leave", [buildLeaveCall(vault)], memberAddress);
+    return this.readDetails(vault);
+  }
+
+  settleRound(circleId: string, round: number) {
+    return this.organizerAction("settleRound", circleId, (v) => buildSettleRoundCall(v, round));
+  }
+
+  releasePayout(circleId: string, round: number) {
+    return this.organizerAction("releasePayout", circleId, (v) =>
+      buildReleasePayoutCall(v, round)
+    );
+  }
+
+  /**
+   * Builds the member's contribution bundle. release_payout is appended only when
+   * this payment is the last one for the head round AND the net payout after C-01
+   * netting stays positive; otherwise release would revert (WRONG_ROUND /
+   * NOTHING_OWED) and take the contribution down with it.
+   */
+  async buildContributionCalls(
+    vault: Address,
+    round: number
+  ): Promise<{ calls: ContractCall[]; includesRelease: boolean }> {
+    const [cfg, currentRound, info] = await Promise.all([
+      this.readVaultConfig(vault),
+      this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.currentRound),
+      this.readRoundInfo(vault, round),
+    ]);
+    let includesRelease = false;
+    if (
+      round === currentRound &&
+      !info.settled &&
+      info.payers + 1 === info.requiredPayers
+    ) {
+      const debtFlags = await Promise.all(
+        Array.from({ length: round - 1 }, (_, j) => this.owes(vault, j + 1, info.recipient))
+      );
+      const debts = debtFlags.filter(Boolean).length;
+      includesRelease =
+        predictNetPayout(info.total + cfg.contribution, cfg.contribution, debts) > BigInt(0);
+    }
+    const calls = buildContributeMulticall({
+      tokenAddress: this.config.tokenAddress,
+      vaultAddress: vault,
+      round,
+      contributionBaseUnits: cfg.contribution,
+      includeReleasePayout: includesRelease,
+    });
+    return { calls, includesRelease };
+  }
+
+  private resultFromReceipt(
+    receipt: ChainReceipt,
+    vault: Address,
+    round: number,
+    member: Address,
+    calls: ContractCall[]
+  ): PayContributionResult {
+    const fromVault = receipt.events.filter((e) => sameFelt(e.fromAddress, vault));
+    const has = (sel: string) =>
+      fromVault.some((e) => sameFelt(e.keys[0], sel) && Number(BigInt(e.keys[1] ?? "0")) === round);
+    const contributed = fromVault.find(
+      (e) => sameFelt(e.keys[0], SEL.contributed) && Number(BigInt(e.keys[1] ?? "0")) === round
+    );
+    return {
+      contribution: {
+        round,
+        member,
+        paid: true,
+        late: contributed ? BigInt(contributed.data[1] ?? "0") === BigInt(1) : false,
+        paidAt: this.now(),
+      },
+      calls,
+      roundSettled: has(SEL.roundSettled),
+      payoutReleased: has(SEL.payoutReleased),
+    };
+  }
+
+  async payContribution(
+    circleId: string,
+    round: number,
+    memberAddress: Address
+  ): Promise<PayContributionResult> {
+    const vault = normalizeFelt(circleId);
+    this.requireSigner(memberAddress);
+    const { calls } = await this.buildContributionCalls(vault, round);
+    const receipt = await this.send("contribute", calls, memberAddress);
+    return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+  }
+
+  async payArrears(
+    circleId: string,
+    round: number,
+    memberAddress: Address
+  ): Promise<PayContributionResult> {
+    const vault = normalizeFelt(circleId);
+    this.requireSigner(memberAddress);
+    const cfg = await this.readVaultConfig(vault);
+    const calls = buildPayArrearsMulticall({
+      tokenAddress: this.config.tokenAddress,
+      vaultAddress: vault,
+      round,
+      contributionBaseUnits: cfg.contribution,
+    });
+    const receipt = await this.send("payArrears", calls, memberAddress);
+    return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+  }
+
+  buildInviteUrl(vaultAddress: Address, inviteCode: string, origin?: string): string {
+    const base =
+      origin?.replace(/\/$/, "") ||
+      process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
+      "https://circle.example.com";
+    // The invite code travels in the fragment so it never reaches server logs (A-05).
+    return `${base}/join/${encodeURIComponent(normalizeFelt(vaultAddress))}#t=${encodeURIComponent(inviteCode)}`;
+  }
+}

@@ -1,0 +1,54 @@
+import { typedData as snTypedData, type TypedData } from "starknet";
+import { normalizeFelt } from "../chain/config";
+import type { ChainRpc } from "../chain/rpc";
+
+export type SignatureVerdict = "valid" | "invalid" | "unverifiable";
+
+/** SRC-6 magic value: the short string 'VALID'. */
+const SRC6_VALID = BigInt("0x56414c4944");
+
+/**
+ * Verifies a SNIP-12 signature by asking the account contract itself
+ * (is_valid_signature), so any account type (OZ, Argent, Cartridge Controller)
+ * works without the server knowing its key scheme.
+ *
+ * - "valid": the account returned 'VALID' (or legacy 1).
+ * - "invalid": the account answered with anything else or reverted.
+ * - "unverifiable": the account is not deployed yet, so no contract can answer.
+ */
+export async function verifyAccountSignature(
+  rpc: ChainRpc,
+  address: string,
+  typedData: TypedData,
+  signature: readonly string[]
+): Promise<SignatureVerdict> {
+  if (!Array.isArray(signature) || signature.length === 0 || signature.length > 64) {
+    return "invalid";
+  }
+  let messageHash: string;
+  try {
+    messageHash = snTypedData.getMessageHash(typedData, address);
+  } catch {
+    return "invalid";
+  }
+  try {
+    await rpc.getClassHashAt(address);
+  } catch {
+    return "unverifiable";
+  }
+  try {
+    const result = await rpc.callContract({
+      contractAddress: normalizeFelt(address),
+      entrypoint: "is_valid_signature",
+      calldata: [
+        normalizeFelt(messageHash),
+        String(signature.length),
+        ...signature.map((s) => normalizeFelt(s)),
+      ],
+    });
+    const value = BigInt(result[0] ?? "0");
+    return value === SRC6_VALID || value === BigInt(1) ? "valid" : "invalid";
+  } catch {
+    return "invalid";
+  }
+}

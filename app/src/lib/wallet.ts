@@ -1,3 +1,4 @@
+import { publicEnv } from "./chain/config";
 import {
   resolveSupportedNetwork,
   type SupportedNetwork,
@@ -5,7 +6,7 @@ import {
 import type { Address } from "./types";
 
 export type AuthMethod = "email" | "passkey" | "mock";
-export type WalletMode = "mock" | "starkzap";
+export type WalletMode = "mock" | "devnet" | "starkzap";
 
 export interface WalletSession {
   address: Address;
@@ -21,8 +22,6 @@ export interface WalletConfig {
   isMockMode: boolean;
   network: SupportedNetwork;
   rpcUrl: string | null;
-  /** Public client-safe Starkzap auth ID (e.g. Privy App ID / Cartridge public client ID). */
-  starkzapAppId: string | null;
   /** Same-origin server proxy route; PAYMASTER_API_KEY is never exposed to the browser. */
   paymasterProxyPath: string;
 }
@@ -49,11 +48,11 @@ function parseWalletMode(
     // Explicit default in local dev is mock; production check below refuses mock without opt-in.
     return "mock";
   }
-  if (raw === "mock" || raw === "starkzap") {
+  if (raw === "mock" || raw === "devnet" || raw === "starkzap") {
     return raw;
   }
   throw new Error(
-    `Invalid NEXT_PUBLIC_WALLET_MODE "${raw}". Expected "mock" or "starkzap".`
+    `Invalid NEXT_PUBLIC_WALLET_MODE "${raw}". Expected "mock", "devnet" or "starkzap".`
   );
 }
 
@@ -70,11 +69,12 @@ function parseWalletMode(
  * - Always rejects mainnet during MVP.
  */
 export function getWalletConfig(
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = typeof window === "undefined"
+    ? process.env
+    : publicEnv()
 ): WalletConfig {
   const network = resolveSupportedNetwork(env);
   const mode = parseWalletMode(env);
-  const starkzapAppId = env.NEXT_PUBLIC_STARKZAP_APP_ID?.trim() || null;
   const rpcUrl = env.NEXT_PUBLIC_STARKNET_RPC_URL?.trim() || null;
 
   const isProduction = env.NODE_ENV === "production";
@@ -89,18 +89,20 @@ export function getWalletConfig(
     );
   }
 
-  if (mode === "starkzap" && !starkzapAppId) {
+  // The devnet local test wallet must never be selectable on a public network.
+  if (mode === "devnet" && network !== "devnet") {
     throw new Error(
-      "NEXT_PUBLIC_STARKZAP_APP_ID is required when NEXT_PUBLIC_WALLET_MODE=starkzap."
+      'NEXT_PUBLIC_WALLET_MODE="devnet" requires NEXT_PUBLIC_STARKNET_NETWORK="devnet".'
     );
   }
+  // Starkzap's Cartridge strategy needs no app ID or API key (verified 2026-11-29 in
+  // docs.starknet.io/build/starkzap and starkzap@4.0.1 SDKConfig), so none is required.
 
   return {
     mode,
     isMockMode: mode === "mock",
     network,
     rpcUrl,
-    starkzapAppId,
     paymasterProxyPath: "/api/paymaster",
   };
 }

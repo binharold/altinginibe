@@ -24,13 +24,17 @@ export interface PayContributionResult {
 
 /**
  * Abstraction over circle factory and vault state and actions.
- * Backed by mock data in Phase 0; will be replaced with Starknet contract calls in later phases.
+ * Implementations: MockCircleService (simulated, default) and StarknetCircleService
+ * (on-chain reads through RPC, writes through the connected wallet).
  */
 export interface CircleService {
   /** Mirrors factory.is_circle(vault) -> bool. */
   isCircle(vaultAddress: Address): Promise<boolean>;
 
-  getDefaultCircle(): Promise<CircleDetails>;
+  /** Last circle used on this device; null when there is none (chain mode). */
+  getDefaultCircle(): Promise<CircleDetails | null>;
+  /** Clock used by the contract (latest block timestamp in chain mode). */
+  getChainTime(): Promise<number>;
   getCircle(circleIdOrVault: string): Promise<CircleDetails | null>;
   getCircleByInvite(
     vaultAddress: Address,

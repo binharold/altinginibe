@@ -1,0 +1,134 @@
+import { hash, RpcProvider } from "starknet";
+import type { Address } from "../types";
+import { normalizeFelt } from "./config";
+
+export interface ReadCall {
+  contractAddress: Address;
+  entrypoint: string;
+  calldata?: string[];
+}
+
+export interface ChainEvent {
+  fromAddress: Address;
+  keys: string[];
+  data: string[];
+  blockNumber?: number;
+  transactionHash?: string;
+}
+
+export interface ChainReceipt {
+  transactionHash: string;
+  /** "SUCCEEDED" | "REVERTED" */
+  executionStatus: string;
+  revertReason?: string;
+  events: ChainEvent[];
+}
+
+/**
+ * The narrow read surface the app needs. The production implementation wraps a
+ * starknet.js RpcProvider; unit tests pass a fake that returns canned felts.
+ */
+export interface ChainRpc {
+  callContract(call: ReadCall): Promise<string[]>;
+  getClassHashAt(address: Address): Promise<string>;
+  waitForTransaction(transactionHash: string): Promise<ChainReceipt>;
+  /** Timestamp (UNIX seconds) of the latest block: the clock the contract uses. */
+  getBlockTimestamp(): Promise<number>;
+  getEvents(filter: {
+    address: Address;
+    keys: string[][];
+    fromBlock?: number;
+  }): Promise<ChainEvent[]>;
+  getChainId(): Promise<string>;
+}
+
+export function selectorOf(name: string): string {
+  return normalizeFelt(hash.getSelectorFromName(name));
+}
+
+type RawEvent = {
+  from_address: string;
+  keys: string[];
+  data: string[];
+  block_number?: number;
+  transaction_hash?: string;
+};
+
+function toChainEvent(e: RawEvent): ChainEvent {
+  return {
+    fromAddress: normalizeFelt(e.from_address),
+    keys: e.keys,
+    data: e.data,
+    blockNumber: e.block_number,
+    transactionHash: e.transaction_hash,
+  };
+}
+
+export function createRpcProvider(rpcUrl: string): RpcProvider {
+  // batch: 0 merges concurrent reads into one JSON-RPC batch request.
+  return new RpcProvider({ nodeUrl: rpcUrl, batch: 0 });
+}
+
+export function createChainRpc(provider: RpcProvider): ChainRpc {
+  return {
+    async callContract(call) {
+      return provider.callContract(
+        {
+          contractAddress: call.contractAddress,
+          entrypoint: call.entrypoint,
+          calldata: call.calldata ?? [],
+        },
+        "latest"
+      );
+    },
+    async getClassHashAt(address) {
+      return normalizeFelt(await provider.getClassHashAt(address, "latest"));
+    },
+    async waitForTransaction(transactionHash) {
+      const receipt = (await provider.waitForTransaction(transactionHash, {
+        retryInterval: 500,
+      })) as unknown as {
+        value?: Record<string, unknown>;
+      } & Record<string, unknown>;
+      const value = (receipt.value ?? receipt) as Record<string, unknown>;
+      const events = ((value.events as RawEvent[] | undefined) ?? []).map(
+        toChainEvent
+      );
+      return {
+        transactionHash,
+        executionStatus: String(value.execution_status ?? "SUCCEEDED"),
+        revertReason:
+          typeof value.revert_reason === "string"
+            ? value.revert_reason
+            : undefined,
+        events,
+      };
+    },
+    async getBlockTimestamp() {
+      const block = await provider.getBlock("latest");
+      return Number(block.timestamp);
+    },
+    async getEvents({ address, keys, fromBlock }) {
+      const out: ChainEvent[] = [];
+      let continuationToken: string | undefined;
+      // Bounded pagination: a vault emits at most a few thousand events in its life.
+      for (let page = 0; page < 50; page += 1) {
+        const res = await provider.getEvents({
+          address,
+          keys,
+          from_block: { block_number: fromBlock ?? 0 },
+          to_block: "latest",
+          chunk_size: 500,
+          continuation_token: continuationToken,
+        });
+        for (const e of res.events as RawEvent[]) out.push(toChainEvent(e));
+        continuationToken = res.continuation_token;
+        if (!continuationToken) break;
+      }
+      return out;
+    },
+    async getChainId() {
+      return normalizeFelt(await provider.getChainId());
+    },
+  };
+}

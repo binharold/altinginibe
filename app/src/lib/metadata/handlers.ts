@@ -1,0 +1,335 @@
+import { timingSafeEqual } from "node:crypto";
+import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
+import type { ChainRpc } from "../chain/rpc";
+import { isHexAddress, readVaultOrganizer, verifyVaultPin } from "../chain/vaultPin";
+import { validateCircleName } from "../mock";
+import type { MetadataStore } from "./store";
+import {
+  buildCircleActionTypedData,
+  sha256Hex,
+  SIGNATURE_MAX_AGE_SECONDS,
+  validateDisplayName,
+} from "./typedData";
+import type {
+  CircleMetadataRecord,
+  CircleMetadataView,
+  ClaimBody,
+  MemberClaim,
+  RegisterCircleBody,
+} from "./types";
+import { verifyAccountSignature } from "./verify";
+
+export interface MetadataDeps {
+  config: ChainConfig;
+  rpc: ChainRpc;
+  store: MetadataStore;
+  now?: () => number;
+}
+
+export interface HandlerResult<T = unknown> {
+  status: number;
+  body: T | { error: string };
+}
+
+/** Hard cap so a leaked invite code cannot grow one record without bound. */
+export const MAX_CLAIMS_PER_CIRCLE = 64;
+const INVITE_CODE_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const LOCAL_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function fail(status: number, error: string): HandlerResult<never> {
+  return { status, body: { error } };
+}
+
+function isValidTimeZone(tz: unknown): tz is string {
+  if (typeof tz !== "string" || tz.length === 0 || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isSignatureArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= 64 &&
+    value.every((v) => typeof v === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(v))
+  );
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  const ba = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+function toView(record: CircleMetadataRecord): CircleMetadataView {
+  return {
+    vault: record.vault,
+    name: record.name,
+    homeTimezone: record.homeTimezone,
+    localTime: record.localTime,
+    organizer: record.organizer,
+    fromBlock: record.fromBlock,
+    claims: Object.values(record.claims).map((c) => ({
+      address: c.address,
+      displayName: c.displayName,
+      verified: c.verified,
+      source: c.source,
+    })),
+  };
+}
+
+async function checkFreshness(issuedAt: unknown, now: number): Promise<boolean> {
+  return (
+    typeof issuedAt === "number" &&
+    Number.isInteger(issuedAt) &&
+    Math.abs(now - issuedAt) <= SIGNATURE_MAX_AGE_SECONDS
+  );
+}
+
+/**
+ * Organizer write: registers (or updates) a circle's name, timezone and invite-code
+ * hash. The signer must be vault.organizer() and its signature must be VALID.
+ */
+export async function handleRegister(
+  raw: unknown,
+  deps: MetadataDeps
+): Promise<HandlerResult<{ ok: true }>> {
+  const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
+  if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
+  const body = raw as Partial<RegisterCircleBody>;
+  if (!isHexAddress(body.vault) || !isHexAddress(body.address)) {
+    return fail(400, "Invalid address.");
+  }
+  if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
+  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  if (!isValidTimeZone(body.homeTimezone)) return fail(400, "Invalid timezone.");
+  if (typeof body.localTime !== "string" || !LOCAL_TIME_PATTERN.test(body.localTime)) {
+    return fail(400, "Invalid local time.");
+  }
+  if (typeof body.inviteCodeHash !== "string" || !SHA256_PATTERN.test(body.inviteCodeHash)) {
+    return fail(400, "Invalid invite code hash.");
+  }
+  let name: string;
+  let organizerName: string;
+  try {
+    name = validateCircleName(String(body.name ?? ""));
+    organizerName = validateDisplayName(String(body.organizerName ?? ""));
+  } catch {
+    return fail(400, "Invalid name.");
+  }
+
+  const vault = normalizeFelt(body.vault);
+  const address = normalizeFelt(body.address);
+  const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+  if (!pin.ok) return fail(404, "Unknown circle.");
+  const organizer = await readVaultOrganizer(deps.rpc, vault);
+  if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
+
+  const typedData = buildCircleActionTypedData({
+    chainId: await deps.rpc.getChainId(),
+    action: "register",
+    vault,
+    fields: {
+      name: String(body.name),
+      homeTimezone: body.homeTimezone,
+      localTime: body.localTime,
+      inviteCodeHash: body.inviteCodeHash,
+      organizerName: String(body.organizerName),
+    },
+    issuedAt: body.issuedAt as number,
+  });
+  const verdict = await verifyAccountSignature(deps.rpc, address, typedData, body.signature);
+  if (verdict !== "valid") return fail(401, "Signature rejected.");
+
+  const existing = await deps.store.get(vault);
+  const claims: Record<string, MemberClaim> = existing?.claims ?? {};
+  claims[address] = {
+    address,
+    displayName: organizerName,
+    verified: true,
+    source: "signature",
+    claimedAt: now,
+  };
+  await deps.store.put({
+    vault,
+    name,
+    homeTimezone: body.homeTimezone,
+    localTime: body.localTime,
+    inviteCodeHash: body.inviteCodeHash,
+    organizer,
+    createdAt: existing?.createdAt ?? now,
+    fromBlock: existing?.fromBlock,
+    claims,
+  });
+  return { status: 200, body: { ok: true } };
+}
+
+async function loadWithCode(
+  vaultRaw: unknown,
+  code: unknown,
+  deps: MetadataDeps
+): Promise<CircleMetadataRecord | null> {
+  if (!isHexAddress(vaultRaw) || typeof code !== "string" || !INVITE_CODE_PATTERN.test(code)) {
+    return null;
+  }
+  const record = await deps.store.get(normalizeFelt(vaultRaw));
+  if (!record) return null;
+  const hash = await sha256Hex(code);
+  return safeEqualHex(hash, record.inviteCodeHash) ? record : null;
+}
+
+/**
+ * Invite holder read. Unknown vault and wrong code give the same 404 so the
+ * endpoint cannot be used to probe which vaults have metadata.
+ */
+export async function handleView(
+  vault: unknown,
+  raw: unknown,
+  deps: MetadataDeps
+): Promise<HandlerResult<CircleMetadataView>> {
+  const code = raw && typeof raw === "object" ? (raw as { inviteCode?: unknown }).inviteCode : undefined;
+  const record = await loadWithCode(vault, code, deps);
+  if (!record) return fail(404, "Not found.");
+  return { status: 200, body: toView(record) };
+}
+
+/**
+ * Member join claim: binds a display name to the signing account under a valid
+ * invite code. A deployed account must produce a VALID signature; an undeployed
+ * account (no contract to ask) is stored as unverified and can never replace a
+ * verified name.
+ */
+export async function handleClaim(
+  vaultRaw: unknown,
+  raw: unknown,
+  deps: MetadataDeps
+): Promise<HandlerResult<{ verified: boolean }>> {
+  const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
+  if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
+  const body = raw as Partial<ClaimBody>;
+  const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  if (!record) return fail(404, "Not found.");
+  if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
+  if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
+  if (!(await checkFreshness(body.issuedAt, now))) return fail(401, "Signature expired.");
+  let displayName: string;
+  try {
+    displayName = validateDisplayName(String(body.displayName ?? ""));
+  } catch {
+    return fail(400, "Invalid name.");
+  }
+
+  const vault = normalizeFelt(record.vault);
+  const address = normalizeFelt(body.address);
+  const typedData = buildCircleActionTypedData({
+    chainId: await deps.rpc.getChainId(),
+    action: "claim",
+    vault,
+    fields: {
+      displayName: String(body.displayName),
+      inviteCodeHash: record.inviteCodeHash,
+    },
+    issuedAt: body.issuedAt as number,
+  });
+  const verdict = await verifyAccountSignature(deps.rpc, address, typedData, body.signature);
+  if (verdict === "invalid") return fail(401, "Signature rejected.");
+
+  const existing = record.claims[address];
+  if (verdict === "unverifiable" && existing?.verified) {
+    return fail(409, "A verified name already exists for this account.");
+  }
+  if (!existing && Object.keys(record.claims).length >= MAX_CLAIMS_PER_CIRCLE) {
+    return fail(429, "Too many claims for this circle.");
+  }
+  record.claims[address] = {
+    address,
+    displayName,
+    verified: verdict === "valid",
+    source: verdict === "valid" ? "signature" : "unverifiable",
+    claimedAt: now,
+  };
+  await deps.store.put(record);
+  return { status: 200, body: { verified: verdict === "valid" } };
+}
+
+export interface DemoManifest {
+  network?: string;
+  accounts?: Array<{ index?: number; address?: string; display_name?: string }>;
+  circles?: Array<{
+    vault?: string;
+    name?: string;
+    timezone?: string;
+    invite_code?: string;
+    organizer?: string;
+    members?: unknown[];
+  }>;
+}
+
+/**
+ * Seeds demo metadata from the scripts worker's manifest. Devnet only; seeded
+ * names are stored as `source: "seed"` and never marked as signature-verified.
+ * Unknown fields are ignored; malformed entries are skipped.
+ */
+export async function seedFromManifest(
+  manifest: DemoManifest,
+  store: MetadataStore,
+  network: string,
+  now = Math.floor(Date.now() / 1000)
+): Promise<number> {
+  if (network !== "devnet" || manifest.network !== "devnet") return 0;
+  const names = new Map<string, string>();
+  for (const a of manifest.accounts ?? []) {
+    if (isHexAddress(a.address) && typeof a.display_name === "string") {
+      try {
+        names.set(normalizeFelt(a.address), validateDisplayName(a.display_name));
+      } catch {
+        // skip invalid names
+      }
+    }
+  }
+  let seeded = 0;
+  for (const c of manifest.circles ?? []) {
+    if (!isHexAddress(c.vault) || typeof c.invite_code !== "string" || !INVITE_CODE_PATTERN.test(c.invite_code)) {
+      continue;
+    }
+    if (!isValidTimeZone(c.timezone)) continue;
+    let name: string;
+    try {
+      name = validateCircleName(String(c.name ?? ""));
+    } catch {
+      continue;
+    }
+    const vault = normalizeFelt(c.vault);
+    if (await store.get(vault)) continue;
+    const memberAddresses = new Set<string>();
+    if (isHexAddress(c.organizer)) memberAddresses.add(normalizeFelt(c.organizer));
+    for (const m of c.members ?? []) {
+      const addr =
+        typeof m === "string" ? m : m && typeof m === "object" ? (m as { address?: unknown }).address : null;
+      if (isHexAddress(addr)) memberAddresses.add(normalizeFelt(addr));
+    }
+    const claims: Record<string, MemberClaim> = {};
+    for (const addr of memberAddresses) {
+      const displayName = names.get(addr);
+      if (!displayName) continue;
+      claims[addr] = { address: addr, displayName, verified: false, source: "seed", claimedAt: now };
+    }
+    await store.put({
+      vault,
+      name,
+      homeTimezone: c.timezone,
+      localTime: "12:00",
+      inviteCodeHash: await sha256Hex(c.invite_code),
+      organizer: isHexAddress(c.organizer) ? normalizeFelt(c.organizer) : "0x0",
+      createdAt: now,
+      claims,
+    });
+    seeded += 1;
+  }
+  return seeded;
+}

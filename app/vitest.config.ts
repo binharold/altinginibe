@@ -5,6 +5,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // Devnet integration tests need a running starknet-devnet: `npm run test:devnet`.
+    exclude: ["src/**/*.devnet.test.ts", "node_modules/**"],
   },
   resolve: {
     alias: {

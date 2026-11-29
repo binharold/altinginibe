@@ -652,6 +652,10 @@ export class MockCircleService implements CircleService {
     return store[DEFAULT_CIRCLE_ID] ?? Object.values(store)[0];
   }
 
+  async getChainTime(): Promise<number> {
+    return Math.floor(Date.now() / 1000);
+  }
+
   async getCircle(circleIdOrVault: string): Promise<CircleDetails | null> {
     const store = readStore();
     return findInStore(store, circleIdOrVault);

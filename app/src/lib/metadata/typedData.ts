@@ -1,0 +1,85 @@
+import { hash, type TypedData } from "starknet";
+
+/**
+ * SNIP-12 (revision 1) message that binds an off-chain metadata write to one vault,
+ * one action and one exact payload. The payload is a starknet_keccak of canonical
+ * JSON so the server can recompute it from the request body.
+ */
+export type CircleAction = "register" | "claim";
+
+export const METADATA_DOMAIN_NAME = "SavingsCircle";
+export const METADATA_DOMAIN_VERSION = "1";
+/** Server rejects signatures issued more than this many seconds away from now. */
+export const SIGNATURE_MAX_AGE_SECONDS = 600;
+
+function canonicalJson(value: Record<string, string>): string {
+  const keys = Object.keys(value).sort();
+  return JSON.stringify(keys.map((k) => [k, value[k]]));
+}
+
+export function payloadFelt(fields: Record<string, string>): string {
+  return `0x${hash.starknetKeccak(canonicalJson(fields)).toString(16)}`;
+}
+
+export function buildCircleActionTypedData(input: {
+  chainId: string;
+  action: CircleAction;
+  vault: string;
+  fields: Record<string, string>;
+  issuedAt: number;
+}): TypedData {
+  return {
+    types: {
+      StarknetDomain: [
+        { name: "name", type: "shortstring" },
+        { name: "version", type: "shortstring" },
+        { name: "chainId", type: "shortstring" },
+        { name: "revision", type: "shortstring" },
+      ],
+      CircleAction: [
+        { name: "action", type: "shortstring" },
+        { name: "vault", type: "ContractAddress" },
+        { name: "payload", type: "felt" },
+        { name: "issued_at", type: "u128" },
+      ],
+    },
+    primaryType: "CircleAction",
+    domain: {
+      name: METADATA_DOMAIN_NAME,
+      version: METADATA_DOMAIN_VERSION,
+      chainId: input.chainId,
+      revision: "1",
+    },
+    message: {
+      action: input.action,
+      vault: input.vault,
+      payload: payloadFelt(input.fields),
+      issued_at: String(input.issuedAt),
+    },
+  };
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+const DISPLAY_NAME_MAX = 40;
+
+/** Same hygiene as circle names: no control chars, URLs, addresses or markup. */
+export function validateDisplayName(raw: string): string {
+  const cleaned = raw.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
+  if (cleaned.length === 0 || cleaned.length > DISPLAY_NAME_MAX) {
+    throw new Error(`Display name must be 1-${DISPLAY_NAME_MAX} characters`);
+  }
+  if (/https?:\/\/|www\./i.test(cleaned) || /[<>]/.test(cleaned)) {
+    throw new Error("Display name contains forbidden content");
+  }
+  if (/0x[0-9a-fA-F]{6,}/.test(cleaned)) {
+    throw new Error("Display name cannot contain addresses");
+  }
+  return cleaned;
+}

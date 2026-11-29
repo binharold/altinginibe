@@ -8,13 +8,17 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest"
+    "test": "vitest run",
+    "test:devnet": "vitest run --config vitest.devnet.config.ts"
   },
   "dependencies": {
+    "@cartridge/controller": "0.13.16",
     "next": "16.4.6",
     "next-intl": "^4.16.2",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "starknet": "10.8.0",
+    "starkzap": "4.0.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

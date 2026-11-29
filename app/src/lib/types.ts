@@ -50,6 +50,10 @@ export interface Circle {
   payoutOrder: Address[];
   /** Explicit per-round UTC deadline timestamps (seconds); index (r - 1) is round r's deadline. */
   deadlines: number[];
+  /** Latest block timestamp when this snapshot was read (chain mode only). */
+  chainTime?: number;
+  /** False when the off-chain name/timezone could not be loaded (chain mode only). */
+  metadataAvailable?: boolean;
 }
 
 export interface Member {
@@ -63,6 +67,12 @@ export interface Member {
    * their future slot is forfeited, no refunds are issued, and prior unpaid debts remain.
    */
   exitEffectiveRound: number;
+  /** Chain mode: display name came from a signature-verified claim. */
+  nameVerified?: boolean;
+  /** Chain mode: where the display name came from. */
+  nameSource?: "signature" | "unverifiable" | "seed";
+  /** Chain mode: an invite claim exists for this address. */
+  claimMatched?: boolean;
 }
 
 export interface Contribution {
@@ -81,6 +91,10 @@ export interface RoundState {
   recipient: Address;
   /** Explicit UTC deadline timestamp (seconds) for this round. */
   deadline: number;
+  /** Chain mode: opening timestamp (previous deadline, or start). */
+  opensAt?: number;
+  /** Chain mode: deadline + grace; contributions close here. */
+  closesAt?: number;
   /** True once all required payers have paid or the round has been settled. */
   settled: boolean;
   /** True when this round's recipient exited before their slot opened. */
@@ -129,4 +143,8 @@ export interface CreateCircleInput {
   memberNames: string[];
   /** 0-based index of the organizer inside memberNames (defaults to 0). */
   organizerSlotIndex?: number;
+  /** Chain mode: organizer's display name for the off-chain metadata. */
+  organizerDisplayName?: string;
+  /** Chain mode: organizer also requests and approves their own membership (default true). */
+  organizerIsMember?: boolean;
 }

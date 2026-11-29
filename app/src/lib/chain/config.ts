@@ -1,0 +1,116 @@
+import {
+  isForbiddenMainnetToken,
+  resolveSupportedNetwork,
+  type SupportedNetwork,
+} from "../contract/network";
+import type { Address } from "../types";
+
+/**
+ * Public on-chain configuration shared by the browser, the server routes and the
+ * devnet integration tests. Every value comes from a NEXT_PUBLIC_* variable, so
+ * nothing here may ever be a secret.
+ */
+export interface ChainConfig {
+  network: SupportedNetwork;
+  rpcUrl: string;
+  factoryAddress: Address;
+  tokenAddress: Address;
+  /** Pinned CircleVault class hash; invites to any other class are refused. */
+  vaultClassHash: string;
+}
+
+const HEX = /^0x[0-9a-fA-F]{1,64}$/;
+
+export function normalizeFelt(value: string | bigint | number): string {
+  const big = typeof value === "string" ? BigInt(value.trim()) : BigInt(value);
+  return `0x${big.toString(16)}`;
+}
+
+export function sameFelt(
+  a?: string | bigint | null,
+  b?: string | bigint | null
+): boolean {
+  if (a === undefined || a === null || b === undefined || b === null) {
+    return false;
+  }
+  try {
+    return BigInt(a) === BigInt(b);
+  } catch {
+    return false;
+  }
+}
+
+function defaultRpcUrl(network: SupportedNetwork): string | null {
+  // Devnet has a well-known local default; Sepolia needs an explicit public RPC URL.
+  return network === "devnet" ? "http://127.0.0.1:5050/rpc" : null;
+}
+
+/**
+ * Reads and validates the on-chain configuration. Returns `null` when any required
+ * value is missing so callers can degrade to read-only / mock behaviour instead of
+ * crashing the build. Throws on present-but-invalid values (fail closed).
+ */
+export function readChainConfig(
+  env: Record<string, string | undefined> = process.env
+): ChainConfig | null {
+  const network = resolveSupportedNetwork(env);
+  const rpcUrl =
+    env.NEXT_PUBLIC_STARKNET_RPC_URL?.trim() || defaultRpcUrl(network);
+  const factoryAddress = env.NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS?.trim();
+  const tokenAddress = env.NEXT_PUBLIC_USDC_TOKEN_ADDRESS?.trim();
+  const vaultClassHash = env.NEXT_PUBLIC_VAULT_CLASS_HASH?.trim();
+
+  if (!rpcUrl || !factoryAddress || !tokenAddress || !vaultClassHash) {
+    return null;
+  }
+  for (const [label, value] of [
+    ["NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS", factoryAddress],
+    ["NEXT_PUBLIC_USDC_TOKEN_ADDRESS", tokenAddress],
+    ["NEXT_PUBLIC_VAULT_CLASS_HASH", vaultClassHash],
+  ] as const) {
+    if (!HEX.test(value)) {
+      throw new Error(`${label} must be a 0x-prefixed hex felt.`);
+    }
+  }
+  if (isForbiddenMainnetToken(tokenAddress)) {
+    throw new Error("Mainnet USDC is forbidden during the MVP.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rpcUrl);
+  } catch {
+    throw new Error("NEXT_PUBLIC_STARKNET_RPC_URL must be a valid URL.");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("NEXT_PUBLIC_STARKNET_RPC_URL must use http(s).");
+  }
+
+  return {
+    network,
+    rpcUrl,
+    factoryAddress: normalizeFelt(factoryAddress),
+    tokenAddress: normalizeFelt(tokenAddress),
+    vaultClassHash: normalizeFelt(vaultClassHash),
+  };
+}
+
+/**
+ * Next.js inlines NEXT_PUBLIC_* values only for literal `process.env.X` accesses,
+ * so client code must build the env record explicitly.
+ */
+export function publicEnv(): Record<string, string | undefined> {
+  return {
+    NODE_ENV: process.env.NODE_ENV,
+    NEXT_PHASE: process.env.NEXT_PHASE,
+    NEXT_PUBLIC_WALLET_MODE: process.env.NEXT_PUBLIC_WALLET_MODE,
+    NEXT_PUBLIC_STARKNET_NETWORK: process.env.NEXT_PUBLIC_STARKNET_NETWORK,
+    NEXT_PUBLIC_STARKNET_RPC_URL: process.env.NEXT_PUBLIC_STARKNET_RPC_URL,
+    NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS:
+      process.env.NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS,
+    NEXT_PUBLIC_USDC_TOKEN_ADDRESS: process.env.NEXT_PUBLIC_USDC_TOKEN_ADDRESS,
+    NEXT_PUBLIC_VAULT_CLASS_HASH: process.env.NEXT_PUBLIC_VAULT_CLASS_HASH,
+    NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION:
+      process.env.NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION,
+    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+  };
+}

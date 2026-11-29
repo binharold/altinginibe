@@ -47,3 +47,6 @@ __pycache__/
 venv/
 .venv/
 *.log
+
+# --- App off-chain metadata dev store (never committed) ---
+app/.data/
