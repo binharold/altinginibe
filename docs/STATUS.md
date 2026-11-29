@@ -9,6 +9,7 @@ Last updated: 2026-11-30.
 - **`contracts/` unchanged:** `git diff --stat 0a381e0 HEAD -- contracts/` is empty.
 - **Checks on merged `main` (own runs):** `scripts/verify.sh` **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. Former F4 flaky file `r8Round3ChainClient.test.ts` run 20 times: **20/20 passed** (was 14/20 on 4-1). Whole vitest suite with only `Date` faked to 2027-02-02 and 2027-07-01: **702/702 passed** both times (the two time bombs from the 5-2 scan are fixed). e2e not run.
 - **Still open (latent, test/mock only, from the 5-2 scan):** `mockService.test.ts` start test with fixed `2027-04-05` (mock `startCircle` has no 24 h check), `e2e/sepolia-read.sepolia.ts` fixed `E2E_DEADLINES` vs real clock, mock seed `2027-01-01` + real-clock `late` in `MockCircleService.contribute`. No product (chain mode) bug. Other deferred items unchanged (see the response doc).
+- **Pushed to `main`:** `4cd9a09` (plain push, fast-forward from `0a381e0`; outgoing diff scanned first: no keys, `.env` files, personal e-mail or `/Users/` paths). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46310458662 — **success** (Contracts, App, Shell scripts), 0 annotations.
 
 ## R8 — done (round 5, final tree `ai-panel/eff16823-5-1`, merged into `main` in the finish step above)
 

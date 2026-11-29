@@ -41,7 +41,7 @@ Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) i
 
 **Küçük tarih notları (sadece test ve demo, para riski yok):** 5-2 raporu üç yerde ileride sorun çıkarabilecek sabit tarih buldu: demo modundaki bir başlatma testi (2027-04-05), Sepolia okuma testi (`e2e/sepolia-read.sepolia.ts`, sabit son tarihler) ve demo çemberinde 2 Şubat 2027'den sonra ödemelerin "geç" görünmesi. Gerçek zincir modunu etkilemiyor; bu turda istenmediği için değiştirilmedi.
 
-**GitHub'a gönderim:** `main` GitHub'a gönderildi (zorla gönderim yok). Otomatik testler (CI): https://github.com/binharold/altinginibe/actions
+**GitHub'a gönderim:** `main` GitHub'a gönderildi (zorla gönderim yok). GitHub'daki otomatik testler (CI) üç bölümde de **yeşil**, hiç uyarı yok: https://github.com/binharold/altinginibe/actions/runs/46310458662
 
 ## Sabah yapılacaklar
 
