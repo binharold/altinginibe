@@ -291,3 +291,12 @@ Superseding lines asked for by contract review C-02 ([reviews/F0-contract-review
 - 2026-11-29 | events | R7 XR4-2 (round 5): `getEvents` stops and reports `truncated` when a node returns the same continuation token it was given, so a looping node cannot replay pages into the stats totals.
 - 2026-11-29 | release | R7 finish step: merged `ai-panel/e95d89ce-5-1` (all rounds 1-5) and `ai-panel/e95d89ce-5-2` (review note) into `main` with `--no-ff`; XR4-1 (split the shared event scan by selector) stays Deferred, because no unreviewed app code is added on the eve of Sepolia round 2 and the failure mode is fail-safe ("unknown", never a wrong paid/released answer).
 - 2026-11-29 | tokens | R7 D-4 re-check at merge: the native mainnet USDC address on the deny list (`0x033068F6539f8e6e6b131e6B2B814e6c34A5224bC66947c47DaB9dFeE93b35fb`) equals the Starknet row of Circle's official table (https://developers.circle.com/stablecoins/usdc-contract-addresses, read 2026-11-29).
+- 2026-11-29 | leave | R8 A-1: the off-chain leave cursor `k` is evaluated at `max(chainTime, wallClock) + 600 s`, so landing delay can only lock exit earlier or overstate debt.
+- 2026-11-29 | chain | R8 A-2: `is_pending` is read in sequential chunks of 20. Claimed requesters are always checked; unclaimed ones are capped at 20, newest first. Candidates come back in first-request order.
+- 2026-11-29 | metadata | R8 A-3: the server future skew is 30 s and the client `issued_at` lead is 20 s.
+- 2026-11-29 | metadata | R8 A-3: a valid signature from an address that is not organizer, member or pending is stored as source `unverifiable` (cap, TTL and no-overwrite rules apply).
+- 2026-11-29 | metadata | R8 A-3: the organizer check reads `vault.organizer()` on-chain, so a valid claim makes 3 extra view calls.
+- 2026-11-29 | metadata | R8 A-4: `is_valid_signature` returns 'invalid' only on `CONTRACT_ERROR` (40) or `ENTRYPOINT_NOT_FOUND` (21); any other RPC failure returns 503.
+- 2026-11-29 | ui | R8 A-7: on `SessionRefreshError`, show an explicit Refresh session button that calls `ensureSessionCovers(vault)`, and never auto-retry the failed action.
+- 2026-11-29 | ui | R8 A-7: in chain mode, Start is gated on `validateProposalDeadlines` and on `startWindowRemainingSeconds >= 120 s`, re-evaluated every 30 s. Mock mode is gated only on `canStartCircle`.
+- 2026-11-29 | paymaster | R8 F-1: keep `/api/paymaster` for mainnet, non-Cartridge wallets and STRK20; it is passive under Cartridge sponsorship.

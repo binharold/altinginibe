@@ -1,9 +1,41 @@
-# Sabah notu · 29 Kasım 2026
+# Sabah notu · 29 Kasım 2026 (R8 güncellemesi)
 
 Bu dosya sizin tek rehberiniz. Teknik bilgi gerekmez: komutları olduğu gibi kopyalayıp yapıştırın.
 Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "Terminal" yazın → Enter).
 
-## Ne bitti (R7: sizin denetim raporunuzun düzeltmeleri)
+## Bu gece biten (R8: ikinci inceleme raporunuz)
+
+Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) istediğiniz maddeler önce koddan kontrol edildi, sonra düzeltildi. Her maddenin durumu İngilizce olarak [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) dosyasında. Kontratlara (`contracts/`) **dokunulmadı**. İş ayrı bir dalda (`ai-panel/eff16823-2-1-r8-integrate`); henüz `main`'e birleştirilmedi ve GitHub'a gönderilmedi.
+
+- **A-1 (çıkış ekranı):** Çıkış ekranı artık kontratla aynı hesabı yapıyor (zincir saati ve son tarihler). Ek süre içinde bile borcu eksik göstermiyor, kontratın reddedeceği bir çıkışı "olur" diye göstermiyor.
+- **A-2 (sahte katılma istekleri):** Bekleyen istek sorguları 20'şerli parçalar hâlinde gidiyor; davet kaydı olmayan yabancı adresler en çok 20 ile sınırlı. Yüzlerce sahte istek sayfayı kilitleyemez.
+- **A-3 (isim kayıtları):** İmzadaki ileri saat en çok 30 saniye. Doğrulanmış imza, aynı adresin doğrulanmamış kaydını her zaman geçiyor. "Doğrulanmış" rozeti sadece organizatöre, üyeye veya katılma isteği gönderene veriliyor.
+- **A-4 (imza kontrolü):** Ağ hatasında kullanıcı artık "imza geçersiz" diye reddedilmiyor; sunucu "sonra tekrar dene" (503) diyor ve uygulama tekrar deniyor.
+- **A-7 (oturum ve Başlat):** Oturumun yenilenmesi gerekirse "Refresh session" (Oturumu yenile) düğmesi çıkıyor. İlk ödeme tarihine 24 saatten az kaldıysa "Başlat" düğmesi kapalı ve nedeni yazıyor.
+- **README notu:** "Şu an Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif" notu eklendi. Paymaster kodu silinmedi (mainnet ve STRK20 için duruyor).
+- **Testler:** 76 kontrat testi ve 642 uygulama testi (48 dosya) geçiyor. Sonuç: `RESULT: OK`. Her düzeltme kendi testiyle geldi.
+
+**Hâlâ açık (bu turda istenmedi):**
+
+- **A-3 kalan kısım:** Başka bir adresin doğrulanmamış kaydı, gerçek bir üyenin ismini en çok 1 saat tutabiliyor (süre dolunca yeniden alınabiliyor). Bir çemberde aynı anda en çok 10 doğrulanmamış kayıt olabiliyor. Üye şimdilik başka bir isim seçebilir.
+- **A-5:** Tam güvenlik politikası (CSP) hâlâ sadece "rapor" modunda. Önce telefonda passkey testi geçmeli.
+- **A-6:** İstatistik sayfasının önbelleği sunucu belleğinde; Redis'e taşınmadı.
+- **A-8:** Paymaster'da hesap başına kota, zaman aşımı ve `no-store` yok. Vekil pasif olduğu için bekliyor; README'de şartlar yazılı.
+- **F-2** (Vercel desteğini kaldırmak), **F-3** (doküman yığınını arşivlemek, `SECURITY.md`), **F-4** (demo/mock katmanı) sonraya kaldı.
+- **Çapraz inceleme** (başka bir hesabın bu düzeltmeleri kontrol etmesi) 3. turda bitecek.
+
+## Sabah yapılacaklar
+
+1. **Telefonda passkey testi (Sepolia, Cartridge):** Telefonda siteyi açın → **Sign in with passkey** → bir çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** ile test USDC alın → ödeme yapın. Her adımda **işlem ücreti (gas) istenmediğini** kontrol edin. Ayrıntılı liste: aşağıda "2. Telefonda passkey testi". Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
+2. **Sepolia 2. tur:** 30 Kasım 08:42 ile 8 Aralık 08:42 (İstanbul saati) arasında `cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume` çalıştırın veya ajana "Sepolia 2. turu bitir" deyin (aşağıda 1. madde).
+3. **GitHub PAT:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden hemen iptal edin (**Delete** / **Revoke**).
+4. **Canlı Netlify linki ve N-2 denemesi:** Netlify'ı kurun (aşağıda 3. madde). Sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin. Ajan, engelli bir ülkeyi veya başka bir IP'yi taklit eden sahte başlıklarla iki istek gönderip ülke engelinin atlatılamadığını kontrol eder.
+5. **Avukat:** "Kurallarla yönetilen kasa" ile RFP'nin "organizatörün tuttuğu kasa" farkı ve ülke engelinin yeterli olup olmadığı. Sorular: [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölüm (aşağıda 4. madde).
+6. **Dış güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firmasına kontratları denetletin (aşağıda 5. madde).
+7. **Telefon saati otomatik kalsın:** Telefonun saati **otomatik** (ağdan) ayarlı olsun. İsim kaydı en çok 30 saniye ileri saati kabul ediyor; saat 10 saniyeden fazla ileriyse isim kaydı 401 hatası verebilir.
+8. **Repo public olduğu gün:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki "private today" satırını güncelleyin (veya ajana "repo public oldu, hibe taslağını güncelle" deyin).
+
+## Önceki tur (R7: ilk denetim raporunuzun düzeltmeleri)
 
 **Son adım (bu gece):** R7'nin bütün dalları `main`'e çakışmasız birleştirildi ve testler `main` üzerinde yeniden çalıştırıldı: **RESULT: OK**. Kontratlara (`contracts/`) yine dokunulmadı. GitHub'a gönderim ve CI sonucu aşağıda, "GitHub durumu" satırında.
 
@@ -61,7 +93,7 @@ Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Hem **iPhone 
 
 Uygulamayı internette yayınlar. Ayrıntılı İngilizce rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın.** Kredi kartı isteyen bir ekran çıkarsa durun ve o adımı atlayın.
 
-**Önemli sıra:** önce `PAYMASTER_FORWARDER_ADDRESS` (AVNU'dan), sonra `PAYMASTER_API_KEY`. R7 düzeltmeleri artık `main`'de; yine de anahtarı forwarder adresinden **önce girmeyin.**
+**`PAYMASTER_API_KEY` girmeyin.** Şu an Cartridge kendi sponsorluğunu kullanıyor ve `/api/paymaster` pasif (R8). Anahtar ancak hesap başına kota, zaman aşımı ve `no-store` eklendikten sonra (R8 A-8), ve önce `PAYMASTER_FORWARDER_ADDRESS` (AVNU'dan) girilerek açılır.
 
 1. **Ücretsiz Netlify hesabı açın:** https://app.netlify.com/signup adresine gidin. GitHub hesabınızla kaydolun ve **Free** (ücretsiz) planı seçin.
 2. **GitHub deposunu bağlayın:** Netlify panelinde **Add new site** (veya **Add new project**) → **Import from Git** (Git'ten aktar) → **GitHub** yolunu izleyin. İzin ekranını onaylayın, `binharold/altinginibe` deposunu ve **`main`** dalını (branch) seçin.
@@ -87,7 +119,7 @@ Uygulamayı internette yayınlar. Ayrıntılı İngilizce rehber: [DEPLOY.md →
    - `UPSTASH_REDIS_REST_URL` — Upstash Redis adresi (`https://...`). Değer 4. adımda Upstash'tan kopyaladığınız REST URL.
    - `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis erişim anahtarı (normal token). Değer 4. adımda Upstash'tan kopyaladığınız REST Token.
    - `PAYMASTER_FORWARDER_ADDRESS` *(paymaster kullanacaksanız önce bu)* — AVNU'nun Sepolia "forwarder" kontrat adresi. **Sadece AVNU'nun resmi kaynağından** alın. Bu ayar yokken imzalı sponsorlu işlemler bilerek reddedilir (güvenli taraf).
-   - `PAYMASTER_API_KEY` *(isteğe bağlı, en son)* — Gassız işlem (paymaster: işlem ücretini kullanıcı yerine ödeyen servis) anahtarı. **`PAYMASTER_FORWARDER_ADDRESS` girilmeden bu anahtarı girmeyin.** Yoksa boş bırakın, uygulama onsuz da çalışır.
+   - `PAYMASTER_API_KEY` *(isteğe bağlı, en son)* — Gassız işlem (paymaster: işlem ücretini kullanıcı yerine ödeyen servis) anahtarı. **Şimdilik girmeyin** (R8 A-8: önce hesap başına kota gelmeli; sonra da `PAYMASTER_FORWARDER_ADDRESS` olmadan girmeyin). Boş bırakın, uygulama onsuz çalışır.
    - `PAYMASTER_URL` *(isteğe bağlı)* — Paymaster sunucu adresi. Paymaster sağlayıcınızdan gelir; yoksa boş bırakın.
 
    *Not:* `BLOCKED_COUNTRIES` boş bırakılırsa Hindistan (`IN`), Gana (`GH`) ve Güney Afrika (`ZA`) varsayılan olarak engellenir. `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV`, `ALLOW_MOCK_IN_PRODUCTION` ve `GEO_MISSING_POLICY` ayarlarını Netlify'a eklemeyin.

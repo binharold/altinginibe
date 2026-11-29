@@ -2,6 +2,14 @@
 
 Last updated: 2026-11-29.
 
+## R8 — owner review fixes (branch `ai-panel/eff16823-2-1-r8-integrate`, not on `main` yet)
+
+- **Merged** (base `main` `0a381e0`, `--no-ff`, no conflicts): owner review copy `2c31a81` (`docs/reviews/R8-owner-review.tr.md`, byte-identical to the main-checkout file, checked with `cmp`), then `ai-panel/eff16823-1-1` (A-1), `ai-panel/eff16823-1-2` (A-2/A-3/A-4), `ai-panel/eff16823-1-3` (A-7 + README note). Merged commit `ff0c3b8`.
+- **Fixed (app only; `contracts/` unchanged since `0a381e0`):** A-1 leave eligibility/impact use the contract's time-based `k` (grace-period test), A-2 `is_pending` capped and read 20 at a time, A-3 30 s future skew + verified beats same-address unverified + verified only for organizer/member/pending, A-4 RPC failure on `is_valid_signature` → 503, A-7 Refresh session button and 24 h Start gate (chain mode). README notes that `/api/paymaster` is passive under Cartridge sponsorship; the proxy is kept. Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
+- **Verify on `ff0c3b8`** (SIGHUP reset to `SIG_DFL` via a wrapper): **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **48 files / 642 tests passed**, lint 0 errors / 0 warnings, typecheck, build, enable-ci tests 22 PASS. e2e not run.
+- **Deferred:** A-3 cross-address name hold and orphan cleanup (bounded by 1 h TTL and cap 10), A-5, A-6, A-8, F-2, F-3, F-4, npm audit `zod`, Section 4 RFP gaps. **Owner actions:** A-9 (N-2 header spoof, R8-BUG-02a, Cartridge gasless phone test), PAT revoke, commit e-mail.
+- **Cross-review:** pending (round 3). Nothing pushed; not merged into `main`.
+
 ## R7 — finish step: rounds 1-5 merged into `main`
 
 - **Merged into `main`:** `ai-panel/e95d89ce-5-1` (all R7 rounds 1-5; every other `ai-panel/e95d89ce-*` branch is already its ancestor) with merge commit `a5f78c7`, then `ai-panel/e95d89ce-5-2` (its one extra commit `babc40f`, the verify note in `docs/reviews/R7-xreview-round4-code.md`) with `6d586b3`. **No conflicts.** The untracked owner audit copy in the `main` checkout was byte-identical to the committed `docs/reviews/R7-owner-audit.tr.md` (checked with `cmp`) and was removed before the merge; the committed copy is unchanged.
