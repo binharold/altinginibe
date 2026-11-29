@@ -1,6 +1,6 @@
 # Sabah okunacak not
 
-Son güncelleme: 2026-11-29 (Faz 2 entegrasyon dalı `ai-panel/16786e4e-2-1`: uygulama kontratlara ve devnet'e bağlandı, demo verisi script'i ve devnet e2e testleri geçti). Bu dosya sade Türkçe.
+Son güncelleme: 2026-11-29 (Faz 2 final entegrasyon dalı `ai-panel/16786e4e-3-1`: uygulama kontratlara bağlandı, bağımsız inceleme düzeltmeleri birleştirildi, tüm testler ve canlı HTTP devnet testi geçti). Bu dosya sade Türkçe.
 
 ## Tek komutla dene (yerel devnet + 3 demo çember)
 
@@ -15,20 +15,22 @@ cd app && npm run dev
 - Demo çember adresleri ve davet kodları `contracts/target/deployments/demo-devnet.json` dosyasına yazılır (herkese açık liste olmadığı için ana ekranda `/?circle=<vault>` veya davet linkiyle açılır; üst çubuktaki "Local test wallet (devnet)" seçicisiyle hesaplar arasında geçiş yapılabilir).
 - Bitince terminalde yazan `kill <PID> ...` komutuyla devnet'i kapatabilirsiniz.
 
-## Ne bitti (Faz 2: uygulama + kontrat bağlantısı)
+## Ne bitti (Faz 2: uygulama + kontrat bağlantısı + bağımsız inceleme)
 
-- **Faz 2 dalları (`ai-panel/16786e4e-1-1` ve `ai-panel/16786e4e-1-2`) çakışmasız birleştirildi.**
+- **Faz 2 dalları (`ai-panel/16786e4e-2-1` ve bağımsız inceleme dalı `ai-panel/16786e4e-2-2`) çakışmasız birleştirildi (`ai-panel/16786e4e-3-1`, henüz `main`'e gönderilmedi).**
 - **Uygulama kontrata bağlandı (`app/`):**
-  - `StarknetCircleService` (starknet.js 10.8.0) ile çember kurma, davet doğrulama (`vault_class_hash` + `factory.is_circle`), katılma/onay/red/çıkarma, ödeme sırası ve tarih önerme, onaylama, başlatma, katkı ödeme (son ödeyen için iyimser `[approve, contribute, release_payout]`, geri dönerse `release_payout` olmadan yeniden deneme), tur kapama, borç ödeme (`pay_arrears`), çıkış ve iptal akışlarının tamamı çalışıyor.
-  - Cüzdan modları: `mock` (varsayılan), `devnet` (yerel test cüzdanı, anahtarlar sadece bellekte) ve `starkzap` (`starkzap@4.0.1` + `@cartridge/controller@0.13.16` passkey girişi; devnet'te yerel test cüzdanına düşer).
-  - `/api/paymaster` zincir tabanlı izin listesiyle güncellendi; ülke engelleme (`IN, GH, ZA`) bütün sayfa ve API rotalarını kapsıyor.
-  - Davet meta verisi (`/api/circles/**`) liste/arama olmadan, davet kodu ve SNIP-12 imzasıyla çalışıyor.
+  - `StarknetCircleService` (starknet.js 10.8.0) ile çember kurma, davet doğrulama (`vault_class_hash` + `factory.is_circle`), katılma/onay/red/çıkarma, ödeme sırası ve tarih önerme, onaylama, başlatma, katkı ödeme (son ödeyen için iyimser `[approve, contribute, release_payout]`, geri dönerse önce zincirden `has_paid` kontrolü ve yalnızca release hatasında `release_payout` olmadan tek yeniden deneme), tur kapama, borç ödeme (`pay_arrears`), çıkış ve iptal akışlarının tamamı çalışıyor.
+  - Cüzdan modları: `mock` (varsayılan), `devnet` (yerel test cüzdanı, anahtarlar sadece bellekte, mainnet ağ kimliği her yerde reddedilir) ve `starkzap` (`starkzap@4.0.1` + `@cartridge/controller@0.13.16` passkey girişi; devnet'te yerel test cüzdanına düşer).
+  - `/api/paymaster` zincir tabanlı izin listesiyle güncellendi; ülke engelleme (`IN, GH, ZA`) bütün sayfa ve API rotalarını kapsıyor ve üretimde coğrafi başlık yoksa güvenli tarafta kalıp engelliyor.
+  - Davet meta verisi (`/api/circles/**`) liste/arama olmadan, davet kodu ve SNIP-12 imzasıyla çalışıyor; ikinci cihazdan organizatörün yeni davet kodu üretebilmesi (`add_code`), tekrar oynatma koruması ve eşzamanlı yazma güvenliği eklendi.
+  - Son ödeme tarihleri kullanıcının kendi saat diliminde gösteriliyor (çemberin saat dilimi farklıysa ikinci satırda görünür).
+- **Bağımsız inceleme (`docs/reviews/F2-app-review.md`):** Başka bir hesap tarafından incelendi; 4 önemli ve 4 küçük bulgu düzeltilip test edildi (F2R-16 sözleşme notu netleştirmesiyle kapandı; F2R-09..15 küçük bulgu olarak not edildi). Bu düzeltmelerin çapraz kontrolü sürüyor.
 - **Demo verisi ve tek komut kurulum (`scripts/`):**
   - `scripts/devnet-up.sh` yerel `starknet-devnet` başlatır, kontratları kurar, isteğe bağlı 3 demo çemberi (`forming`, `active` geç ödemeli, `completed`) MockUSDC ile oluşturur ve `app/.env.development.local` dosyasını yazar (gitignored).
-- **Sözleşme kuralı netleştirildi:** `docs/CONTRACT_INTERFACE.md` madde 6 güncellendi (iyimser release paketi + başarısız olursa release olmadan tekrar gönderim; kontrat değişmedi).
 - **Testler:**
-  - `scripts/verify.sh` **RESULT: OK** — 74 kontrat testi geçti, 110 uygulama testi (13 dosya) geçti, lint/typecheck/build OK.
-  - `scripts/verify.sh e2e` **RESULT: OK** — `devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh` ve `app devnet integration` (`circleFlow.devnet.test.ts` 3/3) hepsi PASS (`httpMetadata.devnet.test.ts` ayrıca canlı `npm run dev` karşısında `APP_BASE_URL` ile 1/1 PASS).
+  - `scripts/verify.sh` **RESULT: OK** — 74 kontrat testi geçti, 136 uygulama testi (14 dosya) geçti, lint/typecheck/build OK.
+  - `scripts/verify.sh e2e` **RESULT: OK** — `devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh` ve `app devnet integration` (`3 passed | 1 skipped`) PASS.
+  - Canlı `next start` sunucusu üzerinde `APP_BASE_URL` ile `npm --prefix app run test:devnet` **PASS** — `2/2` dosya, `4/4` test geçti (`httpMetadata.devnet.test.ts` dahil).
 - **Faz 1 (kasa kontratı)** `main`'de zaten hazır ve bağımsız incelemelerden **MERGE OK** aldı.
 
 ## Ne takıldı
@@ -107,7 +109,7 @@ cd app && npm run dev
 - `docs/RAMPS.md` içindeki `UNVERIFIED` satırlar: Due, Ramp Network, Alchemy Pay, Transak, MoonPay, borsalarda Starknet USDC ağı.
 
 ## Dallar
-- Faz 0 ve Faz 1'in tamamı `main`'de. Faz 2 entegrasyonu `ai-panel/16786e4e-2-1` dalında hazır (henüz `main`'e gönderilmedi).
+- Faz 0 ve Faz 1'in tamamı `main`'de. Faz 2 final entegrasyonu (bağımsız inceleme düzeltmeleri dahil) `ai-panel/16786e4e-3-1` dalında hazır (henüz `main`'e birleştirilmedi).
 
 ## Bilgi: kapanan konu
 - Mainnet `USDC.e` adresi (A-02) artık uygulamada sahte token olarak kullanılmıyor; sadece "yasak adres" listesinde duruyor.

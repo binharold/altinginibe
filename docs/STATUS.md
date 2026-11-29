@@ -1,25 +1,26 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 2 integrated on branch `ai-panel/16786e4e-2-1`: F2-A app chain wiring + F2-B devnet/demo-seed scripts merged cleanly, full verify + e2e PASS). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 2 final integration on branch `ai-panel/16786e4e-3-1`: F2-A + F2-B + independent F2-REV review fixes merged cleanly, full verify + e2e + live HTTP devnet tests PASS; not yet merged to `main`). Update this file when a workstream finishes.
 
-## Phase 2: app wired to contracts + devnet demo seed (branch `ai-panel/16786e4e-2-1`)
+## Phase 2: app wired to contracts + devnet demo seed + independent review fixes (branch `ai-panel/16786e4e-3-1`)
 
 Integrated from `main` (`b85b80e`):
-- `ai-panel/16786e4e-1-1` (F2-A): `StarknetCircleService`, devnet local test wallet, Starkzap (`4.0.1`) + Cartridge (`0.13.16`) passkey wallet, chain-backed paymaster allowlist, SNIP-12 off-chain metadata API (`/api/circles/**`), country gate route coverage, `app/scripts/test-devnet.mjs`. Merged fast-forward, 0 conflicts.
-- `ai-panel/16786e4e-1-2` (F2-B): `scripts/devnet-up.sh`, `scripts/demo-seed.sh` (MockUSDC + 3 demo circles: forming, active mid-way with late payment, completed), `scripts/verify.sh e2e` wiring, `docs/DEPLOY.md`. Merged cleanly (`ort`), 0 conflicts.
-- Spec clarification: `docs/CONTRACT_INTERFACE.md` predicate 6 updated to clarify optimistic `[contribute (+ settle_round) + release_payout]` bundling with mandatory retry without `release_payout` on revert (no contract change).
-- Details: [docs/notes/f2-integration.md](notes/f2-integration.md), [docs/notes/f2-app.md](notes/f2-app.md), [docs/notes/f2-scripts.md](notes/f2-scripts.md).
+- `ai-panel/16786e4e-2-1` (fast-forward): `ai-panel/16786e4e-1-1` (F2-A: `StarknetCircleService`, devnet local test wallet, Starkzap `4.0.1` + Cartridge `0.13.16` passkey wallet, chain-backed paymaster allowlist, SNIP-12 off-chain metadata API `/api/circles/**`, country gate route coverage, `app/scripts/test-devnet.mjs`), `ai-panel/16786e4e-1-2` (F2-B: `scripts/devnet-up.sh`, `scripts/demo-seed.sh` with MockUSDC + 3 demo circles, `scripts/verify.sh e2e` wiring, `docs/DEPLOY.md`), and `docs/CONTRACT_INTERFACE.md` predicate 6 clarification (optimistic `[contribute (+ settle_round) + release_payout]` bundling with mandatory retry without `release_payout` on revert; no contract change).
+- `ai-panel/16786e4e-2-2` (F2-REV, clean merge `7ef0753`, 0 conflicts): independent review of the Phase 2 app by a different account ([docs/reviews/F2-app-review.md](reviews/F2-app-review.md)) plus fixes and tests (`app/src/lib/__tests__/f2ReviewFixes.test.ts`, 26 tests) for all 4 important findings (F2R-01 chain-id guard `withChainGuard`, F2R-02 atomic metadata store `MetadataStore.update`, F2R-03 payment fallback checking `has_paid` first, F2R-04 viewer local timezone rendering) and 4 minor findings (F2R-05 replay guard, F2R-06 organizer-signed `add_code` for second-device invites, F2R-07 post-join claim re-verification, F2R-08 CSPRNG-only invite codes). F2R-16 is resolved by the F2-INT predicate 6 clarification.
+- A cross-check of the F2-REV review fixes is in progress.
+- Open minor findings from [docs/reviews/F2-app-review.md](reviews/F2-app-review.md): **F2R-09..15** (F2R-09 paymaster rate-limit header off Vercel, F2R-10 malformed `%` in `[vault]` route, F2R-11 unknown-vault timing before code hash, F2R-12 single-process JSON file store / Vercel persistence, F2R-13 `payoutReleased` heuristic when C-01 nets full pot, F2R-14 unverified name claim for undeployed address, F2R-15 unreachable devnet module emitted when `NEXT_PUBLIC_STARKNET_NETWORK` is unset). None is a red-line or custody issue.
+- Details: [docs/reviews/F2-app-review.md](reviews/F2-app-review.md), [docs/notes/f2-integration.md](notes/f2-integration.md), [docs/notes/f2-app.md](notes/f2-app.md), [docs/notes/f2-scripts.md](notes/f2-scripts.md).
 
-Checks run on `ai-panel/16786e4e-2-1` (2026-11-29):
+Checks run on `ai-panel/16786e4e-3-1` (2026-11-29):
 
 | Command | Result |
 |---|---|
-| `scripts/verify.sh` (all) | **RESULT: OK** (20 s). `contracts`: `scarb fmt --check` PASS, `scarb build` PASS, `snforge test` PASS (`74 passed, 0 failed, 0 ignored`). `app`: `npm run lint` PASS, `npm run typecheck` PASS, `npm test` PASS (`13 test files, 110 tests passed`), `npm run build` PASS. |
-| `scripts/verify.sh e2e` | **RESULT: OK** (29 s). `e2e: scripts/devnet-smoke.sh` PASS (12/12), `e2e: deploy-testnet.sh` PASS, `e2e: scripts/demo-seed.sh` PASS, `e2e: app devnet integration` PASS (`circleFlow.devnet.test.ts`: 3/3 passed; `httpMetadata.devnet.test.ts`: 1 skipped — requires `APP_BASE_URL`). |
-| `scripts/devnet-up.sh --seed-demo --write-app-env` + `cd app && npm run dev` | PASS: `app/.env.development.local` confirmed gitignored (`app/.gitignore:34:.env*`); `httpMetadata.devnet.test.ts` with `APP_BASE_URL` 1/1 PASS; all 3 demo circles verified through `/api/circles/[vault]/view` and `StarknetCircleService.getCircle` (`Neighborhood Tanda` Forming, `Monthly Savings Circle` Active round 2 with late payment by Liam, `Weekly Team Circle` Completed). |
-| `scripts/deploy-testnet.sh --sepolia` | **0 balance, no tx sent** (`circle-f0` `0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30` has `0 fri`). |
+| `scripts/verify.sh` (all) | **RESULT: OK** (14 s). `contracts`: `scarb fmt --check` PASS, `scarb build` PASS, `snforge test` PASS (`74 passed, 0 failed, 0 ignored, 0 filtered out`). `app`: `npm run lint` PASS, `npm run typecheck` PASS, `npm test` PASS (`Test Files 14 passed (14)`, `Tests 136 passed (136)`), `npm run build` PASS. |
+| `scripts/verify.sh e2e` | **RESULT: OK** (29 s). `e2e: scripts/devnet-smoke.sh` PASS (12/12), `e2e: deploy-testnet.sh` PASS, `e2e: scripts/demo-seed.sh` PASS, `e2e: app devnet integration` PASS (`Test Files 1 passed \| 1 skipped (2)`, `Tests 3 passed \| 1 skipped (4)` — `httpMetadata.devnet.test.ts` skipped without `APP_BASE_URL`). |
+| Live HTTP `test:devnet` (`scripts/devnet-up.sh --write-app-env`, devnet `next build`, `GEO_MISSING_POLICY=allow next start -p 3097`, `APP_BASE_URL=http://127.0.0.1:3097 npm --prefix app run test:devnet`) | **PASS**: `Test Files 2 passed (2)`, `Tests 4 passed (4)` (17.41 s) — both `httpMetadata.devnet.test.ts` (1/1) and `circleFlow.devnet.test.ts` (3/3) passed; without `GEO_MISSING_POLICY=allow`, production mode failed closed as designed (`Service unavailable in your region.`). Devnet, server, `app/.env.development.local` and `app/.data` cleaned up afterwards. |
+| `scripts/deploy-testnet.sh --sepolia` | **0 balance, no tx sent** (`Sepolia deployer 0x37b8b6d02c6f50c7209815c2fbe5afd8515971cb51cb73ffc053b040eac30 has 0 fri (10^18 fri per test STRK). Unfunded. No transactions submitted.`). |
 
-Still open: Sepolia funding (faucet CAPTCHA) + Sepolia deploy/seed, real-browser Cartridge passkey test on Sepolia, optional AVNU paymaster key, email login key-custody decision, free persistent metadata store for Vercel, Playwright browser E2E (Phase 3), CI activation (`workflow` scope).
+Still open: Sepolia funding (faucet CAPTCHA) + Sepolia deploy/seed, real-browser Cartridge passkey test on Sepolia, optional AVNU paymaster key, email login key-custody decision, free persistent metadata store for Vercel, open minor review items F2R-09..15, Playwright browser E2E (Phase 3), CI activation (`workflow` scope).
 
 ## Phase 1 on `main` (2026-11-29)
 
