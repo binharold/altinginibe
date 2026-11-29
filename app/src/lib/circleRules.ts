@@ -192,6 +192,46 @@ export function getMemberTotalPaidBaseUnits(
   return computePotBaseUnits(details.circle.contribution, paidCount);
 }
 
+/**
+ * Safety margin (seconds) added to `now` when evaluating leave eligibility and impact
+ * off-chain (R8 A-1). Because a transaction lands in a later block than when the UI
+ * renders, advancing `now` by this margin can only lock exit earlier or overstate
+ * remaining debt — it can never understate debt or advertise an exit the contract
+ * will reject with `EXIT_LOCKED`.
+ */
+export const LEAVE_SAFETY_MARGIN_SECONDS = 600;
+
+/**
+ * Ports `CircleVault::leave`'s time-based round cursor `k` (`circle_vault.cairo:640-644`):
+ * `k = 1; while (k < size && deadlines[k - 1] <= nowSeconds) { k += 1; }`
+ *
+ * `deadlines` is 0-based in the app (`deadlines[k - 1]` is Cairo's 1-based `deadlines[k]`),
+ * and `size` is the circle size frozen at `start()`.
+ * Returns `k >= 1`, capped at `Math.max(1, size)`.
+ */
+export function leaveRoundK(
+  deadlines: readonly number[],
+  size: number,
+  nowSeconds: number
+): number {
+  let k = 1;
+  while (
+    k < size &&
+    k - 1 < deadlines.length &&
+    deadlines[k - 1] <= nowSeconds
+  ) {
+    k += 1;
+  }
+  return k;
+}
+
+function resolveLeaveNowSeconds(circle: Circle, nowSeconds?: number): number {
+  if (nowSeconds !== undefined) {
+    return nowSeconds;
+  }
+  return Math.max(circle.chainTime ?? 0, Math.floor(Date.now() / 1000));
+}
+
 export interface CanLeaveResult {
   allowed: boolean;
   reason?:
@@ -205,11 +245,14 @@ export interface CanLeaveResult {
  * Exit rules:
  * - Forming: any non-organizer approved/pending member can leave.
  * - Active: only allowed while the member's own payout slot is strictly in the future
- *   (slot > currentRound). Slot is forfeited, no refunds, debts remain.
+ *   (`slot > k` and the slot round is not settled), where `k` is the contract's
+ *   time-based cursor `leaveRoundK(deadlines, size, now + LEAVE_SAFETY_MARGIN_SECONDS)`.
+ *   Slot is forfeited, no refunds, debts through round `k` remain.
  */
 export function canMemberLeave(
   details: CircleDetails,
-  memberAddress: Address
+  memberAddress: Address,
+  nowSeconds?: number
 ): CanLeaveResult {
   const { circle, members } = details;
   const member = members.find((m) => sameAddr(m.address, memberAddress));
@@ -225,8 +268,14 @@ export function canMemberLeave(
   if (circle.phase !== "Active") {
     return { allowed: false, reason: "notActiveOrForming" };
   }
+  const now = resolveLeaveNowSeconds(circle, nowSeconds);
+  const k = leaveRoundK(
+    circle.deadlines,
+    circle.size,
+    now + LEAVE_SAFETY_MARGIN_SECONDS
+  );
   const slot = getMemberSlot(circle, memberAddress);
-  if (slot <= circle.currentRound) {
+  if (slot <= k) {
     return { allowed: false, reason: "slotNotInFuture" };
   }
   const slotRound = details.rounds.find((r) => r.round === slot);
@@ -248,9 +297,9 @@ export interface LeaveImpact {
   forfeitedSlot: number;
   /** Explicit UTC deadline of the forfeited slot, if any. */
   forfeitedSlotDeadline: number | null;
-  /** First exempt round after exit (currentRound + 1 in Active, 0 in Forming). */
+  /** First exempt round after exit (`k + 1` in Active, 0 in Forming). */
   exitEffectiveRound: number;
-  /** Unpaid arrears that remain owed after leaving. */
+  /** Unpaid obligations through round `k` (including open/unsettled rounds) that remain owed after leaving. */
   remainingDebtBaseUnits: string;
 }
 
@@ -258,16 +307,18 @@ export interface LeaveImpact {
  * Computes the exact financial and schedule impact of leaving the circle per CONTRACT_INTERFACE.md:
  * - Forming: 0 paid, 0 forfeited, 0 refunded, effective round 0.
  * - Active: no refunds ("0"), all prior paid contributions are forfeited, future payout slot is forfeited,
- *   debts through the current round remain owed.
+ *   effective round is `k + 1`, and unpaid obligations in rounds `1..k` (including open/unsettled rounds)
+ *   remain owed after exit.
  */
 export function getLeaveImpact(
   details: CircleDetails,
-  memberAddress: Address
+  memberAddress: Address,
+  nowSeconds?: number
 ): LeaveImpact {
-  const eligibility = canMemberLeave(details, memberAddress);
   const { circle } = details;
+  const effectiveNow = resolveLeaveNowSeconds(circle, nowSeconds);
+  const eligibility = canMemberLeave(details, memberAddress, effectiveNow);
   const totalPaid = getMemberTotalPaidBaseUnits(details, memberAddress);
-  const arrears = getMemberArrears(details, memberAddress);
 
   if (circle.phase === "Forming") {
     return {
@@ -287,6 +338,40 @@ export function getLeaveImpact(
   const slotDeadline =
     slot >= 1 ? (circle.deadlines[slot - 1] ?? null) : null;
 
+  if (circle.phase === "Active") {
+    const k = leaveRoundK(
+      circle.deadlines,
+      circle.size,
+      effectiveNow + LEAVE_SAFETY_MARGIN_SECONDS
+    );
+    let unpaidCount = 0;
+    for (let r = 1; r <= k; r += 1) {
+      if (
+        doesMemberOweRound(details, r, memberAddress) &&
+        !hasMemberPaidRound(details, r, memberAddress)
+      ) {
+        unpaidCount += 1;
+      }
+    }
+    const remainingDebtBaseUnits = computePotBaseUnits(
+      circle.contribution,
+      unpaidCount
+    ).toString();
+
+    return {
+      allowed: eligibility.allowed,
+      reason: eligibility.reason,
+      phase: circle.phase,
+      forfeitedPaidBaseUnits: totalPaid.toString(),
+      refundBaseUnits: "0",
+      forfeitedSlot: slot,
+      forfeitedSlotDeadline: slotDeadline,
+      exitEffectiveRound: k + 1,
+      remainingDebtBaseUnits,
+    };
+  }
+
+  const arrears = getMemberArrears(details, memberAddress);
   return {
     allowed: eligibility.allowed,
     reason: eligibility.reason,
@@ -295,7 +380,7 @@ export function getLeaveImpact(
     refundBaseUnits: "0",
     forfeitedSlot: slot,
     forfeitedSlotDeadline: slotDeadline,
-    exitEffectiveRound: circle.phase === "Active" ? circle.currentRound + 1 : 0,
+    exitEffectiveRound: 0,
     remainingDebtBaseUnits: arrears.totalOwedBaseUnits,
   };
 }
