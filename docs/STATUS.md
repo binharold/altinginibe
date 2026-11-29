@@ -2,6 +2,15 @@
 
 Last updated: 2026-11-29.
 
+## R7 — owner audit fixes (round-3 integrated tree)
+
+- **Done (app & docs only; `contracts/` frozen and unchanged):** integrated round-1, round-2 cross-reviews, and round-3 (`a2358a9` = `3-4` + `3-1` + `3-2`). Full per-finding status and verified code references live in [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md):
+  - Security & server: strict SNIP-29 paymaster proxy rebuilding validated fields (Y-1), shared Redis + in-memory rate limits with IPv6 `/64` bucketing across metadata and paymaster including the per-instance limiter (O-1, D-1, XS-3), fail-closed signature verification and unverified-claim cap/TTL (O-1), browser security headers + report-only CSP (O-3), narrowed country-gate asset exemptions (D-2), native mainnet USDC on the deny list (D-4), SHA-pinned GitHub Actions (D-5), personal path cleanup (D-7), root MIT `LICENSE`.
+  - App & product: multi-vault Cartridge passkey session with refresh on create/join and before vault writes (Ü-1), Forming order/date editor and cancel button (Ü-2), unique display names with short addresses, verification badges and identity warnings (O-2, T-2), verified re-claim retry + load-time re-claim (XS-7), `circleRules.ts` + mock-import scan test (D-8 partial), `.ics` / WhatsApp payment reminders (8a), Sepolia-only "Get test USDC" button (8b), and public `/stats` aggregate totals page with no circle or member list (8c).
+  - Docs: `R7-owner-audit-response.md`, `DECISIONS.md`, `GRANT_DRAFT.md`, `LEGAL_QUESTIONS.md`.
+- **In progress (round 4):** D-6 (client warning when event scan hits the 25,000-event cap), D-8 rest (remaining 6 `mock.ts` importers), SH-4/H-4 (anchored middleware matcher in `app/src/proxy.ts`), XP-10 env docs (`PAYMASTER_FORWARDER_ADDRESS`), and two cross-reviews (round-3 `/stats` and client-fixes).
+- **Owner actions:** phone passkey test on Sepolia (iOS Safari / Android Chrome, checking console for CSP report-only messages), set `PAYMASTER_FORWARDER_ADDRESS` from AVNU before enabling `PAYMASTER_API_KEY`, configure Redis (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`), first Netlify deploy + `curl -sI` header check, counsel review (`docs/LEGAL_QUESTIONS.md` section 5), external human security audit before mainnet.
+
 ## Round 5 — closing step: Netlify smoke notes merged, F1 handled, GitHub warning check
 
 - **Merged** `ai-panel/973520a9-4-2` (local Netlify production-like smoke test, [notes/netlify-local-smoke.md](notes/netlify-local-smoke.md)) into `main`. Docs only; its own 3-1+3-2 merge (`d02cafd`) has the same tree as `main`'s `8a9b826`, so no conflict. `ai-panel/973520a9-4-1` was already `main` (`f6b435c`); `-4-3` was research only (no file changes). Every `ai-panel/973520a9-*` branch is now an ancestor of `main`.
