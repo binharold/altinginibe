@@ -2,6 +2,17 @@
 
 Last updated: 2026-11-29.
 
+## CI — GitHub Actions enabled, first run green
+
+- **Workflow:** `.github/workflows/ci.yml` (published by `scripts/enable-ci.sh` as a fast-forward of `main`; byte-identical to `scripts/ci/github-ci.yml`, which stays the template and must be kept in sync).
+- **First hosted run:** https://github.com/binharold/altinginibe/actions/runs/46253588143 — trigger `push` on `main`, commit `857a248f2f33df3c48ff62391f559a0ab9e4006e`, conclusion **success**.
+  - Contracts (Cairo): **success** (setup-scarb@v1 + setup-snfoundry@v4 from `contracts/.tool-versions`; setup-snfoundry installs universal-sierra-compiler itself).
+  - App (Next.js): **success** (Node 22, `npm ci`, lint/typecheck/test/build).
+  - Shell scripts: **success** (`bash -n` + `shellcheck scripts/*.sh`).
+- **Preflight (local, before publishing):** shellcheck 0.11.0 reported no findings; `scripts/verify.sh` contracts/app paths have no macOS-only constructs; action inputs (`tool-versions`, `scarb-lock`) are valid for the pinned action majors. No script or template change was needed. `scripts/verify.sh`: **RESULT: OK**; `scripts/tests/enable-ci.test.sh`: all PASS.
+- **Annotations (non-blocking):** GitHub warns that `actions/checkout@v4` and `actions/setup-node@v4` target the deprecated Node 20 runtime (forced to Node 24); lint warns on 2 unused params in `app/src/lib/metadata/storeConfig.ts` (existing, 0 errors).
+- All earlier "CI staged, not active" / "`workflow` scope missing" lines below are **resolved** by this section.
+
 ## Closing step — every round branch is on `main`
 
 - **Remaining review-only branches merged** on top of `a8601e3`: `ai-panel/47b5a601-2-2` ([reviews/R5-crosscheck.md](reviews/R5-crosscheck.md)) and `-2-3` ([reviews/R5-navinvite-review.md](reviews/R5-navinvite-review.md)) merged cleanly (content already identical on `main`). `-2-4` had an add/add conflict: round 6 reused the file name `docs/notes/r6-sepolia-readcheck.md` for a different check. Resolved by keeping `main`'s round-6 note and preserving the round-5 note as [notes/r5-sepolia-payoutreleased-readcheck.md](notes/r5-sepolia-payoutreleased-readcheck.md) with a header pointing to the R5-C-01 fix. Docs only; no code, contract or Sepolia changes.
@@ -29,7 +40,7 @@ Last updated: 2026-11-29.
   - **R6-08** (info): a compromised metadata server could send `fromBlock = 1` and force a slow near-full event scan on Sepolia (nothing hidden).
   - **N-01** (low): bottom-nav `Invite` visibility relies on a DOM link scan.
   - **X-02** stays open on purpose.
-- **Owner-only:** Sepolia round 2 (window 2026-11-30 08:42:01 → before 2026-12-08 08:42:01 Istanbul), CI (`gh auth refresh -h github.com -s workflow`), passkey on a phone, Vercel + free Upstash, `[OWNER]` fields in `docs/GRANT_DRAFT.md`, repo visibility / license / brand.
+- **Owner-only:** Sepolia round 2 (window 2026-11-30 08:42:01 → before 2026-12-08 08:42:01 Istanbul), ~~CI~~ (resolved: CI enabled, see CI section), passkey on a phone, Vercel + free Upstash, `[OWNER]` fields in `docs/GRANT_DRAFT.md`, repo visibility / license / brand.
 
 ## Round 6 integration (branch `ai-panel/47b5a601-4-1`; superseded by the final integration above)
 
@@ -423,7 +434,7 @@ Merged in this order, each without a conflict: `ai-panel/eae63fec-4-1` (fast-for
 
 | Item | Status | Files |
 |---|---|---|
-| A. Agent rules, tooling, CI | Done. CI staged, not active (token lacks `workflow` scope). | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.gitignore`, `scripts/setup.sh`, `scripts/verify.sh`, `scripts/devnet-smoke.sh`, `scripts/deploy-testnet.sh`, `scripts/ci/github-ci.yml` |
+| A. Agent rules, tooling, CI | Done. CI staged, not active (token lacks `workflow` scope) — **resolved 2026-11-29: CI enabled, first run green.** | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.gitignore`, `scripts/setup.sh`, `scripts/verify.sh`, `scripts/devnet-smoke.sh`, `scripts/deploy-testnet.sh`, `scripts/ci/github-ci.yml` |
 | B. Plan and docs | Done | `docs/PLAN.md`, `docs/DECISIONS.md`, `docs/STATUS.md`, `docs/MORNING.md`, `docs/DEPLOY.md` |
 | C. Toolchain + contracts skeleton + interface | Done for Phase 0: factory, vault constructor, views, events ABI, MockUSDC; lifecycle writes revert `NOT_IMPLEMENTED` until Phase 1. Independent review r3 done. | `contracts/`, `docs/CONTRACT_INTERFACE.md`, `docs/reviews/F0-contract-review-r3.md` |
 | D. App PWA skeleton (mock data, create, invite, home) | Done, app findings A-01..A-07 fixed | `app/`, `docs/reviews/F0-app-review.md` |
@@ -517,14 +528,14 @@ Round 4 integration (F0-INT3) merged all round-3 branches in this order. No merg
 
 | Workstream | State |
 |---|---|
-| A. Tooling / CI | Done. CI staged at `scripts/ci/github-ci.yml` (token lacks `workflow` scope); not run on GitHub yet. |
+| A. Tooling / CI | Done. CI staged at `scripts/ci/github-ci.yml` (token lacks `workflow` scope); not run on GitHub yet — **resolved 2026-11-29: `.github/workflows/ci.yml` live, first run green.** |
 | B. Docs | Done. DECISIONS.md has D1–D12, round-3 refinements and research decisions (signer, paymaster, USDC controls, network limits). |
 | C. Contracts | Skeleton done: factory, vault constructor, views, events ABI and mock USDC run; all lifecycle writes revert by design until Phase 1. 12 snforge tests pass. |
 | D. App | Mock PWA aligned with D1–D12 (Forming confirmation panel, explicit schedule, call builder). 36 Vitest tests (8 files), lint, typecheck and build pass. Mock wallet and data only. |
 | E. Ramps / legal | Done. RAMPS.md (sourced, UNVERIFIED marked) + issuer-control note; LEGAL_QUESTIONS.md with round-3 questions (account custody, exit forfeiture, keeper, gas sponsorship). |
 | Devnet smoke | `verify.sh e2e`: 8/8 steps pass on a throwaway starknet-devnet. |
 
-Phase 0 exit criteria: `scripts/verify.sh` passes locally (met) and in CI on main (pending: CI not enabled, see MORNING.md).
+Phase 0 exit criteria: `scripts/verify.sh` passes locally (met) and in CI on main (pending: CI not enabled, see MORNING.md) — **resolved 2026-11-29: met, first hosted run green.**
 
 Toolchain (user-local, `~/.local/bin`): Scarb/Cairo 2.22.0, snforge/sncast 0.65.0, universal-sierra-compiler 2.11.0, starknet-devnet 0.12.0, Node v26.13.1, shellcheck 0.11.0.
 

@@ -7,6 +7,7 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 - **Her şey `main` dalında ve GitHub'da.** Son tur (6. tur incelemeleri ve düzeltmeleri) birleştirildi.
 - Bu gecenin 19 dalının hepsi artık `main`'de. Sonda kalan 3 dal sadece inceleme notu içeriyordu, onlar da eklendi. Bir not dosyası başka bir notla aynı adı taşıyordu; ikisi de korundu, biri yeni adla kaydedildi. Kodda ve kontratlarda değişiklik yok.
+- **CI açıldı:** GitHub her gönderimde testleri otomatik çalıştırıyor; ilk çalışma yeşil.
 - Uygulama ve kontratlar çalışıyor. Testlerin hepsi geçiyor: 76 kontrat testi, 245 uygulama testi, CI betiği için 21 test. Yerel test ağında baştan sona deneme de geçti.
 - Ara sıra kendiliğinden düşen bir test vardı. Sebebi bulundu (testin beklentisi yanlıştı, uygulamada hata yok) ve düzeltildi: 20 denemede 20'si geçti.
 - Kontratlar Starknet **test ağında (Sepolia)** kurulu. 1. tur baştan sona denendi ve para doğru kişiye gitti.
@@ -35,24 +36,11 @@ cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 - Erken çalıştırırsanız "Round 2 is not open yet" yazar ve hiçbir şey göndermez. Zararı yok, sonra tekrar deneyin.
 - **Sonra ajana:** "Sepolia 2. tur bitti, sonucu STATUS'a ve hibe taslağına yaz."
 
-### 2. Otomatik testleri (CI) GitHub'da açın · ~10 dakika
+### 2. Otomatik testler (CI) GitHub'da · **tamamlandı**
 
-GitHub girişinize `workflow` izni eklemek için şunu çalıştırın ve tarayıcıda onaylayın:
+İzni verdiniz, ajan CI'ı açtı. GitHub artık her gönderimde testleri kendisi çalıştırıyor. İlk çalışma yeşil: kontratlar, uygulama ve betik kontrolleri geçti. Sizin yapmanız gereken bir şey yok.
 
-```bash
-gh auth refresh -h github.com -s workflow
-```
-
-Onaydan sonra bir ajana **"CI'ı aç"** deyin. İsterseniz kendiniz de yapabilirsiniz:
-
-CI'yi açmak için: Terminal'de proje klasöründe `git switch main` ve ardından
-`scripts/enable-ci.sh` çalıştırın. Betik önce GitHub'daki son `main`'i indirir, tüm testleri
-geçici bir kopyada çalıştırır (birkaç dakika sürebilir) ve yalnızca CI dosyasını yayımlar.
-Sizin dosyalarınıza ve yerel `main`'inize dokunmaz. Sonunda ya `DONE:` ya da `STOP:` satırı
-görürsünüz. `STOP:` satırı ne yapmanız gerektiğini tek komutla söyler (ör. `gh auth login`,
-`gh auth refresh -h github.com -s workflow`, `git pull --ff-only origin main`). O komutu
-çalıştırıp betiği yeniden başlatın. "Workflow mismatch" görürseniz GitHub'da zaten farklı bir
-CI dosyası var demektir. Hiçbir şey değişmemiştir; bir inceleyiciye gösterin.
+Sonuç: https://github.com/binharold/altinginibe/actions/runs/46253588143
 
 ### 3. Telefonda passkey ile girişi deneyin · ~15 dakika
 
@@ -170,4 +158,4 @@ Hiçbiri acil değil; para kaybı riski yok.
 - E-posta ile giriş kapalı kalıyor. Bugünkü e-posta seçenekleri imzayı bizim sunucumuz üzerinden atıyor; bu "para bizde durmaz" kuralına aykırı. Kuralda "e-posta **veya** passkey" yazıyor, passkey girişi bunu karşılıyor ve çalışıyor.
 - Üç küçük iyileştirme sonraya bırakıldı (R6-07, R6-08, N-01): çok nadir bir zamanlama durumunda isim kaydının bir kez reddedilmesi, bozuk bir sunucunun geçmiş taramasını yavaşlatabilmesi ve alttaki "Invite" sekmesinin görünürlük kontrolünün daha sağlam yazılması.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
-- CI dosyası hazır ama GitHub'da kapalı (2. madde).
+- CI açık ve ilk çalışma yeşil (2. madde, tamamlandı).
