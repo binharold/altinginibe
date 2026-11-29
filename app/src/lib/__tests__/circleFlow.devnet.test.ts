@@ -13,7 +13,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { readChainConfig, sameFelt, type ChainConfig } from "../chain/config";
 import { FeltReader } from "../chain/codec";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import { createChainRpc, createRpcProvider, type ChainRpc } from "../chain/rpc";
+import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
+import { SN_MAIN_CHAIN_ID } from "../contract/network";
 import type { CircleSigner } from "../chain/signer";
 import { StarknetCircleService } from "../chain/starknetCircleService";
 import { CircleTxError } from "../chain/errors";
@@ -80,9 +81,13 @@ describe.skipIf(!config)("StarknetCircleService on starknet-devnet", () => {
     }
   }
 
+  let metadata: InProcessMetadataClient;
+
   beforeAll(async () => {
     expect(await isDevnetAvailable(cfg)).toBe(true);
-    rpc = createChainRpc(createRpcProvider(cfg.rpcUrl));
+    // F2R-01: the production chain-id guard is in the loop for every read.
+    rpc = createGuardedChainRpc(cfg);
+    expect(BigInt(await rpc.getChainId())).not.toBe(BigInt(SN_MAIN_CHAIN_ID));
     wallet = await connectDevnetWallet(cfg);
     expect(wallet.personas.length).toBeGreaterThanOrEqual(8);
     // Persona 0 is the deployer; tests use 1..6 so reruns on one node stay independent of it.
@@ -91,7 +96,7 @@ describe.skipIf(!config)("StarknetCircleService on starknet-devnet", () => {
       config: cfg,
       rpc,
       getSigner: () => current,
-      metadata: new InProcessMetadataClient({ config: cfg, rpc, store: new MemoryMetadataStore() }),
+      metadata: (metadata = new InProcessMetadataClient({ config: cfg, rpc, store: new MemoryMetadataStore() })),
       keyring: new MemoryInviteKeyring(),
     });
     // MockUSDC exposes public test minting: mint(recipient, amount: u256).
@@ -140,6 +145,25 @@ describe.skipIf(!config)("StarknetCircleService on starknet-devnet", () => {
     expect(wrong).toMatchObject({ verifiedVault: true, validInviteCode: false });
     const ok = await service.getCircleByInvite(vault, code);
     expect(ok.verifiedVault && ok.validInviteCode).toBe(true);
+
+    // F2R-06: the organizer on a second device (empty keyring) adds its own code;
+    // the original link keeps working and a non-organizer cannot do it.
+    const secondDevice = new StarknetCircleService({
+      config: cfg,
+      rpc,
+      getSigner: () => current,
+      metadata,
+      keyring: new MemoryInviteKeyring(),
+    });
+    expect((await secondDevice.getCircle(vault))!.circle.inviteCode).toBe("");
+    as(p2);
+    await expect(secondDevice.addDeviceInviteCode(vault)).rejects.toMatchObject({ key: "WRONG_ACCOUNT" });
+    as(p1);
+    const onSecond = await secondDevice.addDeviceInviteCode(vault);
+    expect(onSecond.circle.inviteCode).not.toBe(code);
+    expect(onSecond.circle.name).toBe("Devnet integration circle");
+    expect((await metadata.view(vault, onSecond.circle.inviteCode))?.name).toBe("Devnet integration circle");
+    expect((await metadata.view(vault, code))?.name).toBe("Devnet integration circle");
 
     as(p2);
     await service.requestJoin(vault, { address: p2.address, displayName: "Member Two" });
@@ -196,10 +220,16 @@ describe.skipIf(!config)("StarknetCircleService on starknet-devnet", () => {
     expect(late.contribution.late).toBe(true);
     expect(late.calls.map((c) => c.entrypoint)).toEqual(["approve", "contribute"]);
 
-    // Paying twice is rejected by the contract and mapped to a stable error key.
-    await expect(service.payContribution(vault, 2, p1.address)).rejects.toMatchObject({
+    // Paying twice is rejected by the contract and mapped to a stable error key...
+    const p1Bal = await balanceOf(p1.address);
+    await expect(service.send("contribute", late.calls, p1.address)).rejects.toMatchObject({
       key: "ALREADY_PAID",
     });
+    // ...and the app's pay flow reports the existing payment instead of an error,
+    // without charging again (F2R-03).
+    const again = await service.payContribution(vault, 2, p1.address);
+    expect(again.alreadyOnChain).toBe(true);
+    expect(await balanceOf(p1.address)).toBe(p1Bal);
     // Settling before close is TOO_EARLY.
     await expect(service.settleRound(vault, 2)).rejects.toBeInstanceOf(CircleTxError);
 

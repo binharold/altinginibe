@@ -1,4 +1,5 @@
 import { hash, RpcProvider } from "starknet";
+import { assertChainIdAllowed, type SupportedNetwork } from "../contract/network";
 import type { Address } from "../types";
 import { normalizeFelt } from "./config";
 
@@ -131,4 +132,55 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
       return normalizeFelt(await provider.getChainId());
     },
   };
+}
+
+/**
+ * Wraps a ChainRpc so that no read or receipt wait happens before the RPC's
+ * starknet_chainId has been checked against the configured network
+ * (assertChainIdAllowed: never SN_MAIN; "sepolia" must be SN_SEPOLIA).
+ * The check runs once; a failed check is retried on the next call and keeps
+ * failing closed while the RPC serves the wrong chain.
+ */
+export function withChainGuard(rpc: ChainRpc, network: SupportedNetwork): ChainRpc {
+  let verified: Promise<string> | null = null;
+  const ensure = (): Promise<string> => {
+    if (!verified) {
+      verified = rpc.getChainId().then((id) => {
+        assertChainIdAllowed(network, id);
+        return id;
+      });
+      verified.catch(() => {
+        verified = null;
+      });
+    }
+    return verified;
+  };
+  return {
+    async callContract(call) {
+      await ensure();
+      return rpc.callContract(call);
+    },
+    async getClassHashAt(address) {
+      await ensure();
+      return rpc.getClassHashAt(address);
+    },
+    async waitForTransaction(transactionHash) {
+      await ensure();
+      return rpc.waitForTransaction(transactionHash);
+    },
+    async getBlockTimestamp() {
+      await ensure();
+      return rpc.getBlockTimestamp();
+    },
+    async getEvents(filter) {
+      await ensure();
+      return rpc.getEvents(filter);
+    },
+    getChainId: ensure,
+  };
+}
+
+/** Production RPC for a validated config: starknet.js provider behind the chain-id guard. */
+export function createGuardedChainRpc(config: { rpcUrl: string; network: SupportedNetwork }): ChainRpc {
+  return withChainGuard(createChainRpc(createRpcProvider(config.rpcUrl)), config.network);
 }

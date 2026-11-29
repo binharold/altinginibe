@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { readChainConfig } from "../chain/config";
-import { createChainRpc, createRpcProvider } from "../chain/rpc";
+import { createGuardedChainRpc } from "../chain/rpc";
 import { seedFromManifest, type DemoManifest, type HandlerResult, type MetadataDeps } from "./handlers";
 import { JsonFileMetadataStore, MemoryMetadataStore, type MetadataStore } from "./store";
 
@@ -36,7 +36,7 @@ export async function getMetadataDeps(): Promise<MetadataDeps | null> {
     if (!config) return null;
     const deps: MetadataDeps = {
       config,
-      rpc: createChainRpc(createRpcProvider(config.rpcUrl)),
+      rpc: createGuardedChainRpc(config),
       store: createStore(),
     };
     cached = { deps, seeded: seed(deps) };

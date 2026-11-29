@@ -127,6 +127,21 @@ export function predictNetPayout(
   return totalAfter - netted * contribution;
 }
 
+/**
+ * Failures that come from approve/contribute themselves, so a resubmission
+ * without release_payout would fail the same way (no pointless second prompt).
+ * WRONG_ROUND, NOTHING_OWED and TOKEN_FAILED are not listed: release_payout can
+ * raise them too, so they still get the release-free retry.
+ */
+const CONTRIBUTION_FATAL_ERRORS: ReadonlySet<string> = new Set([
+  "ALREADY_PAID",
+  "INSUFFICIENT_BALANCE",
+  "TOO_EARLY",
+  "WRONG_PHASE",
+  "BAD_MEMBER",
+  "BAD_AMOUNT",
+]);
+
 export class StarknetCircleService implements CircleService {
   private readonly config: ChainConfig;
   private readonly rpc: ChainRpc;
@@ -469,7 +484,7 @@ export class StarknetCircleService implements CircleService {
 
   private async signAction(
     signer: CircleSigner,
-    action: "register" | "claim",
+    action: "register" | "claim" | "add_code",
     vault: Address,
     fields: Record<string, string>
   ): Promise<{ issuedAt: number; signature: string[] }> {
@@ -567,15 +582,45 @@ export class StarknetCircleService implements CircleService {
     });
   }
 
+  /**
+   * Device-bound invites (F2-REV): the organizer, on a device that does not hold
+   * the original invite code, adds a fresh code for this device. Only its SHA-256
+   * goes to the server, signed by vault.organizer(); existing links keep working.
+   */
+  async addDeviceInviteCode(vaultAddress: Address): Promise<CircleDetails> {
+    const vault = normalizeFelt(vaultAddress);
+    const check = await this.verifyVault(vault);
+    if (!check.ok) throw new Error(`Vault failed the pin check: ${check.reason}`);
+    const cfg = await this.readVaultConfig(vault);
+    const signer = this.requireSigner(cfg.organizer);
+    const inviteCode = generateInviteCode();
+    const fields = { inviteCodeHash: await sha256Hex(inviteCode) };
+    const signed = await this.signAction(signer, "add_code", vault, fields);
+    await this.metadata.addInviteCode(vault, {
+      ...fields,
+      address: normalizeFelt(signer.address),
+      ...signed,
+    });
+    this.keyring.set(vault, inviteCode);
+    this.keyring.setLastUsed(vault);
+    return this.readDetails(vault);
+  }
+
   async requestJoin(
     circleId: string,
     member: { address: Address; displayName: string }
   ): Promise<CircleDetails> {
     this.requireSigner(member.address);
     const vault = normalizeFelt(circleId);
-    await this.claimName(vault, member.displayName);
+    const first = await this.claimName(vault, member.displayName);
     await this.send("requestJoin", [buildRequestJoinCall(vault)], member.address);
     this.keyring.setLastUsed(vault);
+    if (!first.verified) {
+      // A counterfactual (not yet deployed) account can only leave an "unverified"
+      // claim. request_join has deployed it, so sign again to make the name verified.
+      // Best effort: the on-chain request already succeeded.
+      await this.claimName(vault, member.displayName).catch(() => undefined);
+    }
     return this.readDetails(vault);
   }
 
@@ -712,6 +757,24 @@ export class StarknetCircleService implements CircleService {
     };
   }
 
+  /** Result for a payment the chain already records although our own transaction failed. */
+  private async alreadyPaidResult(
+    vault: Address,
+    round: number,
+    member: Address,
+    calls: ContractCall[]
+  ): Promise<PayContributionResult | null> {
+    const paid = await this.hasPaid(vault, round, member).catch(() => false);
+    if (!paid) return null;
+    return {
+      contribution: { round, member, paid: true, late: false, paidAt: this.now() },
+      calls,
+      roundSettled: false,
+      payoutReleased: false,
+      alreadyOnChain: true,
+    };
+  }
+
   async payContribution(
     circleId: string,
     round: number,
@@ -724,14 +787,27 @@ export class StarknetCircleService implements CircleService {
       const receipt = await this.send("contribute", calls, memberAddress);
       return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
     } catch (err) {
+      const key = err instanceof CircleTxError ? err.key : "UNKNOWN";
+      if (key === "USER_REJECTED" || key === "WRONG_ACCOUNT") throw err;
+      // The bundle is atomic, so a reverted bundle charged nothing. But the failure
+      // may be a lost receipt after inclusion, or ALREADY_PAID from another device:
+      // ask the chain before retrying so we never resubmit a payment that exists.
+      const onChain = await this.alreadyPaidResult(vault, round, memberAddress, calls);
+      if (onChain) return onChain;
       // CONTRACT_INTERFACE predicate 6: a reverting recipient (e.g. blocklisted)
       // must not block the contribution. Retry once without the bundled release;
-      // anyone can call release_payout later.
-      const key = err instanceof CircleTxError ? err.key : "UNKNOWN";
-      if (!includesRelease || key === "USER_REJECTED" || key === "WRONG_ACCOUNT") throw err;
+      // anyone can call release_payout later. Errors that the contribution itself
+      // would hit again are not retried.
+      if (!includesRelease || CONTRIBUTION_FATAL_ERRORS.has(key)) throw err;
       const plain = calls.slice(0, 2);
-      const receipt = await this.send("contribute", plain, memberAddress);
-      return this.resultFromReceipt(receipt, vault, round, memberAddress, plain);
+      try {
+        const receipt = await this.send("contribute", plain, memberAddress);
+        return this.resultFromReceipt(receipt, vault, round, memberAddress, plain);
+      } catch (retryErr) {
+        const landed = await this.alreadyPaidResult(vault, round, memberAddress, plain);
+        if (landed) return landed;
+        throw retryErr;
+      }
     }
   }
 

@@ -20,6 +20,12 @@ export interface PayContributionResult {
   calls: ContractCall[];
   roundSettled: boolean;
   payoutReleased: boolean;
+  /**
+   * True when our transaction failed but the chain already shows this payment
+   * (e.g. the receipt wait failed after inclusion, or another device paid first).
+   * The UI treats it as paid; nothing was charged twice.
+   */
+  alreadyOnChain?: boolean;
 }
 
 /**

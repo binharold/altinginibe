@@ -129,6 +129,37 @@ export function getLocalTimeZoneLabel(
   return parts.find((p) => p.type === "timeZoneName")?.value ?? "UTC";
 }
 
+/** The viewer's IANA time zone (device setting), "UTC" when unavailable. */
+export function resolveViewerTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
+/**
+ * A contract deadline (UTC seconds) as the viewer should see it: primarily in the
+ * viewer's own zone (with zone label), plus the circle's home-zone wall time only
+ * when it reads differently. The instant is the contract's; only the rendering
+ * changes, so there is no date arithmetic and no month-end off-by-one.
+ */
+export function formatDeadlineForViewer(
+  unixSeconds: number,
+  homeTimeZone: string,
+  viewerTimeZone: string = resolveViewerTimeZone(),
+  locale = "en-US"
+): { local: string; home: string | null } {
+  const local = formatLocalDateTime(unixSeconds, locale, viewerTimeZone);
+  let home: string | null = null;
+  try {
+    home = formatLocalDateTime(unixSeconds, locale, homeTimeZone);
+  } catch {
+    home = null;
+  }
+  return { local, home: home === local ? null : home };
+}
+
 /**
  * Converts 6-decimal integer base units (bigint or numeric string) into a clean display string
  * without using floating-point arithmetic.

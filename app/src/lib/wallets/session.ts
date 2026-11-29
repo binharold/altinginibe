@@ -14,7 +14,18 @@
 import { readChainConfig, publicEnv, type ChainConfig } from "../chain/config";
 import type { CircleSigner } from "../chain/signer";
 import { getCurrentUser, getWalletConfig, type WalletMode } from "../wallet";
-import { connectDevnetWallet, isDevnetAvailable, type DevnetPersona, type DevnetWallet } from "./devnetWallet";
+import type { DevnetPersona, DevnetWallet } from "./devnetWallet";
+
+/**
+ * The local test wallet module is loaded only in builds whose literal
+ * NEXT_PUBLIC_STARKNET_NETWORK is "devnet". Next.js inlines the value, so in a
+ * Sepolia build this branch is dead code and the key-handling module is not
+ * reachable at runtime (and is not emitted when the bundler drops the branch).
+ */
+async function loadDevnetModule(): Promise<typeof import("./devnetWallet") | null> {
+  if (process.env.NEXT_PUBLIC_STARKNET_NETWORK !== "devnet") return null;
+  return import("./devnetWallet");
+}
 
 export type WalletKind = "mock" | "devnet" | "cartridge";
 
@@ -123,7 +134,11 @@ export async function connectDevnet(index?: number): Promise<void> {
   }
   set({ status: "connecting", messageKey: null });
   try {
-    if (!devnet) devnet = await connectDevnetWallet(config);
+    if (!devnet) {
+      const mod = await loadDevnetModule();
+      if (!mod) throw new Error("Local test wallet is devnet-only.");
+      devnet = await mod.connectDevnetWallet(config);
+    }
     const wanted = index ?? storedPersona();
     const personaIndex = wanted < devnet.personas.length ? wanted : 0;
     signer = devnet.signerFor(personaIndex);
@@ -205,7 +220,8 @@ export async function autoConnectWallet(): Promise<void> {
     return;
   }
   if (config.network === "devnet") {
-    if (await isDevnetAvailable(config)) {
+    const mod = await loadDevnetModule();
+    if (mod && (await mod.isDevnetAvailable(config))) {
       await connectDevnet();
     } else {
       set({ status: "readOnly", messageKey: "devnetUnavailable" });

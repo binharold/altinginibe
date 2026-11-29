@@ -107,3 +107,35 @@ export function resolveFactoryAddress(
   }
   return configured;
 }
+
+/** starknet_chainId values as felts ('SN_MAIN', 'SN_SEPOLIA' short strings). */
+export const SN_MAIN_CHAIN_ID = "0x534e5f4d41494e";
+export const SN_SEPOLIA_CHAIN_ID = "0x534e5f5345504f4c4941";
+
+function chainIdToBigInt(chainId: string): bigint | null {
+  try {
+    return BigInt(chainId.trim());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runtime guard on the chain the RPC actually serves (not only the env flag):
+ * - SN_MAIN is always refused (no mainnet during the MVP), even on a "devnet" node
+ *   started with --chain-id MAINNET.
+ * - "sepolia" requires SN_SEPOLIA exactly.
+ * - "devnet" accepts any non-mainnet chain id (devnet defaults to SN_SEPOLIA);
+ *   the devnet wallet additionally requires the devnet-only RPC methods.
+ * Throws on mismatch so callers fail closed.
+ */
+export function assertChainIdAllowed(network: SupportedNetwork, chainId: string): void {
+  const value = chainIdToBigInt(chainId);
+  if (value === null) throw new Error(`RPC returned an unreadable chain id "${chainId}".`);
+  if (value === BigInt(SN_MAIN_CHAIN_ID)) {
+    throw new Error("The RPC serves Starknet mainnet (SN_MAIN), which is disabled during the MVP.");
+  }
+  if (network === "sepolia" && value !== BigInt(SN_SEPOLIA_CHAIN_ID)) {
+    throw new Error(`Network "sepolia" expects chain id SN_SEPOLIA, the RPC returned ${chainId}.`);
+  }
+}

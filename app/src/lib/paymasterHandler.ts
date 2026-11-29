@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readChainConfig, type ChainConfig } from "./chain/config";
-import { createChainRpc, createRpcProvider, type ChainRpc } from "./chain/rpc";
+import { createGuardedChainRpc, type ChainRpc } from "./chain/rpc";
 import { readVaultContribution, verifyVaultPin } from "./chain/vaultPin";
 import {
   resolveFactoryAddress,
@@ -72,7 +72,7 @@ export function getDefaultPolicyDeps(
         getVaultContribution: async () => null,
       };
     }
-    return createChainPolicyDeps(config, createChainRpc(createRpcProvider(config.rpcUrl)));
+    return createChainPolicyDeps(config, createGuardedChainRpc(config));
   }
   return {
     factoryAddress: resolveFactoryAddress(),

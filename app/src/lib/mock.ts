@@ -54,13 +54,12 @@ const STORAGE_KEY = "savings-circle-mock-store-v4";
  */
 export function generateInviteCode(): string {
   const bytes = new Uint8Array(16);
-  if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.getRandomValues) {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+  // The invite code is the only secret behind invite-only access: never fall back
+  // to a non-cryptographic generator (F2-REV). Every supported browser and Node has it.
+  if (typeof globalThis.crypto === "undefined" || !globalThis.crypto.getRandomValues) {
+    throw new Error("A cryptographically secure random generator is required for invite codes.");
   }
+  globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 

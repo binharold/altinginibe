@@ -1,7 +1,7 @@
 import type { CircleService } from "./circleService";
 import { publicEnv, readChainConfig } from "./chain/config";
 import { LocalStorageInviteKeyring, MemoryInviteKeyring } from "./chain/keyring";
-import { createChainRpc, createRpcProvider } from "./chain/rpc";
+import { createGuardedChainRpc } from "./chain/rpc";
 import { StarknetCircleService } from "./chain/starknetCircleService";
 import { HttpMetadataClient } from "./metadata/client";
 import { circleService as mockCircleService } from "./mock";
@@ -36,7 +36,7 @@ export function getChainCircleService(): StarknetCircleService {
       : new LocalStorageInviteKeyring(`${config.network}:${config.factoryAddress}`);
   chainService = new StarknetCircleService({
     config,
-    rpc: createChainRpc(createRpcProvider(config.rpcUrl)),
+    rpc: createGuardedChainRpc(config),
     getSigner: getActiveSigner,
     metadata: new HttpMetadataClient(),
     keyring,
