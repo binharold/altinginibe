@@ -5,14 +5,12 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 ## Ne bitti
 
-- **Her şey `main` dalında ve GitHub'da.** Son tur (6. tur incelemeleri ve düzeltmeleri) birleştirildi.
-- Bu gecenin 19 dalının hepsi artık `main`'de. Sonda kalan 3 dal sadece inceleme notu içeriyordu, onlar da eklendi. Bir not dosyası başka bir notla aynı adı taşıyordu; ikisi de korundu, biri yeni adla kaydedildi. Kodda ve kontratlarda değişiklik yok.
-- **CI açıldı:** GitHub her gönderimde testleri otomatik çalıştırıyor. Şimdiye kadarki 3 çalışmanın 3'ü de yeşil (en sonuncusu `2aff567`).
-- **GitHub'daki "eski sürüm" (Node 20) uyarısı için adım atıldı:** CI (otomatik test) adımları Node 24 sürümüne geçirildi. Dal üzerindeki deneme çalışması yeşil: https://github.com/binharold/altinginibe/actions/runs/46255124086. `main`'e birleştikten sonra son onay [STATUS.md](STATUS.md) dosyasına yazılacak.
-- **Netlify ile yayın (dalda, son düzeltme sürüyor):** Uygulama Netlify'da çalışacak şekilde ayarlandı (ülke engeli dahil). Proxy (istek yönlendirici) sağlamlaştırma düzeltmesi ayrı bir dalda sürüyor; `main`'e birleştirilip CI kontrolü yapılınca hazır olacak.
-- **CI işi kapandı:** CI dalı zaten `main`'deydi, birleştirilecek ek bir şey yoktu. `main` üzerinde tüm testler yeniden çalıştırıldı ve geçti.
-- Uygulama ve kontratlar çalışıyor. Testlerin hepsi geçiyor: 76 kontrat testi, 245 uygulama testi, CI betiği için 21 test. Yerel test ağında baştan sona deneme de geçti.
-- Ara sıra kendiliğinden düşen bir test vardı. Sebebi bulundu (testin beklentisi yanlıştı, uygulamada hata yok) ve düzeltildi: 20 denemede 20'si geçti.
+- **Netlify ile yayın artık `main` dalında.** Uygulama Netlify'da çalışmaya hazır, ülke engeli de dahil. Netlify'da ülke engelini tek başına uç işlev (`country-gate`) uyguluyor.
+- **Bağımsız güvenlik incelemesi yapıldı:** [reviews/R4-netlify-gate-review.md](reviews/R4-netlify-gate-review.md). 6 kontrolün 5'i sorunsuz. 1 hata bulundu ve düzeltildi: uygulama hem Vercel hem Netlify işaretiyle çalışırsa ülke engeli devre dışı kalıyordu. Artık bu durumda da engel çalışıyor. Bunun için yeni bir test eklendi.
+- **GitHub'daki "eski sürüm" (Node 20) uyarısı düzeltildi:** CI (otomatik test) adımları Node 24'e geçti ve bu değişiklik artık `main`'de. Uygulamanın kendisi Node 22 ile çalışmaya devam ediyor.
+- **Test sırasındaki küçük uyarılar da giderildi:** test ayar dosyasının adı değişti (`vitest.config.mts`), artık test çıktısında uyarı yok. Kod kontrolünde (lint) de uyarı yok.
+- **Testlerin hepsi geçiyor:** 76 kontrat testi, 273 uygulama testi (25 dosya), CI betiği için 21 test. Sonuç: `RESULT: OK`.
+- **GitHub CI sonucu:** aşağıya, gönderimden sonra eklenecek.
 - Kontratlar Starknet **test ağında (Sepolia)** kurulu. 1. tur baştan sona denendi ve para doğru kişiye gitti.
 - Hesapta 197,75 test STRK var. Ek fona gerek yok.
 - 2 dk 14 sn'lik demo videosu bilgisayarda hazır: `demo-output/demo-final.mp4` (GitHub'a gönderilmez).
@@ -60,7 +58,7 @@ Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Telefonda den
 
 Uygulamayı internette yayınlar. **Netlify ana yayın yoludur**; Vercel seçenek olarak duruyor ([DEPLOY.md → Vercel](DEPLOY.md#vercel--free-redis-store-off-chain-metadata)). Ayrıntılı İngilizce rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis).
 
-**Önce:** Netlify değişiklikleri `main` dalına birleşene kadar bekleyin (emin değilseniz ajana "Netlify dalı main'de mi?" diye sorun). **Sadece ücretsiz planları kullanın.** Kredi kartı isteyen bir ekran çıkarsa durun ve o adımı atlayın.
+**Netlify değişiklikleri `main` dalında; hemen başlayabilirsiniz.** **Sadece ücretsiz planları kullanın.** Kredi kartı isteyen bir ekran çıkarsa durun ve o adımı atlayın.
 
 1. **Ücretsiz Netlify hesabı açın:** https://app.netlify.com/signup adresine gidin. GitHub hesabınızla kaydolun ve **Free** (ücretsiz) planı seçin.
 2. **GitHub deposunu bağlayın:** Netlify panelinde **Add new site** (veya **Add new project**) → **Import from Git** (Git'ten aktar) → **GitHub** yolunu izleyin. İzin ekranını onaylayın, `binharold/altinginibe` deposunu ve **`main`** dalını (branch) seçin.
@@ -179,5 +177,4 @@ Hiçbiri acil değil; para kaybı riski yok.
 - Üç küçük iyileştirme sonraya bırakıldı (R6-07, R6-08, N-01): çok nadir bir zamanlama durumunda isim kaydının bir kez reddedilmesi, bozuk bir sunucunun geçmiş taramasını yavaşlatabilmesi ve alttaki "Invite" sekmesinin görünürlük kontrolünün daha sağlam yazılması.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
 - CI açık ve bütün çalışmalar yeşil (2. madde, tamamlandı).
-- "Node 20 eskidi" uyarısı için CI adımları Node 24'e geçirildi; `main`'e birleştikten sonra son onay [STATUS.md](STATUS.md)'de yer alacak.
-- Netlify proxy sağlamlaştırma düzeltmesi ayrı dalda sürüyor; `main`'e birleştirilip CI kontrolü yapılınca hazır olacak.
+- Netlify'da gerçek yayın henüz yapılmadı (sizin hesabınız gerekiyor, 4. madde). İlk yayından sonra kontrol listesini (4. madde, 7. adım) uygulayın.

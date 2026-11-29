@@ -6,7 +6,7 @@ import {
   shouldBlockRequest,
   type GeoEnv,
 } from "./countryBlock";
-import { isNetlifyRuntime, runtimeEnv } from "./hostingPlatform";
+import { isNetlifyRuntime, isVercelRuntime, runtimeEnv } from "./hostingPlatform";
 
 /**
  * Evaluates regional access restrictions for a NextRequest:
@@ -27,13 +27,16 @@ import { isNetlifyRuntime, runtimeEnv } from "./hostingPlatform";
  *   simply omit the header) but can block everyone: if the proxy ever runs where the
  *   `x-nf-request-id` differs from the one the edge function bound (seen in local
  *   `netlify dev`), every allowed request would be redirected to /blocked.
+ * `VERCEL === "1"` wins over the Netlify marker (same precedence as `extractTrustedCountryHeader`
+ * and `getPaymasterClientKey`): Vercel has no edge function, so deferring there would leave the
+ * site with no gate at all.
  * See docs/notes/netlify-hosting.md.
  */
 export function handleCountryGate(
   request: NextRequest,
   env: GeoEnv = runtimeEnv()
 ): NextResponse {
-  if (isNetlifyRuntime(env)) {
+  if (isNetlifyRuntime(env) && !isVercelRuntime(env)) {
     return NextResponse.next();
   }
 

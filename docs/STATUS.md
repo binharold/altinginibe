@@ -2,11 +2,13 @@
 
 Last updated: 2026-11-29.
 
-## Round 3 — Netlify deploy guide, decisions and proxy robustness (in progress)
+## Round 4 — Netlify gate review, merge to `main`, CI without Node 20 warnings
 
-- **Netlify proxy robustness fix:** in progress on a separate branch.
-- **Docs and deploy guide synced** (branch `ai-panel/973520a9-3-2`): root `.gitignore` (added `.netlify/`), [DECISIONS.md](DECISIONS.md) (4 Netlify hosting lines: request-ID binding and custom server path, default `onError = fail`, proxy always deferring to `country-gate` with unbound header affecting only paymaster rate-limit bucketing, Free-plan all-scopes env vars), [DEPLOY.md](DEPLOY.md#netlify-free-plan--free-upstash-redis) (Netlify as main hosting path, [After the first Netlify deploy](DEPLOY.md#after-the-first-netlify-deploy) checklist, Vercel kept as alternative), [MORNING.md](MORNING.md) (plain-Turkish numbered Netlify + Upstash guide, post-deploy checklist, Node 24 CI note), and this file.
-- **Pending:** merge into `main` (with the Netlify proxy robustness fix and the CI Node 24 update) and a hosted CI check on `main`.
+- **Merged** `ai-panel/973520a9-3-1` (`68ffa3c`, proxy always defers to the Netlify edge gate) and `ai-panel/973520a9-3-2` (`3b1417f`, Netlify owner guide) into `ai-panel/973520a9-4-1`. No conflicts. This also brings the Node 24 CI actions (`actions/checkout@v7`, `actions/setup-node@v7`) and the storeConfig lint fix to `main`.
+- **Independent review:** [reviews/R4-netlify-gate-review.md](reviews/R4-netlify-gate-review.md). Checks (a), (b), (c), (e) and (f) pass. (d) found **R4-01**: with `VERCEL=1` plus the Netlify build marker, the proxy deferred and left Vercel with no country gate. Fixed in `app/src/lib/countryGate.ts` (Vercel wins, same as the paymaster), with a regression test.
+- **Warning cleanup:** `app/vitest.config.ts` → `app/vitest.config.mts` (git mv). `__dirname` → `import.meta.dirname` in both Vitest configs. Vitest now prints no config warning. `package.json` is unchanged.
+- **Verify:** `scripts/verify.sh` **RESULT: OK**. Results: snforge **76 passed / 0 failed**; app lint **0 errors / 0 warnings**; typecheck; vitest **25 files / 273 tests passed**; build; enable-ci tests **21 PASS**.
+- **Hosted CI on `main`:** see the CI result lines below (added after the push).
 
 ## CI — GitHub Actions enabled, first run green
 
@@ -21,12 +23,12 @@ Last updated: 2026-11-29.
 - All earlier "CI staged, not active" / "`workflow` scope missing" lines below are **resolved** by this section.
 - **Closing step (2026-11-29 13:51 Europe/Istanbul):** branch `ai-panel/e216f019-1-1` was already on `main` as a fast-forward (tip `2aff567` = `main` = `origin/main`), so no merge commit was needed. `.github/workflows/ci.yml` is still byte-identical to `scripts/ci/github-ci.yml`. Own run on `main`: `scripts/verify.sh` **RESULT: OK** (snforge **76 passed / 0 failed**; app lint 0 errors / 2 warnings, typecheck, vitest **24 files / 245 tests passed**, build; enable-ci tests **21 PASS**). Latest hosted run on `2aff567`: https://github.com/binharold/altinginibe/actions/runs/46254032823 — **success** (Contracts, App, Shell scripts). All 3 hosted runs so far (`857a248`, `7fe9752`, `2aff567`) succeeded.
 
-## Netlify hosting support (branch, pending independent review and merge)
+## Netlify hosting support (on `main` since round 4)
 
 - **Branches:** `ai-panel/973520a9-1-2` (app code: edge country gate `app/netlify/edge-functions/country-gate.ts`, Netlify detection, metadata store and paymaster client IP) and `ai-panel/973520a9-1-3` (owner guide in [DEPLOY.md](DEPLOY.md#netlify-free-plan--free-upstash-redis)). Design and sources: [notes/netlify-hosting.md](notes/netlify-hosting.md).
 - **Config:** repo-root `netlify.toml` — `base = "app"`, `command = "npm run build"`, `publish = ".next"`, `NODE_VERSION = "22"`, edge function `country-gate` on `/*` (static assets excluded). No secrets in the file.
 - **Local check only:** `netlify-cli build --offline` passes (with and without the adapter added for the test). `netlify-cli serve` could not start locally, so the edge gate is covered by unit tests, not by a live HTTP run. **No real Netlify deploy yet** (needs the owner's account; see [MORNING.md](MORNING.md)).
-- **Pending:** independent security review of the Netlify code (in progress), then merge to `main`. Netlify becomes the main publishing path; Vercel stays an option.
+- **Done in round 4:** independent review ([reviews/R4-netlify-gate-review.md](reviews/R4-netlify-gate-review.md)) and merge to `main`. Netlify is the main publishing path; Vercel stays an option.
 
 ## Closing step — every round branch is on `main`
 

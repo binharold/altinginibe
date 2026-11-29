@@ -446,6 +446,19 @@ describe("independent review: extra threat cases", () => {
     expect(selectMetadataStore({ VERCEL: "1" }).kind).toBe("unconfigured");
   });
 
+  it("R4 fix: VERCEL=1 plus the Netlify marker runs the Vercel gate instead of deferring", () => {
+    const both = { ...NETLIFY_PROD, VERCEL: "1" };
+    const blocked = headersWith({ "x-vercel-ip-country": "IN" });
+    expect(handleCountryGate(nextReq("/", blocked), both).status).toBe(307);
+    expect(handleCountryGate(nextReq("/api/circles", blocked), both).status).toBe(451);
+    // Missing Vercel geo still fails closed; a Netlify meta header is not trusted here.
+    expect(handleCountryGate(nextReq("/", netlifyHeaders({ country: "GB" })), both).status).toBe(307);
+    const allowed = headersWith({ "x-vercel-ip-country": "GB", "x-forwarded-for": "198.51.100.1" });
+    expect(handleCountryGate(nextReq("/", allowed), both).status).toBe(200);
+    // Same precedence in the paymaster: the Vercel platform IP, not the Netlify meta.
+    expect(getPaymasterClientKey(paymasterRequest(allowed), both)).toBe("198.51.100.1");
+  });
+
   it("keeps local dev behavior: no marker, missing geo allowed, dev header opt-in only", () => {
     const dev = { NODE_ENV: "development" };
     expect(handleCountryGate(nextReq("/"), dev).status).toBe(200);
