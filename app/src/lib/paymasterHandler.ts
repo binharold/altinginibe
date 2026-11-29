@@ -80,14 +80,7 @@ export function getPaymasterClientKey(
     return SHARED_RATE_LIMIT_KEY;
   }
   const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded !== null && forwarded.trim().length > 0) {
-    return parseSingleIp(forwarded) ?? SHARED_RATE_LIMIT_KEY;
-  }
-  const realIp = request.headers.get("x-real-ip");
-  if (realIp !== null && realIp.trim().length > 0) {
-    return parseSingleIp(realIp) ?? SHARED_RATE_LIMIT_KEY;
-  }
-  return SHARED_RATE_LIMIT_KEY;
+  return parseSingleIp(forwarded ?? request.headers.get("x-real-ip")) ?? SHARED_RATE_LIMIT_KEY;
 }
 
 /**
@@ -95,17 +88,10 @@ export function getPaymasterClientKey(
  * - On Vercel (`VERCEL === "1"`): allowed (per-IP rate limit + overall sponsor cap).
  * - Off Vercel: disabled by default because all clients share one process-wide bucket.
  *   Requires the server-only opt-in `PAYMASTER_ALLOW_SELF_HOSTED=1` (intended for local
- *   testing; never `NEXT_PUBLIC_`). Unit tests running under Vitest with default process.env
- *   remain enabled so existing policy tests run without mutating global env.
+ *   testing; never `NEXT_PUBLIC_`).
  */
 export function isPaymasterSponsorshipAllowed(env: Env = process.env): boolean {
-  if (isRunningOnVercel(env)) {
-    return true;
-  }
-  if (env.PAYMASTER_ALLOW_SELF_HOSTED === "1") {
-    return true;
-  }
-  return env.NODE_ENV === "test" && env.VITEST === "true";
+  return isRunningOnVercel(env) || env.PAYMASTER_ALLOW_SELF_HOSTED === "1";
 }
 
 /** On-chain policy reads: full vault pin check and exact contribution from vault.config(). */
