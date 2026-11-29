@@ -6,7 +6,7 @@
  * never during SSR or the Next.js build.
  */
 import { stark, type TypedData } from "starknet";
-import { normalizeFelt, type ChainConfig } from "../chain/config";
+import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import type { CircleSigner } from "../chain/signer";
 import {
   ERC20_ENTRYPOINTS,
@@ -14,7 +14,12 @@ import {
   MOCK_TOKEN_ENTRYPOINTS,
   VAULT_WRITE_ENTRYPOINTS,
 } from "../contract/names";
-import { isForbiddenMainnetToken, isMainnetIdentifier } from "../contract/network";
+import {
+  FIXTURE_MOCK_USDC_ADDRESS,
+  isForbiddenMainnetToken,
+  isMainnetIdentifier,
+  SN_SEPOLIA_CHAIN_ID,
+} from "../contract/network";
 
 export interface SessionPolicy {
   target: string;
@@ -32,17 +37,51 @@ export interface SessionPolicy {
  */
 export const MAX_SESSION_VAULTS = 4;
 
+const HEX_FELT = /^0x[0-9a-fA-F]{1,64}$/;
+
+function isSepoliaChainId(chainId: string): boolean {
+  const trimmed = chainId.trim();
+  if (trimmed.toUpperCase() === "SN_SEPOLIA") return true;
+  try {
+    return BigInt(trimmed) === BigInt(SN_SEPOLIA_CHAIN_ID);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Returns true ONLY when the active chain config targets devnet or Sepolia and
- * the configured token is not the forbidden mainnet USDC address.
+ * Returns true ONLY when the active chain config targets devnet or Sepolia,
+ * the chain ID (when supplied) is not SN_MAIN (and matches SN_SEPOLIA on Sepolia),
+ * the configured token is a valid non-zero, non-fixture, non-mainnet token,
+ * and (when `targetTokenAddress` is supplied) it matches the configured testnet MockUSDC.
  */
 export function canMintTestUsdc(
-  config: { network?: string | null; tokenAddress?: string | null } | null
+  config: {
+    network?: string | null;
+    tokenAddress?: string | null;
+    chainId?: string | null;
+  } | null,
+  targetTokenAddress?: string | null
 ): boolean {
   if (!config || !config.network || !config.tokenAddress) return false;
   if (isMainnetIdentifier(config.network)) return false;
   if (config.network !== "sepolia" && config.network !== "devnet") return false;
-  if (isForbiddenMainnetToken(config.tokenAddress)) return false;
+  if (config.chainId) {
+    if (isMainnetIdentifier(config.chainId)) return false;
+    if (config.network === "sepolia" && !isSepoliaChainId(config.chainId)) return false;
+  }
+  const token = config.tokenAddress.trim();
+  if (!HEX_FELT.test(token)) return false;
+  try {
+    if (BigInt(token) === BigInt(0)) return false;
+  } catch {
+    return false;
+  }
+  if (isForbiddenMainnetToken(token)) return false;
+  if (sameFelt(token, FIXTURE_MOCK_USDC_ADDRESS)) return false;
+  if (targetTokenAddress !== undefined && targetTokenAddress !== null) {
+    if (!sameFelt(targetTokenAddress, token)) return false;
+  }
   return true;
 }
 
@@ -88,7 +127,7 @@ export function buildSessionPolicies(
     { target: config.factoryAddress, method: FACTORY_ENTRYPOINTS.createCircle },
     { target: config.tokenAddress, method: ERC20_ENTRYPOINTS.approve },
   ];
-  if (config.network === "sepolia" && !isForbiddenMainnetToken(config.tokenAddress)) {
+  if (config.network === "sepolia" && canMintTestUsdc(config)) {
     policies.push({ target: config.tokenAddress, method: MOCK_TOKEN_ENTRYPOINTS.mint });
   }
   const unique = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);

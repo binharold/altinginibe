@@ -777,11 +777,16 @@ export class StarknetCircleService implements CircleService {
 
   /**
    * Mints fixed test USDC (MockUSDC) to the connected account.
-   * Allowed ONLY on devnet or Sepolia when the token is not mainnet USDC.
+   * Allowed ONLY on devnet or Sepolia when the chain ID is not mainnet and the
+   * token is the configured non-mainnet MockUSDC.
    */
   async mintTestUsdc(amountBaseUnits: bigint = TEST_USDC_MINT_AMOUNT): Promise<ChainReceipt> {
     if (!canMintTestUsdc(this.config)) {
       throw new Error("Test USDC minting is only available on devnet and Sepolia.");
+    }
+    const chainId = await this.chainId();
+    if (!canMintTestUsdc({ ...this.config, chainId })) {
+      throw new Error("Test USDC minting is disabled on this chain.");
     }
     const signer = this.requireSigner();
     const recipient = normalizeFelt(signer.address);
@@ -840,6 +845,7 @@ export class StarknetCircleService implements CircleService {
   ): Promise<CircleDetails> {
     this.requireSigner(member.address);
     const vault = normalizeFelt(circleId);
+    await this.ensureSessionCovers?.(vault);
     const first = await this.claimName(vault, member.displayName);
     await this.send("requestJoin", [buildRequestJoinCall(vault)], member.address);
     this.keyring.setLastUsed(vault);
@@ -858,6 +864,7 @@ export class StarknetCircleService implements CircleService {
     call: (vault: Address) => ContractCall
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    await this.ensureSessionCovers?.(vault);
     await this.send(label, [call(vault)]);
     return this.readDetails(vault);
   }
@@ -892,6 +899,7 @@ export class StarknetCircleService implements CircleService {
     orderVersion: number
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    await this.ensureSessionCovers?.(vault);
     await this.send("confirmOrder", [buildConfirmOrderCall(vault, orderVersion)], memberAddress);
     return this.readDetails(vault);
   }
@@ -906,6 +914,7 @@ export class StarknetCircleService implements CircleService {
 
   async leaveCircle(circleId: string, memberAddress: Address): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    await this.ensureSessionCovers?.(vault);
     await this.send("leave", [buildLeaveCall(vault)], memberAddress);
     return this.readDetails(vault);
   }
@@ -1051,6 +1060,7 @@ export class StarknetCircleService implements CircleService {
   ): Promise<PayContributionResult> {
     const vault = normalizeFelt(circleId);
     this.requireSigner(memberAddress);
+    await this.ensureSessionCovers?.(vault);
     const { calls, includesRelease } = await this.buildContributionCalls(vault, round);
     const txId = txStatusBus.newId();
     try {
@@ -1091,6 +1101,7 @@ export class StarknetCircleService implements CircleService {
   ): Promise<PayContributionResult> {
     const vault = normalizeFelt(circleId);
     this.requireSigner(memberAddress);
+    await this.ensureSessionCovers?.(vault);
     const cfg = await this.readVaultConfig(vault);
     const calls = buildPayArrearsMulticall({
       tokenAddress: this.config.tokenAddress,

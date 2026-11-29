@@ -268,6 +268,9 @@ export async function ensureSessionCovers(vault: string): Promise<void> {
     }
     // Fallback for controllers without updateSession: disconnect and reconnect.
     await cartridgeConn.disconnect().catch(() => undefined);
+    cartridgeConn = null;
+    signer = null;
+    set({ status: "idle", kind: null, address: null, personaIndex: null, messageKey: null });
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
     const nextConn = await connectStarkzapCartridge(config, mergedVaults);
     signer = nextConn.signer;

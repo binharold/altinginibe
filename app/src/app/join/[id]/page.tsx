@@ -166,7 +166,7 @@ export default function JoinCirclePage() {
       }
       router.push(`/?circle=${encodeURIComponent(circle.id)}`);
     } catch (err) {
-      if (err instanceof MetadataError && (err as { code?: string }).code === "NAME_TAKEN") {
+      if (err instanceof MetadataError && err.code === "NAME_TAKEN") {
         setJoinError(t("nameTaken"));
       } else if (err instanceof SessionRefreshError) {
         setJoinError(t("sessionApprovalRequired"));
