@@ -206,7 +206,7 @@ describe("R6-02/03/04: signed metadata writes never hang", () => {
     expect(sent).toEqual([NOW, NOW - 3600]); // the server's replay check decides
   });
 
-  it("R6-02: a burst still reaches +600 s and waits at most about one second per write", async () => {
+  it("R6-02: a burst still reaches the +20 s lead and waits at most about one second per write", async () => {
     const clock = { now: NOW };
     const leads: number[] = [];
     const { svc, sleeps } = harness({
@@ -216,8 +216,8 @@ describe("R6-02/03/04: signed metadata writes never hang", () => {
         return { verified: true };
       },
     });
-    for (let i = 0; i < 602; i += 1) await svc.claimName(VAULT, "Bob");
-    expect(Math.max(...leads)).toBe(600);
+    for (let i = 0; i < 22; i += 1) await svc.claimName(VAULT, "Bob");
+    expect(Math.max(...leads)).toBe(20);
     expect(sleeps).toHaveLength(1);
     expect(sleeps[0]).toBeLessThanOrEqual(1000);
   });
@@ -233,14 +233,14 @@ describe("R6-02/03/04: signed metadata writes never hang", () => {
         return { verified: true };
       },
     });
-    for (let i = 0; i < 601; i += 1) await svc.claimName(VAULT, "Bob");
+    for (let i = 0; i < 21; i += 1) await svc.claimName(VAULT, "Bob");
     await expect(svc.claimName(VAULT, "Bob")).rejects.toThrow(/clock is not advancing/);
     expect(sleeps).toHaveLength(3);
-    expect(accepted).toBe(601);
+    expect(accepted).toBe(21);
     // The slot is not left blocked: once the clock moves, writes resume.
     clock.now += 2;
     await svc.claimName(VAULT, "Bob");
-    expect(accepted).toBe(602);
+    expect(accepted).toBe(22);
   });
 
   it("R6-03: a write that never settles blocks its slot only up to the cap", async () => {

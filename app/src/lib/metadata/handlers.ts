@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
+import { VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
 import type { ChainRpc } from "../chain/rpc";
 import { isHexAddress, readVaultOrganizer, verifyVaultPin } from "../chain/vaultPin";
 import { validateCircleName } from "../circleRules";
@@ -8,6 +9,7 @@ import {
   buildCircleActionTypedData,
   sha256Hex,
   SIGNATURE_MAX_AGE_SECONDS,
+  SIGNATURE_MAX_FUTURE_SKEW_SECONDS,
   validateDisplayName,
 } from "./typedData";
 import type {
@@ -185,12 +187,41 @@ function toView(record: CircleMetadataRecord, now: number): CircleMetadataView {
   };
 }
 
+/**
+ * Freshness window for every signed write: at most SIGNATURE_MAX_AGE_SECONDS in the past
+ * and at most SIGNATURE_MAX_FUTURE_SKEW_SECONDS in the future (R8 A-3), both inclusive.
+ */
 async function checkFreshness(issuedAt: unknown, now: number): Promise<boolean> {
   return (
     typeof issuedAt === "number" &&
     Number.isInteger(issuedAt) &&
-    Math.abs(now - issuedAt) <= SIGNATURE_MAX_AGE_SECONDS
+    now - issuedAt <= SIGNATURE_MAX_AGE_SECONDS &&
+    issuedAt - now <= SIGNATURE_MAX_FUTURE_SKEW_SECONDS
   );
+}
+
+function isTrueFelt(felts: string[]): boolean {
+  try {
+    return BigInt(felts[0] ?? "0") !== BigInt(0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when the address is linked to the vault on-chain (R8 A-3): vault.organizer(),
+ * is_member (stays true after start, also for members who exited) or is_pending.
+ * Throws on any RPC failure; the caller answers 503 and stores nothing (fail closed).
+ */
+async function isLinkedOnChain(rpc: ChainRpc, vault: string, address: string): Promise<boolean> {
+  const view = (entrypoint: string) =>
+    rpc.callContract({ contractAddress: vault, entrypoint, calldata: [address] });
+  const [organizer, member, pending] = await Promise.all([
+    readVaultOrganizer(rpc, vault),
+    view(VAULT_VIEW_ENTRYPOINTS.isMember),
+    view(VAULT_VIEW_ENTRYPOINTS.isPending),
+  ]);
+  return sameFelt(organizer, address) || isTrueFelt(member) || isTrueFelt(pending);
 }
 
 /**
@@ -418,8 +449,10 @@ export async function handleView(
 
 /**
  * Member join claim: binds a display name to the signing account under a valid
- * invite code. A deployed account must produce a VALID signature; an undeployed
- * account (the RPC answers CONTRACT_NOT_FOUND) is stored as unverified, can never
+ * invite code. A deployed account must produce a VALID signature; the claim is verified
+ * only if the address is also vault.organizer(), is_member or is_pending (R8 A-3).
+ * A valid signature from an address not linked yet, and an undeployed
+ * account (the RPC answers CONTRACT_NOT_FOUND), is stored as unverified, can never
  * replace a verified name, counts against MAX_UNVERIFIED_CLAIMS_PER_CIRCLE and expires
  * after UNVERIFIED_CLAIM_TTL_SECONDS unless upgraded. Any other RPC failure -> 503.
  * Display names are unique per circle (displayNameKey); the first holder keeps the name.
@@ -459,9 +492,21 @@ export async function handleClaim(
     },
     issuedAt: body.issuedAt as number,
   });
-  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
-  if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
-  if (verdict === "invalid") return fail(401, "Signature rejected.");
+  const signatureVerdict = await checkSignature(deps.rpc, address, typedData, body.signature);
+  if (signatureVerdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
+  if (signatureVerdict === "invalid") return fail(401, "Signature rejected.");
+  // R8 A-3: a valid signature is "verified" only for an address linked to the vault on
+  // chain. A deployed account that has not sent request_join yet (the client claims
+  // first) is stored like an undeployed one: unverified, capped, expiring. The re-claim
+  // after request_join upgrades it.
+  let verified = false;
+  if (signatureVerdict === "valid") {
+    try {
+      verified = await isLinkedOnChain(deps.rpc, vault, address);
+    } catch {
+      return fail(503, SIGNATURE_UNAVAILABLE);
+    }
+  }
 
   const issuedAt = body.issuedAt as number;
   // Atomic read-modify-write on the CURRENT record: concurrent claims are never lost
@@ -472,10 +517,14 @@ export async function handleClaim(
     }
     pruneExpiredClaims(current.claims, now);
     const existing = current.claims[address];
-    if (verdict === "unverifiable" && existing?.verified) {
+    if (!verified && existing?.verified) {
       return { record: null, result: fail(409, "A verified name already exists for this account.") };
     }
-    if (existing && isReplay(issuedAt, existing.issuedAt)) {
+    // R8 A-3: a verified claim always replaces the same address's unverified one, even
+    // if that one carries a newer (future-dated) issued_at; otherwise anyone could lock
+    // an undeployed address's slot. The replay guard stays for every other pair.
+    const upgradesUnverified = verified && existing !== undefined && !existing.verified;
+    if (existing && !upgradesUnverified && isReplay(issuedAt, existing.issuedAt)) {
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
     if (nameHeldByOther(current.claims, address, displayName)) {
@@ -486,7 +535,7 @@ export async function handleClaim(
     }
     // An address replacing its own unverified claim does not take a new slot.
     const replacesOwnUnverified = existing !== undefined && !existing.verified && existing.source === "unverifiable";
-    if (verdict === "unverifiable" && !replacesOwnUnverified) {
+    if (!verified && !replacesOwnUnverified) {
       const unverified = Object.values(current.claims).filter(
         (c) => !c.verified && c.source === "unverifiable"
       ).length;
@@ -497,12 +546,12 @@ export async function handleClaim(
     current.claims[address] = {
       address,
       displayName,
-      verified: verdict === "valid",
-      source: verdict === "valid" ? "signature" : "unverifiable",
+      verified,
+      source: verified ? "signature" : "unverifiable",
       claimedAt: now,
       issuedAt,
     };
-    return { record: current, result: { status: 200, body: { verified: verdict === "valid" } } };
+    return { record: current, result: { status: 200, body: { verified } } };
   });
 }
 
