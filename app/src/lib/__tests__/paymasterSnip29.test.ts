@@ -23,6 +23,7 @@ import {
   CREATE_CIRCLE,
   createCircleCall,
   executeBody,
+  expectedUpstream,
   FACTORY,
   FINAL_PAYER_BUNDLE,
   FORWARDER,
@@ -153,7 +154,7 @@ describe("R7 Y-1: strict SNIP-29 paymaster proxy", () => {
       const body = buildBody(bundle());
       const { status, forwarded } = await forwardedBody(body);
       expect(status).toBe(200);
-      expect(forwarded).toEqual(body);
+      expect(forwarded).toEqual(expectedUpstream(body));
       const verdict = await validatePaymasterRequest(clone(body), deps);
       expect(forwarded).toEqual(verdict.upstreamBody);
       expect(keyPaths(forwarded).sort()).toEqual(keyPaths(body).sort());
@@ -164,7 +165,7 @@ describe("R7 Y-1: strict SNIP-29 paymaster proxy", () => {
         const body = executeBody(bundle(), { version });
         const { status, forwarded } = await forwardedBody(body);
         expect(status).toBe(200);
-        expect(forwarded).toEqual(body);
+        expect(forwarded).toEqual(expectedUpstream(body));
         expect(keyPaths(forwarded).sort()).toEqual(keyPaths(body).sort());
       });
     }
@@ -184,7 +185,9 @@ describe("R7 Y-1: strict SNIP-29 paymaster proxy", () => {
     };
     const { status, forwarded } = await forwardedBody(executeBody([], { typedData: hexDomain }));
     expect(status).toBe(200);
-    expect(forwarded.params.transaction.invoke.typed_data).toEqual(hexDomain);
+    expect(forwarded.params.transaction.invoke.typed_data).toEqual(
+      expectedUpstream(executeBody([], { typedData: hexDomain })).params.transaction.invoke.typed_data
+    );
   });
 
   it("bypass: a decoy params.calls next to evil transaction.invoke.calls is rejected and never forwarded", async () => {

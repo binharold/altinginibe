@@ -1,8 +1,10 @@
 import { hash, shortString } from "starknet";
 import { combineU256, MAX_U256, type ContractCall } from "./contract/callBuilder";
 import {
+  CONTRACT_CONSTANTS,
   ERC20_ENTRYPOINTS,
   FACTORY_ENTRYPOINTS,
+  PERIOD_KIND_ENUM,
   VAULT_WRITE_ENTRYPOINTS,
 } from "./contract/names";
 import { SN_MAIN_CHAIN_ID, SN_SEPOLIA_CHAIN_ID } from "./contract/network";
@@ -57,7 +59,11 @@ export interface PaymasterPolicyDeps {
   factoryAddress: Address;
   usdcTokenAddress: Address;
   isCircle: (vaultAddress: Address) => Promise<boolean>;
-  getVaultContribution?: (vaultAddress: Address) => Promise<bigint | null>;
+  /**
+   * Exact per-round contribution of a verified vault, or null when unknown.
+   * Required: an approve is never sponsored without this check (default deny).
+   */
+  getVaultContribution: (vaultAddress: Address) => Promise<bigint | null>;
   /** Chain id the signed typed data must name. Defaults to SN_SEPOLIA. */
   chainId?: string;
   /**
@@ -89,8 +95,8 @@ export interface Snip29Call {
 }
 
 export interface Snip29TimeBounds {
-  execute_after: number | string;
-  execute_before: number | string;
+  execute_after: number;
+  execute_before: number;
 }
 
 export interface Snip29Parameters {
@@ -404,9 +410,11 @@ function parseParameters(value: unknown, nowSeconds: number): Snip29Parameters {
     const after = feltValue(bounds.execute_after, "time_bounds.execute_after", BigInt(2) ** BigInt(64));
     const before = feltValue(bounds.execute_before, "time_bounds.execute_before", BigInt(2) ** BigInt(64));
     checkTimeWindow(after, before, nowSeconds, "time_bounds");
+    // AVNU deserializes time_bounds as u64 JSON numbers; the window check above
+    // keeps both values far below 2^53, so Number() is exact.
     rebuilt.time_bounds = {
-      execute_after: bounds.execute_after as number | string,
-      execute_before: bounds.execute_before as number | string,
+      execute_after: Number(after),
+      execute_before: Number(before),
     };
   }
   return rebuilt;
@@ -421,22 +429,31 @@ function parseBuildCall(value: unknown, path: string): Snip29Call {
   };
 }
 
+/**
+ * Upstream form of a validated call: every felt as canonical hex, so the
+ * paymaster cannot read a decimal string as hex (or the reverse) and execute a
+ * value the allowlist never saw. Same felts, so the SNIP-12 hash is unchanged.
+ */
+function canonicalCall(call: Snip29Call): Snip29Call {
+  return {
+    to: canonicalHex(BigInt(call.to)),
+    selector: canonicalHex(BigInt(call.selector)),
+    calldata: call.calldata.map((felt) => canonicalHex(BigInt(felt))),
+  };
+}
+
 function hexFelt(value: unknown, path: string): string {
   if (typeof value !== "string" || !HEX_FELT.test(value)) bad(`${path} must be a hex felt.`);
   feltValue(value, path);
   return value;
 }
 
-function sameTypeList(given: unknown, expected: TypeList): boolean {
+function sameTypeList(given: unknown, expected: TypeList, path: string): boolean {
   if (!Array.isArray(given) || given.length !== expected.length) return false;
-  return given.every((entry, i) => {
-    if (!isPlainObject(entry)) return false;
-    const keys = Object.keys(entry);
-    return (
-      keys.length === 2 &&
-      entry.name === expected[i].name &&
-      entry.type === expected[i].type
-    );
+  return given.every((raw, i) => {
+    // Unknown keys in a type entry are a malformed request (400), like everywhere else.
+    const entry = strictObject(raw, `${path}[${i}]`, ["name", "type"]);
+    return entry.name === expected[i].name && entry.type === expected[i].type;
   });
 }
 
@@ -444,7 +461,7 @@ function parseTypes(value: unknown, layout: OutsideExecutionLayout): Snip29Typed
   // The domain type may be omitted (some encoders derive it from the revision).
   const types = strictObject(value, "typed_data.types", ["OutsideExecution", layout.callType], [layout.domainType]);
   for (const [name, list] of Object.entries(types)) {
-    if (!sameTypeList(list, layout.types[name])) deny(`typed_data.types.${name} is not the SNIP-9 v${layout.version} definition.`);
+    if (!sameTypeList(list, layout.types[name], `typed_data.types.${name}`)) deny(`typed_data.types.${name} is not the SNIP-9 v${layout.version} definition.`);
   }
   const rebuilt: Snip29TypedData["types"] = {};
   for (const name of Object.keys(types)) {
@@ -508,7 +525,7 @@ function parseTypedData(
   if (caller !== ANY_CALLER_FELT && !allowedCallers.includes(caller)) {
     deny("Outside execution Caller must be ANY_CALLER or the configured paymaster forwarder.");
   }
-  feltValue(message[kNonce], `typed_data.message.${kNonce}`);
+  const nonce = feltValue(message[kNonce], `typed_data.message.${kNonce}`);
   const timeBound = layout.version === 2 ? U128_BOUND : FIELD_PRIME;
   const after = feltValue(message[kAfter], `typed_data.message.${kAfter}`, timeBound);
   const before = feltValue(message[kBefore], `typed_data.message.${kBefore}`, timeBound);
@@ -532,29 +549,32 @@ function parseTypedData(
     const selector = hexFelt(call[kSelector], `${path}.${kSelector}`);
     const calldata = feltArray(call[kCalldata], `${path}.${kCalldata}`, PAYMASTER_MAX_CALLDATA_PER_CALL);
     calls.push({ to, selector, calldata });
+    const upstream = canonicalCall({ to, selector, calldata });
     if (layout.version === 2) {
-      rebuiltCalls.push({ To: to, Selector: selector, Calldata: [...calldata] });
+      rebuiltCalls.push({ To: upstream.to, Selector: upstream.selector, Calldata: upstream.calldata });
     } else {
       if (feltValue(call.calldata_len, `${path}.calldata_len`) !== BigInt(calldata.length)) {
         bad(`${path}.calldata_len does not match calldata.`);
       }
       rebuiltCalls.push({
-        to,
-        selector,
-        calldata_len: copyDomainScalar(call.calldata_len, `${path}.calldata_len`),
-        calldata: [...calldata],
+        to: upstream.to,
+        selector: upstream.selector,
+        calldata_len: canonicalHex(BigInt(calldata.length)),
+        calldata: upstream.calldata,
       });
     }
   });
 
+  // Message felts go upstream as canonical hex (the form AVNU itself emits). The
+  // values are the ones checked above, so the signed SNIP-12 hash is unchanged.
   const rebuiltMessage: Record<string, unknown> = {
-    [kCaller]: copyDomainScalar(message[kCaller], `typed_data.message.${kCaller}`),
-    [kNonce]: copyDomainScalar(message[kNonce], `typed_data.message.${kNonce}`),
-    [kAfter]: copyDomainScalar(message[kAfter], `typed_data.message.${kAfter}`),
-    [kBefore]: copyDomainScalar(message[kBefore], `typed_data.message.${kBefore}`),
+    [kCaller]: canonicalHex(caller),
+    [kNonce]: canonicalHex(nonce),
+    [kAfter]: canonicalHex(after),
+    [kBefore]: canonicalHex(before),
   };
   if (layout.version === 1) {
-    rebuiltMessage.calls_len = copyDomainScalar(message.calls_len, "typed_data.message.calls_len");
+    rebuiltMessage.calls_len = canonicalHex(BigInt(rawCalls.length));
   }
   rebuiltMessage[kCalls] = rebuiltCalls;
 
@@ -608,7 +628,10 @@ function parseSnip29Request(payload: unknown, deps: PaymasterPolicyDeps): Parsed
         id,
         method,
         params: {
-          transaction: { type: "invoke", invoke: { user_address: userAddress, calls } },
+          transaction: {
+            type: "invoke",
+            invoke: { user_address: canonicalHex(BigInt(userAddress)), calls: calls.map(canonicalCall) },
+          },
           parameters,
         },
       },
@@ -634,7 +657,8 @@ function parseSnip29Request(payload: unknown, deps: PaymasterPolicyDeps): Parsed
       params: {
         transaction: {
           type: "invoke",
-          invoke: { user_address: userAddress, typed_data: typedData, signature },
+          // The signature goes upstream exactly as the client sent it.
+          invoke: { user_address: canonicalHex(BigInt(userAddress)), typed_data: typedData, signature },
         },
         parameters,
       },
@@ -642,7 +666,124 @@ function parseSnip29Request(payload: unknown, deps: PaymasterPolicyDeps): Parsed
   };
 }
 
+// ---------------------------------------------------------------- call argument bounds
+
+const U64_BOUND = BigInt(1) << BigInt(64);
+const U32_BOUND = BigInt(1) << BigInt(32);
+
+const ZERO_ARG_VAULT_ENTRYPOINTS = new Set<string>([
+  VAULT_WRITE_ENTRYPOINTS.requestJoin,
+  VAULT_WRITE_ENTRYPOINTS.start,
+  VAULT_WRITE_ENTRYPOINTS.leave,
+  VAULT_WRITE_ENTRYPOINTS.cancel,
+]);
+const MEMBER_ARG_VAULT_ENTRYPOINTS = new Set<string>([
+  VAULT_WRITE_ENTRYPOINTS.approveMember,
+  VAULT_WRITE_ENTRYPOINTS.rejectRequest,
+  VAULT_WRITE_ENTRYPOINTS.removeMember,
+]);
+const ROUND_ARG_VAULT_ENTRYPOINTS = new Set<string>([
+  VAULT_WRITE_ENTRYPOINTS.contribute,
+  VAULT_WRITE_ENTRYPOINTS.settleRound,
+  VAULT_WRITE_ENTRYPOINTS.releasePayout,
+  VAULT_WRITE_ENTRYPOINTS.payArrears,
+]);
+
+function inRange(felt: string, min: bigint, maxExclusive: bigint): boolean {
+  try {
+    const value = BigInt(felt);
+    return value >= min && value < maxExclusive;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Exact ABI shape and value bounds for every sponsored write (docs/CONTRACT_INTERFACE.md).
+ * The contracts check these too; refusing early stops sponsored gas on calls that
+ * can only revert, and keeps create_circle inside the factory's own limits.
+ * Returns null when the arguments are acceptable, otherwise a reason.
+ */
+export function checkCallArguments(call: ContractCall): string | null {
+  const args = call.calldata;
+  const maxMembers = BigInt(CONTRACT_CONSTANTS.MAX_MEMBERS);
+  switch (true) {
+    case call.entrypoint === FACTORY_ENTRYPOINTS.createCircle: {
+      // create_circle(member_capacity: u16, contribution: u128, period_kind: PeriodKind)
+      const periods = Object.values(PERIOD_KIND_ENUM).map((v) => BigInt(v));
+      if (
+        args.length !== 3 ||
+        !inRange(args[0], BigInt(CONTRACT_CONSTANTS.MIN_MEMBERS), maxMembers + BigInt(1)) ||
+        !inRange(args[1], BigInt(1), U128_BOUND) ||
+        !periods.some((p) => inRange(args[2], p, p + BigInt(1)))
+      ) {
+        return "create_circle arguments are out of bounds.";
+      }
+      return null;
+    }
+    case ZERO_ARG_VAULT_ENTRYPOINTS.has(call.entrypoint):
+      return args.length === 0 ? null : `${call.entrypoint} takes no arguments.`;
+    case MEMBER_ARG_VAULT_ENTRYPOINTS.has(call.entrypoint):
+      return args.length === 1 && inRange(args[0], BigInt(1), ADDRESS_BOUND)
+        ? null
+        : `${call.entrypoint} takes one member address.`;
+    case ROUND_ARG_VAULT_ENTRYPOINTS.has(call.entrypoint):
+      return args.length === 1 && inRange(args[0], BigInt(1), maxMembers + BigInt(1))
+        ? null
+        : `${call.entrypoint} takes one round between 1 and ${CONTRACT_CONSTANTS.MAX_MEMBERS}.`;
+    case call.entrypoint === VAULT_WRITE_ENTRYPOINTS.confirmOrder:
+      return args.length === 1 && inRange(args[0], BigInt(1), U32_BOUND)
+        ? null
+        : "confirm_order takes one order version.";
+    case call.entrypoint === VAULT_WRITE_ENTRYPOINTS.setPayoutOrder: {
+      // set_payout_order(order: Span<ContractAddress>, deadlines: Span<u64>)
+      if (args.length < 2 || !inRange(args[0], BigInt(1), maxMembers + BigInt(1))) {
+        return "set_payout_order order length is out of bounds.";
+      }
+      const n = Number(BigInt(args[0]));
+      if (args.length !== 2 + 2 * n || !inRange(args[1 + n], BigInt(n), BigInt(n + 1))) {
+        return "set_payout_order needs one deadline per member.";
+      }
+      const order = args.slice(1, 1 + n);
+      const deadlines = args.slice(2 + n);
+      if (!order.every((a) => inRange(a, BigInt(1), ADDRESS_BOUND))) {
+        return "set_payout_order order holds an invalid address.";
+      }
+      if (!deadlines.every((d) => inRange(d, BigInt(1), U64_BOUND))) {
+        return "set_payout_order deadlines must be u64 timestamps.";
+      }
+      return null;
+    }
+    default:
+      return `${call.entrypoint} is not allowlisted.`;
+  }
+}
+
 // ---------------------------------------------------------------- call allowlist
+
+function isNonZeroHex(value: unknown): boolean {
+  return typeof value === "string" && HEX_FELT.test(value) && BigInt(value) !== BigInt(0);
+}
+
+/** Default deny: every dependency the allowlist reads must be present (R7 Y-1). */
+function hasPolicyDeps(deps: PaymasterPolicyDeps | undefined): deps is PaymasterPolicyDeps {
+  return Boolean(
+    deps &&
+      isNonZeroHex(deps.factoryAddress) &&
+      isNonZeroHex(deps.usdcTokenAddress) &&
+      typeof deps.isCircle === "function" &&
+      typeof deps.getVaultContribution === "function"
+  );
+}
+
+/** A failing vault lookup counts as "not a verified vault". */
+async function isVerifiedVault(deps: PaymasterPolicyDeps, vault: Address): Promise<boolean> {
+  try {
+    return (await deps.isCircle(vault)) === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The one allowlist for every sponsored call list (build calls and signed
@@ -658,6 +799,9 @@ export async function validateSponsoredCalls(
   deps: PaymasterPolicyDeps,
   userAddress?: string
 ): Promise<PolicyValidationResult> {
+  if (!hasPolicyDeps(deps)) {
+    return { allowed: false, status: 403, reason: "Paymaster policy is not configured." };
+  }
   if (calls.length === 0) {
     return { allowed: false, status: 400, reason: "Paymaster request must include at least one call." };
   }
@@ -711,7 +855,7 @@ export async function validateSponsoredCalls(
     }
 
     const vaultAddress = second.contractAddress;
-    const verified = await deps.isCircle(vaultAddress);
+    const verified = await isVerifiedVault(deps, vaultAddress);
     if (!verified) {
       return {
         allowed: false,
@@ -749,15 +893,22 @@ export async function validateSponsoredCalls(
       };
     }
 
-    if (deps.getVaultContribution) {
-      const expected = await deps.getVaultContribution(vaultAddress);
-      if (expected === null || approvedAmount !== expected) {
-        return {
-          allowed: false,
-          status: 403,
-          reason: "Approve amount must equal the vault contribution exactly.",
-        };
-      }
+    // Default deny: without a contribution source no approve is sponsored.
+    const expected =
+      typeof deps.getVaultContribution === "function"
+        ? await deps.getVaultContribution(vaultAddress).catch(() => null)
+        : null;
+    if (expected === null || approvedAmount !== expected) {
+      return {
+        allowed: false,
+        status: 403,
+        reason: "Approve amount must equal the vault contribution exactly.",
+      };
+    }
+
+    for (const call of calls.slice(1)) {
+      const argumentError = checkCallArguments(call);
+      if (argumentError) return { allowed: false, status: 403, reason: argumentError };
     }
 
     return { allowed: true };
@@ -776,6 +927,8 @@ export async function validateSponsoredCalls(
     if (!ALLOWED_FACTORY_SELECTORS.has(single.entrypoint)) {
       return { allowed: false, status: 403, reason: "Factory entrypoint is not allowlisted." };
     }
+    const argumentError = checkCallArguments(single);
+    if (argumentError) return { allowed: false, status: 403, reason: argumentError };
     return { allowed: true };
   }
 
@@ -783,8 +936,10 @@ export async function validateSponsoredCalls(
   if (!ALLOWED_VAULT_SELECTORS.has(single.entrypoint)) {
     return { allowed: false, status: 403, reason: "Vault entrypoint is not allowlisted." };
   }
+  const argumentError = checkCallArguments(single);
+  if (argumentError) return { allowed: false, status: 403, reason: argumentError };
 
-  const verified = await deps.isCircle(single.contractAddress);
+  const verified = await isVerifiedVault(deps, single.contractAddress);
   if (!verified) {
     return { allowed: false, status: 403, reason: "Target contract is not a verified circle vault." };
   }

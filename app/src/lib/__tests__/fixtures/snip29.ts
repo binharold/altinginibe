@@ -20,7 +20,11 @@ export const USER = "0x5a11e5b0b0c0ffee1234";
 export const VAULT = DEFAULT_VAULT_ADDRESS;
 export const TOKEN = FIXTURE_MOCK_USDC_ADDRESS;
 export const FACTORY = FIXTURE_FACTORY_ADDRESS;
-/** Stand-in for the AVNU forwarder address configured via PAYMASTER_FORWARDER_ADDRESS. */
+/**
+ * Test-only stand-in for PAYMASTER_FORWARDER_ADDRESS. It is the unlabeled "Forwarder" from
+ * docs.avnu.fi/resources/contracts.md (listed next to the mainnet Exchange), so it is NOT a
+ * verified Sepolia forwarder; never copy it into configuration.
+ */
 export const FORWARDER = "0x0127021a1b5a52d3174c2ab077c2b043c80369250d29428cee956d76ee51584f";
 export const CONTRIBUTION = "100000000";
 
@@ -147,4 +151,51 @@ export const ANY_CALLER_HEX = shortString.encodeShortString("ANY_CALLER");
 /** Deep clone so tests can mutate a body freely. */
 export function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const hex = (v: unknown): string =>
+  `0x${BigInt(typeof v === "string" && !/^(0x)?[0-9a-fA-F]+$/.test(v) ? shortString.encodeShortString(v) : (v as string | number)).toString(16)}`;
+
+/**
+ * The body the proxy is expected to forward for a client body (R7 Y-1 cross-review):
+ * the same fields and the same felt values, with every call / message felt as
+ * canonical hex and time_bounds as numbers. The domain and signature stay verbatim.
+ * Written independently of paymasterPolicy.ts so the test does not reuse the code it checks.
+ */
+export function expectedUpstream(body: any): any {
+  const out = clone(body);
+  out.params.transaction.invoke.user_address = hex(out.params.transaction.invoke.user_address);
+  const tb = out.params.parameters.time_bounds;
+  if (tb) out.params.parameters.time_bounds = { execute_after: Number(tb.execute_after), execute_before: Number(tb.execute_before) };
+  const invoke = out.params.transaction.invoke;
+  if (invoke.calls) {
+    invoke.calls = invoke.calls.map((c: any) => ({ to: hex(c.to), selector: hex(c.selector), calldata: c.calldata.map(hex) }));
+    return out;
+  }
+  const m = invoke.typed_data.message;
+  if ("Calls" in m) {
+    invoke.typed_data.message = {
+      Caller: hex(m.Caller),
+      Nonce: hex(m.Nonce),
+      "Execute After": hex(m["Execute After"]),
+      "Execute Before": hex(m["Execute Before"]),
+      Calls: m.Calls.map((c: any) => ({ To: hex(c.To), Selector: hex(c.Selector), Calldata: c.Calldata.map(hex) })),
+    };
+  } else {
+    invoke.typed_data.message = {
+      caller: hex(m.caller),
+      nonce: hex(m.nonce),
+      execute_after: hex(m.execute_after),
+      execute_before: hex(m.execute_before),
+      calls_len: hex(m.calls_len),
+      calls: m.calls.map((c: any) => ({
+        to: hex(c.to),
+        selector: hex(c.selector),
+        calldata_len: hex(c.calldata_len),
+        calldata: c.calldata.map(hex),
+      })),
+    };
+  }
+  return out;
 }

@@ -38,8 +38,10 @@ Branch: `ai-panel/e95d89ce-1-1` (from `main` at 901ef0c). `contracts/` untouched
     the factory or the token.
   - `validatePaymasterRequest` now returns `upstreamBody`. That body is a new object built
     field by field from validated values (`jsonrpc`, `id`, `method`, `params.transaction`,
-    `params.parameters`). Nothing is spread from the client body. Typed data primitive
-    values are copied unchanged, so the user's signature still matches.
+    `params.parameters`). Nothing is spread from the client body. (Cross-review update:
+    call and message felts are now re-emitted as canonical hex and `time_bounds` as
+    numbers; the domain and the signature stay verbatim. The felt values are unchanged, so
+    the SNIP-12 hash and the user's signature still match. See below.)
   - D-1: `InMemoryRateLimiter` prunes expired buckets once per window and caps tracked
     keys at 10 000, evicting the oldest first. A `size` getter was added for tests.
 - `app/src/lib/paymasterHandler.ts`
@@ -176,3 +178,61 @@ Branch: `ai-panel/e95d89ce-1-1` (from `main` at 901ef0c). `contracts/` untouched
 - STATUS: "R7 Y-1 strict SNIP-29 paymaster proxy + D-1 limiter pruning: done, verify.sh green (see docs/notes/r7-paymaster.md)."
 - MORNING (TR): "Paymaster artık sadece doğrulanmış alanlardan yeni bir istek kuruyor; imzalı typed_data içindeki çağrılar da aynı izin listesinden geçiyor. PAYMASTER_API_KEY'i bu dal başka bir hesapça incelenip birleştirilmeden girmeyin. Ayrıca AVNU'nun Sepolia forwarder adresini resmi AVNU dokümanından alıp PAYMASTER_FORWARDER_ADDRESS olarak (sunucu tarafı, NEXT_PUBLIC değil) eklemeniz gerekiyor."
 - New server-only env var for `.env.example` / docs/DEPLOY.md: `PAYMASTER_FORWARDER_ADDRESS` (comma-separated hex).
+
+## Cross-review update (R7 round 2, reviewer branch `ai-panel/e95d89ce-2-1`)
+
+Full review: `docs/reviews/R7-xreview-paymaster.md`. Changes on top of 065e9c4:
+
+- `getVaultContribution` is now required, and the policy denies by default when any
+  dependency is missing (factory, token, `isCircle`, `getVaultContribution`) or a lookup
+  throws. Before, an approve of any bounded amount passed when the contribution lookup was absent.
+- New `checkCallArguments`: `create_circle` must be exactly `(capacity 2..30,
+  contribution 1..2^128-1, period 0|1)`, and every vault write has its exact ABI arity and range
+  (round 1..30, member address non-zero, `confirm_order` version >= 1, `set_payout_order`
+  with equal-length order/deadlines, 1..30 entries, u64 deadlines).
+- Upstream felts in calls and the typed_data message are canonical hex. Before, decimal
+  strings were forwarded verbatim, and the allowlist read them as decimal while AVNU's `UfeHex` / typed-data
+  decoders may read them differently. `time_bounds` are sent as u64 numbers, which is what AVNU's
+  `TimeBounds { execute_after: u64, execute_before: u64 }` expects.
+- Unknown keys inside a `types` entry are now 400, like every other level.
+- New tests: `app/src/lib/__tests__/paymasterXreview.test.ts`.
+
+### Sources checked by the reviewer
+
+- Installed starknet.js `10.8.0` (`app/node_modules/starknet/dist/index.mjs`, section
+  `src/paymaster/rpc.ts`) and its SNIP-29 types `@starknet-io/types-js@0.10.4`
+  (`app/node_modules/@starknet-io/starknet-types-0104/dist/types/snip-29/components.d.ts`
+  and `methods.d.ts`; `wallet-api/typedData.d.ts`): `USER_INVOKE {user_address, calls}`,
+  `CALL {to, selector, calldata}`, `EXECUTABLE_USER_INVOKE {user_address, typed_data,
+  signature}`, `EXECUTION_PARAMETERS_V1 {version: '0x1', fee_mode, time_bounds?}`,
+  `SPONSORED_TRANSACTION {mode: 'sponsored'}`, `TIME_BOUNDS {execute_after, execute_before}`.
+- AVNU paymaster at commit `e0f6ea71469fd44bf2f1ab8cd0800a87e80428c6`
+  (https://github.com/avnu-labs/paymaster): `crates/paymaster-rpc/src/endpoint/execute.rs`
+  (`ExecutableInvokeParameters {user_address, typed_data, signature}`, no
+  `deny_unknown_fields`), `crates/paymaster-rpc/src/endpoint/common/mod.rs` (`version = "0x1"`,
+  `TimeBounds` u64, default validity 3600 s), `crates/paymaster-execution/src/execution/build.rs`
+  (sponsored mode adds **no** extra call; `caller: self.forwarder`),
+  `crates/paymaster-starknet/src/transaction/mod.rs` (v1/v2 types, domain and message
+  field names match starknet.js `OutsideExecutionTypesV1/V2`).
+
+### AVNU Sepolia forwarder (owner information)
+
+The reviewer did **not** find an AVNU Sepolia forwarder address in an official source.
+https://docs.avnu.fi/resources/contracts.md lists one unlabeled "Forwarder"
+`0x0127021a1b5a52d3174c2ab077c2b043c80369250d29428cee956d76ee51584f` in its Swap table,
+next to the mainnet Exchange address, and says "Sepolia contract addresses may differ from mainnet".
+`crates/paymaster-starknet/src/constants.rs` in the AVNU repo holds only the forwarder **class
+hash** (`0x06ef1e3f…37f1`), not an address. Nothing is hardcoded and no env value is set.
+The owner should get the Sepolia forwarder from AVNU (dashboard or support) and check it on
+Voyager Sepolia.
+
+### Changes needed outside my files
+
+- `.env.example` / `docs/DEPLOY.md`: document the server-only `PAYMASTER_FORWARDER_ADDRESS`.
+- None needed in `app/src/app/api/paymaster/route.ts`.
+
+### DECISIONS lines
+
+- R7 Y-1 xreview: The paymaster policy denies by default when any dependency (factory, token, isCircle, getVaultContribution) is missing or a lookup throws.
+- R7 Y-1 xreview: Sponsored calls must match the exact ABI arity and value bounds of their entrypoint; create_circle is limited to capacity 2-30, contribution 1..2^128-1 and period Weekly|Monthly.
+- R7 Y-1 xreview: The proxy re-emits call and OutsideExecution message felts as canonical hex, so upstream executes the exact values the allowlist checked; the domain and signature are forwarded verbatim.
