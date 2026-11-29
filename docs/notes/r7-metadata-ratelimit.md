@@ -110,3 +110,17 @@ Residual risk: someone with the invite code can keep 10 unverified slots full, r
 | D-1 paymaster limit per instance | **Fixed** (shared limit) | Per-IP 30/min and overall 120/min shared through Redis in `route.ts`. The per-instance limits in the handler stay as a second layer. Needs Redis configured on the host (Owner action: same `UPSTASH_REDIS_REST_*` / `KV_REST_API_*` as the metadata store). |
 | Invite-code revocation | **Deferred** | Needs a new signed organizer action ("revoke_code"), a migration of the primary `inviteCodeHash` (today it cannot be removed, only added to), and a UI. That is a contract-interface-level product decision, not trivial. |
 | Single-use SRC-6 invites | **Deferred** | Needs a per-invite signed nonce flow and organizer-side issuance. Bigger design change; the TTL and the unverified cap limit the damage meanwhile. |
+
+## Cross-review addendum (R7 X)
+
+Reviewed and hardened in `docs/reviews/R7-xreview-server-headers.md`. Changes:
+
+- Buckets are consumed in order and stop at the first refusal (X-2).
+- The Redis counter is one Lua `EVAL` per bucket. It replaces the `/pipeline` + `EXPIRE NX` (X-4).
+- IPv6 clients are bucketed per /64 (X-3).
+- Per-vault limits now run inside the handlers, after the invite code matched (X-1):
+  - claims use `circles:write:vault` 60/min
+  - views use `circles:view:vault` 300/min
+  - organizer writes use the new `circles:org:vault` 20/min
+- Invisible characters are ignored when display names are compared (X-5).
+- `limitMetadataRequest` no longer takes a vault, and `limitVaultWrite` is gone.

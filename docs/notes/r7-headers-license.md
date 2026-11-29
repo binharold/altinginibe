@@ -33,3 +33,14 @@ Full verification passed all eight checks, including 76 contract tests and 291 a
 ## Owner action
 
 git commit history still has author name/email metadata; removing it needs a history rewrite + force-push (banned for agents); owner decides before making the repo public.
+
+## Cross-review addendum (R7 X)
+
+Reviewed in `docs/reviews/R7-xreview-server-headers.md`. Changes:
+
+- `https://static.cartridge.gg` was added to the report-only `connect-src` and `img-src` (H-2).
+- `/icons` is exempt only as `/icons/` (H-3).
+- New tests:
+  - parity between the toml `excludedPath` and the allowed paths
+  - a single `[[headers]]` rule
+  - Cartridge WebAuthn delegation, checked against the installed controller bundle

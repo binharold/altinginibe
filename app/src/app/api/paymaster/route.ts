@@ -4,6 +4,7 @@ import {
   handlePaymasterPost,
 } from "@/lib/paymasterHandler";
 import {
+  clientBucketId,
   enforceRateLimit,
   OVERALL_ID,
   PAYMASTER_OVERALL,
@@ -28,7 +29,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const limited = await enforceRateLimit(
     [
-      { rule: PAYMASTER_PER_IP, id: getPaymasterClientKey(request) },
+      { rule: PAYMASTER_PER_IP, id: clientBucketId(getPaymasterClientKey(request)) },
       { rule: PAYMASTER_OVERALL, id: OVERALL_ID },
     ],
     { error: "Too many paymaster requests. Please try again shortly." }

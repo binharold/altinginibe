@@ -120,7 +120,7 @@ export function isExemptFromCountryBlock(pathname: string): boolean {
     pathname === "/blocked" ||
     pathname.startsWith("/_next/static/") ||
     pathname === "/_next/image" ||
-    pathname.startsWith("/icons") ||
+    pathname.startsWith("/icons/") ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/sw.js" ||
     pathname === "/favicon.ico"
