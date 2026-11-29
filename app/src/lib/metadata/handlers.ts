@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import type { ChainRpc } from "../chain/rpc";
 import { isHexAddress, readVaultOrganizer, verifyVaultPin } from "../chain/vaultPin";
-import { validateCircleName } from "../mock";
+import { validateCircleName } from "../circleRules";
 import type { MetadataStore } from "./store";
 import {
   buildCircleActionTypedData,

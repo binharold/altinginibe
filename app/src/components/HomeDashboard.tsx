@@ -25,7 +25,8 @@ import {
   getMemberArrears,
   getMemberSlot,
   isRoundRecipient,
-} from "@/lib/mock";
+  eventHistoryNotice,
+} from "@/lib/circleRules";
 import { loadCircleForHome } from "@/lib/circleLoad";
 import { getHomeActions, isRoundSettleable, sameAddress } from "@/lib/homeActions";
 import { getCircleService } from "@/lib/services";
@@ -239,6 +240,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
   // R5-C-01: null means the release could not be confirmed without event history.
   const releaseUnknown = releaseUnknownRounds(rounds);
+  const historyNotice = eventHistoryNotice(circle);
 
   const nextDueRound = walletConnected
     ? getNextDueRoundForMember(details, user.address)
@@ -446,13 +448,21 @@ function CircleDashboard({ requestedCircleId, wallet }: {
         </div>
       )}
 
-      {circle.eventHistoryAvailable === false && (
+      {historyNotice !== null && (
         <section
-          data-testid="history-unavailable"
+          data-testid={historyNotice === "truncated" ? "history-truncated" : "history-unavailable"}
           className="space-y-1 rounded-2xl border border-slate-300 bg-slate-50 p-4 text-xs text-slate-700"
         >
-          <p className="font-semibold">{tHome("historyUnavailableTitle")}</p>
-          <p>{tHome("historyUnavailableBody")}</p>
+          <p className="font-semibold">
+            {historyNotice === "truncated"
+              ? tHome("historyTruncatedTitle")
+              : tHome("historyUnavailableTitle")}
+          </p>
+          <p>
+            {historyNotice === "truncated"
+              ? tHome("historyTruncatedBody")
+              : tHome("historyUnavailableBody")}
+          </p>
           {releaseUnknown.length > 0 && (
             <ul className="list-disc pl-4">
               {releaseUnknown.map((r) => (

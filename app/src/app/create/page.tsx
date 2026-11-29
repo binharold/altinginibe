@@ -10,7 +10,7 @@ import {
   parseUsdcAmount,
 } from "@/lib/dates";
 import { CircleTxError } from "@/lib/chain/errors";
-import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/mock";
+import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/circleRules";
 import { getCircleService } from "@/lib/services";
 import {
   COMMON_TIMEZONES,

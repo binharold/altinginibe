@@ -7,7 +7,7 @@ import {
 } from "../chain/config";
 import { CircleTxError } from "../chain/errors";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import type { ChainEvent } from "../chain/rpc";
+import type { ChainEvent, EventScan } from "../chain/rpc";
 import { txStatusBus, type TxEvent } from "../chain/signer";
 import {
   MAX_ISSUED_AT_LEAD_SECONDS,
@@ -47,9 +47,9 @@ const SEPOLIA_FACTORY = KNOWN_FACTORY_DEPLOYMENTS[0].factoryAddress;
 
 class RecordingEventsChain extends FakeChain {
   fromBlocks: Array<number | undefined> = [];
-  override async getEvents(filter?: { fromBlock?: number }): Promise<ChainEvent[]> {
+  override async getEvents(filter?: { fromBlock?: number }): Promise<EventScan> {
     this.fromBlocks.push(filter?.fromBlock);
-    return this.events;
+    return { events: this.events, truncated: this.eventsTruncated };
   }
 }
 

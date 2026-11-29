@@ -98,6 +98,8 @@
     "loadError": "Could not reach the Starknet network. Please reload the page in a moment.",
     "historyUnavailableTitle": "Some history is unavailable",
     "historyUnavailableBody": "This app could not read the circle's event history, so late flags and some payout releases are unknown. Paid status and amounts owed are read from the contract and are exact.",
+    "historyTruncatedTitle": "Some activity could not be loaded",
+    "historyTruncatedBody": "This circle has more on-chain activity than the app reads at once, so not all of it could be loaded. Late flags and some payout releases may show as unknown. Paid status and amounts owed are read straight from the contract and are exact.",
     "payoutReleaseUnknown": "Round {round}: payout status unavailable"
   },
   "forming": {
@@ -125,6 +127,7 @@
     "unverifiedName": "{name} (unverified)",
     "proposeWindowHint": "Start within a day after everyone confirms, or propose again.",
     "pendingRequestsUnavailable": "Join requests can't be listed right now: this app can't read the circle's event history. Waiting requests may exist. The app operator needs to set the event start block (NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK).",
+    "pendingRequestsTruncated": "Not all join activity could be loaded, so this list of join requests may be incomplete. Members already approved come straight from the contract.",
     "verifiedBadge": "Verified",
     "unverifiedBadge": "Unverified",
     "verifiedTitle": "Display name verified by wallet signature.",

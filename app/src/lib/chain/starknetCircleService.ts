@@ -467,18 +467,22 @@ export class StarknetCircleService implements CircleService {
     return { canScan: false, fromBlock: undefined };
   }
 
+  /**
+   * PayoutReleased rounds from a bounded scan; null when no scan is possible.
+   * `truncated` (D-6) means rounds missing from `released` are unknown, not "not released".
+   */
   private async readReleasedRounds(
     vault: Address,
     metadataFromBlock?: number
-  ): Promise<Set<number> | null> {
+  ): Promise<{ released: Set<number>; truncated: boolean } | null> {
     const { canScan, fromBlock } = this.resolveEventFromBlock(metadataFromBlock);
     if (!canScan) return null;
-    const events = await this.rpc.getEvents({
+    const scan = await this.rpc.getEvents({
       address: vault,
       keys: [[SEL.payoutReleased]],
       fromBlock,
     });
-    return extractReleasedRounds(events, vault);
+    return { released: extractReleasedRounds(scan.events, vault), truncated: scan.truncated };
   }
 
   /** Builds the UI model entirely from chain state plus optional off-chain names. */
@@ -510,14 +514,25 @@ export class StarknetCircleService implements CircleService {
     // Without a bound (R5-C-01) event-derived state is reported as unknown, not empty.
     const { canScan, fromBlock } = this.resolveEventFromBlock(metadata?.fromBlock);
     const historyAvailable = canScan;
-    const events = canScan
+    const scan = canScan
       ? await this.rpc.getEvents({
           address: vault,
           keys: [[SEL.joinRequested, SEL.contributed, SEL.payoutReleased]],
           fromBlock,
         })
-      : [];
+      : { events: [], truncated: false };
+    const events = scan.events;
+    // D-6: a truncated scan is never complete history. Absent events mean "unknown".
+    const historyTruncated = canScan && scan.truncated;
     const releasedRounds = canScan ? extractReleasedRounds(events, vault) : null;
+    const releasedKnown = (r: number): boolean | null =>
+      releasedRounds === null
+        ? null
+        : releasedRounds.has(r)
+          ? true
+          : historyTruncated
+            ? null
+            : false;
 
     const claims = new Map(
       (metadata?.claims ?? []).map((c) => [normalizeFelt(c.address), c])
@@ -604,7 +619,7 @@ export class StarknetCircleService implements CircleService {
           settled: info.settled,
           forfeited: info.forfeited,
           payoutOwed: info.payoutOwed.toString(),
-          payoutReleased: payoutReleasedFor(info, releasedRounds?.has(r) ?? null),
+          payoutReleased: payoutReleasedFor(info, releasedKnown(r)),
           expectedPayers: info.requiredPayers,
           paidCount: info.payers,
         });
@@ -628,7 +643,7 @@ export class StarknetCircleService implements CircleService {
           late: !paid[i]
             ? false
             : historyAvailable
-              ? (lateFlags.get(`${p.r}:${p.m}`) ?? false)
+              ? (lateFlags.get(`${p.r}:${p.m}`) ?? (historyTruncated ? null : false))
               : null,
         });
       });
@@ -658,6 +673,7 @@ export class StarknetCircleService implements CircleService {
       chainTime: now,
       metadataAvailable: Boolean(metadata),
       eventHistoryAvailable: historyAvailable,
+      eventHistoryTruncated: historyTruncated,
     };
 
     return { circle, members, contributions, rounds };
@@ -1227,7 +1243,14 @@ export class StarknetCircleService implements CircleService {
         const released = await this.readReleasedRounds(vault, metadata?.fromBlock).catch(
           () => null
         );
-        payoutReleased = released === null ? undefined : released.has(round);
+        payoutReleased =
+          released === null
+            ? undefined
+            : released.released.has(round)
+              ? true
+              : released.truncated
+                ? undefined
+                : false;
       }
     }
 

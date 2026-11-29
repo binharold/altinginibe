@@ -8,7 +8,7 @@ import { CircleTxError } from "@/lib/chain/errors";
 import type { InviteLookupResult } from "@/lib/circleService";
 import { formatLocalDateWithZone, formatUsdcAmount } from "@/lib/dates";
 import { MetadataError } from "@/lib/metadata/types";
-import { extractInviteCodeFromHash } from "@/lib/mock";
+import { extractInviteCodeFromHash } from "@/lib/circleRules";
 import { getCircleService } from "@/lib/services";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
 import {

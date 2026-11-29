@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { CircleTxError } from "@/lib/chain/errors";
 import { formatDeadlineForViewer } from "@/lib/dates";
-import { canStartCircle } from "@/lib/mock";
+import { canStartCircle, eventHistoryNotice } from "@/lib/circleRules";
 import {
   formatCountdown,
   generateDeadlinesFromStart,
@@ -458,12 +458,21 @@ export function FormingConfirmationPanel({
         </div>
       )}
 
-      {isOrganizer && circle.eventHistoryAvailable === false && (
+      {isOrganizer && eventHistoryNotice(circle) === "unavailable" && (
         <p
           data-testid="pending-requests-unavailable"
           className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700"
         >
           {t("pendingRequestsUnavailable")}
+        </p>
+      )}
+
+      {isOrganizer && eventHistoryNotice(circle) === "truncated" && (
+        <p
+          data-testid="pending-requests-truncated"
+          className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700"
+        >
+          {t("pendingRequestsTruncated")}
         </p>
       )}
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { formatUsdcAmount } from "@/lib/dates";
-import { DEFAULT_CIRCLE_ID } from "@/lib/mock";
+import { DEFAULT_CIRCLE_ID } from "@/lib/circleRules";
 import { CircleTxError } from "@/lib/chain/errors";
 import { normalizeFelt } from "@/lib/chain/config";
 import { getChainCircleService, getCircleService, isChainMode } from "@/lib/services";

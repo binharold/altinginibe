@@ -34,12 +34,6 @@ export const STATS_CACHE_TTL_MS = 5 * 60 * 1000;
 /** Maximum number of vaults scanned per refresh to bound server work. */
 export const MAX_STATS_VAULTS = 200;
 
-/**
- * ChainRpc.getEvents stops after 50 pages × 500 events = 25,000 events (audit D-6).
- * Reaching this count means more events may exist, so we mark `partial: true`.
- */
-export const RPC_EVENT_SCAN_CAP = 25_000;
-
 /** Max concurrent vault event scans per refresh. */
 export const STATS_SCAN_CONCURRENCY = 5;
 
@@ -93,7 +87,10 @@ export interface OnChainStatsOk {
   totalPaidOutUsdc: string;
   asOfBlock: number;
   asOfTimestamp: number;
-  /** True when MAX_STATS_VAULTS or RPC_EVENT_SCAN_CAP was reached (numbers are lower bounds). */
+  /**
+   * True when MAX_STATS_VAULTS was reached or any event scan reported `truncated`
+   * (ChainRpc page bound, D-6); numbers are then lower bounds.
+   */
   partial: boolean;
 }
 
@@ -114,7 +111,6 @@ export interface ComputeStatsOptions {
   config: ChainConfig;
   getLatestBlock?: () => Promise<LatestBlockInfo>;
   maxVaults?: number;
-  eventCap?: number;
   concurrency?: number;
 }
 
@@ -158,7 +154,6 @@ export async function computeOnChainStats(
     config,
     getLatestBlock,
     maxVaults = MAX_STATS_VAULTS,
-    eventCap = RPC_EVENT_SCAN_CAP,
     concurrency = STATS_SCAN_CONCURRENCY,
   } = options;
 
@@ -172,13 +167,15 @@ export async function computeOnChainStats(
   const fallbackTimestamp = latestBlock ? latestBlock.timestamp : await guardedRpc.getBlockTimestamp();
 
   const factoryFromBlock = config.deployBlock ?? 0;
-  const factoryEvents = await guardedRpc.getEvents({
+  const factoryScan = await guardedRpc.getEvents({
     address: config.factoryAddress,
     keys: [[SEL.circleCreated]],
     fromBlock: factoryFromBlock,
   });
+  const factoryEvents = factoryScan.events;
 
-  let partial = factoryEvents.length >= eventCap;
+  // D-6: the RPC layer reports an explicit truncation flag; use it instead of a count heuristic.
+  let partial = factoryScan.truncated;
   let maxEventBlock = latestBlock?.blockNumber ?? 0;
 
   // Deduplicate vaults by normalized address; record each vault's earliest known block.
@@ -233,14 +230,15 @@ export async function computeOnChainStats(
   let totalPaidOut = BigInt(0);
 
   await runWithConcurrency(vaultsToScan, concurrency, async ([vault, fromBlock]) => {
-    const events = await guardedRpc.getEvents({
+    const scan = await guardedRpc.getEvents({
       address: vault,
       keys: [vaultSelectors],
       fromBlock,
     });
-    if (events.length >= eventCap) {
+    if (scan.truncated) {
       partial = true;
     }
+    const events = scan.events;
     for (const event of events) {
       // Strictly ignore events from any contract other than this factory-registered vault.
       if (!sameFelt(event.fromAddress, vault) || event.keys.length === 0) {
@@ -358,7 +356,6 @@ export interface StatsHandlerOptions {
   rpc?: ChainRpc;
   getLatestBlock?: () => Promise<LatestBlockInfo>;
   maxVaults?: number;
-  eventCap?: number;
 }
 
 function isMockWalletMode(env: Record<string, string | undefined>): boolean {
@@ -452,7 +449,6 @@ export async function handleStatsGet(
           config,
           getLatestBlock: reader.getLatestBlock,
           maxVaults: options.maxVaults,
-          eventCap: options.eventCap,
         });
       },
       { nowMs: options.nowMs, ttlMs: options.ttlMs }

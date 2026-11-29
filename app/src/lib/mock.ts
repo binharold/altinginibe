@@ -10,6 +10,7 @@ import {
 import {
   canMemberLeave,
   canStartCircle,
+  DEFAULT_CIRCLE_ID,
   doesMemberOweRound,
   generateInviteCode,
   hasMemberPaidRound,
@@ -64,9 +65,9 @@ export {
   MAX_CIRCLE_NAME_LENGTH,
   validateCircleName,
 } from "./circleRules";
+export { DEFAULT_CIRCLE_ID };
 export type { CanLeaveResult, LeaveImpact, StartReadiness } from "./circleRules";
 
-export const DEFAULT_CIRCLE_ID = "our-circle-001";
 export const DEFAULT_VAULT_ADDRESS: Address =
   "0x04f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d0001";
 export const DEFAULT_INVITE_CODE = "a3f9c2e81b4d70965e2a8c1f4b7d9e03";

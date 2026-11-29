@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeFelt, type ChainConfig } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import type { ChainEvent } from "../chain/rpc";
+import type { ChainEvent, EventScan } from "../chain/rpc";
 import { txStatusBus, type TxEvent } from "../chain/signer";
 import { StarknetCircleService } from "../chain/starknetCircleService";
 import { handleClaim } from "../metadata/handlers";
@@ -33,9 +33,9 @@ class RecordingEventsChain extends FakeChain {
     address: string;
     keys: string[][];
     fromBlock?: number;
-  }): Promise<ChainEvent[]> {
+  }): Promise<EventScan> {
     this.eventFilters.push(filter);
-    return this.events;
+    return { events: this.events, truncated: this.eventsTruncated };
   }
 }
 

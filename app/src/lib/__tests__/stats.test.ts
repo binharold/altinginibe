@@ -9,7 +9,6 @@ import {
   computeOnChainStats,
   handleStatsGet,
   resetStatsCacheForTests,
-  RPC_EVENT_SCAN_CAP,
   STATS_CACHE_TTL_MS,
   STATS_PER_IP,
 } from "../stats";
@@ -256,7 +255,7 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     expect(stats.totalPaidOutUsdc).toBe("1020847100762815390390123822295305.884368");
   });
 
-  it("marks partial=true when vault cap or event cap is hit", async () => {
+  it("marks partial=true when vault cap is hit or an event scan is truncated (D-6)", async () => {
     const chain = new FakeChain();
     chain.events = [
       circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100),
@@ -275,14 +274,22 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     expect(cappedByVaults.circlesCreated).toBe(2);
     expect(cappedByVaults.paymentsMade).toBe(1);
 
-    const cappedByEvents = await computeOnChainStats({
+    const complete = await computeOnChainStats({
       rpc: chain,
       config: TEST_CONFIG,
-      eventCap: 2,
       getLatestBlock: async () => ({ blockNumber: 120, timestamp: 1_900_000_000 }),
     });
-    expect(cappedByEvents.partial).toBe(true);
-    expect(RPC_EVENT_SCAN_CAP).toBe(25_000);
+    expect(complete.partial).toBe(false);
+
+    // D-6: the explicit truncation flag from ChainRpc.getEvents sets partial.
+    chain.eventsTruncated = true;
+    const truncated = await computeOnChainStats({
+      rpc: chain,
+      config: TEST_CONFIG,
+      getLatestBlock: async () => ({ blockNumber: 120, timestamp: 1_900_000_000 }),
+    });
+    expect(truncated.partial).toBe(true);
+    expect(truncated.circlesCreated).toBe(2);
   });
 
   it("rejects SN_MAIN via chain guard and returns 503 with no numbers", async () => {
@@ -308,7 +315,7 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     let shouldFail = true;
     chain.getEvents = async () => {
       if (shouldFail) throw new Error("upstream RPC timeout");
-      return [circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100)];
+      return { events: [circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100)], truncated: false };
     };
 
     const limiter = new MemoryRateLimiter();

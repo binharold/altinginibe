@@ -11,6 +11,12 @@ import type { Address, Circle, CircleDetails, MemberArrears, Phase } from "./typ
 export const MAX_CIRCLE_NAME_LENGTH = 60;
 
 /**
+ * Id of the demo circle seeded by the mock service. Only used by the UI when not in
+ * chain mode (no vault address in the URL); mock.ts imports and re-exports it (R7 D-8).
+ */
+export const DEFAULT_CIRCLE_ID = "our-circle-001";
+
+/**
  * Generates a 128-bit cryptographically random off-chain invite token (32 hex chars).
  */
 export function generateInviteCode(): string {
@@ -330,4 +336,22 @@ export function canStartCircle(details: CircleDetails): StartReadiness {
     confirmedCount === requiredCount;
 
   return { canStart, confirmedCount, requiredCount };
+}
+
+/**
+ * Which event-history notice the UI must show (R5-C-01 / audit R7 D-6).
+ * - "unavailable": no safe scan lower bound, so no events were read at all.
+ * - "truncated": the bounded scan stopped with more events pending, so
+ *   event-derived data (join requests, late flags, release confirmation) may be incomplete.
+ * - null: the scan was complete (or the circle is in mock mode).
+ * Contract views (paid bits, owed amounts, phase, roster) are exact in every case.
+ */
+export type EventHistoryNotice = "unavailable" | "truncated" | null;
+
+export function eventHistoryNotice(
+  circle: Pick<Circle, "eventHistoryAvailable" | "eventHistoryTruncated">
+): EventHistoryNotice {
+  if (circle.eventHistoryAvailable === false) return "unavailable";
+  if (circle.eventHistoryTruncated === true) return "truncated";
+  return null;
 }

@@ -459,19 +459,11 @@ const MOCK_OWNERS = new Set(["lib/mock.ts", "lib/services.ts"]);
 /** Lazy import of the mock-mode store, only on the mock-mode path (R7 D-8). */
 const LAZY_MOCK_IMPORTERS = new Set(["lib/paymasterHandler.ts"]);
 /**
- * Not this worker's files (R7 round 3 file split). They import moved helpers through
- * mock.ts's re-export, or the mock-only DEFAULT_CIRCLE_ID; listed in
- * docs/notes/r7-client-fixes.md under "Changes needed outside my files". The test fails
- * when one of them stops importing mock.ts, so the list can only shrink.
+ * Production files still allowed to import mock.ts statically. Empty since R7 round 4
+ * (docs/notes/r7-d6-d8.md): every helper and DEFAULT_CIRCLE_ID now come from
+ * circleRules.ts. Keep it empty; only services.ts and the lazy paymaster path remain.
  */
-const PENDING_IMPORTERS = new Set([
-  "lib/metadata/handlers.ts",
-  "app/join/[id]/page.tsx",
-  "app/create/page.tsx",
-  "components/FormingConfirmationPanel.tsx",
-  "components/HomeDashboard.tsx",
-  "components/InviteView.tsx",
-]);
+const PENDING_IMPORTERS = new Set<string>([]);
 
 describe("R7 D-8: production code does not import the mock module", () => {
   const files = productionSources().map((f) => ({
