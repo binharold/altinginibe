@@ -3,9 +3,9 @@ use openzeppelin::interfaces::erc20::{
     IERC20MetadataDispatcherTrait,
 };
 use savings_circle::interfaces::{
-    Config, ICircleFactoryDispatcher, ICircleFactoryDispatcherTrait, ICircleVaultDispatcher,
-    ICircleVaultDispatcherTrait, ICircleVaultSafeDispatcher, ICircleVaultSafeDispatcherTrait,
-    PeriodKind, Phase,
+    Config, ICircleFactoryDispatcher, ICircleFactoryDispatcherTrait, ICircleFactorySafeDispatcher,
+    ICircleFactorySafeDispatcherTrait, ICircleVaultDispatcher, ICircleVaultDispatcherTrait,
+    ICircleVaultSafeDispatcher, ICircleVaultSafeDispatcherTrait, PeriodKind, Phase,
 };
 use savings_circle::mocks::mock_usdc::{ITestMintDispatcher, ITestMintDispatcherTrait};
 use snforge_std::{
@@ -212,4 +212,31 @@ fn public_mint_uses_six_decimal_base_units() {
     assert_eq!(token.balance_of(member), 1_000_001);
     assert_eq!(token.total_supply(), 1_000_001);
     assert_eq!(IERC20MetadataDispatcher { contract_address }.decimals(), 6);
+}
+
+#[test]
+#[feature("safe_dispatcher")]
+fn factory_create_circle_rejects_invalid_config_without_side_effects() {
+    let cfg = config();
+    let class = declare("CircleVault").unwrap().contract_class();
+    let factory_class = declare("CircleFactory").unwrap().contract_class();
+    let (contract_address, _) = factory_class
+        .deploy(@array![(*class.class_hash).into(), cfg.token.into()])
+        .unwrap();
+    let factory = ICircleFactoryDispatcher { contract_address };
+    let safe = ICircleFactorySafeDispatcher { contract_address };
+    let invalid = array!['INVALID_CONFIG', 'ENTRYPOINT_FAILED'];
+    start_cheat_caller_address(contract_address, address(0));
+    assert_eq!(
+        safe.create_circle(cfg.member_capacity, cfg.contribution, cfg.period_kind).unwrap_err(),
+        invalid
+    );
+    start_cheat_caller_address(contract_address, cfg.organizer);
+    assert_eq!(safe.create_circle(1, cfg.contribution, cfg.period_kind).unwrap_err(), invalid);
+    assert_eq!(safe.create_circle(31, cfg.contribution, cfg.period_kind).unwrap_err(), invalid);
+    assert_eq!(safe.create_circle(cfg.member_capacity, 0, cfg.period_kind).unwrap_err(), invalid);
+    // Valid creation afterwards succeeds and is registered cleanly.
+    let vault = factory.create_circle(cfg.member_capacity, cfg.contribution, cfg.period_kind);
+    assert!(factory.is_circle(vault));
+    assert_forming(ICircleVaultDispatcher { contract_address: vault }, cfg);
 }

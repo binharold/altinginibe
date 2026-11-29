@@ -11,6 +11,7 @@ fn env(kind: PeriodKind) -> Env {
 }
 
 // Deadlines: first, first + g1, first + g1 + g2.
+#[feature("safe_dispatcher")]
 fn try_set(e: @Env, first: u64, g1: u64, g2: u64) -> Result<(), Array<felt252>> {
     cheat(e, *e.organizer);
     (*e.safe).set_payout_order(order(3).span(), array![first, first + g1, first + g1 + g2].span())
@@ -75,6 +76,7 @@ fn deadline_overflow_is_rejected() {
     assert_eq!(err(try_set(@e, last_ok + 1 - 2 * WEEK, WEEK, WEEK)), 'BAD_SCHEDULE');
 }
 
+#[feature("safe_dispatcher")]
 fn try_start_with_first(
     kind: PeriodKind, gap: u64, first_offset: u64,
 ) -> Result<(), Array<felt252>> {

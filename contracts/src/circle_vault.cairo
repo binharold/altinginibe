@@ -295,7 +295,8 @@ pub mod CircleVault {
     fn close_round(ref self: ContractState, round: u16) {
         let recipient = self.recipients.read(round);
         let total = self.total.read(round);
-        let c: u256 = self.config.read().contribution.into();
+        let contribution = self.config.read().contribution;
+        let c: u256 = contribution.into();
         let mut owed = total;
         for j in 1..round {
             if owed < c {
@@ -311,7 +312,7 @@ pub mod CircleVault {
                             round: j,
                             member: recipient,
                             recipient: self.recipients.read(j),
-                            amount: self.config.read().contribution,
+                            amount: contribution,
                         },
                     );
             }
@@ -703,7 +704,12 @@ pub mod CircleVault {
             self.guard.start();
             assert_phase(@self, Phase::Active);
             validate_round(@self, round);
-            assert(round == self.current_round.read(), WRONG_ROUND);
+            assert(
+                round == self.current_round.read()
+                    && !self.settled.read(round)
+                    && !self.forfeited.read(round),
+                WRONG_ROUND,
+            );
             let now = get_block_timestamp();
             assert(now >= opens_at(@self, round), TOO_EARLY);
             if self.payers.read(round) < self.required_payers.read(round) {

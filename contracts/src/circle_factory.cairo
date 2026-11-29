@@ -8,7 +8,7 @@ pub mod CircleFactory {
     use starknet::syscalls::deploy_syscall;
     use starknet::{ClassHash, ContractAddress, SyscallResultTrait, get_caller_address};
     use crate::errors::INVALID_CONFIG;
-    use crate::interfaces::{Config, ICircleFactory, PeriodKind};
+    use crate::interfaces::{Config, ICircleFactory, MAX_MEMBERS, PeriodKind};
     #[storage]
     struct Storage {
         vault_class: ClassHash,
@@ -52,6 +52,13 @@ pub mod CircleFactory {
             period_kind: PeriodKind,
         ) -> ContractAddress {
             let organizer = get_caller_address();
+            assert(
+                !organizer.is_zero()
+                    && member_capacity >= 2
+                    && member_capacity <= MAX_MEMBERS
+                    && contribution > 0,
+                INVALID_CONFIG,
+            );
             let mut calldata = array![];
             Config {
                 organizer, token: self.token.read(), member_capacity, contribution, period_kind,
