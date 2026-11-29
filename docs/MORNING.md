@@ -5,7 +5,15 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 
 ## R8 bitti (ikinci inceleme raporunuz)
 
-Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) istediğiniz maddeler önce koddan kontrol edildi, sonra düzeltildi. Her maddenin durumu İngilizce olarak [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) dosyasında. Kontratlara (`contracts/`) **dokunulmadı**. Bütün R8 işi (1.-5. tur) tek bir dalda: `ai-panel/eff16823-5-1`. **Henüz `main`'e birleştirilmedi ve GitHub'a gönderilmedi.**
+Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) istediğiniz maddeler önce koddan kontrol edildi, sonra düzeltildi. Her maddenin durumu İngilizce olarak [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) dosyasında. Kontratlara (`contracts/`) **dokunulmadı**. Bütün R8 işi (1.-5. tur) `main`'e birleştirildi (aşağıda "Son adım").
+
+**Son adım (bu gece):**
+
+- R8'in bütün dalları `main`'e **çakışmasız** birleştirildi. Son tur dalı (`5-1`) öncekilerin hepsini zaten içeriyordu; `5-2` sadece bir rapor dosyası ekledi ([reviews/R8-round5-clock-scan.md](reviews/R8-round5-clock-scan.md)).
+- Birleştirmeden sonra istediğiniz 5 madde koddan tek tek yeniden kontrol edildi (A-1, A-2, A-3, A-4, A-7). Hepsi kodda var. Paymaster vekili silinmedi; README notu duruyor.
+- `main` üzerinde testler yeniden çalıştırıldı: **RESULT: OK** (76 kontrat testi, 53 dosyada 702 uygulama testi, lint, tip kontrolü, build, 22 CI betiği testi). Kontratlara (`contracts/`) dokunulmadı.
+- Eskiden bazen başarısız olan test 20 kez çalıştırıldı: **20'si de geçti**. Bütün testler ileri tarihlerde (2 Şubat ve 1 Temmuz 2027) de çalıştırıldı: hepsi geçti.
+- **GitHub durumu:** aşağıdaki "GitHub'a gönderim" satırına bakın.
 
 **R8'de toplam ne düzeldi:**
 
@@ -30,6 +38,10 @@ Raporunuzdaki ([reviews/R8-owner-review.tr.md](reviews/R8-owner-review.tr.md)) i
 - **Dikkat:** "Doğrulanmış" rozeti gerçek kimlik değildir; sadece adresin bu çembere zincirde bağlı olduğunu gösterir. Sırayı onaylamadan önce üyeler birbirini tanımalı.
 
 **Hâlâ açık (bu turda istenmedi):** "İsmimi doğrula" düğmesi; A-5 (tam CSP hâlâ "rapor" modunda); A-6 (istatistik önbelleği Redis'e taşınmadı); A-8 (paymaster kota/zaman aşımı; vekil pasif); F-2, F-3, F-4. Ayrıntı: yanıt dosyasının 2. bölümü.
+
+**Küçük tarih notları (sadece test ve demo, para riski yok):** 5-2 raporu üç yerde ileride sorun çıkarabilecek sabit tarih buldu: demo modundaki bir başlatma testi (2027-04-05), Sepolia okuma testi (`e2e/sepolia-read.sepolia.ts`, sabit son tarihler) ve demo çemberinde 2 Şubat 2027'den sonra ödemelerin "geç" görünmesi. Gerçek zincir modunu etkilemiyor; bu turda istenmediği için değiştirilmedi.
+
+**GitHub'a gönderim:** `main` GitHub'a gönderildi (zorla gönderim yok). Otomatik testler (CI): https://github.com/binharold/altinginibe/actions
 
 ## Sabah yapılacaklar
 
