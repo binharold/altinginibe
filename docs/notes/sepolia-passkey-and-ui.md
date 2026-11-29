@@ -100,17 +100,41 @@ Screenshots (all under 300 KB):
 - `docs/assets/sepolia/home-active-istanbul.png` (82 KB, full page)
 - `docs/assets/sepolia/home-e2e-mexico-city.png` (82 KB, full page)
 
-UI observations (not changed in this task, outside its file scope):
+UI observations from that run, **all fixed** on branch `ai-panel/934f4013-3-2` (2026-11-29):
 
-- Without a signed-in wallet the home screen still shows "Pay 25 USDC" and "Invite members". It is
-  read-only in practice (no signer), but a viewer could be confused. Suggest hiding or disabling
-  them until a wallet is connected.
-- In the full-page screenshots the fixed bottom navigation covers part of the "You can only leave…"
-  line. This is how full-page capture renders fixed elements; on a real phone the page scrolls under
-  the bar. Worth a bottom padding check on the main content anyway.
-- The E2E circle's "Round 2 of 2 … Pay 10 USDC" is shown before round 2 opens
-  (2026-11-30 08:42 Istanbul per docs/STATUS.md). An early payment was not tried; per STATUS the
-  round only accepts contributions after it opens.
+- ~~Without a signed-in wallet the home screen still shows "Pay 25 USDC" and "Invite members".~~
+  **Fixed.** Pay shows only for a connected, approved, non-exited member who is not the round's
+  recipient and has not paid. A visitor sees "Sign in to pay" (passkey sign-in button in starkzap
+  mode), a connected non-member a read-only notice. Invite members shows only to the connected
+  organizer; Release payout and Close round need a connected wallet. Rules live in
+  `app/src/lib/homeActions.ts` (`getHomeActions`) with unit tests in
+  `app/src/lib/__tests__/homeActions.test.ts`.
+- ~~The fixed bottom navigation covers part of the "You can only leave…" line.~~ **Fixed.** Main
+  content now has bottom padding = nav height (`--bottom-nav-height`, 3.5rem) +
+  `env(safe-area-inset-bottom)` + 1rem; the nav adds the safe-area inset itself. The old overlap was
+  mostly a Playwright `fullPage` artifact (fixed elements stay at the first viewport's bottom), so
+  the check now grows the viewport to the page height before capturing. The "You can only leave…"
+  line is no longer shown to visitors at all.
+- ~~The E2E circle's "Round 2 of 2 … Pay 10 USDC" is shown before round 2 opens.~~ **Fixed.** When
+  the chain time is before the round's `opensAt`, no Pay button is shown (the contract would reject
+  with TOO_EARLY); the screen says "Payments open {date}" in the viewer's local time plus the circle
+  home-zone time.
+
+Re-run after the fix (2026-11-29, read-only, no transaction): **8 tests, 6 passed, 2 flaky**. Both
+flaky runs were the E2E circle (Istanbul and Mexico City) showing the app's "Could not reach the
+Starknet network" message on the first try and passing on retry: the same free-RPC burst issue as
+above. The spec now also checks: no Pay / Release / Close / Invite controls without a wallet on all
+three circles, "Sign in to pay" on the active circle, and on the E2E circle (before round 2 opens)
+`Payments open Nov 30, 2026, 8:42 AM GMT+3` (Istanbul) / `Nov 29, 2026, 11:42 PM CST`
+(Mexico City) with `Circle time: Nov 30, 2026, 5:42 AM UTC`.
+
+New screenshots (replace the earlier ones):
+
+- `home-forming-istanbul.png`: forming circle, no wallet; no Pay, no Invite.
+- `home-active-istanbul.png`: active circle round 1, no wallet; "Sign in to pay" instead of Pay,
+  no Invite; bottom nav below the fee footer, nothing covered.
+- `home-e2e-mexico-city.png`: E2E circle round 2, no wallet; "Payments open Nov 29, 2026, 11:42 PM
+  CST · Circle time: Nov 30, 2026, 5:42 AM UTC" instead of Pay; no Invite; nav below the footer.
 
 ## 3. Owner's passkey test on Sepolia — exact env lines
 

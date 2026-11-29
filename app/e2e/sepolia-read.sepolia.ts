@@ -44,6 +44,28 @@ async function openCircle(page: Page, vault: string): Promise<string> {
   return (await summary.innerText()).trim();
 }
 
+/** No wallet is connected: no Pay, Invite, Release or Close button may be offered. */
+async function expectNoWalletActions(page: Page): Promise<void> {
+  const main = page.locator("main");
+  await expect(main.getByRole("button", { name: /^Pay \d/ })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /^Release payout/ })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /^Close round/ })).toHaveCount(0);
+  await expect(main.getByRole("link", { name: "Invite members" })).toHaveCount(0);
+}
+
+/**
+ * Full-height capture with the fixed bottom nav where a phone shows it after scrolling
+ * to the end: Playwright's fullPage mode keeps fixed elements at the first viewport's
+ * bottom, which drew the nav over mid-page content in the earlier screenshots.
+ */
+async function captureFullHeight(page: Page, file: string): Promise<void> {
+  const viewport = page.viewportSize()!;
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width: viewport.width, height: Math.max(height, viewport.height) });
+  await page.screenshot({ path: path.join(ASSETS, file) });
+  await page.setViewportSize(viewport);
+}
+
 /** "Due in your local time" must be the same instant as "Circle time" (UTC), in the browser zone. */
 async function expectLocalDueMatchesUtc(page: Page, timeZone: string): Promise<void> {
   const main = await page.locator("main").innerText();
@@ -70,6 +92,7 @@ for (const timeZone of ["Europe/Istanbul", "America/Mexico_City"] as const) {
       expect(summary).toContain("1 member · 50 USDC/month");
       await expect(page.getByText("1 of 4 capacity")).toBeVisible();
       await expect(page.getByText(/Forming/).first()).toBeVisible();
+      await expectNoWalletActions(page);
       if (timeZone === "Europe/Istanbul") {
         await page.screenshot({ path: path.join(ASSETS, "home-forming-istanbul.png") });
       }
@@ -83,8 +106,11 @@ for (const timeZone of ["Europe/Istanbul", "America/Mexico_City"] as const) {
       await expect(page.getByText(/^Payout #1 · /)).toBeVisible();
       await expect(page.getByText(/^Payout #2 · /)).toBeVisible();
       await expectLocalDueMatchesUtc(page, timeZone);
+      await expectNoWalletActions(page);
+      // Round open, no wallet: the passkey sign-in prompt replaces Pay (not clicked here).
+      await expect(page.locator("main").getByRole("button", { name: "Sign in to pay" })).toBeVisible();
       if (timeZone === "Europe/Istanbul") {
-        await page.screenshot({ path: path.join(ASSETS, "home-active-istanbul.png"), fullPage: true });
+        await captureFullHeight(page, "home-active-istanbul.png");
       }
     });
 
@@ -98,8 +124,21 @@ for (const timeZone of ["Europe/Istanbul", "America/Mexico_City"] as const) {
         await expect(page.getByText(`Payout #${i + 1} · ${localDay(deadline, timeZone)}`)).toBeVisible();
       }
       await expectLocalDueMatchesUtc(page, timeZone);
+      await expectNoWalletActions(page);
+      // Round 2 opens at round 1's deadline; before that the contract rejects payments
+      // (TOO_EARLY), so the screen says when payments open instead of offering Pay.
+      const opensAt = E2E_DEADLINES[0];
+      const main = page.locator("main");
+      if (Date.now() / 1000 < opensAt - 60) {
+        const opens = new Date(opensAt * 1000);
+        await expect(main.getByText(`Payments open ${localDateTime(opens, timeZone)}`)).toBeVisible();
+        await expect(main.getByText(`Circle time: ${localDateTime(opens, "UTC")}`)).toBeVisible();
+        await expect(main.getByText("Sign in to pay")).toHaveCount(0);
+      } else if (Date.now() / 1000 > opensAt + 60) {
+        await expect(main.getByText(/^Payments open /)).toHaveCount(0);
+      }
       if (timeZone === "America/Mexico_City") {
-        await page.screenshot({ path: path.join(ASSETS, "home-e2e-mexico-city.png"), fullPage: true });
+        await captureFullHeight(page, "home-e2e-mexico-city.png");
       }
     });
   });

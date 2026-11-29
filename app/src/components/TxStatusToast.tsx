@@ -42,7 +42,7 @@ export function TxStatusToast() {
   if (events.length === 0) return null;
 
   return (
-    <div className="fixed bottom-20 left-1/2 z-30 w-full max-w-md -translate-x-1/2 space-y-2 px-4" aria-live="polite">
+    <div className="bottom-above-nav fixed left-1/2 z-30 w-full max-w-md -translate-x-1/2 space-y-2 px-4" aria-live="polite">
       {events.map((e) => {
         const label = KNOWN_LABELS.has(e.label) ? t(`labels.${e.label}` as "labels.contribute") : e.label;
         const tone =
