@@ -2,6 +2,22 @@
 
 Last updated: 2026-11-29.
 
+## Round 5 integration (branch `ai-panel/47b5a601-2-1`, not yet on `main`)
+
+- Merged onto `main` (`1ef5fe8`) with `--no-ff` in order, **no conflicts**: 1-1 (`997a570`) as `146e435`, 1-2 (`260a614`) as `c44c017`, 1-3 (`9b30ca4`) as `28b8cbe`, 1-4 (`ccbb051`) as `13e000b`, 1-5 (`085ac6c`) as `bc8808c`. App and contract code from these branches unchanged here; the branches are under independent review this round. `contracts/` unchanged.
+  - **1-1 (R4-09):** bottom-nav `Invite` shows only for the connected organizer of the loaded Forming circle (`app/src/lib/navInvite.ts`, `app/src/components/navInvite.tsx`, `AppShell.tsx`), plus unit and Playwright checks.
+  - **1-2 (F2R-13, X-01, X-03):** `StarknetCircleService` derives `payoutReleased` from one bounded event scan, makes SNIP-12 metadata `issued_at` monotonic per instance, and reads `round_info` once in `alreadyPaidResult` (`r5ServiceFixes.test.ts`).
+  - **1-3 (F2R-09):** paymaster rate limiter trusts `x-forwarded-for`/`x-real-ip` only on Vercel and fails closed into one shared bucket elsewhere (`paymasterRateLimit.test.ts`).
+  - **1-4:** plain-Turkish `docs/MORNING.md` rewrite, verifiable facts prefilled in `docs/GRANT_DRAFT.md`, owner-run `scripts/enable-ci.sh` (fast-forward push only).
+  - **1-5:** `docs/research/EMAIL_LOGIN_R5.md` — email sign-in stays disabled; passkey covers "email or passkey".
+- **X-02** (`register`/`add_code` sharing `organizerIssuedAt` across two organizer devices with clock skew) stays **open on purpose**: not a lock-out, and changing the replay guard is riskier (see `docs/notes/r5-paymaster-ratelimit.md`).
+- `docs/DECISIONS.md`: added the 7 proposed lines from `docs/notes/r5-*.md` and `docs/research/EMAIL_LOGIN_R5.md`.
+- `scripts/verify.sh` (own run on this branch): `RESULT: OK` — scarb fmt/build, snforge **76 passed / 0 failed**, app lint, typecheck, vitest **22 files / 205 tests passed**, build.
+- `scripts/verify.sh e2e` (own run, `DEVNET_PORT=49436`): `RESULT: OK` — devnet-smoke, deploy-testnet, demo-seed, app devnet integration (**3 passed, 1 skipped** by its `skipIf` config guard), Playwright Chromium **1 passed**.
+- `shellcheck scripts/*.sh`: clean (exit 0).
+- Secret scan of `main..HEAD`: no `.env`, key, keystore or account file; none of the private keys in `~/.altinginibe-secrets/*.json` appear in the diff or commit log.
+- Not fast-forwarded to `main`, not pushed: the manager decides after this round's reviews.
+
 ## Finish step (2026-11-29 08:51 Europe/Istanbul)
 
 - All 14 round branches `ai-panel/934f4013-1-1` … `-5-1` are ancestors of `main` (`f5ccdeb`); nothing left to merge.
