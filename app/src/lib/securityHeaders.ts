@@ -2,12 +2,14 @@
 const keychain = "https://x.cartridge.gg";
 const profile = "https://profile.cartridge.gg";
 const api = "https://api.cartridge.gg";
+// @cartridge/controller 0.13.x fetches preset configs and icons from here in the app page.
+const staticAssets = "https://static.cartridge.gg";
 const enforced = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 const webauthn = `(self "${keychain}")`;
 
 export function securityHeaders(rpcUrl?: string) {
   const connectSources = new Set([
-    "'self'", api, "https://api.zan.top", "http://127.0.0.1:5050",
+    "'self'", api, staticAssets, "https://api.zan.top", "http://127.0.0.1:5050",
   ]);
   if (rpcUrl?.trim()) {
     const rpc = new URL(rpcUrl);
@@ -27,7 +29,7 @@ export function securityHeaders(rpcUrl?: string) {
     "Content-Security-Policy": enforced,
     "Content-Security-Policy-Report-Only": [
       enforced, "default-src 'self'", "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
-      "style-src 'self' 'unsafe-inline'", "font-src 'self' data:", "img-src 'self' data: blob:",
+      "style-src 'self' 'unsafe-inline'", "font-src 'self' data:", `img-src 'self' data: blob: ${staticAssets}`,
       `frame-src 'self' ${keychain} ${profile}`, `connect-src ${[...connectSources].join(" ")}`,
       "worker-src 'self' blob:", "manifest-src 'self'", "form-action 'self'",
     ].join("; "),

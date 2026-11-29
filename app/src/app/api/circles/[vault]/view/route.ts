@@ -22,7 +22,7 @@ export async function POST(
 ) {
   const { vault } = await params;
   const decoded = decodeVaultParam(vault);
-  const limited = await limitMetadataRequest(request, "view", decoded);
+  const limited = await limitMetadataRequest(request, "view");
   if (limited) return limited;
   const deps = await getMetadataDeps();
   if (!deps) return notConfigured();
