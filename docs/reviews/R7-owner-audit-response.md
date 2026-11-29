@@ -2,7 +2,7 @@
 
 Response to the owner's audit `docs/reviews/R7-owner-audit.tr.md` (Turkish, base `901ef0c`, 2026-11-29).
 
-- **Tree checked:** final round-5 tree `ROUND5_TREE_COMMIT` on branch `ai-panel/e95d89ce-5-1` (base `main` `901ef0c` + rounds 1-4 + `ai-panel/e95d89ce-5-2` review doc + round-5 fixes). File:line references in rows touched in round 5 (D-2, D-6, D-8, XP-10, XS-7, SH-4 and the new section 9) were re-checked against this tree; older rows keep the line numbers of the tree named in their round.
+- **Tree checked:** final round-5 tree `71bcab6` on branch `ai-panel/e95d89ce-5-1` (base `main` `901ef0c` + rounds 1-4 + `ai-panel/e95d89ce-5-2` review doc + round-5 fixes). File:line references in rows touched in round 5 (D-2, D-6, D-8, XP-10, XS-7, SH-4 and the new section 9) were re-checked against this tree; older rows keep the line numbers of the tree named in their round.
 - **How "Fixed" was checked:** every Fixed row was re-read in the code on this tree, and the named test was found. `scripts/verify.sh` passes on this tree (`RESULT: OK`).
 - **Contracts are frozen.** `contracts/` is not changed in R7. The Sepolia contracts and the round-2 Sepolia test (2026-11-30 to 2026-12-08) depend on them. Every finding that needs a contract change is **Deferred** and needs a separate reviewed change.
 - **Status words:** Fixed · Not reproduced · Deferred (reason) · Owner action. No row is "In progress" after round 5.
