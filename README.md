@@ -99,34 +99,36 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 |---|---|
 | [docs/CONTRACT_INTERFACE.md](docs/CONTRACT_INTERFACE.md) | Single source of truth for contract entrypoints, views, events, and errors |
 | [docs/PLAN.md](docs/PLAN.md) | Phased delivery plan |
-| [docs/STATUS.md](docs/STATUS.md) | Verified test results, deployment status, and open items |
+| [docs/STATUS.md](docs/STATUS.md) | Current state: latest verified results, Sepolia deployment, round-2 window, open items |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture and product decision log |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Local devnet and Sepolia deployment, demo seeding, and hosting the app on [Netlify](docs/DEPLOY.md#netlify-free-plan--free-upstash-redis) (main path; repo-root `netlify.toml`: base `app`, `npm run build`, publish `.next`, Node 22, edge function `country-gate`) or Vercel (alternative), free plans only |
 | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | 2–3 minute demo video script and recording checklist |
 | [docs/GRANT_DRAFT.md](docs/GRANT_DRAFT.md) | Starknet Foundation Seed Grant application draft (owner fills `[OWNER: ...]` placeholders and submits) |
+| [docs/reviews/README.md](docs/reviews/README.md) | Review index: every security review, cross-check, author response and owner audit (phase, scope, verdict) |
 | [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) | Phase 3 contract fix cross-check (`MERGE OK`) |
 | [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md) | Phase 3 docs, demo and E2E fact-check |
 | [docs/RAMPS.md](docs/RAMPS.md) | On/off-ramp research and USDC issuer-control notes |
 | [docs/LEGAL_QUESTIONS.md](docs/LEGAL_QUESTIONS.md) | Open legal and regulatory questions for counsel |
 | [docs/MORNING.md](docs/MORNING.md) | Owner handoff and manual follow-up steps (Turkish) |
+| [docs/archive/](docs/archive/README.md) | Read-only history: finished round notes and the full old STATUS log |
 
 ## Current status
 
-Facts from [docs/STATUS.md](docs/STATUS.md) (Phase 3 integration branch, measured 2026-11-29):
+Facts from [docs/STATUS.md](docs/STATUS.md) (R8 finish step, merged `main`, 2026-11-30):
 
-- **Phase 3 done** (quality and grant file): contract hardening after an independent security review, browser end-to-end test, this README, a demo video script and a Seed Grant draft.
-- **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**76 passed, 0 failed, 0 ignored**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds.
-- **Web app:** `npm run lint`, `npm run typecheck`, `npm test` (**245 unit tests across 24 files passed** on `main` per `docs/STATUS.md`), and `npm run build` pass.
-- **Devnet E2E:** `scripts/verify.sh e2e` passes (`devnet-smoke.sh` 12/12, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, and Playwright Chromium).
-- **Browser golden path (Playwright, `scripts/verify.sh browser`):** on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction. **1 passed.**
-- **Security reviews (Phase 3):** [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — 0 High, 0 Medium, 3 Low fixed without ABI change, 2 Info open. Fix cross-check ([docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md)): **`MERGE OK`**, no important findings; XC-01 (interface wording) fixed, XC-02 (stronger factory salt-0 test) reviewed and closed, XC-03/04 doc nits fixed. Docs fact-check: [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md).
-- **Sepolia:** deployed 2026-11-29 with mock USDC. A fresh 2-member circle ran on-chain through start and a round-1 payout (`scripts/sepolia-e2e.sh`). See [Sepolia deployment](#sepolia-deployment).
+- **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**76 passed / 0 failed**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds. `contracts/` is frozen while the Sepolia round-2 test runs.
+- **Web app:** lint, typecheck, `npm test` (**702 tests across 53 files passed**), and build pass. Offline CI script tests: **22 PASS**. `scripts/verify.sh`: **RESULT: OK**.
+- **Hosted CI:** green on `main` ([run 46310458662](https://github.com/binharold/altinginibe/actions/runs/46310458662): Contracts, App, Shell scripts).
+- **Devnet E2E and browser golden path:** `scripts/verify.sh e2e` (`devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, Playwright Chromium) last passed in R7 round 5; it was not re-run in R8. The Playwright test: on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction.
+- **Security reviews:** every independent review, author response and owner audit is listed in [docs/reviews/README.md](docs/reviews/README.md) (see also [Security model](#security-model)).
+- **Sepolia:** deployed 2026-11-29 with mock USDC. A fresh 2-member circle ran on-chain through start and a round-1 payout (`scripts/sepolia-e2e.sh`). Round 2 runs with `scripts/sepolia-e2e.sh --resume` between 30 Nov 08:42 and 8 Dec 08:42 (Istanbul). See [Sepolia deployment](#sepolia-deployment).
+- **Open items:** A-5, A-6, A-8, F-2, F-3 (partly), F-4, the "Verify my name" button and owner actions (phone passkey test, first Netlify deploy); list in [docs/STATUS.md](docs/STATUS.md#open-items).
 - **Mainnet:** Never deployed (forbidden by project rules).
 - **Email sign-in:** Disabled (`coming soon`) until a non-custodial signer option is approved; passkey sign-in via Starkzap + Cartridge Controller is used on testnet.
 
 ## Sepolia deployment
 
-Testnet only. The token is a mock USDC with public test minting. Full transaction list and explorer links: [docs/STATUS.md](docs/STATUS.md). How to run it: [docs/DEPLOY.md](docs/DEPLOY.md).
+Testnet only. The token is a mock USDC with public test minting. Addresses and key transactions: [docs/STATUS.md](docs/STATUS.md#sepolia-deployment-testnet-only-2026-11-29); full transaction list: [docs/archive/STATUS-history.md](docs/archive/STATUS-history.md). How to run it: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 | Item | Address |
 |---|---|
@@ -165,7 +167,8 @@ Because vaults have **no admin key and no upgradeability**, contract bugs are ir
   - [docs/reviews/F3-contract-security-review.md](docs/reviews/F3-contract-security-review.md) — Phase 3 independent contract security review
   - [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) — Phase 3 fix cross-check (`MERGE OK`; XC-02 reviewed and closed)
   - [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md) — Phase 3 docs, demo and E2E fact-check (findings applied)
+  - Later rounds (Sepolia branch, R4–R8 cross-reviews, owner audits and responses): see the index [docs/reviews/README.md](docs/reviews/README.md)
 
 ## License
 
-License: to be decided by the owner.
+MIT — see [LICENSE](LICENSE).

@@ -33,17 +33,17 @@ Web pages were read only (no sign-up, login or submission). Any instructions fou
 | 2026-07-08 | RFP publish date | https://strk20.starknet.io/rfp/savings-circle-vaults |
 | 2026-11-29 | Access / fact date | This task; `docs/STATUS.md` last updated |
 | `86f29aa` | `main` commit the draft is based on | `git log` |
-| 74 snforge tests | Contract tests, all passing | `docs/STATUS.md` (Phase 2 finish step table) |
-| 136 app unit tests | App tests, all passing | `docs/STATUS.md` (Phase 2 finish step table) |
-| 12/12 steps | Devnet smoke test | `docs/STATUS.md` (Phase 2 on `main`) |
-| 30-member maximum | Max circle capacity used in gas tests | `docs/STATUS.md` (gas table), `docs/PLAN.md` 3.1 (capacity 2 to 30), `contracts/src/circle_vault.cairo` (`MAX_MEMBERS`) |
+| 74 snforge tests | Contract tests, all passing | `docs/archive/STATUS-history.md` (Phase 2 finish step table) |
+| 136 app unit tests | App tests, all passing | `docs/archive/STATUS-history.md` (Phase 2 finish step table) |
+| 12/12 steps | Devnet smoke test | `docs/archive/STATUS-history.md` (Phase 2 on `main`) |
+| 30-member maximum | Max circle capacity used in gas tests | `docs/archive/STATUS-history.md` (gas table), `docs/PLAN.md` 3.1 (capacity 2 to 30), `contracts/src/circle_vault.cairo` (`MAX_MEMBERS`) |
 | 24 h grace | Late-payment grace window | `docs/PLAN.md` 3.4/3.5, `contracts/src/circle_vault.cairo` (`GRACE_SECONDS`) |
-| 0 high, 0 medium (F1) | F1 vault review result | `docs/STATUS.md` (Phase 1 table), `docs/reviews/F1-vault-review.md` |
-| Scarb 2.22.0 | Cairo toolchain | `contracts/Scarb.toml`, `docs/STATUS.md` |
+| 0 high, 0 medium (F1) | F1 vault review result | `docs/archive/STATUS-history.md` (Phase 1 table), `docs/reviews/F1-vault-review.md` |
+| Scarb 2.22.0 | Cairo toolchain | `contracts/Scarb.toml`, `docs/archive/STATUS-history.md` |
 | OpenZeppelin Cairo 4.0.1 | Dependency | `contracts/Scarb.toml` |
 | IN, GH, ZA | Default blocked countries | `AGENTS.md`, `app/src/lib/countryBlock.ts` |
 | UK, PK, AE/SA/QA/KW/BH/OM, PH | First corridors | `docs/RAMPS.md`, RFP page |
-| F0, F1, F2; F2R-12; C-04; D11 | Review / finding / decision IDs | `docs/STATUS.md`, `docs/DECISIONS.md`, `docs/CONTRACT_INTERFACE.md` |
+| F0, F1, F2; F2R-12; C-04; D11 | Review / finding / decision IDs | `docs/archive/STATUS-history.md`, `docs/DECISIONS.md`, `docs/CONTRACT_INTERFACE.md` |
 | legal question 11 | Frozen pots under issuer controls | `docs/LEGAL_QUESTIONS.md` section 2 |
 | 2–3 minutes | Demo video length | Owner's Phase 3 request (c) |
 | Months 1/2/3, Milestones 1–3, sections 1–13 | Document structure | Task brief |

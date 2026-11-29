@@ -175,7 +175,7 @@ Branch: `ai-panel/e95d89ce-1-1` (from `main` at 901ef0c). `contracts/` untouched
 
 ## Notes for DECISIONS.md / STATUS.md / MORNING.md (not edited by this worker)
 
-- STATUS: "R7 Y-1 strict SNIP-29 paymaster proxy + D-1 limiter pruning: done, verify.sh green (see docs/notes/r7-paymaster.md)."
+- STATUS: "R7 Y-1 strict SNIP-29 paymaster proxy + D-1 limiter pruning: done, verify.sh green (see docs/archive/notes/r7-paymaster.md)."
 - MORNING (TR): "Paymaster artık sadece doğrulanmış alanlardan yeni bir istek kuruyor; imzalı typed_data içindeki çağrılar da aynı izin listesinden geçiyor. PAYMASTER_API_KEY'i bu dal başka bir hesapça incelenip birleştirilmeden girmeyin. Ayrıca AVNU'nun Sepolia forwarder adresini resmi AVNU dokümanından alıp PAYMASTER_FORWARDER_ADDRESS olarak (sunucu tarafı, NEXT_PUBLIC değil) eklemeniz gerekiyor."
 - New server-only env var for `.env.example` / docs/DEPLOY.md: `PAYMASTER_FORWARDER_ADDRESS` (comma-separated hex).
 

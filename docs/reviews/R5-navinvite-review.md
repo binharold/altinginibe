@@ -3,7 +3,7 @@
 Reviewer: independent agent (not the author). Scope: `git diff main...ai-panel/47b5a601-1-1`
 (commit `997a570`): `app/src/components/AppShell.tsx`, `app/src/components/navInvite.tsx`,
 `app/src/lib/navInvite.ts`, `app/src/lib/__tests__/navInvite.test.ts`, `app/e2e/circle.spec.ts`,
-`docs/notes/r5-nav-invite.md`. No code was edited by the reviewer.
+`docs/archive/notes/r5-nav-invite.md`. No code was edited by the reviewer.
 
 ## Checklist
 
@@ -30,7 +30,7 @@ was not re-run by the reviewer (the author's note reports it passing).
 | -- | -------- | --------- | -------- | --- |
 | N-01 | low | `app/src/components/navInvite.tsx:24,34` | Gating is derived from the DOM: on `/` *any* `a[href^="/invite/"]` inside `<main>` enables the tab, on `/invite*` *any* `a[href^="/?circle="]` picks the circle. A future link with that prefix (e.g. a member row or a "share" shortcut visible to members) would silently show the tab to non-organizers. No leak today (only one such link each: `HomeDashboard.tsx:471`, `InviteView.tsx:280`), and the tab never carries the invite token. | Mark the source links explicitly (e.g. `data-nav-invite` attribute and select on it), or expose `canInvite` + circle id through a small context instead of DOM scraping. Can be a follow-up. |
 | N-02 | info | `app/src/components/navInvite.tsx:46-52` | On the invite screen the phase is read once. If the circle is started from another device while the organizer stays on `/invite/<id>`, the tab stays until navigation. Harmless (it links to the page already open), and avoids polling as required. | None needed; document only. |
-| N-03 | info | `docs/STATUS.md:27`, `docs/DEMO_SCRIPT.md:38`, `docs/DECISIONS.md` | Branch fixes R4-09 but STATUS/DEMO_SCRIPT still say "Invite tab visible to everyone", and the DECISIONS line is only proposed in `docs/notes/r5-nav-invite.md`. | Integrator: mark R4-09 fixed in STATUS, update DEMO_SCRIPT line 38, append the proposed DECISIONS line. |
+| N-03 | info | `docs/STATUS.md:27`, `docs/DEMO_SCRIPT.md:38`, `docs/DECISIONS.md` | Branch fixes R4-09 but STATUS/DEMO_SCRIPT still say "Invite tab visible to everyone", and the DECISIONS line is only proposed in `docs/archive/notes/r5-nav-invite.md`. | Integrator: mark R4-09 fixed in STATUS, update DEMO_SCRIPT line 38, append the proposed DECISIONS line. |
 
 No critical, high or medium findings.
 

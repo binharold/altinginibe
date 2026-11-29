@@ -217,6 +217,6 @@ From the independent round-3 review [reviews/F0-contract-review-r3.md](reviews/F
 - **C-04 (medium)** applied: "Issuer controls" subsection and `tests/tokens.cairo`.
 - **C-06 (low)** applied: roster index with swap-and-pop; roster and `approved_count` frozen after start.
 - **C-07 (low)** partly applied: `RequestWithdrawn` distinguishes a pending withdrawal from an approved departure. Version and size data in events are not added (views give them).
-- **C-08 (low)** applied: per-call gas at 30 members in `tests/gas.cairo` (numbers in STATUS).
+- **C-08 (low)** applied: per-call gas at 30 members in `tests/gas.cairo` (numbers in `docs/archive/STATUS-history.md`).
 - **C-11 (medium)** applied as real tests instead of ignored placeholders, plus the reentrant mock token.
 - C-05, C-09 (invite-only on-chain, request spam), C-10 (client start window), C-12..C-14 stay open as client or process items.

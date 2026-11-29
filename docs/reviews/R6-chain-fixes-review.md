@@ -2,7 +2,7 @@
 
 - **Scope:** commit `2ec2c5c` (`git diff ai-panel/47b5a601-2-1 ai-panel/47b5a601-3-1`), measured against
   findings R5-C-01/02/03 in `docs/reviews/R5-crosscheck.md` and the author's notes in
-  `docs/notes/r6-chain-fixes.md`.
+  `docs/archive/notes/r6-chain-fixes.md`.
 - **Reviewer:** an account other than the author (task 4-2). No `contracts/` changes, no Sepolia transactions.
 - **Line references** point to the reviewed commit unless marked "now" (this branch after the fixes).
 

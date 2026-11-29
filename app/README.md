@@ -27,7 +27,7 @@ Open [http://localhost:3000](http://localhost:3000). In local development (`NODE
 | `devnet` | Local test wallet (devnet): the devnet's predeployed accounts, fetched at runtime with `devnet_getPredeployedAccounts`; persona switcher in the header | paid by the prefunded test account |
 | `starkzap` | Cartridge Controller passkey through Starkzap (key stays on the user's device). On devnet it falls back to the local test wallet; on Sepolia without Cartridge the app is read-only | Cartridge session-policy sponsorship; AVNU only through `/api/paymaster` |
 
-Email sign-in is shown as "coming soon": no provider was confirmed where neither we nor our backend could sign (see `docs/notes/f2-app.md`).
+Email sign-in is shown as "coming soon": no provider was confirmed where neither we nor our backend could sign (see `docs/archive/notes/f2-app.md`).
 
 ## Off-chain metadata (`/api/circles`)
 

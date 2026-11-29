@@ -12,7 +12,7 @@
 - Updated `docs/DEMO_SCRIPT.md`:
   - Updated the viewport note and home-screen gating bullet (lines 22 and 38) so the bottom-nav `Invite` tab is documented as shown only to the connected organizer while `Forming` (hidden while loading, on read errors, when signed out, for non-organizer members, and after start). Scene table untouched.
 - Checked `docs/DECISIONS.md`:
-  - Line 197 already contains the nav-invite decision line from `docs/notes/r5-nav-invite.md` (added during `ai-panel/47b5a601-2-1` integration), so no duplicate line was added.
+  - Line 197 already contains the nav-invite decision line from `docs/archive/notes/r5-nav-invite.md` (added during `ai-panel/47b5a601-2-1` integration), so no duplicate line was added.
 - Updated `docs/MORNING.md`:
   - Removed the struck-through sentence saying the `Invite` tab was visible to everyone (line 163) and updated it in plain Turkish to state that R4-09 is fixed and reviewed. Numbered owner steps, dates, and commands were not changed.
 

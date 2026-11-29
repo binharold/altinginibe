@@ -5,7 +5,7 @@
 - **Reviewed:** branch `ai-panel/e95d89ce-1-1`, commit `065e9c4` (author account: claudebenler),
   merged with the other R7 round-1 branches (`1-2` … `1-5`) on top of `main` 901ef0c.
 - **Scope:** `app/src/lib/paymasterPolicy.ts`, `app/src/lib/paymasterHandler.ts`, the paymaster
-  tests and fixtures, and `docs/notes/r7-paymaster.md`. `contracts/` was read only.
+  tests and fixtures, and `docs/archive/notes/r7-paymaster.md`. `contracts/` was read only.
 - **Sources compared:** the installed starknet.js `10.8.0`
   (`app/node_modules/starknet/dist/index.mjs`, section `src/paymaster/rpc.ts`) and its
   SNIP-29 types `@starknet-io/types-js@0.10.4`
@@ -53,7 +53,7 @@ starknet.js never sends one.
 | Signature integrity (hash of rebuilt = hash of original, v1 and v2; signature unchanged) | Met | `paymasterXreview.test.ts:90` (6 cases) and `:104` |
 | Rejections: user_address mismatch, calls_len, SN_MAIN, foreign Caller, extra typed_data keys | Met | `paymasterXreview.test.ts:111,265,244,254,210` |
 | AVNU Sepolia forwarder from an official source | Not met (not found) | See "Owner information" |
-| No personal paths in `docs/notes/r7-paymaster.md` | Met | a grep for absolute home-directory and `file:` URL paths finds nothing |
+| No personal paths in `docs/archive/notes/r7-paymaster.md` | Met | a grep for absolute home-directory and `file:` URL paths finds nothing |
 
 ## Findings
 
