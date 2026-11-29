@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeFelt } from "../chain/config";
-import { handleClaim, handleRegister, handleView, type MetadataDeps } from "../metadata/handlers";
+import {
+  handleClaim,
+  handleRegister,
+  handleView,
+  MAX_UNVERIFIED_CLAIMS_PER_CIRCLE,
+  type MetadataDeps,
+} from "../metadata/handlers";
 import {
   MetadataStoreError,
   REDIS_MAX_UPDATE_ATTEMPTS,
@@ -295,6 +301,42 @@ describe("RedisRestMetadataStore", () => {
     expect(claims.every((c) => c.status === 200)).toBe(true);
     const view = await handleView(VAULT, { inviteCode: CODE }, depsFor());
     expect((view.body as { claims: unknown[] }).claims).toHaveLength(members.length + 1);
+  });
+
+  it("R7: racing claims across instances keep names unique and never overshoot the unverified cap", async () => {
+    const chain = new FakeChain();
+    const ORG = "0xa11ce";
+    installVault(chain, { organizer: ORG });
+    chain.addAccount(ORG, "0x5eed");
+    const redis = new FakeRedisRest();
+    const depsFor = (): MetadataDeps => ({ config: TEST_CONFIG, rpc: chain, store: redis.store(), now: () => NOW });
+    const codeHash = await sha256Hex(CODE);
+    const fields = { name: "Our susu", homeTimezone: "Africa/Lagos", localTime: "12:00", inviteCodeHash: codeHash, organizerName: "Ada" };
+    const td = buildCircleActionTypedData({ chainId: CHAIN_ID, action: "register", vault: normalizeFelt(VAULT), fields, issuedAt: NOW });
+    expect(
+      (await handleRegister({ vault: VAULT, ...fields, address: ORG, issuedAt: NOW, signature: signTyped(td, ORG, "0x5eed") }, depsFor())).status
+    ).toBe(200);
+    const claimAs = async (addr: string, displayName: string) => {
+      const ctd = buildCircleActionTypedData({
+        chainId: CHAIN_ID,
+        action: "claim",
+        vault: normalizeFelt(VAULT),
+        fields: { displayName, inviteCodeHash: codeHash },
+        issuedAt: NOW,
+      });
+      // Undeployed accounts: every claim is unverified.
+      return handleClaim(VAULT, { inviteCode: CODE, address: addr, displayName, issuedAt: NOW, signature: signTyped(ctd, addr, "0x99") }, depsFor());
+    };
+    const ghosts = Array.from({ length: 4 }, (_, i) => normalizeFelt(BigInt(0xd000 + i)));
+    const same = await Promise.all(ghosts.map((g) => claimAs(g, "Same Name")));
+    expect(same.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(same.filter((r) => r.status === 409 && (r.body as { code?: string }).code === "NAME_TAKEN")).toHaveLength(3);
+
+    const many = Array.from({ length: MAX_UNVERIFIED_CLAIMS_PER_CIRCLE + 5 }, (_, i) => normalizeFelt(BigInt(0xe000 + i)));
+    const results = await Promise.all(many.map((g, i) => claimAs(g, `Ghost ${i}`)));
+    expect(results.filter((r) => r.status === 200)).toHaveLength(MAX_UNVERIFIED_CLAIMS_PER_CIRCLE - 1);
+    const stored = Object.values((await redis.store().get(VAULT))!.claims).filter((c) => !c.verified);
+    expect(stored).toHaveLength(MAX_UNVERIFIED_CLAIMS_PER_CIRCLE);
   });
 });
 

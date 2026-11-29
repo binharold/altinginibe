@@ -73,12 +73,19 @@ describe("countryBlock & proxy.ts regional gate (A-06, A-17)", () => {
     ).toBe(307);
   });
 
+  it.each(["/_next/data/x", "/_next/other", "/_nextish", "/_next/staticity", "/_next/image-extra"])(
+    "gates %s for a blocked country",
+    (path) => expect(shouldBlockRequest(path, "IN")).toBe(true)
+  );
+
   it("never redirects /blocked, /sw.js, /manifest.webmanifest, or /icons/*", () => {
     const vercelProd = { NODE_ENV: "production", VERCEL: "1" };
 
     for (const exemptPath of [
       "/blocked",
       "/sw.js",
+      "/_next/static/chunks/app.js",
+      "/_next/image",
       "/manifest.webmanifest",
       "/icons/icon-192.svg",
     ]) {
