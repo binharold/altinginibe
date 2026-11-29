@@ -169,11 +169,12 @@ export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
 }
 
 /**
- * Waits before each verified re-claim attempt after request_join (R7 X-7): about
- * 1 s, 3 s and 9 s. The first wait also gives the RPC node time to see the account
- * that request_join just deployed.
+ * Waits before each verified re-claim attempt after request_join (R7 X-7, R8 round 3 F2):
+ * about 2 s, 5 s, 12 s and 25 s (44 s in total, four attempts). The first wait also gives
+ * the RPC node time to see the account that request_join just deployed; the longer tail
+ * covers a metadata server whose RPC node lags the client's by more than a few seconds.
  */
-export const VERIFIED_RECLAIM_DELAYS_MS: readonly number[] = [1_000, 3_000, 9_000];
+export const VERIFIED_RECLAIM_DELAYS_MS: readonly number[] = [2_000, 5_000, 12_000, 25_000];
 
 /** Result of a verified display-name re-claim (R7 X-7). Never carries the invite code. */
 export type VerifiedReclaimOutcome =
@@ -221,6 +222,13 @@ const MAX_ISSUED_AT_WAIT_ROUNDS = 3;
  */
 export const MAX_ISSUED_AT_LEAD_SECONDS = SIGNATURE_MAX_FUTURE_SKEW_SECONDS - 10;
 
+/**
+ * Optional clock hint a metadata client may expose (R8 round 3 F4): server clock minus
+ * device clock in whole seconds, learned from the X-Server-Time response header, or null
+ * while unknown. Clients without it (fakes, in-process client) keep the device clock.
+ */
+type ServerClockHint = { serverOffsetSeconds?: () => number | null };
+
 const SEL = {
   circleCreated: selectorOf(CONTRACT_EVENTS.circleCreated),
   joinRequested: selectorOf(CONTRACT_EVENTS.joinRequested),
@@ -237,18 +245,25 @@ export const PENDING_CHECK_CHUNK_SIZE = 20;
  * claimed addresses (bounded by MAX_CLAIMS_PER_CIRCLE) are always checked first.
  */
 export const MAX_UNCLAIMED_PENDING_CHECKS = 20;
+/**
+ * Cap on join requesters WITH a metadata claim that get an is_pending check (R8 round 3 F5).
+ * Same value as the server's MAX_CLAIMS_PER_CIRCLE; defense in depth against a
+ * misbehaving metadata endpoint returning thousands of claims.
+ */
+export const MAX_CLAIMED_PENDING_CHECKS = 64;
 
 /**
  * Join requesters (JoinRequested, not on the roster) to check with is_pending (R8 A-2):
  * addresses with a metadata claim first, then the others newest request first, capped at
- * MAX_UNCLAIMED_PENDING_CHECKS. The kept set is returned in first-request order.
- * `dropped` counts unclaimed requesters left out.
+ * MAX_UNCLAIMED_PENDING_CHECKS. Claimed addresses are capped too (newest first, at
+ * MAX_CLAIMED_PENDING_CHECKS). The kept set is returned in first-request order.
+ * `dropped` counts unclaimed requesters left out; `droppedClaimed` counts claimed ones.
  */
 export function pendingCheckCandidates(
   events: readonly ChainEvent[],
   roster: readonly Address[],
   claims: ReadonlyMap<string, unknown>
-): { candidates: Address[]; dropped: number } {
+): { candidates: Address[]; dropped: number; droppedClaimed: number } {
   const newestFirst: Address[] = [];
   const seen = new Set<string>();
   for (let i = events.length - 1; i >= 0; i -= 1) {
@@ -262,7 +277,10 @@ export function pendingCheckCandidates(
   }
   const claimed = newestFirst.filter((a) => claims.has(a));
   const unclaimed = newestFirst.filter((a) => !claims.has(a));
-  const kept = new Set([...claimed, ...unclaimed.slice(0, MAX_UNCLAIMED_PENDING_CHECKS)]);
+  const kept = new Set([
+    ...claimed.slice(0, MAX_CLAIMED_PENDING_CHECKS),
+    ...unclaimed.slice(0, MAX_UNCLAIMED_PENDING_CHECKS),
+  ]);
   // Same order as before the cap (first request first), so small circles read unchanged.
   const firstRequested = Array.from(
     new Set(
@@ -274,6 +292,7 @@ export function pendingCheckCandidates(
   return {
     candidates: firstRequested.filter((a) => kept.has(a)),
     dropped: unclaimed.length - Math.min(unclaimed.length, MAX_UNCLAIMED_PENDING_CHECKS),
+    droppedClaimed: claimed.length - Math.min(claimed.length, MAX_CLAIMED_PENDING_CHECKS),
   };
 }
 
@@ -622,14 +641,23 @@ export class StarknetCircleService implements CircleService {
     });
 
     // F1-03: pending requests only exist while Forming; is_pending is meaningless afterwards.
+    // R8 round 3 F1: requesters left out by the caps make the join-request list possibly
+    // incomplete, so the circle is flagged like a truncated event scan.
+    let pendingTruncated = false;
     if (phase === "Forming") {
       const requested = pendingCheckCandidates(events, roster, claims);
-      if (requested.dropped > 0) {
-        // No addresses or names in the log: only a count. A failing logger never breaks the read.
+      if (requested.dropped > 0 || requested.droppedClaimed > 0) {
+        pendingTruncated = true;
+        // No addresses or names in the log: only counts. A failing logger never breaks the read.
         try {
-          this.warn(
-            `[circle] ${requested.dropped} unclaimed join request(s) not checked (cap ${MAX_UNCLAIMED_PENDING_CHECKS})`
-          );
+          const parts: string[] = [];
+          if (requested.dropped > 0) {
+            parts.push(`${requested.dropped} unclaimed join request(s) not checked (cap ${MAX_UNCLAIMED_PENDING_CHECKS})`);
+          }
+          if (requested.droppedClaimed > 0) {
+            parts.push(`${requested.droppedClaimed} claimed join request(s) not checked (cap ${MAX_CLAIMED_PENDING_CHECKS})`);
+          }
+          this.warn(`[circle] ${parts.join("; ")}`);
         } catch {
           // ignore
         }
@@ -731,7 +759,7 @@ export class StarknetCircleService implements CircleService {
       chainTime: now,
       metadataAvailable: Boolean(metadata),
       eventHistoryAvailable: historyAvailable,
-      eventHistoryTruncated: historyTruncated,
+      eventHistoryTruncated: historyTruncated || pendingTruncated,
     };
 
     return { circle, members, contributions, rounds };
@@ -904,8 +932,24 @@ export class StarknetCircleService implements CircleService {
     return run;
   }
 
+  /**
+   * Clock for issued_at (R8 round 3 F4): the device clock corrected by the metadata
+   * server's offset when one is known, so a phone running fast still signs within the
+   * server's SIGNATURE_MAX_FUTURE_SKEW_SECONDS. Without an offset: the device clock.
+   */
+  private signingNow(): number {
+    let offset: number | null = null;
+    try {
+      offset = (this.metadata as CircleMetadataClient & ServerClockHint).serverOffsetSeconds?.() ?? null;
+    } catch {
+      offset = null;
+    }
+    const base = Math.floor(this.now());
+    return typeof offset === "number" && Number.isInteger(offset) ? base + offset : base;
+  }
+
   private async nextIssuedAt(slot: string): Promise<number> {
-    const nowSeconds = Math.floor(this.now());
+    const nowSeconds = this.signingNow();
     // Entries at or below the clock - 1 no longer constrain max(now, last + 1).
     for (const [key, value] of this.lastIssuedAt) {
       if (value < nowSeconds) this.lastIssuedAt.delete(key);
@@ -918,7 +962,7 @@ export class StarknetCircleService implements CircleService {
     if (issuedAt - nowSeconds > MAX_ISSUED_AT_LEAD_SECONDS + 1) issuedAt = nowSeconds;
     // Failed signatures also consume a value, so the lead is bounded on every path.
     for (let round = 0; ; round += 1) {
-      const lead = issuedAt - Math.floor(this.now());
+      const lead = issuedAt - this.signingNow();
       if (lead <= MAX_ISSUED_AT_LEAD_SECONDS) break;
       if (round >= MAX_ISSUED_AT_WAIT_ROUNDS) {
         throw new Error("The device clock is not advancing; metadata write not signed.");

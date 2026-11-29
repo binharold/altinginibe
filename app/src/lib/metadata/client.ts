@@ -43,9 +43,39 @@ function toError(status: number, json: unknown, fallback: string): MetadataError
   return new MetadataError(status, metadataErrorMessage(status, json, fallback), metadataErrorCode(json));
 }
 
+/** Response header with the metadata server's clock in UNIX seconds (R8 round 3 F4). */
+export const SERVER_TIME_HEADER = "x-server-time";
+
+/** Largest accepted |server clock - device clock|; larger offsets are clamped (one day). */
+export const MAX_SERVER_OFFSET_SECONDS = 86_400;
+
+/**
+ * Server clock minus device clock in whole seconds from an X-Server-Time value, or null
+ * when the header is missing or not a positive integer. The result is clamped to
+ * +/- MAX_SERVER_OFFSET_SECONDS.
+ */
+export function serverOffsetFromHeader(value: string | null | undefined, deviceNowSeconds: number): number | null {
+  if (typeof value !== "string" || !/^\s*\d{1,12}\s*$/.test(value)) return null;
+  const serverNow = Number(value.trim());
+  if (!Number.isSafeInteger(serverNow) || serverNow <= 0 || !Number.isFinite(deviceNowSeconds)) return null;
+  const offset = serverNow - Math.floor(deviceNowSeconds);
+  return Math.max(-MAX_SERVER_OFFSET_SECONDS, Math.min(MAX_SERVER_OFFSET_SECONDS, offset));
+}
+
 /** Browser client for the /api/circles routes (same origin by default). */
 export class HttpMetadataClient implements CircleMetadataClient {
-  constructor(private readonly baseUrl = "") {}
+  /** Last valid server clock offset (R8 round 3 F4); null until a response carried one. */
+  private offsetSeconds: number | null = null;
+
+  constructor(
+    private readonly baseUrl = "",
+    private readonly deviceNow: () => number = () => Date.now() / 1000
+  ) {}
+
+  /** Server clock minus device clock in seconds, or null while unknown (R8 round 3 F4). */
+  serverOffsetSeconds(): number | null {
+    return this.offsetSeconds;
+  }
 
   private async post<T>(path: string, body: unknown): Promise<{ status: number; json: T }> {
     let res: Response;
@@ -60,6 +90,9 @@ export class HttpMetadataClient implements CircleMetadataClient {
       // XCF-5: tag transport failures here so only these count as retryable network errors.
       throw new MetadataTransportError(undefined, { cause: err });
     }
+    // F4: every response (success, 4xx, 5xx) may carry the server clock; garbage is ignored.
+    const offset = serverOffsetFromHeader(res.headers?.get?.(SERVER_TIME_HEADER), this.deviceNow());
+    if (offset !== null) this.offsetSeconds = offset;
     // A non-JSON body (for example an HTML error page from the host) parses to {}.
     const json = (await res.json().catch(() => ({}))) as T;
     return { status: res.status, json };

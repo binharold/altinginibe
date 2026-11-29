@@ -108,8 +108,8 @@ function scripted(...answers: Array<{ verified: boolean } | Error>): ClaimFn {
 // ------------------------------------------------------------------ X-7 retry
 
 describe("R7 X-7: verified re-claim after request_join retries with backoff", () => {
-  it("uses about 1 s / 3 s / 9 s waits", () => {
-    expect(VERIFIED_RECLAIM_DELAYS_MS).toEqual([1_000, 3_000, 9_000]);
+  it("uses about 2 s / 5 s / 12 s / 25 s waits (R8 round 3 F2)", () => {
+    expect(VERIFIED_RECLAIM_DELAYS_MS).toEqual([2_000, 5_000, 12_000, 25_000]);
   });
 
   it("succeeds on the 2nd try after a 503", async () => {
@@ -119,7 +119,7 @@ describe("R7 X-7: verified re-claim after request_join retries with backoff", ()
     const outcome = await service.reclaimVerifiedName(VAULT, "Bob");
     expect(outcome).toEqual({ status: "verified", attempts: 2 });
     expect(metadata.claim).toHaveBeenCalledTimes(2);
-    expect(sleeps).toEqual([1_000, 3_000]);
+    expect(sleeps).toEqual([2_000, 5_000]);
     expect(warnings).toEqual([]);
   });
 
@@ -144,16 +144,16 @@ describe("R7 X-7: verified re-claim after request_join retries with backoff", ()
     expect(metadata.claim).toHaveBeenCalledTimes(2);
   });
 
-  it("gives up after 3 tries, records the outcome and warns once", async () => {
+  it("gives up after 4 tries, records the outcome and warns once", async () => {
     const { service, metadata, sleeps, warnings } = stubService(
       scripted(new MetadataError(502, "Bad gateway"))
     );
     const outcome = await service.reclaimVerifiedName(VAULT, "Bob");
-    expect(outcome).toEqual({ status: "failed", attempts: 3, reason: "http", httpStatus: 502 });
-    expect(metadata.claim).toHaveBeenCalledTimes(3);
-    expect(sleeps).toEqual([1_000, 3_000, 9_000]);
+    expect(outcome).toEqual({ status: "failed", attempts: 4, reason: "http", httpStatus: 502 });
+    expect(metadata.claim).toHaveBeenCalledTimes(4);
+    expect(sleeps).toEqual([2_000, 5_000, 12_000, 25_000]);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("failed after 3 attempt(s)");
+    expect(warnings[0]).toContain("failed after 4 attempt(s)");
     expect(warnings[0]).toContain("HTTP 502");
   });
 
@@ -164,7 +164,7 @@ describe("R7 X-7: verified re-claim after request_join retries with backoff", ()
     const outcome = await service.reclaimVerifiedName(VAULT, "Bob");
     expect(outcome).toEqual({ status: "failed", attempts: 1, reason: "http", httpStatus: status });
     expect(metadata.claim).toHaveBeenCalledTimes(1);
-    expect(sleeps).toEqual([1_000]);
+    expect(sleeps).toEqual([2_000]);
     expect(warnings).toHaveLength(1);
   });
 
@@ -213,7 +213,7 @@ describe("R7 X-7: verified re-claim after request_join retries with backoff", ()
     expect(result.circle.vaultAddress).toBe(normalizeFelt(VAULT));
     // XCF-6: the re-claim runs detached after the join resolved.
     await service.pendingNameReclaimForTests();
-    expect(metadata.claim).toHaveBeenCalledTimes(1 + 3);
+    expect(metadata.claim).toHaveBeenCalledTimes(1 + VERIFIED_RECLAIM_DELAYS_MS.length);
     expect(warnings).toHaveLength(1);
     for (const line of [...warnings, ...consoleWarn.mock.calls.flat().map(String)]) {
       expect(line).not.toContain(INVITE);
