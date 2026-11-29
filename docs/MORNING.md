@@ -49,19 +49,34 @@ cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
 
 Passkey, şifre yerine parmak izi veya yüz tanıma ile giriştir. Telefonda denemek için uygulamanın `https://` adresi gerekir (aşağıdaki 4. madde). Ondan önce Mac'te Touch ID ile deneyebilirsiniz.
 
-- **Telefonda (4. maddeden sonra):** Vercel adresini telefonda açın → **Sign in with passkey** → bir Cartridge kullanıcı adı seçin → telefonunuz passkey oluşturur.
+- **Telefonda (4. maddeden sonra):** Netlify adresinizi (`https://<ad>.netlify.app`) telefonda açın → **Sign in with passkey** → bir Cartridge kullanıcı adı seçin → telefonunuz passkey oluşturur.
 - **Mac'te:** [tam adımlar ve ayar satırları](notes/sepolia-passkey-and-ui.md#3-owners-passkey-test-on-sepolia--exact-env-lines).
 - **Başarı:** Cartridge penceresi kapanır ve uygulama sizi giriş yapmış olarak gösterir.
 - **Sonra ajana:** "Passkey girişini denedim, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz."
 
-### 4. Vercel + ücretsiz Upstash Redis kurulumu · ~30 dakika
+### 4. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika
 
-Ayrıntılı adımlar: [DEPLOY.md → Vercel + free Redis](DEPLOY.md#vercel--free-redis-store-off-chain-metadata) ve [DEPLOY.md → Paymaster sponsorship](DEPLOY.md#paymaster-sponsorship-apipaymaster). **Sadece ücretsiz planlar.** Kredi kartı isteyen her adımda durun.
+Uygulamayı internette yayınlar. Ayrıntılı İngilizce adımlar: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planlar.** Kredi kartı isteyen her adımda durun ve o adımı yapmayın.
 
-1. https://vercel.com/signup → **Continue with GitHub** → **Hobby** (ücretsiz) planı seçin.
-2. **Add New… → Project** → `binharold/altinginibe` → **Import**.
-3. **Root Directory** alanına `app` yazın.
-4. **Environment Variables** bölümüne şu genel ayarları ekleyin (gizli bilgi değildir; `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` mevcut Sepolia factory için gereklidir):
+**A) Netlify hesabı ve proje**
+
+1. https://app.netlify.com/signup adresini açın → GitHub hesabınızla kaydolun → **Free** (ücretsiz) planı seçin.
+2. Netlify panelinde **Add new project** → **Import a Git repository** → **GitHub** → izin pencerelerini onaylayın → `binharold/altinginibe` deposunu seçin.
+   - Depo listede yoksa: **Configure Netlify on GitHub**'a tıklayın → **Only select repositories** → `binharold/altinginibe` seçin → **Save**. (Bu izni sonra https://github.com/settings/installations adresinden değiştirebilirsiniz.)
+3. Ayarlara dokunmayın (depodaki `netlify.toml` dosyası her şeyi kendisi ayarlar) → **Deploy**'a basın. İlk yayın ayarsız olduğu için eksik görünebilir; bu normal.
+4. Sayfanın üstünde adresiniz yazar: `https://<ad>.netlify.app`. Bu adresi bir yere not edin.
+
+**B) Ücretsiz Upstash Redis (çember adlarını saklar)**
+
+5. https://console.upstash.com adresini açın → GitHub (veya Google / e-posta) ile kaydolun.
+6. **Redis** sekmesi → sağ üstte **+ Create Database** → ad: `altinginibe` → size yakın bir bölge seçin → **Next** → **Free** planı seçin → oluşturun.
+7. Veritabanını açın → **Connect** bölümü → **REST** sekmesi. Oradaki iki değeri kopyalayın: `UPSTASH_REDIS_REST_URL` ve `UPSTASH_REDIS_REST_TOKEN` (salt okunur "Read Only" token'ı değil, normal olanı).
+
+**C) Ayarları Netlify'a girin**
+
+8. Netlify'da projenizi açın → **Project configuration** → **Environment variables** → **Add a variable**. Aşağıdaki her satırı ayrı bir değişken olarak ekleyin (eşittir işaretinin solu ad, sağı değer). "Scopes" sorulursa **All scopes** bırakın (ücretsiz planda zaten hepsi seçilidir).
+
+   Genel ayarlar (gizli bilgi değildir). Son satırdaki `<ad>` yerine 4. adımda not ettiğiniz adı yazın:
 
    ```dotenv
    NEXT_PUBLIC_WALLET_MODE=starkzap
@@ -71,17 +86,29 @@ Ayrıntılı adımlar: [DEPLOY.md → Vercel + free Redis](DEPLOY.md#vercel--fre
    NEXT_PUBLIC_USDC_TOKEN_ADDRESS=0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0
    NEXT_PUBLIC_VAULT_CLASS_HASH=0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f
    NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511
+   NEXT_PUBLIC_APP_URL=https://<ad>.netlify.app
    ```
 
-5. İsteğe bağlı: gas sponsorluğu (`/api/paymaster`) için yalnızca sunucuya özel şu iki değişkeni ekleyin (**asla** `NEXT_PUBLIC_` öneki koymayın):
+   Gizli ayarlar (7. adımda kopyaladığınız iki değer; **asla** başına `NEXT_PUBLIC_` koymayın):
+   - `UPSTASH_REDIS_REST_URL`
+   - `UPSTASH_REDIS_REST_TOKEN`
+
+9. İsteğe bağlı: gas sponsorluğu (`/api/paymaster`) için yalnızca sunucuya özel şu iki değişkeni ekleyin (**asla** `NEXT_PUBLIC_` öneki koymayın):
    - `PAYMASTER_API_KEY`
    - `PAYMASTER_URL`
-   (`PAYMASTER_ALLOW_SELF_HOSTED=1` sadece Vercel dışı yerel test içindir; herkese açık sunucuda açmayın.)
-6. **Deploy**'a basın.
-7. Proje sayfasında **Storage** → **Upstash for Redis** → **Free** → projeye bağlayın. Sonra **Deployments** → en üstteki → **Redeploy**.
+   (`PAYMASTER_ALLOW_SELF_HOSTED=1` sadece yerel test içindir; Netlify'a eklemeyin.)
 
-- **Başarı:** `https://<proje-adınız>.vercel.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` adresi "25 USDC/week" çemberini gösterir.
-- **Sonra ajana:** "Vercel adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
+**D) Yeniden yayınlayın**
+
+10. **Deploys** → **Trigger deploy** → önbelleği temizleyerek yayınlama seçeneği (**Clear cache and deploy**). `NEXT_PUBLIC_` ile başlayan bir ayarı her değiştirdiğinizde bunu tekrar yapın.
+
+- **Başarı:** `https://<ad>.netlify.app/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a` adresi "25 USDC/week" çemberini gösterir.
+- **Sorun olursa:**
+  - Herkes "blocked" sayfasına düşüyor → [DEPLOY.md → Troubleshooting](DEPLOY.md#troubleshooting). `GEO_MISSING_POLICY` ayarına dokunmayın.
+  - Çember kaydederken `metadata store not configured` hatası → 7. ve 8. adımdaki iki Upstash değerini kontrol edin, sonra 10. adımı tekrarlayın.
+  - Paymaster `503` hatası → 9. adımdaki iki değer eksik; isteğe bağlıdır, uygulama onlarsız da çalışır.
+- Vercel isterseniz hâlâ seçenek olarak duruyor: [DEPLOY.md → Vercel](DEPLOY.md#vercel--free-redis-store-off-chain-metadata).
+- **Sonra ajana:** "Netlify adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
 
 ### 5. Hibe taslağındaki `[OWNER]` alanlarını doldurun · **hibe için gerekli** · ~1 saat
 

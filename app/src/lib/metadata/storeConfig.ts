@@ -1,18 +1,18 @@
 // Server-only: chooses the metadata store from environment variables.
 import path from "node:path";
+import { isNetlifyRuntime } from "../hostingPlatform";
 import { RedisRestMetadataStore, MetadataStoreError } from "./redisStore";
 import {
   JsonFileMetadataStore,
   MemoryMetadataStore,
   type MetadataStore,
-  type StoreUpdate,
 } from "./store";
 import type { CircleMetadataRecord } from "./types";
 
 export const STORE_NOT_CONFIGURED = "metadata store not configured";
 
 /**
- * Used on Vercel without a Redis store (and on half-configured Redis): reads are
+ * Used on Vercel or Netlify without a Redis store (and on half-configured Redis): reads are
  * empty, every write fails with 503 instead of landing in an ephemeral file.
  */
 export class UnconfiguredMetadataStore implements MetadataStore {
@@ -24,10 +24,8 @@ export class UnconfiguredMetadataStore implements MetadataStore {
     throw new MetadataStoreError(STORE_NOT_CONFIGURED, STORE_NOT_CONFIGURED);
   }
 
-  async update<T>(
-    _vault: string,
-    _mutate: (current: CircleMetadataRecord | null) => Promise<StoreUpdate<T>> | StoreUpdate<T>
-  ): Promise<T> {
+  // Parameters are omitted on purpose: nothing is read, every update fails.
+  async update<T>(): Promise<T> {
     throw new MetadataStoreError(STORE_NOT_CONFIGURED, STORE_NOT_CONFIGURED);
   }
 }
@@ -59,7 +57,8 @@ function isAllowedUrl(raw: string): boolean {
 /**
  * Priority: a complete Upstash pair, then a complete Vercel KV pair. A half pair
  * or a bad URL never falls back to a file (it would hide the misconfiguration).
- * Without Redis: Vercel -> unconfigured; METADATA_STORE=memory -> memory; else file.
+ * Without Redis: Vercel or Netlify (build-time marker; both have ephemeral filesystems) ->
+ * unconfigured; METADATA_STORE=memory -> memory; else file.
  */
 export function selectMetadataStore(env: Env, cwd = process.cwd()): StoreSelection {
   const pairs = [
@@ -83,6 +82,9 @@ export function selectMetadataStore(env: Env, cwd = process.cwd()): StoreSelecti
   }
   if (value(env, "VERCEL") || value(env, "VERCEL_ENV")) {
     return { kind: "unconfigured", reason: "no Redis REST store configured on Vercel" };
+  }
+  if (isNetlifyRuntime(env)) {
+    return { kind: "unconfigured", reason: "no Redis REST store configured on Netlify" };
   }
   if (value(env, "METADATA_STORE") === "memory") return { kind: "memory" };
   return { kind: "file", file: value(env, "METADATA_FILE") || path.join(cwd, ".data", "circles.json") };
