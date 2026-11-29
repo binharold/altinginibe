@@ -27,6 +27,7 @@ import {
   getMemberSlot,
   isRoundRecipient,
   eventHistoryNotice,
+  eventHistoryNoticeBodyKey,
 } from "@/lib/circleRules";
 import { loadCircleForHome } from "@/lib/circleLoad";
 import { getHomeActions, isRoundSettleable, sameAddress } from "@/lib/homeActions";
@@ -568,9 +569,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
               : tHome("historyUnavailableTitle")}
           </p>
           <p>
-            {historyNotice === "truncated"
-              ? tHome("historyTruncatedBody")
-              : tHome("historyUnavailableBody")}
+            {tHome(eventHistoryNoticeBodyKey(historyNotice, circle.phase))}
           </p>
           {releaseUnknown.length > 0 && (
             <ul className="list-disc pl-4">

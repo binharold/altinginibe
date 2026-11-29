@@ -561,3 +561,17 @@ export function eventHistoryNotice(
   if (circle.eventHistoryTruncated === true) return "truncated";
   return null;
 }
+
+/**
+ * en.json `home` key for the body of the event-history notice (R8 round 4). Before any
+ * round exists (Forming) there are no late flags or payout releases to lose, so a
+ * truncated scan only means some join requests may be missing; Active / Completed /
+ * Cancelled keep the late-flag / payout-release wording.
+ */
+export function eventHistoryNoticeBodyKey(
+  notice: Exclude<EventHistoryNotice, null>,
+  phase: Circle["phase"]
+): "historyUnavailableBody" | "historyTruncatedBody" | "historyTruncatedFormingBody" {
+  if (notice === "unavailable") return "historyUnavailableBody";
+  return phase === "Forming" ? "historyTruncatedFormingBody" : "historyTruncatedBody";
+}

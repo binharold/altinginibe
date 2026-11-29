@@ -101,6 +101,7 @@
     "historyUnavailableBody": "This app could not read the circle's event history, so late flags and some payout releases are unknown. Paid status and amounts owed are read from the contract and are exact.",
     "historyTruncatedTitle": "Some activity could not be loaded",
     "historyTruncatedBody": "This circle has more on-chain activity than the app reads at once, so not all of it could be loaded. Late flags and some payout releases may show as unknown. Paid status and amounts owed are read straight from the contract and are exact.",
+    "historyTruncatedFormingBody": "This circle has more on-chain activity than the app reads at once, so not all of it could be loaded. Some join requests may be missing from the list. Approved members are read straight from the contract and are exact.",
     "payoutReleaseUnknown": "Round {round}: payout status unavailable"
   },
   "forming": {

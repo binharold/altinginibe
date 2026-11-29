@@ -147,7 +147,7 @@ function claimService(claim: ClaimFn, opts: { deviceNow?: () => number; offset?:
   const fail = async () => {
     throw new Error("not used");
   };
-  const metadata: CircleMetadataClient & { serverOffsetSeconds?: () => number | null } = {
+  const metadata: CircleMetadataClient = {
     register: fail,
     view: fail,
     addInviteCode: fail,

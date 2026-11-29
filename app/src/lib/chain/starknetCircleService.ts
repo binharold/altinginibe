@@ -222,13 +222,6 @@ const MAX_ISSUED_AT_WAIT_ROUNDS = 3;
  */
 export const MAX_ISSUED_AT_LEAD_SECONDS = SIGNATURE_MAX_FUTURE_SKEW_SECONDS - 10;
 
-/**
- * Optional clock hint a metadata client may expose (R8 round 3 F4): server clock minus
- * device clock in whole seconds, learned from the X-Server-Time response header, or null
- * while unknown. Clients without it (fakes, in-process client) keep the device clock.
- */
-type ServerClockHint = { serverOffsetSeconds?: () => number | null };
-
 const SEL = {
   circleCreated: selectorOf(CONTRACT_EVENTS.circleCreated),
   joinRequested: selectorOf(CONTRACT_EVENTS.joinRequested),
@@ -940,7 +933,7 @@ export class StarknetCircleService implements CircleService {
   private signingNow(): number {
     let offset: number | null = null;
     try {
-      offset = (this.metadata as CircleMetadataClient & ServerClockHint).serverOffsetSeconds?.() ?? null;
+      offset = this.metadata.serverOffsetSeconds?.() ?? null;
     } catch {
       offset = null;
     }

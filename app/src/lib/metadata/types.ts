@@ -83,6 +83,12 @@ export interface CircleMetadataClient {
   view(vault: string, inviteCode: string): Promise<CircleMetadataView | null>;
   claim(vault: string, body: ClaimBody): Promise<{ verified: boolean }>;
   addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void>;
+  /**
+   * Optional clock hint (R8 round 3 F4): server clock minus device clock in whole
+   * seconds, learned from the X-Server-Time response header, or null while unknown.
+   * Clients without it (fakes, the in-process client) keep the device clock.
+   */
+  serverOffsetSeconds?(): number | null;
 }
 
 /** Machine-readable error codes the server may attach to an error response. */
