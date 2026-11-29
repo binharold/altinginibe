@@ -142,6 +142,19 @@ const CONTRIBUTION_FATAL_ERRORS: ReadonlySet<string> = new Set([
   "BAD_AMOUNT",
 ]);
 
+function extractReleasedRounds(
+  events: readonly ChainEvent[],
+  vault: Address
+): Set<number> {
+  const released = new Set<number>();
+  for (const e of events) {
+    if (!sameFelt(e.fromAddress, vault)) continue;
+    if (!sameFelt(e.keys[0], SEL.payoutReleased) || e.keys.length < 2) continue;
+    released.add(Number(BigInt(e.keys[1])));
+  }
+  return released;
+}
+
 export class StarknetCircleService implements CircleService {
   private readonly config: ChainConfig;
   private readonly rpc: ChainRpc;
@@ -150,6 +163,7 @@ export class StarknetCircleService implements CircleService {
   private readonly keyring: InviteKeyring;
   private readonly now: () => number;
   private chainIdCache: string | null = null;
+  private lastIssuedAt = 0;
 
   constructor(deps: StarknetCircleServiceDeps) {
     this.config = deps.config;
@@ -241,6 +255,38 @@ export class StarknetCircleService implements CircleService {
     }
   }
 
+  private resolveEventFromBlock(metadataFromBlock?: number): {
+    canScan: boolean;
+    fromBlock: number | undefined;
+  } {
+    const positive = (n?: number): number | undefined =>
+      typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
+    const bounded = positive(metadataFromBlock) ?? positive(this.config.deployBlock);
+    if (bounded !== undefined) {
+      return { canScan: true, fromBlock: bounded };
+    }
+    // Local devnet starts at block 0 with only a handful of blocks.
+    // On any other network (e.g. Sepolia), never scan from block 0.
+    if (this.config.network === "devnet") {
+      return { canScan: true, fromBlock: metadataFromBlock ?? this.config.deployBlock };
+    }
+    return { canScan: false, fromBlock: undefined };
+  }
+
+  private async readReleasedRounds(
+    vault: Address,
+    metadataFromBlock?: number
+  ): Promise<Set<number> | null> {
+    const { canScan, fromBlock } = this.resolveEventFromBlock(metadataFromBlock);
+    if (!canScan) return null;
+    const events = await this.rpc.getEvents({
+      address: vault,
+      keys: [[SEL.payoutReleased]],
+      fromBlock,
+    });
+    return extractReleasedRounds(events, vault);
+  }
+
   /** Builds the UI model entirely from chain state plus optional off-chain names. */
   async readDetails(
     vaultAddress: Address,
@@ -266,11 +312,16 @@ export class StarknetCircleService implements CircleService {
         this.rpc.getBlockTimestamp(),
       ]);
 
-    const events = await this.rpc.getEvents({
-      address: vault,
-      keys: [[SEL.joinRequested, SEL.contributed]],
-      fromBlock: metadata?.fromBlock ?? this.config.deployBlock,
-    });
+    // Single bounded event scan covering join requests, late flags and PayoutReleased (F2R-13).
+    const { canScan, fromBlock } = this.resolveEventFromBlock(metadata?.fromBlock);
+    const events = canScan
+      ? await this.rpc.getEvents({
+          address: vault,
+          keys: [[SEL.joinRequested, SEL.contributed, SEL.payoutReleased]],
+          fromBlock,
+        })
+      : [];
+    const releasedRounds = canScan ? extractReleasedRounds(events, vault) : null;
 
     const claims = new Map(
       (metadata?.claims ?? []).map((c) => [normalizeFelt(c.address), c])
@@ -358,7 +409,10 @@ export class StarknetCircleService implements CircleService {
           forfeited: info.forfeited,
           payoutOwed: info.payoutOwed.toString(),
           payoutReleased:
-            info.settled && info.payoutOwed === BigInt(0) && info.total > BigInt(0),
+            info.settled &&
+            info.payoutOwed === BigInt(0) &&
+            releasedRounds !== null &&
+            releasedRounds.has(r),
           expectedPayers: info.requiredPayers,
           paidCount: info.payers,
         });
@@ -453,14 +507,19 @@ export class StarknetCircleService implements CircleService {
     return signer;
   }
 
-  /** Submits calls, emits pending/confirmed/failed and returns the successful receipt. */
-  async send(label: string, calls: ContractCall[], expected?: Address): Promise<ChainReceipt> {
+  private async sendTracked(
+    id: number,
+    label: string,
+    calls: ContractCall[],
+    expected?: Address,
+    onHash?: (transactionHash: string) => void
+  ): Promise<ChainReceipt> {
     const signer = this.requireSigner(expected);
-    const id = txStatusBus.newId();
     txStatusBus.emit({ id, label, status: "pending" });
     let transactionHash: string | undefined;
     try {
       ({ transactionHash } = await signer.execute(calls));
+      onHash?.(transactionHash);
       txStatusBus.emit({ id, label, status: "pending", transactionHash });
       const receipt = await this.rpc.waitForTransaction(transactionHash);
       if (receipt.executionStatus !== "SUCCEEDED") {
@@ -475,9 +534,22 @@ export class StarknetCircleService implements CircleService {
     }
   }
 
+  /** Submits calls, emits pending/confirmed/failed and returns the successful receipt. */
+  async send(label: string, calls: ContractCall[], expected?: Address): Promise<ChainReceipt> {
+    return this.sendTracked(txStatusBus.newId(), label, calls, expected);
+  }
+
   private async chainId(): Promise<string> {
     if (!this.chainIdCache) this.chainIdCache = await this.rpc.getChainId();
     return this.chainIdCache;
+  }
+
+  /** Monotonic issued_at per service instance so same-second writes never hit 409 (X-01). */
+  private nextIssuedAt(): number {
+    const nowSeconds = Math.floor(this.now());
+    const issuedAt = Math.max(nowSeconds, this.lastIssuedAt + 1);
+    this.lastIssuedAt = issuedAt;
+    return issuedAt;
   }
 
   private async signAction(
@@ -486,7 +558,7 @@ export class StarknetCircleService implements CircleService {
     vault: Address,
     fields: Record<string, string>
   ): Promise<{ issuedAt: number; signature: string[] }> {
-    const issuedAt = this.now();
+    const issuedAt = this.nextIssuedAt();
     const typedData = buildCircleActionTypedData({
       chainId: await this.chainId(),
       action,
@@ -755,20 +827,63 @@ export class StarknetCircleService implements CircleService {
     };
   }
 
-  /** Result for a payment the chain already records although our own transaction failed. */
+  /** Result for a payment the chain already records although our own transaction failed (X-03). */
   private async alreadyPaidResult(
     vault: Address,
     round: number,
     member: Address,
-    calls: ContractCall[]
+    calls: ContractCall[],
+    txId?: number,
+    transactionHash?: string
   ): Promise<PayContributionResult | null> {
     const paid = await this.hasPaid(vault, round, member).catch(() => false);
     if (!paid) return null;
+
+    let roundSettled: boolean | undefined;
+    let payoutReleased: boolean | undefined;
+
+    const info = await this.readRoundInfo(vault, round).catch(() => null);
+    if (info) {
+      roundSettled = info.settled;
+      if (
+        !info.settled ||
+        info.forfeited ||
+        info.payoutOwed > BigInt(0) ||
+        info.total === BigInt(0)
+      ) {
+        payoutReleased = false;
+      } else {
+        // Settled with total > 0 and payoutOwed == 0: confirm PayoutReleased via bounded scan.
+        const metadata = await this.loadMetadata(vault);
+        const released = await this.readReleasedRounds(vault, metadata?.fromBlock).catch(
+          () => null
+        );
+        payoutReleased = released === null ? undefined : released.has(round);
+      }
+    }
+
+    if (txId !== undefined) {
+      const label =
+        roundSettled === true && payoutReleased === true
+          ? "Contribution — round settled & payout released"
+          : roundSettled === true && payoutReleased === false
+            ? "Contribution — round settled"
+            : roundSettled === undefined || payoutReleased === undefined
+              ? "Contribution — recorded on-chain (round status unknown)"
+              : "contribute";
+      txStatusBus.emit({
+        id: txId,
+        label,
+        status: "confirmed",
+        transactionHash,
+      });
+    }
+
     return {
       contribution: { round, member, paid: true, late: false, paidAt: this.now() },
       calls,
-      roundSettled: false,
-      payoutReleased: false,
+      roundSettled,
+      payoutReleased,
       alreadyOnChain: true,
     };
   }
@@ -781,8 +896,12 @@ export class StarknetCircleService implements CircleService {
     const vault = normalizeFelt(circleId);
     this.requireSigner(memberAddress);
     const { calls, includesRelease } = await this.buildContributionCalls(vault, round);
+    const txId = txStatusBus.newId();
+    let txHash: string | undefined;
     try {
-      const receipt = await this.send("contribute", calls, memberAddress);
+      const receipt = await this.sendTracked(txId, "contribute", calls, memberAddress, (h) => {
+        txHash = h;
+      });
       return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
     } catch (err) {
       const key = err instanceof CircleTxError ? err.key : "UNKNOWN";
@@ -790,7 +909,14 @@ export class StarknetCircleService implements CircleService {
       // The bundle is atomic, so a reverted bundle charged nothing. But the failure
       // may be a lost receipt after inclusion, or ALREADY_PAID from another device:
       // ask the chain before retrying so we never resubmit a payment that exists.
-      const onChain = await this.alreadyPaidResult(vault, round, memberAddress, calls);
+      const onChain = await this.alreadyPaidResult(
+        vault,
+        round,
+        memberAddress,
+        calls,
+        txId,
+        txHash
+      );
       if (onChain) return onChain;
       // CONTRACT_INTERFACE predicate 6: a reverting recipient (e.g. blocklisted)
       // must not block the contribution. Retry once without the bundled release;
@@ -798,11 +924,28 @@ export class StarknetCircleService implements CircleService {
       // would hit again are not retried.
       if (!includesRelease || CONTRIBUTION_FATAL_ERRORS.has(key)) throw err;
       const plain = calls.slice(0, 2);
+      const retryId = txStatusBus.newId();
+      let retryHash: string | undefined;
       try {
-        const receipt = await this.send("contribute", plain, memberAddress);
+        const receipt = await this.sendTracked(
+          retryId,
+          "contribute",
+          plain,
+          memberAddress,
+          (h) => {
+            retryHash = h;
+          }
+        );
         return this.resultFromReceipt(receipt, vault, round, memberAddress, plain);
       } catch (retryErr) {
-        const landed = await this.alreadyPaidResult(vault, round, memberAddress, plain);
+        const landed = await this.alreadyPaidResult(
+          vault,
+          round,
+          memberAddress,
+          plain,
+          retryId,
+          retryHash
+        );
         if (landed) return landed;
         throw retryErr;
       }

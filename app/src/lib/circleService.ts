@@ -18,8 +18,10 @@ export interface PayContributionResult {
   contribution: Contribution;
   /** Exact multicall built for this payment (asserts approve == contribution). */
   calls: ContractCall[];
-  roundSettled: boolean;
-  payoutReleased: boolean;
+  /** True if the round is settled, false if not, undefined when chain state could not be read. */
+  roundSettled?: boolean;
+  /** True if PayoutReleased was observed and payoutOwed is 0, false if not, undefined when unknown. */
+  payoutReleased?: boolean;
   /**
    * True when our transaction failed but the chain already shows this payment
    * (e.g. the receipt wait failed after inclusion, or another device paid first).
