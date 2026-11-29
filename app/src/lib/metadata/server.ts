@@ -6,6 +6,7 @@ import { createGuardedChainRpc } from "../chain/rpc";
 import { seedFromManifest, type DemoManifest, type HandlerResult, type MetadataDeps } from "./handlers";
 import { MetadataStoreError } from "./redisStore";
 import { createMetadataStore } from "./storeConfig";
+import { runtimeEnv } from "../hostingPlatform";
 
 export const METADATA_MAX_BODY_BYTES = 4_096;
 
@@ -30,7 +31,7 @@ export async function getMetadataDeps(): Promise<MetadataDeps | null> {
     const deps: MetadataDeps = {
       config,
       rpc: createGuardedChainRpc(config),
-      store: createMetadataStore(process.env),
+      store: createMetadataStore(runtimeEnv()),
     };
     cached = { deps, seeded: seed(deps) };
   }
