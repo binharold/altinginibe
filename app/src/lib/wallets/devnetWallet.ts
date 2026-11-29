@@ -12,6 +12,7 @@
  */
 import { Account, stark, type TypedData } from "starknet";
 import type { ChainConfig } from "../chain/config";
+import { assertChainIdAllowed } from "../contract/network";
 import { createRpcProvider } from "../chain/rpc";
 import type { CircleSigner } from "../chain/signer";
 
@@ -41,12 +42,21 @@ async function devnetRpc<T>(rpcUrl: string, method: string, params: unknown = {}
   return json.result;
 }
 
-/** True only for a real starknet-devnet node on the configured devnet network. */
+/**
+ * True only for a real starknet-devnet node on the configured devnet network:
+ * the build must say "devnet", the node must answer the devnet-only
+ * devnet_getConfig, and its starknet_chainId must not be mainnet (a devnet can be
+ * started with --chain-id MAINNET; we refuse it so local signing never produces
+ * SN_MAIN signatures).
+ */
 export async function isDevnetAvailable(config: Pick<ChainConfig, "network" | "rpcUrl">): Promise<boolean> {
   if (config.network !== "devnet") return false;
   try {
     const cfg = await devnetRpc<Record<string, unknown>>(config.rpcUrl, "devnet_getConfig");
-    return typeof cfg === "object" && cfg !== null && "total_accounts" in cfg;
+    if (typeof cfg !== "object" || cfg === null || !("total_accounts" in cfg)) return false;
+    const chainId = await devnetRpc<string>(config.rpcUrl, "starknet_chainId", []);
+    assertChainIdAllowed("devnet", String(chainId));
+    return true;
   } catch {
     return false;
   }
