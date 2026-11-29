@@ -2,6 +2,7 @@ use openzeppelin::interfaces::erc20::{
     IERC20Dispatcher, IERC20DispatcherTrait, IERC20MetadataDispatcher,
     IERC20MetadataDispatcherTrait,
 };
+use openzeppelin::utils::deployments::calculate_contract_address_from_deploy_syscall;
 use savings_circle::interfaces::{
     Config, ICircleFactoryDispatcher, ICircleFactoryDispatcherTrait, ICircleFactorySafeDispatcher,
     ICircleFactorySafeDispatcherTrait, ICircleVaultDispatcher, ICircleVaultDispatcherTrait,
@@ -226,6 +227,7 @@ fn factory_create_circle_rejects_invalid_config_without_side_effects() {
     let factory = ICircleFactoryDispatcher { contract_address };
     let safe = ICircleFactorySafeDispatcher { contract_address };
     let invalid = array!['INVALID_CONFIG', 'ENTRYPOINT_FAILED'];
+    let mut spy = spy_events();
     start_cheat_caller_address(contract_address, address(0));
     assert_eq!(
         safe.create_circle(cfg.member_capacity, cfg.contribution, cfg.period_kind).unwrap_err(),
@@ -235,8 +237,16 @@ fn factory_create_circle_rejects_invalid_config_without_side_effects() {
     assert_eq!(safe.create_circle(1, cfg.contribution, cfg.period_kind).unwrap_err(), invalid);
     assert_eq!(safe.create_circle(31, cfg.contribution, cfg.period_kind).unwrap_err(), invalid);
     assert_eq!(safe.create_circle(cfg.member_capacity, 0, cfg.period_kind).unwrap_err(), invalid);
-    // Valid creation afterwards succeeds and is registered cleanly.
+    assert_eq!(spy.get_events().events.len(), 0);
+
+    let mut calldata = array![];
+    cfg.serialize(ref calldata);
+    let expected = calculate_contract_address_from_deploy_syscall(
+        0, *class.class_hash, calldata.span(), contract_address,
+    );
+    assert!(!factory.is_circle(expected));
     let vault = factory.create_circle(cfg.member_capacity, cfg.contribution, cfg.period_kind);
-    assert!(factory.is_circle(vault));
+    assert_eq!(vault, expected);
+    assert!(factory.is_circle(expected));
     assert_forming(ICircleVaultDispatcher { contract_address: vault }, cfg);
 }
