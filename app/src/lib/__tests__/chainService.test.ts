@@ -1,0 +1,372 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { normalizeFelt, readChainConfig } from "../chain/config";
+import { CircleTxError, mapTxError, type TxErrorKey } from "../chain/errors";
+import { MemoryInviteKeyring } from "../chain/keyring";
+import { txStatusBus, type TxEvent } from "../chain/signer";
+import {
+  parseCircleCreated,
+  predictNetPayout,
+  StarknetCircleService,
+} from "../chain/starknetCircleService";
+import { CONTRACT_ERRORS } from "../contract/names";
+import { InProcessMetadataClient } from "../metadata/inProcessClient";
+import { MemoryMetadataStore } from "../metadata/store";
+import { generateProposalDeadlines, getSpacingBounds } from "../schedule";
+import enMessages from "../../../messages/en.json";
+import {
+  FACTORY,
+  FakeChain,
+  FakeSigner,
+  felt,
+  installVault,
+  roundInfoFelts,
+  selector,
+  TEST_CONFIG,
+  TOKEN,
+  VAULT,
+  VAULT_CLASS,
+} from "./fakeChain";
+
+const ORG = "0xa11ce";
+const BOB = "0xb0b";
+const CAROL = "0xca201";
+
+function makeService(chain: FakeChain, signer: FakeSigner | null) {
+  const store = new MemoryMetadataStore();
+  const keyring = new MemoryInviteKeyring();
+  const service = new StarknetCircleService({
+    config: TEST_CONFIG,
+    rpc: chain,
+    getSigner: () => signer,
+    metadata: new InProcessMetadataClient({ config: TEST_CONFIG, rpc: chain, store, now: () => chain.timestamp }),
+    keyring,
+    now: () => chain.timestamp,
+  });
+  return { service, store, keyring };
+}
+
+describe("chain config", () => {
+  it("returns null until every NEXT_PUBLIC chain variable is set and rejects bad hex", () => {
+    expect(readChainConfig({ NEXT_PUBLIC_STARKNET_NETWORK: "devnet" })).toBeNull();
+    const env = {
+      NEXT_PUBLIC_STARKNET_NETWORK: "devnet",
+      NEXT_PUBLIC_STARKNET_RPC_URL: "http://127.0.0.1:5050/rpc",
+      NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS: "0x0abc",
+      NEXT_PUBLIC_USDC_TOKEN_ADDRESS: "0x0def",
+      NEXT_PUBLIC_VAULT_CLASS_HASH: "0x0123",
+    };
+    expect(readChainConfig(env)).toMatchObject({ factoryAddress: "0xabc", vaultClassHash: "0x123" });
+    expect(() => readChainConfig({ ...env, NEXT_PUBLIC_VAULT_CLASS_HASH: "abc" })).toThrow(/hex/);
+    expect(() =>
+      readChainConfig({
+        ...env,
+        NEXT_PUBLIC_USDC_TOKEN_ADDRESS:
+          "0x053c91253bc9682c04929ca02ed00b3e423f6710d2ee7e0d5ebb06f3ecf368a8",
+      })
+    ).toThrow(/mainnet/i);
+    expect(() => readChainConfig({ ...env, NEXT_PUBLIC_STARKNET_NETWORK: "mainnet" })).toThrow();
+  });
+});
+
+describe("CircleCreated parsing", () => {
+  const ev = (from: string, organizer: string, vault: string) => ({
+    fromAddress: from,
+    keys: [selector("CircleCreated"), organizer, vault],
+    data: [],
+  });
+
+  it("reads the vault from exactly one factory event for this organizer", () => {
+    expect(parseCircleCreated([ev(FACTORY, ORG, "0x0777")], FACTORY, ORG)).toBe("0x777");
+  });
+
+  it("rejects events from another emitter, another organizer, or ambiguous receipts", () => {
+    expect(() => parseCircleCreated([ev("0xbad", ORG, "0x1")], FACTORY, ORG)).toThrow();
+    expect(() => parseCircleCreated([ev(FACTORY, BOB, "0x1")], FACTORY, ORG)).toThrow();
+    expect(() =>
+      parseCircleCreated([ev(FACTORY, ORG, "0x1"), ev(FACTORY, ORG, "0x2")], FACTORY, ORG)
+    ).toThrow();
+    expect(() => parseCircleCreated([], FACTORY, ORG)).toThrow();
+  });
+});
+
+describe("invite pin checks", () => {
+  let chain: FakeChain;
+  beforeEach(() => {
+    chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+  });
+
+  it("accepts a pinned, registered vault of our factory and token", async () => {
+    const { service } = makeService(chain, null);
+    expect(await service.verifyVault(VAULT)).toEqual({ ok: true });
+  });
+
+  it.each([
+    ["NOT_DEPLOYED", (c: FakeChain) => c.classHashes.delete(normalizeFelt(VAULT))],
+    ["CLASS_MISMATCH", (c: FakeChain) => c.classHashes.set(normalizeFelt(VAULT), "0xdead")],
+    ["NOT_REGISTERED", (c: FakeChain) => c.setView(FACTORY, "is_circle", ["0x0"])],
+    ["FACTORY_MISMATCH", (c: FakeChain) => c.setView(VAULT, "factory", ["0xf00"])],
+    ["TOKEN_MISMATCH", (c: FakeChain) => c.setView(VAULT, "token", ["0xf00"])],
+  ] as const)("refuses %s", async (reason, mutate) => {
+    mutate(chain);
+    const { service } = makeService(chain, null);
+    expect(await service.verifyVault(VAULT)).toEqual({ ok: false, reason });
+    const lookup = await service.getCircleByInvite(VAULT, "a".repeat(32));
+    expect(lookup).toEqual({ verifiedVault: false, validInviteCode: false, details: null });
+  });
+
+  it("refuses malformed addresses without any RPC call", async () => {
+    const { service } = makeService(chain, null);
+    expect(await service.verifyVault("not-an-address")).toEqual({
+      ok: false,
+      reason: "INVALID_ADDRESS",
+    });
+    expect(chain.reads).toHaveLength(0);
+  });
+
+  it("reports a wrong or missing invite code without details", async () => {
+    const { service } = makeService(chain, null);
+    expect(await service.getCircleByInvite(VAULT, null)).toMatchObject({
+      verifiedVault: true,
+      validInviteCode: false,
+      details: null,
+    });
+    expect(await service.getCircleByInvite(VAULT, "b".repeat(32))).toMatchObject({
+      verifiedVault: true,
+      validInviteCode: false,
+    });
+  });
+});
+
+describe("phase-aware reads (F1-03)", () => {
+  it("surfaces pending requests only while Forming", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG, roster: [ORG] });
+    chain.events = [{ fromAddress: VAULT, keys: [selector("JoinRequested"), BOB], data: [] }];
+    const { service } = makeService(chain, null);
+
+    const forming = await service.readDetails(VAULT, null);
+    expect(forming.members.find((m) => m.status === "pending")?.address).toBe(normalizeFelt(BOB));
+    expect(forming.members.find((m) => m.status === "pending")?.claimMatched).toBe(false);
+
+    chain.setView(VAULT, "phase", ["0x1"]);
+    chain.reads.length = 0;
+    const active = await service.readDetails(VAULT, null);
+    expect(active.members.some((m) => m.status === "pending")).toBe(false);
+    expect(chain.reads.some((r) => r.entrypoint === "is_pending")).toBe(false);
+  });
+
+  it("maps phase tags and decodes rounds, net payout and late flags", async () => {
+    const chain = new FakeChain();
+    installVault(chain, {
+      organizer: ORG,
+      phase: 1,
+      roster: [ORG, BOB],
+      size: 2,
+      currentRound: 2,
+      orderVersion: 3,
+      order: [ORG, BOB],
+      deadlines: [1_900_100_000, 1_900_700_000],
+    });
+    chain.setView(VAULT, "round_info", (cd) =>
+      Number(cd[0]) === 1
+        ? roundInfoFelts({ opensAt: 1, recipient: ORG, requiredPayers: 1, payers: 1, total: BigInt(1_000_000), settled: true, payoutOwed: BigInt(0) })
+        : roundInfoFelts({ opensAt: 1_900_100_000, deadline: 1_900_700_000, recipient: BOB, requiredPayers: 1, payers: 0, total: BigInt(0) })
+    );
+    chain.setView(VAULT, "has_paid", (cd) => [Number(cd[0]) === 1 && BigInt(cd[1]) === BigInt(BOB) ? "0x1" : "0x0"]);
+    chain.events = [
+      { fromAddress: VAULT, keys: [selector("Contributed"), "0x1", BOB], data: ["0xf4240", "0x1"] },
+    ];
+    const { service } = makeService(chain, null);
+    const d = await service.readDetails(VAULT, null);
+    expect(d.circle.phase).toBe("Active");
+    expect(d.circle.orderVersion).toBe(3);
+    expect(d.rounds[0]).toMatchObject({ settled: true, payoutReleased: true, expectedPayers: 1 });
+    expect(d.contributions.find((c) => c.round === 1)).toMatchObject({ paid: true, late: true });
+    // Round 2 opens in the future: no has_paid reads for it.
+    expect(d.contributions.some((c) => c.round === 2)).toBe(false);
+  });
+});
+
+describe("contribution bundles", () => {
+  const c = BigInt(1_000_000);
+
+  function setup(info: Parameters<typeof roundInfoFelts>[0], currentRound: number, owes = false) {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG, phase: 1, contribution: c, currentRound, size: 3 });
+    chain.setView(VAULT, "round_info", roundInfoFelts(info));
+    chain.setView(VAULT, "owes", [owes ? "0x1" : "0x0"]);
+    return makeService(chain, new FakeSigner(BOB, chain)).service;
+  }
+
+  it("bundles release_payout only for the last payer of the head round", async () => {
+    const last = await setup({ recipient: CAROL, requiredPayers: 2, payers: 1, total: c }, 2)
+      .buildContributionCalls(VAULT, 2);
+    expect(last.calls.map((x) => x.entrypoint)).toEqual(["approve", "contribute", "release_payout"]);
+    expect(last.calls[0]).toEqual({ contractAddress: TOKEN, entrypoint: "approve", calldata: [VAULT, "1000000", "0"] });
+    expect(last.calls[1].calldata).toEqual(["2"]);
+
+    const notLast = await setup({ recipient: CAROL, requiredPayers: 3, payers: 1, total: c }, 2)
+      .buildContributionCalls(VAULT, 2);
+    expect(notLast.calls.map((x) => x.entrypoint)).toEqual(["approve", "contribute"]);
+
+    // A later round that fills while an earlier one is still open waits: no release.
+    const notHead = await setup({ recipient: CAROL, requiredPayers: 2, payers: 1, total: c }, 1)
+      .buildContributionCalls(VAULT, 2);
+    expect(notHead.includesRelease).toBe(false);
+  });
+
+  it("skips release when C-01 netting would leave nothing owed", async () => {
+    // 2-member style: one payer, recipient owes round 1 -> net payout 0 -> NOTHING_OWED.
+    const bundle = await setup({ recipient: CAROL, requiredPayers: 1, payers: 0, total: BigInt(0) }, 2, true)
+      .buildContributionCalls(VAULT, 2);
+    expect(bundle.includesRelease).toBe(false);
+  });
+
+  it("predicts the netted payout exactly", () => {
+    expect(predictNetPayout(c * BigInt(3), c, 0)).toBe(c * BigInt(3));
+    expect(predictNetPayout(c * BigInt(3), c, 1)).toBe(c * BigInt(2));
+    expect(predictNetPayout(c * BigInt(2), c, 5)).toBe(BigInt(0));
+    expect(predictNetPayout(BigInt(0), c, 1)).toBe(BigInt(0));
+  });
+
+  it("retries without the release when the bundled transaction fails", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG, phase: 1, contribution: c, currentRound: 1, size: 2 });
+    chain.setView(VAULT, "round_info", roundInfoFelts({ recipient: CAROL, requiredPayers: 1, payers: 0, total: BigInt(0) }));
+    const signer = new FakeSigner(BOB, chain);
+    signer.nextFailure = new Error("Execution failed: 0x544f4b454e5f4641494c4544 ('TOKEN_FAILED')");
+    const { service } = makeService(chain, signer);
+    const result = await service.payContribution(VAULT, 1, BOB);
+    expect(result.calls.map((x) => x.entrypoint)).toEqual(["approve", "contribute"]);
+    expect(signer.executed).toHaveLength(1);
+  });
+});
+
+describe("transaction errors and states", () => {
+  it("maps every contract error from text and from its hex felt", () => {
+    for (const name of Object.keys(CONTRACT_ERRORS)) {
+      const hex = `0x${Buffer.from(name, "ascii").toString("hex")}`;
+      expect(mapTxError(new Error(`Failure reason: ${hex}.`))).toBe(name);
+      expect(mapTxError(new Error(`execution reverted: '${name}'`))).toBe(name);
+    }
+    expect(mapTxError(new Error("User rejected request"))).toBe("USER_REJECTED");
+    expect(mapTxError(new Error("u256_sub Overflow"))).toBe("INSUFFICIENT_BALANCE");
+    expect(mapTxError(new Error("fetch failed"))).toBe("NETWORK");
+    expect(mapTxError(new Error("???"))).toBe("UNKNOWN");
+  });
+
+  it("has an English message for every error key", () => {
+    const keys: TxErrorKey[] = [
+      ...(Object.keys(CONTRACT_ERRORS) as TxErrorKey[]),
+      "USER_REJECTED",
+      "INSUFFICIENT_BALANCE",
+      "NETWORK",
+      "WRONG_ACCOUNT",
+      "UNKNOWN",
+    ];
+    for (const k of keys) {
+      expect((enMessages.txErrors as Record<string, string>)[k], k).toBeTruthy();
+    }
+  });
+
+  it("emits pending then failed with the mapped key for a reverted receipt", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    const signer = new FakeSigner(BOB, chain, "0x1234", (_calls, hash) => {
+      chain.receipts.set(hash, {
+        transactionHash: hash,
+        executionStatus: "REVERTED",
+        revertReason: "Error in the called contract: 0x4f5247414e495a45525f4f4e4c59",
+        events: [],
+      });
+    });
+    const { service } = makeService(chain, signer);
+    const seen: TxEvent[] = [];
+    const off = txStatusBus.subscribe((e) => seen.push(e));
+    await expect(service.startCircle(VAULT)).rejects.toMatchObject({ key: "ORGANIZER_ONLY" });
+    off();
+    expect(seen.map((e) => e.status)).toEqual(["pending", "pending", "failed"]);
+    expect(seen[2].errorKey).toBe("ORGANIZER_ONLY");
+    expect(signer.executed[0]).toEqual([{ contractAddress: VAULT, entrypoint: "start", calldata: [] }]);
+  });
+
+  it("refuses to act for another member than the connected account", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    const { service } = makeService(chain, new FakeSigner(BOB, chain));
+    await expect(service.confirmOrder(VAULT, CAROL, 1)).rejects.toBeInstanceOf(CircleTxError);
+    await expect(service.confirmOrder(VAULT, CAROL, 1)).rejects.toMatchObject({ key: "WRONG_ACCOUNT" });
+  });
+});
+
+describe("createCircle", () => {
+  it("sends create_circle, reads the vault from the receipt and registers signed metadata", async () => {
+    const chain = new FakeChain();
+    const orgKey = "0x5eed";
+    chain.addAccount(ORG, orgKey);
+    const newVault = "0x0ce1";
+    const signer = new FakeSigner(ORG, chain, orgKey, (calls, hash) => {
+      if (calls[0].entrypoint === "create_circle") {
+        installVault(chain, { vault: newVault, organizer: ORG });
+        chain.receipts.set(hash, {
+          transactionHash: hash,
+          executionStatus: "SUCCEEDED",
+          events: [{ fromAddress: FACTORY, keys: [selector("CircleCreated"), ORG, newVault], data: [] }],
+        });
+      }
+    });
+    const { service, store, keyring } = makeService(chain, signer);
+    const details = await service.createCircle(
+      {
+        name: "Family tanda",
+        memberCapacity: 5,
+        contributionUsdc: "100",
+        periodKind: "Monthly",
+        homeTimezone: "America/Mexico_City",
+        firstDeadlineDate: "2030-01-01",
+        localTime: "18:30",
+        plannedStartAt: 0,
+        memberNames: ["Lupe"],
+        organizerDisplayName: "Lupe",
+      },
+      ORG
+    );
+    expect(signer.executed[0]).toEqual([
+      { contractAddress: FACTORY, entrypoint: "create_circle", calldata: ["5", "100000000", "1"] },
+    ]);
+    expect(signer.executed.map((c) => c[0].entrypoint)).toEqual([
+      "create_circle",
+      "request_join",
+      "approve_member",
+    ]);
+    expect(details.circle.vaultAddress).toBe("0xce1");
+    const code = keyring.get(newVault)!;
+    expect(code).toMatch(/^[0-9a-f]{32}$/);
+    const record = await store.get(newVault);
+    expect(record).toMatchObject({ name: "Family tanda", homeTimezone: "America/Mexico_City", localTime: "18:30" });
+    // Only the hash of the invite code is stored.
+    expect(JSON.stringify(record)).not.toContain(code);
+    expect(record!.claims[normalizeFelt(ORG)]).toMatchObject({ displayName: "Lupe", verified: true });
+    expect(details.circle.name).toBe("Family tanda");
+    expect(VAULT_CLASS).toBeTruthy();
+  });
+});
+
+describe("proposal deadlines", () => {
+  it.each(["Weekly", "Monthly"] as const)(
+    "%s: first deadline 2-3 days after chain time, spacing inside the contract bounds",
+    (kind) => {
+      const now = 1_900_000_000;
+      const d = generateProposalDeadlines(now, kind, 4, "Asia/Karachi", "09:00");
+      expect(d[0] - now).toBeGreaterThanOrEqual(2 * 86400);
+      expect(d[0] - now).toBeLessThan(3 * 86400);
+      const { min, max } = getSpacingBounds(kind);
+      for (let i = 1; i < d.length; i += 1) {
+        expect(d[i] - d[i - 1]).toBeGreaterThanOrEqual(min);
+        expect(d[i] - d[i - 1]).toBeLessThanOrEqual(max);
+      }
+      expect(felt(d[0])).toMatch(/^0x/);
+    }
+  );
+});
