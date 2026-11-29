@@ -147,6 +147,7 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
 
     // Invalid IPs fall back to shared bucket
     for (const badIp of [
+      "",
       "not-an-ip",
       "999.999.999.999",
       "198.51.100.10:8080",
@@ -154,7 +155,7 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
     ]) {
       expect(
         getPaymasterClientKey(
-          makeValidRequest({ "x-forwarded-for": badIp }),
+          makeValidRequest({ "x-forwarded-for": badIp, "x-real-ip": "203.0.113.42" }),
           vercelEnv
         )
       ).toBe(SHARED_RATE_LIMIT_KEY);
@@ -310,6 +311,10 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
     ).toBe(429);
   });
 
+  it("test-runner flags alone cannot enable sponsorship", () => {
+    expect(isPaymasterSponsorshipAllowed({ NODE_ENV: "test", VITEST: "true" })).toBe(false);
+  });
+
   it("R5-C-05: refuses off-Vercel sponsorship with 503 JSON error without server-only opt-in", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const selfHostedEnv = {
@@ -340,6 +345,8 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
     const raw = JSON.stringify(body);
     expect(raw).not.toContain("PAYMASTER_ALLOW_SELF_HOSTED");
     expect(raw).not.toContain("PAYMASTER_API_KEY");
+    expect(raw).not.toContain("PAYMASTER_URL");
+    expect(raw).not.toContain(selfHostedEnv.PAYMASTER_URL);
     expect(raw).not.toContain("test-secret-key-xyz");
     expect(fetchSpy).not.toHaveBeenCalled();
   });

@@ -74,7 +74,21 @@ export interface StarknetCircleServiceDeps {
   now?: () => number;
   /** Injectable sleep used while waiting for the next real second (R5-C-03). */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Longest time a signed metadata write waits for an earlier write in the same
+   * replay slot before going ahead anyway (R6-03). Default SLOT_WAIT_TIMEOUT_MS.
+   */
+  slotWaitTimeoutMs?: number;
 }
+
+/** Default cap on waiting for a stuck earlier write in the same replay slot (R6-03). */
+export const SLOT_WAIT_TIMEOUT_MS = 60_000;
+
+/**
+ * A legitimate burst never needs more than one wait for the next second, so a
+ * few rounds bound the issued_at wait even if the clock stops advancing (R6-02).
+ */
+const MAX_ISSUED_AT_WAIT_ROUNDS = 3;
 
 /**
  * Maximum lead of a metadata issued_at over the local clock (R5-C-03). The server
@@ -196,6 +210,7 @@ export class StarknetCircleService implements CircleService {
   private readonly keyring: InviteKeyring;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly slotWaitTimeoutMs: number;
   private chainIdCache: string | null = null;
   /** Last issued_at per server replay slot (organizer per vault, claim per vault+member). */
   private readonly lastIssuedAt = new Map<string, number>();
@@ -211,6 +226,7 @@ export class StarknetCircleService implements CircleService {
     this.now = deps.now ?? (() => Math.floor(Date.now() / 1000));
     this.sleep =
       deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.slotWaitTimeoutMs = deps.slotWaitTimeoutMs ?? SLOT_WAIT_TIMEOUT_MS;
   }
 
   // ------------------------------------------------------------------ reads
@@ -316,7 +332,9 @@ export class StarknetCircleService implements CircleService {
     // Local devnet starts at block 0 with only a handful of blocks.
     // On any other network (e.g. Sepolia), never scan from block 0.
     if (this.config.network === "devnet") {
-      return { canScan: true, fromBlock: metadataFromBlock ?? this.config.deployBlock };
+      // R6-06: only non-positive or malformed values reach this point; never
+      // forward them (e.g. -1) to the RPC. undefined scans the whole local chain.
+      return { canScan: true, fromBlock: undefined };
     }
     return { canScan: false, fromBlock: undefined };
   }
@@ -613,21 +631,37 @@ export class StarknetCircleService implements CircleService {
     // claims are tracked per vault and member.
     const slot =
       action === "claim" ? `claim:${v}:${normalizeFelt(signer.address)}` : `organizer:${v}`;
-    const previous = this.slotQueues.get(slot) ?? Promise.resolve();
-    const run = previous
-      .catch(() => undefined)
-      .then(async () => {
-        const issuedAt = await this.nextIssuedAt(slot);
-        const typedData = buildCircleActionTypedData({
-          chainId: await this.chainId(),
-          action,
-          vault: v,
-          fields,
-          issuedAt,
-        });
-        const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
-        return submit({ issuedAt, signature });
+    const previous = this.slotQueues.get(slot);
+    // R6-03: a stuck earlier write (wallet prompt or request that never settles)
+    // must not block the slot forever. After the cap the write goes ahead; the
+    // server's replay check still rejects anything out of order.
+    const waitForPrevious = previous
+      ? new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, this.slotWaitTimeoutMs);
+          void previous.then(
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            () => {
+              clearTimeout(timer);
+              resolve();
+            }
+          );
+        })
+      : Promise.resolve();
+    const run = waitForPrevious.then(async () => {
+      const issuedAt = await this.nextIssuedAt(slot);
+      const typedData = buildCircleActionTypedData({
+        chainId: await this.chainId(),
+        action,
+        vault: v,
+        fields,
+        issuedAt,
       });
+      const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
+      return submit({ issuedAt, signature });
+    });
     const tail = run.catch(() => undefined);
     this.slotQueues.set(slot, tail);
     void tail.then(() => {
@@ -637,11 +671,24 @@ export class StarknetCircleService implements CircleService {
   }
 
   private async nextIssuedAt(slot: string): Promise<number> {
-    const issuedAt = Math.max(Math.floor(this.now()), (this.lastIssuedAt.get(slot) ?? 0) + 1);
+    const nowSeconds = Math.floor(this.now());
+    // Entries at or below the clock - 1 no longer constrain max(now, last + 1).
+    for (const [key, value] of this.lastIssuedAt) {
+      if (value < nowSeconds) this.lastIssuedAt.delete(key);
+    }
+    let issuedAt = Math.max(nowSeconds, (this.lastIssuedAt.get(slot) ?? 0) + 1);
+    // R6-02: a burst leaves the lead at most one second over the bound. A larger
+    // lead means the device clock moved back (e.g. corrected after running fast);
+    // waiting for it to catch up could take hours, so restart from the clock and
+    // let the server's replay check decide instead of hanging.
+    if (issuedAt - nowSeconds > MAX_ISSUED_AT_LEAD_SECONDS + 1) issuedAt = nowSeconds;
     // Failed signatures also consume a value, so the lead is bounded on every path.
-    for (;;) {
+    for (let round = 0; ; round += 1) {
       const lead = issuedAt - Math.floor(this.now());
       if (lead <= MAX_ISSUED_AT_LEAD_SECONDS) break;
+      if (round >= MAX_ISSUED_AT_WAIT_ROUNDS) {
+        throw new Error("The device clock is not advancing; metadata write not signed.");
+      }
       const msToNextSecond = 1000 - (Date.now() % 1000);
       await this.sleep(Math.max(1, (lead - MAX_ISSUED_AT_LEAD_SECONDS - 1) * 1000 + msToNextSecond));
     }

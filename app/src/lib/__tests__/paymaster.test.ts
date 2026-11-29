@@ -57,12 +57,14 @@ describe("paymaster proxy policy & security boundary (A-01, A-02, A-03, A-16)", 
   };
 
   beforeEach(() => {
+    vi.stubEnv("PAYMASTER_ALLOW_SELF_HOSTED", "1");
     resetPaymasterRateLimiter();
     resetMockSession();
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (originalKey === undefined) delete process.env.PAYMASTER_API_KEY;
     else process.env.PAYMASTER_API_KEY = originalKey;
 
