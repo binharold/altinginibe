@@ -114,10 +114,17 @@ function parseSingleIp(raw: string | null): string | null {
     return null;
   }
   const candidate = raw.trim();
-  if (candidate.length === 0) {
-    return null;
-  }
-  return isIP(candidate) !== 0 ? candidate : null;
+  const version = isIP(candidate);
+  if (version === 4) return candidate;
+  if (version !== 6 || candidate.includes("%")) return null;
+
+  // URL serializes every IPv6 spelling to compressed hex, including dotted tails.
+  const canonical = new URL(`http://[${candidate}]/`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(canonical);
+  if (!mapped) return canonical;
+  const high = Number.parseInt(mapped[1], 16);
+  const low = Number.parseInt(mapped[2], 16);
+  return [high >>> 8, high & 255, low >>> 8, low & 255].join(".");
 }
 
 /**
