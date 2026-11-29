@@ -153,7 +153,12 @@
     "organizerJoinsLabel": "I also save in this circle (I request and approve my own spot)",
     "chainMembersNote": "Members join with your invite link. You set the payout order once everyone has joined.",
     "creating": "Creating circle…",
-    "signInFirst": "Sign in first to create a circle."
+    "signInFirst": "Sign in first to create a circle.",
+    "sessionApprovalRequired": "Approve your passkey session for this new circle to finish joining.",
+    "sessionApprovalHint": "Your circle is live on-chain. Approve the updated passkey session so you can request and approve your own spot without gas.",
+    "approveSessionAndJoin": "Approve session & join circle",
+    "approvingSession": "Approving session…",
+    "openInviteInstead": "Go to invite link"
   },
   "invite": {
     "title": "Invite your group",
@@ -204,7 +209,9 @@
     "continueDevnet": "Join with the local test wallet",
     "signInFirst": "Sign in to request to join.",
     "alreadyMember": "You are already in this circle.",
-    "requestFailed": "Your request could not be sent."
+    "requestFailed": "Your request could not be sent.",
+    "nameTaken": "That name is already used in this circle. Please pick another name (for example, add an initial).",
+    "sessionApprovalRequired": "Please approve your passkey session for this circle and tap the button again."
   },
   "blocked": {
     "title": "Not available in your region",
@@ -228,7 +235,11 @@
     "cartridgeUnavailable": "Passkey sign-in is unavailable right now. The app is read-only until you can sign in.",
     "fallbackDevnet": "Passkey sign-in is not available on a local devnet; using the local test wallet instead.",
     "gaslessBadge": "No gas fees",
-    "signInRequired": "Sign in to continue."
+    "signInRequired": "Sign in to continue.",
+    "getTestUsdc": "Get test USDC",
+    "gettingTestUsdc": "Minting 1,000 test USDC…",
+    "gotTestUsdc": "1,000 test USDC added to your wallet.",
+    "testUsdcFailed": "Could not mint test USDC. Try again."
   },
   "tx": {
     "pending": "Transaction pending…",

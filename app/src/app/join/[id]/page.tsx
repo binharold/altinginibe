@@ -7,10 +7,16 @@ import { useEffect, useState } from "react";
 import { CircleTxError } from "@/lib/chain/errors";
 import type { InviteLookupResult } from "@/lib/circleService";
 import { formatLocalDateWithZone, formatUsdcAmount } from "@/lib/dates";
+import { MetadataError } from "@/lib/metadata/types";
 import { extractInviteCodeFromHash } from "@/lib/mock";
 import { getCircleService } from "@/lib/services";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
-import { connectCartridge, getActiveSigner } from "@/lib/wallets/session";
+import {
+  connectCartridge,
+  ensureSessionCovers,
+  getActiveSigner,
+  SessionRefreshError,
+} from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 
 export default function JoinCirclePage() {
@@ -133,13 +139,17 @@ export default function JoinCirclePage() {
     }
   }
 
-  /** Chain modes: sign in (passkey) if needed, claim the name, then request_join on-chain. */
+  /** Chain modes: sign in (passkey) if needed, refresh session policies for this vault, claim name, then request_join on-chain. */
   async function handleChainJoin() {
     if (joining) return;
     setJoining(true);
     setJoinError(null);
     try {
-      if (!getActiveSigner()) await connectCartridge([circle.id]);
+      if (!getActiveSigner()) {
+        await connectCartridge([circle.id]);
+      } else {
+        await ensureSessionCovers(circle.id);
+      }
       const signer = getActiveSigner();
       if (!signer) {
         setJoinError(t("signInFirst"));
@@ -156,9 +166,15 @@ export default function JoinCirclePage() {
       }
       router.push(`/?circle=${encodeURIComponent(circle.id)}`);
     } catch (err) {
-      setJoinError(
-        err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("requestFailed")
-      );
+      if (err instanceof MetadataError && (err as { code?: string }).code === "NAME_TAKEN") {
+        setJoinError(t("nameTaken"));
+      } else if (err instanceof SessionRefreshError) {
+        setJoinError(t("sessionApprovalRequired"));
+      } else {
+        setJoinError(
+          err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("requestFailed")
+        );
+      }
     } finally {
       setJoining(false);
     }

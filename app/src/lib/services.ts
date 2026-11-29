@@ -1,12 +1,16 @@
 import type { CircleService } from "./circleService";
 import { publicEnv, readChainConfig } from "./chain/config";
-import { LocalStorageInviteKeyring, MemoryInviteKeyring } from "./chain/keyring";
+import {
+  keyringNamespace,
+  LocalStorageInviteKeyring,
+  MemoryInviteKeyring,
+} from "./chain/keyring";
 import { createGuardedChainRpc } from "./chain/rpc";
 import { StarknetCircleService } from "./chain/starknetCircleService";
 import { HttpMetadataClient } from "./metadata/client";
 import { circleService as mockCircleService } from "./mock";
 import { getWalletConfig } from "./wallet";
-import { getActiveSigner } from "./wallets/session";
+import { ensureSessionCovers, getActiveSigner } from "./wallets/session";
 
 let chainService: StarknetCircleService | null = null;
 
@@ -33,13 +37,14 @@ export function getChainCircleService(): StarknetCircleService {
   const keyring =
     typeof window === "undefined"
       ? new MemoryInviteKeyring()
-      : new LocalStorageInviteKeyring(`${config.network}:${config.factoryAddress}`);
+      : new LocalStorageInviteKeyring(keyringNamespace(config));
   chainService = new StarknetCircleService({
     config,
     rpc: createGuardedChainRpc(config),
     getSigner: getActiveSigner,
     metadata: new HttpMetadataClient(),
     keyring,
+    ensureSessionCovers,
   });
   return chainService;
 }
