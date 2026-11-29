@@ -1,6 +1,17 @@
 # Sabah okunacak not
 
-Son güncelleme: 2026-11-29 (Faz 2 `main`'de: uygulama kontratlara bağlandı, bağımsız inceleme ve çapraz kontrol tamamlandı, tüm testler ve canlı HTTP devnet testi geçti). Bu dosya sade Türkçe.
+Son güncelleme: 2026-11-29 (Bitiş adımı: Faz 2 `main`'de, testler `main` üzerinde tekrar geçti ve `main` GitHub'a gönderildi). Bu dosya sade Türkçe.
+
+## Bu gece son adım (bitiş)
+
+- **Push yapıldı:** `main` GitHub'a gönderildi (`b85b80e..0d0d1d9`, normal push, force yok). Artık GitHub'daki `main` ile bilgisayardaki `main` aynı (`0d0d1d9`). Sizin `git push` yapmanıza gerek yok.
+- Faz 2'nin bütün dalları zaten `main`'in içindeydi; ek birleştirme gerekmedi. Faz 1 kontratı `main`'de duruyor ve Faz 2'de kontrata dokunulmadı.
+- Push'tan önce `main` üzerinde testler tekrar çalıştırıldı, hepsi geçti:
+  - `scripts/verify.sh`: **OK** (74 kontrat testi + 136 uygulama testi, lint/typecheck/build).
+  - `scripts/verify.sh e2e`: **OK** (devnet duman testi, deploy, demo verisi, uygulama devnet testi).
+  - Çalışan uygulama sunucusuna karşı canlı devnet testi: **4/4 geçti**.
+  - Ülke engelleme elle denendi: Hindistan, Gana ve Güney Afrika `/blocked` sayfasına yönleniyor; Türkiye ve ABD açılıyor; API Hindistan için `451` dönüyor. (Not: Vercel dışında tarayıcının gönderdiği ülke bilgisine bilerek güvenilmiyor, sahte bilgiyle engel aşılmasın diye.)
+- Sepolia bakiyesi tekrar kontrol edildi: hâlâ **0**, hiçbir işlem gönderilmedi.
 
 ## Tek komutla dene (yerel devnet + 3 demo çember)
 
@@ -75,7 +86,7 @@ cd app && npm run dev
   - Not: `NEXT_PUBLIC_STARKZAP_APP_ID` artık **kullanılmıyor** (Starkzap 4.0.1 ve Cartridge için uygulama kimliği veya API anahtarı gerekmez). Gerçek değişken listesi `app/.env.example` içindedir.
 
 ### 4. CI'yı açın (GitHub `workflow` izni)
-- Neden: GitHub anahtarımızda `workflow` izni yok. CI dosyası geçici olarak `scripts/ci/github-ci.yml` içinde.
+- Neden: GitHub oturumu (`binharold`) açık ama anahtarda `workflow` izni yok (şu anki izinler: `gist`, `read:org`, `repo`). CI dosyası geçici olarak `scripts/ci/github-ci.yml` içinde.
 - Adımlar:
   1. `gh auth refresh -s workflow` (tarayıcı açılır, onaylayın). Doküman: https://cli.github.com/manual/gh_auth_refresh
   2. Repo klasöründe, `main` dalında: `git pull && mkdir -p .github/workflows && git mv scripts/ci/github-ci.yml .github/workflows/ci.yml && git commit -m "ci: enable GitHub Actions workflow" && git push`
@@ -112,6 +123,7 @@ cd app && npm run dev
 
 ## Dallar
 - Faz 0, Faz 1 ve Faz 2'nin tamamı `main`'de (`ai-panel/16786e4e-4-1` üzerinden fast-forward).
+- `main` GitHub'a gönderildi (`origin/main` = `0d0d1d9`). Eski `ai-panel/*` dallarını isterseniz silebilirsiniz; hepsi `main`'in içinde.
 
 ## Bilgi: kapanan konu
 - Mainnet `USDC.e` adresi (A-02) artık uygulamada sahte token olarak kullanılmıyor; sadece "yasak adres" listesinde duruyor.

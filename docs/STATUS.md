@@ -1,6 +1,25 @@
 # STATUS
 
-Last updated: 2026-11-29 (Phase 2 on `main`: app wired to contracts, devnet demo seed, independent F2-REV review + fixes, and independent F2-XCHK cross-check merged cleanly and fast-forwarded to `main`; full verify + e2e + live HTTP devnet tests PASS). Update this file when a workstream finishes.
+Last updated: 2026-11-29 (Phase 2 finish step: `main` = `0d0d1d9` re-verified on `main` (verify + e2e + live HTTP devnet + country-block spot check PASS) and pushed to `origin/main` (`b85b80e..0d0d1d9`, normal push, no force); Sepolia still unfunded). Update this file when a workstream finishes.
+
+## Phase 2 finish step: re-verify on `main` and push (2026-11-29)
+
+- All Phase 2 branches `ai-panel/16786e4e-1-1` … `ai-panel/16786e4e-4-1` are ancestors of `main` (`git merge-base --is-ancestor`), so no further merge was needed. `main` (`0d0d1d9`) has no `contracts/` changes since Phase 1 (`git diff b85b80e..main -- contracts` empty).
+- **Pushed:** `git push origin main` → `b85b80e..0d0d1d9  main -> main` (normal fast-forward push, no force). `origin/main` = `main` = `0d0d1d9` after `git fetch`.
+
+Checks run on `main` (`0d0d1d9`) before the push:
+
+| Command | Result |
+|---|---|
+| `scripts/verify.sh` (all) | **RESULT: OK** (16 s). `contracts`: `scarb fmt --check`, `scarb build`, `snforge test` PASS (`74 passed, 0 failed, 0 ignored, 0 filtered out`). `app`: `lint`, `typecheck`, `npm test` (`Test Files 14 passed (14)`, `Tests 136 passed (136)`), `build` PASS. |
+| `scripts/verify.sh e2e` | **RESULT: OK** (29 s). `devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh`, `app devnet integration` PASS (`Tests 3 passed \| 1 skipped (4)`; `httpMetadata.devnet.test.ts` skipped without `APP_BASE_URL`). |
+| Live HTTP `test:devnet` (`DEVNET_PORT=5097 scripts/devnet-up.sh --write-app-env`, devnet env sourced into `npm run build`, `GEO_MISSING_POLICY=allow npx next start -p 3097`, `APP_BASE_URL=http://127.0.0.1:3097 npm run test:devnet`) | **PASS**: `Test Files 2 passed (2)`, `Tests 4 passed (4)` (17.54 s). |
+| Country-block spot check (same devnet build, `VERCEL=1 npx next start -p 3098`, `x-vercel-ip-country` header) | **PASS**: `IN`, `GH`, `ZA` → `307` to `/blocked`; `TR`, `US` → `200`; no header → `307` (production fails closed); `GET /api/circles` with `IN` → `451`. Without `VERCEL=1` the client header is ignored by design (spoof protection), so all requests pass with `GEO_MISSING_POLICY=allow`. |
+| `SNCAST_ACCOUNTS_FILE=~/.altinginibe-secrets/sepolia-accounts.json scripts/deploy-testnet.sh --sepolia` | **0 balance, no tx sent** (`has 0 fri … Unfunded. No transactions submitted.`). |
+
+Devnet node, servers, `app/.env.development.local`, `app/.data` and the devnet run dir under `~/.altinginibe-secrets/` were removed afterwards; `git status` clean.
+
+Still open (owner actions in `docs/MORNING.md`): Sepolia faucet + deploy/seed, real-browser Cartridge passkey test, optional AVNU paymaster key, CI activation (token has scopes `gist, read:org, repo`; `workflow` missing), free persistent metadata store for Vercel, email-login key-custody decision, minor review items F2R-09..15 and X-01..X-03.
 
 ## Phase 2 on `main` (2026-11-29)
 
