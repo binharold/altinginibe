@@ -8,7 +8,9 @@ Last updated: 2026-11-29.
 - **Independent review:** [reviews/R4-netlify-gate-review.md](reviews/R4-netlify-gate-review.md). Checks (a), (b), (c), (e) and (f) pass. (d) found **R4-01**: with `VERCEL=1` plus the Netlify build marker, the proxy deferred and left Vercel with no country gate. Fixed in `app/src/lib/countryGate.ts` (Vercel wins, same as the paymaster), with a regression test.
 - **Warning cleanup:** `app/vitest.config.ts` → `app/vitest.config.mts` (git mv). `__dirname` → `import.meta.dirname` in both Vitest configs. Vitest now prints no config warning. `package.json` is unchanged.
 - **Verify:** `scripts/verify.sh` **RESULT: OK**. Results: snforge **76 passed / 0 failed**; app lint **0 errors / 0 warnings**; typecheck; vitest **25 files / 273 tests passed**; build; enable-ci tests **21 PASS**.
-- **Hosted CI on `main`:** see the CI result lines below (added after the push).
+- **Pushed to `main`:** `edb2db7` (fast-forward from `e6dc236`, plain push). Branch `ai-panel/973520a9-4-1` pushed too.
+- **Hosted CI on `edb2db7`:** https://github.com/binharold/altinginibe/actions/runs/46259314585 — **success**. Jobs: Contracts (Cairo), App (Next.js) and Shell scripts all succeeded. **Annotations: 0 / 0 / 0**, so no Node.js 20 or deprecation annotation remains. Lint passed with no warnings, and the Vite `vitest.config` warning is gone.
+- **Left as is (not annotations):** the `npm ci` log prints `npm warn deprecated` for dependencies (`starknet@8.9.2`, `eslint@9.39.5`, `axios-retry`, `@safe-global/safe-gateway-typescript-sdk`). Fixing them needs `package.json`/lockfile upgrades, which were out of scope for this task.
 
 ## CI — GitHub Actions enabled, first run green
 

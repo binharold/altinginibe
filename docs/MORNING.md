@@ -10,7 +10,7 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 - **GitHub'daki "eski sürüm" (Node 20) uyarısı düzeltildi:** CI (otomatik test) adımları Node 24'e geçti ve bu değişiklik artık `main`'de. Uygulamanın kendisi Node 22 ile çalışmaya devam ediyor.
 - **Test sırasındaki küçük uyarılar da giderildi:** test ayar dosyasının adı değişti (`vitest.config.mts`), artık test çıktısında uyarı yok. Kod kontrolünde (lint) de uyarı yok.
 - **Testlerin hepsi geçiyor:** 76 kontrat testi, 273 uygulama testi (25 dosya), CI betiği için 21 test. Sonuç: `RESULT: OK`.
-- **GitHub CI sonucu:** aşağıya, gönderimden sonra eklenecek.
+- **GitHub CI yeşil:** `main` üzerindeki çalışma başarılı: https://github.com/binharold/altinginibe/actions/runs/46259314585. Kontrat, uygulama ve betik işlerinin üçü de geçti. GitHub'ın uyarı notu (annotation) sayısı 0, yani "Node 20 eskidi" uyarısı artık çıkmıyor.
 - Kontratlar Starknet **test ağında (Sepolia)** kurulu. 1. tur baştan sona denendi ve para doğru kişiye gitti.
 - Hesapta 197,75 test STRK var. Ek fona gerek yok.
 - 2 dk 14 sn'lik demo videosu bilgisayarda hazır: `demo-output/demo-final.mp4` (GitHub'a gönderilmez).
@@ -177,4 +177,5 @@ Hiçbiri acil değil; para kaybı riski yok.
 - Üç küçük iyileştirme sonraya bırakıldı (R6-07, R6-08, N-01): çok nadir bir zamanlama durumunda isim kaydının bir kez reddedilmesi, bozuk bir sunucunun geçmiş taramasını yavaşlatabilmesi ve alttaki "Invite" sekmesinin görünürlük kontrolünün daha sağlam yazılması.
 - Güvenlik incelemesinde 2 bilgi notu açık: istemci tarafı kontroller ve gerçek USDC davranışının test ağında doğrulanması. İkisi de ciddi değil.
 - CI açık ve bütün çalışmalar yeşil (2. madde, tamamlandı).
+- Kurulum kaydında bazı kütüphaneler için "eski sürüm" (`npm warn deprecated`) satırları görünüyor (ör. `starknet@8`, `eslint@9`). Bunlar GitHub uyarısı değil ve testleri etkilemiyor. Güncellemek için kütüphane yükseltmesi gerekiyor; bu iş ayrıca yapılacak.
 - Netlify'da gerçek yayın henüz yapılmadı (sizin hesabınız gerekiyor, 4. madde). İlk yayından sonra kontrol listesini (4. madde, 7. adım) uygulayın.
