@@ -16,7 +16,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isMinimalRoute) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-8">
+      <div className="safe-x mx-auto flex min-h-screen max-w-md flex-col justify-center pt-[calc(2rem+var(--safe-top))] pb-[calc(2rem+var(--safe-bottom))]">
         {children}
       </div>
     );
@@ -34,8 +34,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col bg-slate-50">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="flex items-center justify-between px-4 py-3">
+      <header className="safe-top sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="safe-x flex items-center justify-between py-3">
           <Link
             href="/"
             className="flex items-center gap-2 text-base font-semibold tracking-tight text-slate-900"
@@ -57,15 +57,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {walletConfig.isMockMode && (
           <div
             role="status"
-            className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-medium text-amber-900"
+            className="safe-x border-t border-amber-200 bg-amber-50 py-1.5 text-center text-[11px] font-medium text-amber-900"
           >
             {t("simulatedBanner")}
           </div>
         )}
-        <WalletBar />
+        <div className="pl-[var(--safe-left)] pr-[var(--safe-right)]">
+          <WalletBar />
+        </div>
       </header>
 
-      <main className="pb-bottom-nav flex-1 px-4 pt-5">{children}</main>
+      <main className="pb-bottom-nav safe-x flex-1 pt-5">{children}</main>
       <TxStatusToast />
 
       <nav

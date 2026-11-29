@@ -3,6 +3,7 @@ import { hash, RpcProvider, uint256 } from "starknet";
 import { decodeRoundInfo, decodeSchedule } from "../src/lib/chain/codec";
 import { assertChainIdAllowed } from "../src/lib/contract/network";
 import { buildMintCall, connectDevnetWallet } from "../src/lib/wallets/devnetWallet";
+import { checkSafeAreaLayout } from "./safeArea";
 
 test("three members agree a weekly circle and the final payer releases the first pot", async ({
   browser, page: organizer,
@@ -131,4 +132,10 @@ test("three members agree a weekly circle and the final payer releases the first
   expect(BigInt(lastPayment.keys[2])).toBe(BigInt(addresses[2]));
   expect(BigInt(release.keys[0])).toBe(BigInt(hash.getSelectorFromName("PayoutReleased")));
   expect(release.transaction_hash).toBe(lastPayment.transaction_hash);
+
+  // iPhone-sized home screen with emulated notch/home-indicator insets: nothing under the
+  // notch, and the last action clears the bottom nav.
+  await organizer.reload();
+  await expect(organizer.getByText("Round 2 of 3", { exact: true })).toBeVisible();
+  await checkSafeAreaLayout(organizer, "safe-area-iphone-390x844.png");
 });
