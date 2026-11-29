@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { RpcProvider, uint256 } from "starknet";
 import { decodeRoundInfo } from "../src/lib/chain/codec";
@@ -5,6 +6,12 @@ import { assertChainIdAllowed } from "../src/lib/contract/network";
 import { buildMintCall, connectDevnetWallet } from "../src/lib/wallets/devnetWallet";
 
 test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", async ({ page }) => {
+  const videoStartMs = Date.now();
+  const sceneMarks: Array<{ scene: number; startSec: number }> = [];
+  const markScene = (scene: number) => {
+    sceneMarks.push({ scene, startSec: Number(((Date.now() - videoStartMs) / 1000).toFixed(3)) });
+  };
+
   const rpcUrl = process.env.NEXT_PUBLIC_STARKNET_RPC_URL!;
   const token = process.env.NEXT_PUBLIC_USDC_TOKEN_ADDRESS!;
   expect(new URL(rpcUrl).hostname).toBe("127.0.0.1");
@@ -45,6 +52,7 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
   // Scene 1: Intro & Create Circle (0:00-0:20)
   await page.goto(origin + "/create");
   await expect(page.getByLabel("Acting as")).toHaveValue("0");
+  markScene(1);
   await pause(2000);
 
   await page.getByLabel("Circle name").fill("Family Tanda");
@@ -58,6 +66,8 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
   await createBtn.scrollIntoViewIfNeeded();
   await pause(1800);
   await createBtn.click();
+  // Mark Scene 2 right after submitting so Scene 1 holds on /create rather than /invite.
+  markScene(2);
 
   // Scene 2: Share Private Invite via WhatsApp (0:20-0:40)
   // Show the private invite link and share buttons; skip opening the external WhatsApp/phone share sheet.
@@ -88,6 +98,7 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
 
   // Scene 3: Members Join (0:40-1:05)
   // Real passkey sign-in (Starkzap + Cartridge Controller) is skipped on devnet; use local test wallet personas.
+  markScene(3);
   for (const [personaIndex, name, preJoinPause] of [
     [1, "Mateo", 3000],
     [2, "Yuki", 1500],
@@ -103,10 +114,12 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
     await pause(1200);
     await joinBtn.click();
     await expect(page).toHaveURL(/\/\?circle=/);
+    await expect(page.getByText(/Family Tanda/)).toBeVisible();
     await pause(1200);
   }
 
   // Scene 4: Approve, Propose Order & Confirm On-Chain (1:05-1:35)
+  markScene(4);
   await page.getByLabel("Acting as").selectOption("0");
   for (const name of ["Mateo", "Yuki"]) {
     const approveBtn = row(page, name).getByRole("button", { name: "Approve" });
@@ -149,6 +162,7 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
 
   // Scene 5: Contributions & Automatic Pot Release (1:35-2:05)
   await expect(page.getByText("Round 1 of 3", { exact: true })).toBeVisible();
+  markScene(5);
   await expect(page.getByText(/Family Tanda · 3 members · 50 USDC\/month/)).toBeVisible();
   await expect(page.getByText("100 USDC", { exact: true })).toBeVisible();
   await expect(row(page, "Amina").getByText("Recipient")).toBeVisible();
@@ -187,6 +201,7 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
   await pause(2500);
 
   // Scene 6: Home Screen & Group Status (2:05-2:25)
+  markScene(6);
   const activeVault = process.env.DEMO_ACTIVE_VAULT;
   const activeInviteCode = process.env.DEMO_ACTIVE_INVITE_CODE;
   if (activeVault) {
@@ -209,6 +224,18 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
   }
 
   // Scene 7: Closing Red Lines (2:25-2:40)
+  markScene(7);
   await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }));
   await pause(4000);
+
+  const scenesFile = process.env.DEMO_SCENES_FILE;
+  if (scenesFile) {
+    const totalSec = Number(((Date.now() - videoStartMs) / 1000).toFixed(3));
+    const scenes = sceneMarks.map((m, idx) => ({
+      scene: m.scene,
+      startSec: m.startSec,
+      endSec: idx + 1 < sceneMarks.length ? sceneMarks[idx + 1].startSec : totalSec,
+    }));
+    writeFileSync(scenesFile, JSON.stringify({ totalSec, scenes }, null, 2) + "\n", "utf8");
+  }
 });
