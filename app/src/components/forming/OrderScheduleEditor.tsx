@@ -45,6 +45,7 @@ interface OrderScheduleEditorProps {
   busy: boolean;
   isReproposing: boolean;
   onFetchSuggestedDeadlines: () => Promise<{ deadlines: number[]; nowSeconds: number }>;
+  onResetError?: (err: unknown) => void;
   onSubmit: (order: Address[], deadlines: number[]) => void;
   onCancelEdit?: () => void;
   onRemoveMember?: (memberAddress: Address) => void;
@@ -59,6 +60,7 @@ export function OrderScheduleEditor({
   busy,
   isReproposing,
   onFetchSuggestedDeadlines,
+  onResetError,
   onSubmit,
   onCancelEdit,
   onRemoveMember,
@@ -163,6 +165,8 @@ export function OrderScheduleEditor({
       setDraftRounds(
         buildDraftRoundsFromTimestamps(result.deadlines, circle.homeTimezone)
       );
+    } catch (err) {
+      onResetError?.(err);
     } finally {
       setResettingDates(false);
     }
@@ -199,6 +203,10 @@ export function OrderScheduleEditor({
           {t("organizerLateSlotHint")}
         </p>
       )}
+
+      <p className="text-[11px] font-medium text-teal-900">
+        {t("editorTimezoneHint", { timezone: circle.homeTimezone })}
+      </p>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button

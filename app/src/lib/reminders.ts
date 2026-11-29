@@ -1,0 +1,360 @@
+import {
+  formatLocalDateTime,
+  formatUsdcAmount,
+  getExplicitRoundDeadline,
+  GRACE_SECONDS,
+} from "./dates";
+import { sameAddress } from "./homeActions";
+import { buildWhatsAppShareUrl } from "./share";
+import type { Address, Circle, CircleDetails } from "./types";
+
+/** Duration of the calendar event block in seconds (30 minutes). */
+export const REMINDER_EVENT_DURATION_SECONDS = 30 * 60;
+
+/** RFC 5545 section 3.1 maximum line length in octets (excluding CRLF). */
+export const ICS_MAX_LINE_OCTETS = 75;
+
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Escapes RFC 5545 TEXT property values:
+ * backslash -> \\, semicolon -> \;, comma -> \,, newlines -> \n.
+ */
+export function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,");
+}
+
+/**
+ * Folds a single RFC 5545 content line so no line exceeds `maxOctets` (75)
+ * UTF-8 octets (excluding CRLF). Continuation lines start with a single space,
+ * which counts toward the 75-octet limit. Never splits a multi-byte UTF-8
+ * character or surrogate pair.
+ */
+export function foldIcsLine(
+  line: string,
+  maxOctets: number = ICS_MAX_LINE_OCTETS
+): string {
+  if (utf8Encoder.encode(line).length <= maxOctets) {
+    return line;
+  }
+
+  const chunks: string[] = [];
+  let current = "";
+  let currentOctets = 0;
+  let limit = maxOctets;
+
+  for (const ch of line) {
+    const chOctets = utf8Encoder.encode(ch).length;
+    if (currentOctets + chOctets > limit && current.length > 0) {
+      chunks.push(current);
+      // Continuation lines begin with a single space (1 octet).
+      current = ` ${ch}`;
+      currentOctets = 1 + chOctets;
+      limit = maxOctets;
+    } else {
+      current += ch;
+      currentOctets += chOctets;
+    }
+  }
+
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+
+  return chunks.join("\r\n");
+}
+
+/**
+ * Formats a Unix timestamp (seconds) as an RFC 5545 UTC DATE-TIME (`YYYYMMDDTHHMMSSZ`).
+ */
+export function formatIcsUtcDateTime(unixSeconds: number): string {
+  if (!Number.isFinite(unixSeconds) || unixSeconds < 0) {
+    throw new RangeError(`Invalid Unix timestamp for ICS: ${unixSeconds}`);
+  }
+  const d = new Date(Math.floor(unixSeconds) * 1000);
+  const year = String(d.getUTCFullYear()).padStart(4, "0");
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  const hours = String(d.getUTCHours()).padStart(2, "0");
+  const minutes = String(d.getUTCMinutes()).padStart(2, "0");
+  const seconds = String(d.getUTCSeconds()).padStart(2, "0");
+  return `${year}${month}${day}T${hours}${minutes}${seconds}Z`;
+}
+
+/**
+ * Builds a stable RFC 5545 UID from the vault address and 1-based round number.
+ */
+export function buildReminderUid(vaultAddress: Address, round: number): string {
+  const safeVault = vaultAddress.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  return `${safeVault}-round-${round}@altinginibe.app`;
+}
+
+/**
+ * Builds a safe circle page URL containing ONLY the origin + `/?circle=<id>`,
+ * stripping any path, query params, or `#t=...` invite fragment.
+ * Returns `null` if `originOrUrl` is missing or not a valid http(s) URL.
+ */
+export function buildSafeCirclePageUrl(
+  originOrUrl: string | undefined | null,
+  circleId: string
+): string | null {
+  if (!originOrUrl || !originOrUrl.trim()) return null;
+  try {
+    const parsed = new URL(originOrUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return `${parsed.origin}/?circle=${encodeURIComponent(circleId)}`;
+  } catch {
+    return null;
+  }
+}
+
+export interface NextDueRound {
+  round: number;
+  totalRounds: number;
+  deadline: number;
+  graceSeconds: number;
+  contributionBaseUnits: string;
+  tokenSymbol: Circle["tokenSymbol"];
+  circleId: string;
+  vaultAddress: Address;
+  circleName: string;
+  homeTimezone: string;
+}
+
+/**
+ * Finds the earliest upcoming unpaid round that `memberAddress` owes in an
+ * Active circle. Returns `null` when the circle is not Active, the viewer is
+ * not an eligible member, or no future contribution is due (e.g. already paid
+ * all remaining rounds or only their own payout slot remains).
+ */
+export function getNextDueRoundForMember(
+  details: CircleDetails,
+  memberAddress: Address | null | undefined
+): NextDueRound | null {
+  const { circle, members, contributions, rounds } = details;
+  if (circle.phase !== "Active" || circle.currentRound < 1 || !memberAddress) {
+    return null;
+  }
+
+  const member = members.find((m) => sameAddress(m.address, memberAddress));
+  if (!member || (member.status !== "approved" && member.status !== "left")) {
+    return null;
+  }
+
+  const totalRounds = circle.size || circle.deadlines.length;
+  if (totalRounds < 1) return null;
+
+  for (let r = circle.currentRound; r <= totalRounds; r += 1) {
+    // Exited members are exempt from rounds >= exitEffectiveRound.
+    if (member.exitEffectiveRound > 0 && r >= member.exitEffectiveRound) {
+      continue;
+    }
+    if (member.status === "left" && member.exitEffectiveRound === 0) {
+      continue;
+    }
+
+    const roundState = rounds.find((rs) => rs.round === r);
+    if (roundState?.settled || roundState?.forfeited) {
+      continue;
+    }
+
+    // Recipient does not pay their own round.
+    const recipient = roundState?.recipient ?? circle.payoutOrder[r - 1];
+    if (recipient && sameAddress(recipient, memberAddress)) {
+      continue;
+    }
+
+    // Skip rounds already paid by this member.
+    const alreadyPaid = contributions.some(
+      (c) => c.round === r && c.paid && sameAddress(c.member, memberAddress)
+    );
+    if (alreadyPaid) {
+      continue;
+    }
+
+    const deadline =
+      roundState?.deadline ?? getExplicitRoundDeadline(circle.deadlines, r);
+    if (deadline === null || deadline <= 0) {
+      continue;
+    }
+
+    return {
+      round: r,
+      totalRounds,
+      deadline,
+      graceSeconds: circle.graceSeconds || GRACE_SECONDS,
+      contributionBaseUnits: circle.contribution,
+      tokenSymbol: circle.tokenSymbol,
+      circleId: circle.id,
+      vaultAddress: circle.vaultAddress,
+      circleName: circle.name,
+      homeTimezone: circle.homeTimezone,
+    };
+  }
+
+  return null;
+}
+
+export interface RoundReminderInput {
+  circleId: string;
+  vaultAddress: Address;
+  circleName: string;
+  round: number;
+  totalRounds: number;
+  contributionBaseUnits: string;
+  tokenSymbol: Circle["tokenSymbol"];
+  deadline: number;
+  homeTimezone: string;
+  graceSeconds?: number;
+  /** Optional app origin (or current page URL); any `#t=` fragment is stripped. */
+  appOrigin?: string | null;
+  /** Optional DTSTAMP in Unix seconds (UTC) for deterministic output/tests. */
+  dtstampSeconds?: number;
+}
+
+function formatGracePeriodHours(graceSeconds: number): string {
+  const hours = Math.round(graceSeconds / 3600);
+  return `${hours}-hour`;
+}
+
+/**
+ * Generates an RFC 5545 `.ics` calendar file for a single Active-circle payment
+ * round. Pure function — never includes invite codes (`#t=...`), member
+ * addresses, or member lists.
+ */
+export function buildRoundReminderIcs(input: RoundReminderInput): string {
+  const {
+    circleId,
+    vaultAddress,
+    circleName,
+    round,
+    totalRounds,
+    contributionBaseUnits,
+    tokenSymbol,
+    deadline,
+    homeTimezone,
+    graceSeconds = GRACE_SECONDS,
+    appOrigin,
+    dtstampSeconds = deadline,
+  } = input;
+
+  if (!Number.isInteger(round) || round < 1) {
+    throw new RangeError(`Round must be a positive integer, got ${round}`);
+  }
+  if (!Number.isFinite(deadline) || deadline <= 0) {
+    throw new RangeError(`Deadline must be a positive Unix timestamp, got ${deadline}`);
+  }
+
+  const amount = formatUsdcAmount(contributionBaseUnits);
+  const homeFormatted = formatLocalDateTime(deadline, "en-US", homeTimezone);
+  const graceEndFormatted = formatLocalDateTime(
+    deadline + graceSeconds,
+    "en-US",
+    homeTimezone
+  );
+  const graceLabel = formatGracePeriodHours(graceSeconds);
+  const safeUrl = buildSafeCirclePageUrl(appOrigin, circleId);
+
+  const summary = `${circleName} — Pay ${amount} ${tokenSymbol} (Round ${round} of ${totalRounds})`;
+
+  const descriptionLines = [
+    `Circle: ${circleName}`,
+    `Round: ${round} of ${totalRounds}`,
+    `Amount due: ${amount} ${tokenSymbol}`,
+    `Deadline (${homeTimezone}): ${homeFormatted}`,
+    `Grace period: ${graceLabel} grace period after the deadline (closes ${graceEndFormatted} ${homeTimezone}).`,
+    `Pay only through the Savings Circle app — never send tokens directly to a contract address.`,
+  ];
+  if (safeUrl) {
+    descriptionLines.push(`Open circle: ${safeUrl}`);
+  }
+
+  const alarmDescription = `Reminder: ${amount} ${tokenSymbol} due tomorrow for ${circleName} (Round ${round} of ${totalRounds})`;
+
+  const rawLines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Savings Circle//Payment Reminder//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${buildReminderUid(vaultAddress, round)}`,
+    `DTSTAMP:${formatIcsUtcDateTime(dtstampSeconds)}`,
+    `DTSTART:${formatIcsUtcDateTime(deadline)}`,
+    `DTEND:${formatIcsUtcDateTime(deadline + REMINDER_EVENT_DURATION_SECONDS)}`,
+    `SUMMARY:${escapeIcsText(summary)}`,
+    `DESCRIPTION:${escapeIcsText(descriptionLines.join("\n"))}`,
+    ...(safeUrl ? [`URL:${safeUrl}`] : []),
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "TRIGGER:-P1D",
+    `DESCRIPTION:${escapeIcsText(alarmDescription)}`,
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+
+  return `${rawLines.map((line) => foldIcsLine(line)).join("\r\n")}\r\n`;
+}
+
+/**
+ * Generates a safe filename for downloading an `.ics` reminder.
+ */
+export function buildReminderFilename(circleName: string, round: number): string {
+  const slug = circleName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  const base = slug || "savings-circle";
+  return `${base}-round-${round}.ics`;
+}
+
+/**
+ * Builds the plain-text WhatsApp payment reminder message.
+ * Never includes invite codes (`#t=...`), member addresses, or member lists.
+ */
+export function buildWhatsAppReminderText(input: RoundReminderInput): string {
+  const {
+    circleId,
+    circleName,
+    round,
+    totalRounds,
+    contributionBaseUnits,
+    tokenSymbol,
+    deadline,
+    homeTimezone,
+    graceSeconds = GRACE_SECONDS,
+    appOrigin,
+  } = input;
+
+  const amount = formatUsdcAmount(contributionBaseUnits);
+  const homeFormatted = formatLocalDateTime(deadline, "en-US", homeTimezone);
+  const graceLabel = formatGracePeriodHours(graceSeconds);
+  const safeUrl = buildSafeCirclePageUrl(appOrigin, circleId);
+
+  const lines = [
+    `Payment reminder — ${circleName}`,
+    `Round ${round} of ${totalRounds}: ${amount} ${tokenSymbol}`,
+    `Due: ${homeFormatted} (${homeTimezone})`,
+    `${graceLabel} grace period applies after the deadline.`,
+  ];
+  if (safeUrl) {
+    lines.push(safeUrl);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Builds a `https://wa.me/?text=...` reminder link using `share.ts`.
+ * Never includes invite codes (`#t=...`), member addresses, or member lists.
+ */
+export function buildWhatsAppReminderUrl(input: RoundReminderInput): string {
+  return buildWhatsAppShareUrl(buildWhatsAppReminderText(input));
+}

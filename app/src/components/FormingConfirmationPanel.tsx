@@ -47,6 +47,10 @@ export function FormingConfirmationPanel({
   const [busy, setBusy] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [editingOrder, setEditingOrder] = useState(false);
+  const [reproposedBanner, setReproposedBanner] = useState<{
+    circleId: string;
+    version: number;
+  } | null>(null);
   const chainMode = isChainMode();
 
   const { circle, members } = details;
@@ -164,6 +168,7 @@ export function FormingConfirmationPanel({
   }
 
   async function handleSubmitOrder(order: Address[], deadlines: number[]) {
+    const wasReproposing = hasProposedOrder;
     await runAction(async () => {
       const updated = await circleService.setPayoutOrder(
         circle.id,
@@ -171,9 +176,21 @@ export function FormingConfirmationPanel({
         deadlines
       );
       setEditingOrder(false);
+      setReproposedBanner(
+        wasReproposing
+          ? { circleId: updated.circle.id, version: updated.circle.orderVersion }
+          : null
+      );
       return updated;
     });
   }
+
+  const showReproposedNotice =
+    !editingOrder &&
+    hasProposedOrder &&
+    reproposedBanner !== null &&
+    reproposedBanner.circleId === circle.id &&
+    reproposedBanner.version === circle.orderVersion;
 
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -256,6 +273,9 @@ export function FormingConfirmationPanel({
           busy={busy}
           isReproposing={hasProposedOrder}
           onFetchSuggestedDeadlines={handleFetchSuggestedDeadlines}
+          onResetError={(err) =>
+            setErrorKey(err instanceof CircleTxError ? err.key : "NETWORK")
+          }
           onSubmit={handleSubmitOrder}
           onCancelEdit={hasProposedOrder ? () => setEditingOrder(false) : undefined}
           onRemoveMember={(addr) =>
@@ -264,6 +284,16 @@ export function FormingConfirmationPanel({
         />
       ) : (
         <>
+          {showReproposedNotice && (
+            <div
+              role="status"
+              data-testid="repropose-confirm-again-notice"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+            >
+              {t("reproposeSuccessNotice", { version: circle.orderVersion })}
+            </div>
+          )}
+
           {hasProposedOrder &&
             proposedValidation &&
             proposedValidation.startWindowRemainingSeconds !== null &&
@@ -297,7 +327,10 @@ export function FormingConfirmationPanel({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setEditingOrder(true)}
+                onClick={() => {
+                  setReproposedBanner(null);
+                  setEditingOrder(true);
+                }}
                 className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50"
               >
                 {t("editOrderButton")}
