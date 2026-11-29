@@ -71,7 +71,7 @@ Sources were read on this date. Adapter source was read from the published npm p
 1. **`app/netlify/edge-functions/country-gate.ts`** (logic in `src/lib/netlifyEdgeGate.ts`), declared
    in the root `netlify.toml` for `/*` (static assets excluded). It reads the documented
    `context.geo.country.code` and applies the same rules: default `IN,GH,ZA`, `BLOCKED_COUNTRIES`,
-   `GEO_MISSING_POLICY` (read with `Netlify.env.get`, Functions scope), fail closed when geo is
+   `GEO_MISSING_POLICY` (read with `Netlify.env.get`; set in the site environment variables, see below), fail closed when geo is
    missing or invalid, 307 → `/blocked` for pages, HTTP 451 JSON for `/api/*`. It is the
    authoritative gate on Netlify and runs before every page and route handler.
 2. For allowed requests it removes any client copy of `x-altinginibe-netlify-edge` and sets it to
@@ -100,8 +100,8 @@ Sources were read on this date. Adapter source was read from the published npm p
   your site.` → fixed with `publish = ".next"` in `netlify.toml`.
 - `npx -y netlify-cli serve --offline --country IN` could not start locally:
   `Error: When applying configuration from @netlify/plugin-nextjs: Base directory does not exist:
-  .../app/app` (the CLI's local serve applies `base` twice). So the edge gate was not exercised over
-  HTTP locally; it is covered by unit tests (`src/lib/__tests__/netlifyHosting.test.ts`).
+  .../app/app` (the CLI's local serve applies `base` twice). See the independent review below for a
+  working local HTTP check with `netlify dev`.
 
 ## Open points to check after the first real deploy
 
@@ -120,4 +120,68 @@ Sources were read on this date. Adapter source was read from the published npm p
 - `netlify.toml` sets `publish = ".next"` (otherwise the adapter fails locally with "publish directory cannot be the same as the base directory"); no `[[plugins]]` entry, following Netlify's "don't pin" advice.
 - `tsconfig.json` enables `allowImportingTsExtensions` so shared gate code can use `.ts` import paths that Deno (edge) requires.
 - Netlify without a complete Upstash/KV Redis pair → metadata store `unconfigured` (503), never the ephemeral file store.
-- On Netlify, set `BLOCKED_COUNTRIES` / `GEO_MISSING_POLICY` (if used) with the **Functions** scope so both the edge function and the server functions see them.
+- On Netlify, set `BLOCKED_COUNTRIES` / `GEO_MISSING_POLICY` (if used) and the Redis pair in the site environment variables (UI/CLI). On the free plan variables apply to all scopes; scope selection exists only on Pro and above, where the scope must include **Functions**. Never in `netlify.toml` (not visible to functions; secrets never go there).
+
+## Independent review (second account, 2026-11-29)
+
+Sources: docs.netlify.com pages `build/edge-functions/{api,declarations,optional-configuration,limits,overview,environment-variables}`,
+`build/functions/{api,optional-configuration,environment-variables}`, `build/environment-variables/{overview,get-started}`,
+`resources/troubleshooting/request-chain`; adapter source `@netlify/plugin-nextjs@5.16.9` (npm tarball of
+github.com/opennextjs/opennextjs-netlify): `edge-runtime/middleware.ts`, `edge-runtime/lib/response.ts`,
+`edge-runtime/lib/private-request-meta.ts`, `dist/run/headers.js`, `dist/build/templates/handler.tmpl.js`,
+`dist/build/content/static.js`, `dist/build/functions/edge.js`.
+
+- (a) Order: declarations page lists framework functions declared in a config file first, then
+  `netlify.toml` functions. The adapter declares the Next proxy in a manifest (`generator` field). OK.
+- (b) `context.next(request)` is documented ("explicitly requires a `Request` object"), not
+  deprecated; the adapter itself forwards modified headers with `context.next(newRequest)`. OK.
+- (c) Edge API: "Netlify doesn't add specific headers to edge function requests"; the documented id
+  is `context.requestId`. The adapter reads `x-nf-request-id` both in its edge function and in the
+  server handler and relies on them matching. Fix: the edge gate now only sends the meta when
+  `context.requestId` (if present) equals the `x-nf-request-id` header. Local `netlify dev`
+  replaced a client `x-nf-request-id: FORGED` with its own id.
+- (d) Functions optional-configuration: "When you set a custom `path`, the function is only available
+  at that path — not at the default `/.netlify/functions/<name>` URL." The server handler uses
+  `path: '/*', preferStatic: true`, and our edge path `/*` covers it. No bypass found, so no extra
+  server-side check was added (it would also break if the request ids ever differ, see below).
+- (e) `onError` default is `fail` (generic error page) and it is inline-config only; adding inline
+  config would merge the declaration into an inline one. Default already fails closed: unchanged.
+- (f) Request chain: edge functions run "immediately after a request has passed the security
+  checks", before the edge cache, functions, redirects and static files. Our function has no
+  `cache = "manual"`, so it runs on every request. The adapter serves prerendered pages from blobs via
+  the server handler (`static.js`), not as `.html` files.
+- (g) `path`/`excludedPath` use URLPattern; `*` also matches the empty string. Local check: with
+  `--country IN`, `/_next/static/*`, `/sw.js`, `/manifest.webmanifest`, `/favicon.ico`, `/icons/*.svg`
+  and `/blocked` all returned 200.
+- (h) Edge env vars page: UI/CLI/API variables are available; "the scope must include Functions";
+  `netlify.toml` variables are not available to edge functions. Env overview: scopes are "available
+  on Pro and Enterprise plans"; by default variables apply to all scopes.
+- (i) `NETLIFY=true next build`: proxy (`middleware.js` chunk), paymaster route and circles route
+  chunks contain `("u">typeof process?"netlify":void 0)`; without `NETLIFY` they contain `""`.
+- Hardening: `hostingPlatform.ts` reads the marker inside try/catch, so the Deno edge bundle still
+  loads if `process.env` access is denied there.
+
+### Local HTTP check (no account)
+
+Run from the repo root after `cd app && NETLIFY=true npx next build`:
+
+```bash
+npx -y netlify-cli dev --offline --country IN --port 8899 \
+  --command "npx --prefix app next start app -p 3123" --target-port 3123
+```
+
+Results (netlify-cli 27.20.1, Deno 2.9.8): `/` and `/join/x` → 307 `/blocked`; `/api/paymaster` →
+451 `{"error":"Service unavailable in your region."}`; `/blocked` and its assets → 200.
+With `--country GB` the edge gate passed, but pages still got 307 from `src/proxy.ts`: in
+`netlify dev` there is no adapter, so the Next proxy runs **after** the edge function, and the CLI
+gives the origin a **different** `x-nf-request-id` than the edge function saw (seen with an echo
+origin). The bound meta is then rejected and the proxy fails closed. This is a local-emulation
+artifact; it does not show what production does. Without a real Next server
+(`netlify dev --offline` alone) the CLI static server probes `/blocked.html`, `/blocked.htm` and
+loops; also a local artifact.
+
+### Check after the first real deploy
+
+- From an allowed country: pages 200, `/api/paymaster` GET 200.
+- If paymaster requests get 429 for everyone, Netlify is not forwarding the same `x-nf-request-id`
+  to functions and every client shares one rate-limit bucket (fail closed, but degraded).

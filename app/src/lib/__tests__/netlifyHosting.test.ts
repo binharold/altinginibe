@@ -299,3 +299,101 @@ describe("paymaster on Netlify", () => {
     expect(await res.json()).toEqual({ sponsored: true });
   });
 });
+
+describe("independent review: extra threat cases", () => {
+  it("binds the meta to context.requestId and drops it when the header does not match", async () => {
+    const forged = edgeContext("GB");
+    forged.context.requestId = "01PLATFORMID";
+    await handleNetlifyEdgeRequest(
+      new Request("https://circle.example.com/", { headers: { [NETLIFY_REQUEST_ID_HEADER]: "forged-id" } }),
+      forged.context,
+      noEnv
+    );
+    expect(forged.forwarded[0].headers.get(NETLIFY_EDGE_META_HEADER)).toBeNull();
+
+    const bound = edgeContext("GB");
+    bound.context.requestId = REQ_ID;
+    await handleNetlifyEdgeRequest(
+      new Request("https://circle.example.com/", { headers: { [NETLIFY_REQUEST_ID_HEADER]: REQ_ID } }),
+      bound.context,
+      noEnv
+    );
+    expect(readNetlifyEdgeMeta(bound.forwarded[0].headers)?.country).toBe("GB");
+  });
+
+  it("still blocks a blocked country when request ids are missing or forged", async () => {
+    const { context, forwarded } = edgeContext("IN");
+    context.requestId = "01PLATFORMID";
+    const res = await handleNetlifyEdgeRequest(
+      new Request("https://circle.example.com/api/circles", {
+        headers: {
+          [NETLIFY_REQUEST_ID_HEADER]: REQ_ID,
+          [NETLIFY_EDGE_META_HEADER]: meta({ country: "GB" }),
+        },
+      }),
+      context,
+      noEnv
+    );
+    expect(res.status).toBe(451);
+    expect(forwarded).toHaveLength(0);
+  });
+
+  it("rejects an oversized meta header even when it is bound and well-formed", () => {
+    const oversized = netlifyHeaders({ country: "GB", pad: "x".repeat(600) });
+    expect(readNetlifyEdgeMeta(oversized)).toBeNull();
+    expect(handleCountryGate(nextReq("/", oversized), NETLIFY_PROD).status).toBe(307);
+    expect(getPaymasterClientKey(
+      new Request("https://c.example/api/paymaster", { method: "POST", headers: oversized }),
+      NETLIFY_PROD
+    )).toBe(SHARED_RATE_LIMIT_KEY);
+  });
+
+  it("forwards the request body and method unchanged for an allowed POST", async () => {
+    const { context, forwarded } = edgeContext("GB");
+    await handleNetlifyEdgeRequest(
+      new Request("https://circle.example.com/api/paymaster", {
+        method: "POST",
+        body: '{"a":1}',
+        headers: { [NETLIFY_REQUEST_ID_HEADER]: REQ_ID, "content-type": "application/json" },
+      }),
+      context,
+      noEnv
+    );
+    expect(forwarded[0].method).toBe("POST");
+    expect(await forwarded[0].text()).toBe('{"a":1}');
+    expect(forwarded[0].headers.get("content-type")).toBe("application/json");
+  });
+
+  it("keeps Vercel behavior: trusts x-vercel-ip-country and x-forwarded-for, ignores Netlify meta", () => {
+    const vercel = { NODE_ENV: "production", VERCEL: "1" };
+    const headers = netlifyHeaders({ country: "GB", ip: "203.0.113.7" });
+    headers.set("x-vercel-ip-country", "IN");
+    headers.set("x-forwarded-for", "198.51.100.1");
+    expect(extractTrustedCountryHeader(headers, vercel)).toBe("IN");
+    expect(handleCountryGate(nextReq("/", headers), vercel).status).toBe(307);
+    expect(handleCountryGate(nextReq("/api/paymaster", headers), vercel).status).toBe(451);
+    expect(handleCountryGate(nextReq("/", new Headers()), vercel).status).toBe(307);
+    expect(getPaymasterClientKey(paymasterRequest(headers), vercel)).toBe("198.51.100.1");
+    expect(selectMetadataStore({ VERCEL: "1" }).kind).toBe("unconfigured");
+  });
+
+  it("keeps local dev behavior: no marker, missing geo allowed, dev header opt-in only", () => {
+    const dev = { NODE_ENV: "development" };
+    expect(handleCountryGate(nextReq("/"), dev).status).toBe(200);
+    const spoof = headersWith({ "x-vercel-ip-country": "IN" });
+    expect(handleCountryGate(nextReq("/", spoof), dev).status).toBe(200);
+    expect(
+      handleCountryGate(nextReq("/", spoof), { ...dev, TRUST_GEO_HEADER_IN_DEV: "1" }).status
+    ).toBe(307);
+    // Netlify meta is never trusted without the build marker.
+    expect(extractTrustedCountryHeader(netlifyHeaders({ country: "GB" }), dev)).toBeNull();
+    expect(getPaymasterClientKey(paymasterRequest(netlifyHeaders({ ip: "203.0.113.7" })), dev)).toBe(
+      SHARED_RATE_LIMIT_KEY
+    );
+    expect(runtimeEnv({})[HOSTING_PLATFORM_ENV]).toBe("");
+  });
+});
+
+function paymasterRequest(headers: Headers): Request {
+  return new Request("https://circle.example.com/api/paymaster", { method: "POST", headers });
+}

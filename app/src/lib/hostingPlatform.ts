@@ -14,9 +14,16 @@ export const HOSTING_PLATFORM_ENV = "HOSTING_PLATFORM_BUILD_MARKER";
 export const NETLIFY_PLATFORM = "netlify";
 
 // Literal `process.env.X` access: Next.js inlines it at build time (`env` in next.config.ts).
-// `typeof process` keeps the module safe where `process` does not exist.
-const BUILD_HOSTING_PLATFORM: string =
-  (typeof process !== "undefined" ? process.env.HOSTING_PLATFORM_BUILD_MARKER : undefined) ?? "";
+// `typeof process` and the try/catch keep the module loadable where `process` does not exist or
+// env access is denied (the Netlify edge runtime bundles this file but never uses the marker).
+function readBuildHostingPlatform(): string {
+  try {
+    return (typeof process !== "undefined" ? process.env.HOSTING_PLATFORM_BUILD_MARKER : undefined) ?? "";
+  } catch {
+    return "";
+  }
+}
+const BUILD_HOSTING_PLATFORM: string = readBuildHostingPlatform();
 
 type Env = Record<string, string | undefined>;
 

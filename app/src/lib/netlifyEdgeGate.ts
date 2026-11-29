@@ -17,10 +17,15 @@ import {
 export interface NetlifyEdgeContext {
   geo?: { country?: { code?: string } };
   ip?: string;
+  /** Documented Netlify request ID; the same value reaches functions as `x-nf-request-id`. */
+  requestId?: string;
   next(request: Request): Promise<Response>;
 }
 
-/** Server-only settings read from Netlify's Functions-scope env (`Netlify.env.get`). */
+/**
+ * Server-only settings read with `Netlify.env.get` (variables set in the Netlify UI/CLI/API; on
+ * the free plan they apply to all scopes, on Pro+ the scope must include Functions).
+ */
 export type EdgeEnvReader = (name: string) => string | undefined;
 
 /**
@@ -50,8 +55,12 @@ export async function handleNetlifyEdgeRequest(
 
   const headers = new Headers(request.headers);
   headers.delete(NETLIFY_EDGE_META_HEADER);
+  // Bind to the platform request ID the server will see as `x-nf-request-id`. When Netlify's
+  // documented `context.requestId` is available it must match that header; otherwise no meta is
+  // sent (the server then treats geo/IP as missing: shared paymaster bucket).
   const requestID = request.headers.get(NETLIFY_REQUEST_ID_HEADER)?.trim();
-  if (requestID) {
+  const platformID = typeof context.requestId === "string" ? context.requestId.trim() : "";
+  if (requestID && (!platformID || platformID === requestID)) {
     const meta: NetlifyEdgeMeta = {
       requestID,
       country: country ?? "",

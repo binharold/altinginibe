@@ -76,7 +76,7 @@ Regional blocking runs in Next.js 16 `src/proxy.ts`:
 
 The repo-root `netlify.toml` sets `base = "app"`, `command = "npm run build"`, `publish = ".next"`, `NODE_VERSION = "22"` and declares the `country-gate` edge function. Netlify installs the Next.js adapter (`@netlify/plugin-nextjs`) automatically; it is not pinned. On Netlify:
 
-- Set the Upstash Redis pair (Functions scope) or circle metadata writes return 503.
-- `BLOCKED_COUNTRIES` / `GEO_MISSING_POLICY` (optional) also need the Functions scope so the edge function sees them.
+- Set the Upstash Redis pair in the site's environment variables (Netlify UI/CLI) or circle metadata writes return 503. Never put secrets in `netlify.toml` (its variables are not visible to functions anyway).
+- `BLOCKED_COUNTRIES` / `GEO_MISSING_POLICY` (optional) go in the same place. On the free plan variables apply to all scopes; scope selection exists only on Pro and above, where the scope must include **Functions** so the edge function sees them. Changes need a new deploy.
 - Paymaster sponsorship works like on Vercel (per-IP limit from Netlify's `context.ip` + overall cap) once `PAYMASTER_URL` / `PAYMASTER_API_KEY` are set.
 - Local check without an account: `npx -y netlify-cli build --offline` from the repo root. `.netlify/` is gitignored.
