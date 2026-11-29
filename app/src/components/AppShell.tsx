@@ -65,19 +65,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <WalletBar />
       </header>
 
-      <main className="flex-1 px-4 pb-24 pt-5">{children}</main>
+      <main className="pb-bottom-nav flex-1 px-4 pt-5">{children}</main>
       <TxStatusToast />
 
       <nav
         aria-label={t("brand")}
-        className="fixed bottom-0 left-1/2 z-20 w-full max-w-md -translate-x-1/2 border-t border-slate-200 bg-white/95 backdrop-blur"
+        className="bottom-nav fixed bottom-0 left-1/2 z-20 w-full max-w-md -translate-x-1/2 border-t border-slate-200 bg-white/95 backdrop-blur"
       >
-        <div className="grid grid-cols-3">
+        <div className="bottom-nav-row grid grid-cols-3">
           {navItems.map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center py-3 text-xs font-semibold transition-colors ${
+              className={`flex h-full flex-col items-center justify-center text-xs font-semibold transition-colors ${
                 item.active
                   ? "text-teal-700"
                   : "text-slate-500 hover:text-slate-800"
