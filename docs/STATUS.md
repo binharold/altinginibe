@@ -2,6 +2,15 @@
 
 Last updated: 2026-11-29.
 
+## Closing step — every round branch is on `main`
+
+- **Remaining review-only branches merged** on top of `a8601e3`: `ai-panel/47b5a601-2-2` ([reviews/R5-crosscheck.md](reviews/R5-crosscheck.md)) and `-2-3` ([reviews/R5-navinvite-review.md](reviews/R5-navinvite-review.md)) merged cleanly (content already identical on `main`). `-2-4` had an add/add conflict: round 6 reused the file name `docs/notes/r6-sepolia-readcheck.md` for a different check. Resolved by keeping `main`'s round-6 note and preserving the round-5 note as [notes/r5-sepolia-payoutreleased-readcheck.md](notes/r5-sepolia-payoutreleased-readcheck.md) with a header pointing to the R5-C-01 fix. Docs only; no code, contract or Sepolia changes.
+- All 19 `ai-panel/47b5a601-*` branches (1-1 … 5-1) are now ancestors of `main`.
+- **Verification (own runs after the merges):**
+  - `scripts/verify.sh`: **RESULT: OK** — scarb fmt/build, snforge **76 passed / 0 failed / 0 ignored**; app lint (0 errors, 2 warnings), typecheck, vitest **24 files / 245 tests passed**, build; scripts: enable-ci tests **PASS**.
+  - `DEVNET_PORT=53301 scripts/verify.sh e2e`: **RESULT: OK** — devnet-smoke, deploy-testnet, demo-seed, app devnet integration (**3 passed, 1 skipped**), Playwright Chromium **1 passed**. Regenerated `docs/assets/safe-area-iphone-390x844.png` restored.
+- Open items and owner-only steps are unchanged from the section below.
+
 ## Round 6 final integration — merged on `main` and pushed (branch `ai-panel/47b5a601-5-1`)
 
 - Octopus-merged on top of `1ef5fe8`, **0 conflicts**: `ai-panel/47b5a601-4-1` (docs sync), `-4-2` (independent R6 chain review + fixes, [reviews/R6-chain-fixes-review.md](reviews/R6-chain-fixes-review.md)), `-4-3` (R6 paymaster review + fixes, [reviews/R6-paymaster-review.md](reviews/R6-paymaster-review.md)), `-4-4` (enable-ci review + hardening, [reviews/R6-enable-ci-review.md](reviews/R6-enable-ci-review.md)), `-4-5` (deterministic Redis concurrency test + read-only Sepolia check, [notes/r6-sepolia-readcheck.md](notes/r6-sepolia-readcheck.md)). All of these contain 3-1..3-4 (round 5/6 fixes R5-C-01..C-09). `contracts/` unchanged by this step; no Sepolia transactions.

@@ -6,7 +6,8 @@ Komutlar **Terminal** uygulamasında çalışır (Mac'te: `Cmd + Boşluk` → "T
 ## Ne bitti
 
 - **Her şey `main` dalında ve GitHub'da.** Son tur (6. tur incelemeleri ve düzeltmeleri) birleştirildi.
-- Uygulama ve kontratlar çalışıyor. Testlerin hepsi geçiyor: 76 kontrat testi, 245 uygulama testi, CI betiği için 21 test.
+- Bu gecenin 19 dalının hepsi artık `main`'de. Sonda kalan 3 dal sadece inceleme notu içeriyordu, onlar da eklendi. Bir not dosyası başka bir notla aynı adı taşıyordu; ikisi de korundu, biri yeni adla kaydedildi. Kodda ve kontratlarda değişiklik yok.
+- Uygulama ve kontratlar çalışıyor. Testlerin hepsi geçiyor: 76 kontrat testi, 245 uygulama testi, CI betiği için 21 test. Yerel test ağında baştan sona deneme de geçti.
 - Ara sıra kendiliğinden düşen bir test vardı. Sebebi bulundu (testin beklentisi yanlıştı, uygulamada hata yok) ve düzeltildi: 20 denemede 20'si geçti.
 - Kontratlar Starknet **test ağında (Sepolia)** kurulu. 1. tur baştan sona denendi ve para doğru kişiye gitti.
 - Hesapta 197,75 test STRK var. Ek fona gerek yok.
