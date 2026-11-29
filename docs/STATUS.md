@@ -2,6 +2,14 @@
 
 Last updated: 2026-11-29.
 
+## Finish step (2026-11-29 08:51 Europe/Istanbul)
+
+- All 14 round branches `ai-panel/934f4013-1-1` … `-5-1` are ancestors of `main` (`f5ccdeb`); nothing left to merge.
+- `scripts/verify.sh` on `main`: `RESULT: OK` — scarb fmt/build, snforge **76 passed / 0 failed**, app lint, typecheck, vitest **19 files / 183 tests passed**, build.
+- Read-only Sepolia check: STRK `balanceOf` for `circle-f0` (`0x37b8…eac30`) = `0xab864be3b31568820` = **197.754394699185424416 STRK** (includes the owner's faucet top-up). No more STRK needed.
+- `scripts/sepolia-e2e.sh --resume` run at block time 2026-11-29 05:52:07 UTC: "Round 2 is not open yet … No transactions sent." Round 2 opens 2026-11-30 05:42:01 UTC (08:42:01 Istanbul) and must be paid before 2026-12-08 08:42:01 Istanbul.
+- CI: `gh auth status` scopes still `gist, read:org, repo` (no `workflow`); `scripts/ci/github-ci.yml` stays staged.
+
 ## Round 4 merge on main (4-2, 4-3, 4-4) — final integration
 
 - Merged with `--no-ff` in order, **no conflicts**: 4-2 (`5989d8d`, independent review R4 + fixes of 3-2 home gating and 3-3 Redis store) as `dda892b`; 4-3 (`7c408e9`, iOS safe areas with `viewport-fit=cover`) as `52e78c8`; 4-4 (`69aaeee`, README, DEMO_SCRIPT, GRANT_DRAFT) as `4679fad`. `contracts/` unchanged.
