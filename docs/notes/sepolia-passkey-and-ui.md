@@ -1,0 +1,134 @@
+# Sepolia: passkey wallet RPC and real-browser read check (2026-11-29)
+
+Branch `ai-panel/934f4013-2-2` (on top of `sepolia-deploy-e2e` / `532e363`). No Sepolia write
+transaction was sent in this task; only read-only RPC calls and page loads.
+
+## 1. Which RPC does the passkey wallet (Cartridge Controller via Starkzap) use on Sepolia?
+
+Installed versions: `starkzap` 4.0.1, `@cartridge/controller` 0.13.16.
+
+Measured on 2026-11-29 (`starknet_chainId`, read-only):
+
+| Endpoint | Result |
+| --- | --- |
+| `https://api.cartridge.gg/x/starknet/sepolia` | HTTP 410 `starknet sepolia is discontinued and no longer served` |
+| `https://api.cartridge.gg/x/starknet/sepolia/rpc/v0_9` | HTTP 410, same text |
+| `https://api.cartridge.gg/x/starknet/sepolia/rpc/v0_10` | HTTP 410, same text |
+| `https://api.zan.top/public/starknet-sepolia/rpc/v0_10` | HTTP 200, `0x534e5f5345504f4c4941` (SN_SEPOLIA); CORS preflight from `http://localhost:3000` allowed |
+
+What the installed code does:
+
+- **Starkzap** preset `sepolia.rpcUrl` = `https://api.cartridge.gg/x/starknet/sepolia` (dead), but an
+  explicit `rpcUrl` overrides the preset (`dist/src/sdk.js` `resolveConfig`; also documented at
+  <https://docs.starknet.io/build/starkzap/configuration>). `connectCartridge()` passes
+  `rpcUrl: this.config.rpcUrl` to `CartridgeWallet.create()`, which sets
+  `controllerOptions.chains = [{ rpcUrl }]` and builds its own `RpcProvider` from the same URL
+  (`dist/src/wallet/cartridge.js`).
+- **Cartridge Controller** always starts with its built-in chains
+  (`api.cartridge.gg/x/starknet/sepolia/rpc/v0_9` and mainnet), then appends `options.chains`.
+  `initializeChains()` keys them by chain ID in a `Map`, so a custom Sepolia URL replaces the
+  dead default. For a non-Cartridge host it learns the chain ID with a synchronous
+  `starknet_chainId` XHR from the browser (works with ZAN: CORS allowed). Cartridge's docs say
+  custom chains "take precedence over the default Cartridge chains if they specify the same
+  network" (<https://docs.cartridge.gg/controller/configuration>).
+- **The app** already passed `NEXT_PUBLIC_STARKNET_RPC_URL` as Starkzap's `rpcUrl`. This task adds
+  `controllerRpcUrl()` in `app/src/lib/wallets/starkzapWallet.ts`: it returns the configured URL and
+  refuses (before loading the SDK) Cartridge's discontinued Sepolia RPC, non-https Sepolia URLs and
+  invalid URLs, with a clear message.
+
+So: the default *is* a dead endpoint, and it *is* configurable; the app configures it.
+
+Tests (`app/src/lib/wallets/__tests__/starkzapRpc.test.ts`, 4 tests, pass):
+the ZAN URL reaches `new StarkZap({ rpcUrl })` and no `api.cartridge.gg` URL does; the three dead
+Cartridge Sepolia URL forms are refused before the SDK loads; a drift guard reads the installed
+Starkzap sources and fails if a future upgrade stops forwarding `rpcUrl` as `chains: [{ rpcUrl }]`.
+
+Real-browser probe (one-off, not committed; headless Chromium, app built with the Sepolia config
+below, `Sign in with passkey` clicked, nothing typed in the Cartridge modal, nothing signed):
+
+- The Cartridge keychain iframe was loaded as
+  `https://x.cartridge.gg/?v=0.13.16&rpc_url=https://api.zan.top/public/starknet-sepolia/rpc/v0_10&chains=[{"rpcUrl":"https://api.zan.top/public/starknet-sepolia/rpc/v0_10"}]&policies=…`
+  (URL-decoded).
+- Requests seen: `POST api.zan.top/...` (chain ID), `x.cartridge.gg` assets, `api.cartridge.gg/query`
+  (Cartridge's account API, not an RPC). **No request to `api.cartridge.gg/x/starknet/sepolia`.**
+- The "Connect Controller" modal (username field + LOG IN) opened. The keychain console logged
+  `rpc error: code = Unauthenticated desc = access denied` twice; with no logged-in user this is
+  probably the "not signed in" check, but that was not proven.
+
+Not verified (needs a human with a real passkey): that Cartridge's backend still lets you create or
+use a Controller account on Sepolia, that the session policies are accepted, and that Cartridge
+sponsors (pays gas for) Sepolia calls. The Starkzap and Cartridge docs neither confirm nor rule out
+Sepolia sponsorship. If Cartridge has dropped Sepolia server-side, the owner would see an error
+inside the Cartridge modal or after it; the app then stays read-only (it never signs for anyone).
+
+## 2. Real-browser read check (Playwright Chromium, 390x844)
+
+Run (opt-in, read-only; builds the app with the values below and starts it on 127.0.0.1:3217):
+
+```bash
+cd app && npx playwright test -c playwright.sepolia.config.ts
+```
+
+Files: `app/playwright.sepolia.config.ts`, `app/e2e/sepolia-read.sepolia.ts`. The default
+`app/playwright.config.ts` lists only `circle.spec.ts` (checked with `--list`: 1 test), and vitest
+only includes `src/**/*.test.ts`, so neither picks the Sepolia spec up. Failure artifacts go to the OS
+temp dir, not the repo. Metadata store is in-memory, so no off-chain names: circles show as
+`Circle 0x…` and the home zone as UTC.
+
+Result of the last run: **8 tests, 7 passed, 1 flaky** (E2E circle in Istanbul failed once with the
+app's "Could not reach the Starknet network" message, then passed on retry). An earlier run without
+retry had the same message once on the forming circle in Mexico City. Cause not proven; most likely
+the free public ZAN RPC refusing a burst of reads. The config therefore allows 1 retry.
+
+What the screen showed (identical facts in both zones):
+
+| Circle | Members · amount · period | Who has paid | Payout dates (Istanbul / Mexico City) |
+| --- | --- | --- | --- |
+| Forming `0x5619…3096` | 1 member · 50 USDC/month, 1 of 4 capacity, Forming, 0 of 1 confirmed | – | order not set yet |
+| Active `0x602e…8c8a` | 2 members · 25 USDC/week, round 1 of 2, recipient `0x37b8…ac30` | 0 of 1 payers paid; `0x149a…aae9` Unpaid | #1 Dec 1 / Nov 30, #2 Dec 8 / Dec 7 |
+| E2E `0x57d2…ef55` | 2 members · 10 USDC/week, round 2 of 2, recipient `0x149a…aae9` | 0 of 1 payers paid; `0x37b8…ac30` Unpaid | #1 Nov 30 / Nov 29, #2 Dec 7 / Dec 6 |
+
+Time zones: the browser zone was confirmed via `Intl` in each run. "Due in your local time" for the
+E2E circle: `Dec 7, 2026, 8:42 AM GMT+3` (Istanbul) and `Dec 6, 2026, 11:42 PM CST` (Mexico City),
+both for `Circle time: Dec 7, 2026, 5:42 AM UTC` (deadline `1796622121`). The spec checks that the
+local line is the same instant as the UTC line in the browser's zone, and that the E2E payout dates
+match the recorded deadlines in that zone (round 1 = Nov 30 in Istanbul, Nov 29 in Mexico City).
+
+Screenshots (all under 300 KB):
+
+- `docs/assets/sepolia/home-forming-istanbul.png` (72 KB, viewport)
+- `docs/assets/sepolia/home-active-istanbul.png` (82 KB, full page)
+- `docs/assets/sepolia/home-e2e-mexico-city.png` (82 KB, full page)
+
+UI observations (not changed in this task, outside its file scope):
+
+- Without a signed-in wallet the home screen still shows "Pay 25 USDC" and "Invite members". It is
+  read-only in practice (no signer), but a viewer could be confused. Suggest hiding or disabling
+  them until a wallet is connected.
+- In the full-page screenshots the fixed bottom navigation covers part of the "You can only leave…"
+  line. This is how full-page capture renders fixed elements; on a real phone the page scrolls under
+  the bar. Worth a bottom padding check on the main content anyway.
+- The E2E circle's "Round 2 of 2 … Pay 10 USDC" is shown before round 2 opens
+  (2026-11-30 08:42 Istanbul per docs/STATUS.md). An early payment was not tried; per STATUS the
+  round only accepts contributions after it opens.
+
+## 3. Owner's passkey test on Sepolia — exact env lines
+
+Put these in `app/.env.local` (gitignored; contains no secret), then `cd app && npm run build && npm start`
+and open `http://localhost:3000/?circle=0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a`:
+
+```dotenv
+NEXT_PUBLIC_WALLET_MODE=starkzap
+NEXT_PUBLIC_STARKNET_NETWORK=sepolia
+NEXT_PUBLIC_STARKNET_RPC_URL=https://api.zan.top/public/starknet-sepolia/rpc/v0_10
+NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83
+NEXT_PUBLIC_USDC_TOKEN_ADDRESS=0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0
+NEXT_PUBLIC_VAULT_CLASS_HASH=0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f
+NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511
+GEO_MISSING_POLICY=allow
+```
+
+Then click **Sign in with passkey**, pick a Cartridge username and create the passkey on your own
+device. The passkey and key stay on your device; the app and server never sign for you. Write down
+what the Cartridge modal shows. Creating a new circle from the passkey account is a Sepolia write
+(sponsored by Cartridge if it still sponsors Sepolia); do it only when you want to.
