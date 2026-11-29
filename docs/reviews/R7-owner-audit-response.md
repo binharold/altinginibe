@@ -2,20 +2,21 @@
 
 Response to the owner's audit `docs/reviews/R7-owner-audit.tr.md` (Turkish, base `901ef0c`, 2026-11-29).
 
-- **Tree checked:** branch `ai-panel/e95d89ce-3-4` = `main` 901ef0c + round-2 branches `ai-panel/e95d89ce-2-1` … `2-5`, merged one by one (merge tip `9e55b70`). These branches each contain the round-1 work (`ai-panel/e95d89ce-1-1` … `1-5`) plus a cross-review by a different account. This is the **pre-round-3 tree**. File:line references below are on this tree.
-- **How "Fixed" was checked:** every Fixed row was re-read in the code on this tree, and the named test was found. A baseline `scripts/verify.sh` run on this tree printed `RESULT: OK` (76 snforge tests; vitest 37 files, 480 tests; lint, typecheck, build, enable-ci shell suite).
+- **Tree checked:** round-3 integrated tree (`a2358a9` = `ai-panel/e95d89ce-3-4` `fc94049` + `ai-panel/e95d89ce-3-1` `d9dc2af` + `ai-panel/e95d89ce-3-2` `e124b4a`, on top of `main` `901ef0c` and round-2 branches `ai-panel/e95d89ce-2-1` … `2-5`). File:line references below are verified against this tree.
+- **How "Fixed" was checked:** every Fixed row was re-read in the code on this tree, and the named test was found. `scripts/verify.sh` passes on this tree (`RESULT: OK`).
 - **Contracts are frozen.** `contracts/` is not changed in R7. The Sepolia contracts and the round-2 Sepolia test (2026-11-30 to 2026-12-08) depend on them. Every finding that needs a contract change is **Deferred** and needs a separate reviewed change.
-- **Status words:** Fixed · Not reproduced · Deferred (reason) · Owner action · In progress (R7 round 3) · Planned (round 4).
+- **Status words:** Fixed · Not reproduced · Deferred (reason) · Owner action · In progress.
 - **Not tested on a phone.** No R7 item was tested on a real device or against live AVNU. Fixed means "fixed in code and unit-tested".
 
 Round-1 commits: `065e9c4` (1-1 paymaster), `bc8d799` (1-2 rate limits, verify, names), `5a9cb68` (1-3 passkey session, test USDC), `d52736e` (1-4 forming UI), `c012afd` (1-5 headers, D-2, LICENSE, D-7).
 Round-2 commits: `673a625` (2-1 paymaster xreview), `95ac1ba` (2-2 server/headers xreview), `681ca30` (2-3 passkey xreview), `63b31b6` (2-4 forming xreview + reminders), `22a0751` (2-5 D-4, D-5).
+Round-3 commits: `d9dc2af` (3-1 public `/stats` page and `/api/stats`), `e124b4a` (3-2 X-7 retry + load re-claim, D-8 `circleRules.ts` + scan test, X-3 per-instance IPv6 /64 bucket), `fc94049` (3-4 initial audit response, GRANT_DRAFT, LEGAL_QUESTIONS, DECISIONS).
 
 ## 1. Security findings
 
 ### Y-1 Paymaster policy bypass (High, dormant) — **Fixed**
 
-- **Evidence:** the handler sends only `validation.upstreamBody`, never the client JSON (`app/src/lib/paymasterHandler.ts:290`, `:322`). `parseSnip29Request` (`app/src/lib/paymasterPolicy.ts:598`) accepts only `paymaster_buildTransaction` / `paymaster_executeTransaction`, by-name params, `transaction.type = "invoke"`, sponsored fee mode, and rejects unknown keys at every level. It rebuilds the body at `:626`. Execute parses the signed SNIP-9 OutsideExecution in `typed_data` (`:462`, `:490`, `:584`) and runs its calls through the same allowlist as build. The 2-1 xreview added default deny when a dependency is missing or throws, and exact ABI arity/range per entrypoint (`checkCallArguments`). It also re-emits felts as canonical hex.
+- **Evidence:** the handler sends only `validation.upstreamBody`, never the client JSON (`app/src/lib/paymasterHandler.ts:300`, `:332`). `parseSnip29Request` (`app/src/lib/paymasterPolicy.ts:598`) accepts only `paymaster_buildTransaction` / `paymaster_executeTransaction`, by-name params, `transaction.type = "invoke"`, sponsored fee mode, and rejects unknown keys at every level. It rebuilds the body at `:626`. Execute parses the signed SNIP-9 OutsideExecution in `typed_data` (`:462`, `:490`, `:584`) and runs its calls through the same allowlist as build. The 2-1 xreview added default deny when a dependency is missing or throws, and exact ABI arity/range per entrypoint (`checkCallArguments`). It also re-emits felts as canonical hex.
 - **Tests:** `app/src/lib/__tests__/paymasterSnip29.test.ts`: "bypass: a decoy params.calls next to evil transaction.invoke.calls is rejected and never forwarded" (`:193`), "bypass: unknown keys at every level are rejected with 400" (`:212`), "execute: a typed_data token transfer is refused with 403 even when build calls were valid" (`:277`), and fixture-equality tests for both methods (`:100`, `:120`). Fixtures in `__tests__/fixtures/snip29.ts` follow starknet.js 10.8 and the AVNU paymaster source (sources listed in `docs/notes/r7-paymaster.md`). Hardening tests in `paymasterXreview.test.ts`.
 - **Verified by:** reading the handler send path and the parser, and checking that the decoy test asserts the upstream mock was not called.
 - **Still open:** not tested against live AVNU Sepolia JSON (paymaster xreview XP-11). That needs `PAYMASTER_API_KEY`. **Owner action:** do not set `PAYMASTER_API_KEY` until (1) R7 is merged and (2) `PAYMASTER_FORWARDER_ADDRESS` holds the AVNU Sepolia forwarder address taken from AVNU. Until then execute requests are refused (fail closed, XP-10).
@@ -32,7 +33,7 @@ Round-2 commits: `673a625` (2-1 paymaster xreview), `95ac1ba` (2-2 server/header
 ### O-2 Impersonating another member's name (Medium) — **Fixed** (server and UI); single-use invites **Deferred**
 
 - **Server:** names are compared after NFKC normalization, trimming, whitespace collapse and lower-casing, with invisible characters removed (`displayNameKey`, `app/src/lib/metadata/handlers.ts:96`). On a clash the API answers 409 `NAME_TAKEN` (`:88`). The organizer's own name is reserved.
-- **UI:** `MemberIdentityBadge` shows the name, a Verified/Unverified badge and the short address `0x1234…abcd` on approval and order rows (`app/src/components/FormingConfirmationPanel.tsx:367`, `:490`). The phone-check warning is shown before approval and before confirmation (`app/messages/en.json:134-135`). The join page shows the `NAME_TAKEN` message (`app/src/app/join/[id]/page.tsx:169`).
+- **UI:** `MemberIdentityBadge` shows the name, a Verified/Unverified badge and the short address `0x1234…abcd` on approval and order rows (`app/src/components/FormingConfirmationPanel.tsx:367`, `:490`). The phone-check warning is shown before approval and before confirmation (`app/messages/en.json:135-136`). The join page shows the `NAME_TAKEN` message (`app/src/app/join/[id]/page.tsx:169`).
 - **Tests:** `metadataApi.test.ts` "rejects a second claim of a taken name with 409 NAME_TAKEN, first claim wins" (`:228`), "reserves the organizer's registered name" (`:239`); `r7ServerXReview.test.ts` X-5 (invisible characters); `formingPanel.test.ts` "O-2 / T-2: short address, verification badges and warning conditions" (`:338`).
 - **Single-use / SRC-6 organizer-signed invites:** **Deferred.** This needs per-invite nonces issued by the organizer; enforcing it on-chain needs a contract change.
 
@@ -46,21 +47,21 @@ Round-2 commits: `673a625` (2-1 paymaster xreview), `95ac1ba` (2-2 server/header
 
 | ID | Status | Evidence | How verified |
 |---|---|---|---|
-| D-1 paymaster limit per instance, no pruning | **Fixed** | Shared Redis per-IP 30/min and overall 120/min in `app/src/app/api/paymaster/route.ts:30`; `InMemoryRateLimiter` prunes and caps keys (`paymasterPolicy.ts:997`). Tests: `rateLimit.test.ts`, `paymasterRateLimit.test.ts`. The handler's own per-instance limiter still keys IPv6 per /128: that part is **In progress (R7 round 3)**. | Read `route.ts` and the limiter |
-| D-2 country gate exempts all of `/_next` | **Fixed** | `app/src/lib/countryBlock.ts:121-123` exempts only `/_next/static/`, exactly `/_next/image`, and `/icons/`. Test: `countryBlock.test.ts:76` (`/_next/data/x`, `/_nextish`, `/_next/staticity`, `/_next/image-extra` are gated). The Next.js middleware matcher in `app/src/proxy.ts:12` is still unanchored (XS H-4): **In progress (R7 round 3)**. | Read the function and the test cases |
+| D-1 paymaster limit per instance, no pruning | **Fixed** | Shared Redis per-IP 30/min and overall 120/min in `app/src/app/api/paymaster/route.ts:30`; `InMemoryRateLimiter` prunes and caps keys (`paymasterPolicy.ts:997`). The handler's per-instance limiter now also keys IPv6 per /64 via `clientBucketId` (`app/src/lib/paymasterHandler.ts:278`). Tests: `rateLimit.test.ts`, `paymasterRateLimit.test.ts`, `r7ClientFixes.test.ts:603`. | Read `route.ts`, `paymasterHandler.ts` and the limiter |
+| D-2 country gate exempts all of `/_next` | **Fixed** | `app/src/lib/countryBlock.ts:121-123` exempts only `/_next/static/`, exactly `/_next/image`, and `/icons/`. Test: `countryBlock.test.ts:76` (`/_next/data/x`, `/_nextish`, `/_next/staticity`, `/_next/image-extra` are gated). The Next.js middleware matcher in `app/src/proxy.ts:12` is still unanchored (SH-4 / H-4): **In progress (round 4)**. | Read the function and the test cases |
 | D-3 13 high `npm audit` findings via `@cartridge/controller` → `zod` | **Deferred** (no upstream fix; browser-only) | `docs/DECISIONS.md` deps line (2026-11-29). Re-check on each Cartridge release. | Not re-run in this round |
 | D-4 native mainnet USDC not on the deny list | **Fixed** | `app/src/lib/contract/network.ts:12-14` lists bridged USDC.e and native USDC `0x0330…35fb` (Circle registry and StarkWare CCTP config, see `docs/notes/r7-d4-d5.md`). Test: `r7Network.test.ts`. | Read the set and its use in `isForbiddenMainnetToken` (`:46`) |
 | D-5 Actions pinned by tag | **Fixed** | `.github/workflows/ci.yml` and `scripts/ci/github-ci.yml`: all 7 `uses:` are 40-hex SHAs with a release comment. Test: `scripts/tests/enable-ci.test.sh` "workflow parity and action pins". | Read the `uses:` lines |
-| D-6 public `request_join` spam; client stops at 25,000 events silently | **Planned (round 4)** | Confirmed: `app/src/lib/chain/rpc.ts:131` reads at most 50 pages × 500 events and drops the rest without warning. The on-chain part (organizer-signed invites) needs a contract change: **Deferred**. | Read `getEvents` |
+| D-6 public `request_join` spam; client stops at 25,000 events silently | **In progress (round 4)** | Confirmed: `app/src/lib/chain/rpc.ts:131` reads at most 50 pages × 500 events and drops the rest without warning; client warning is in progress in round 4. The on-chain part (organizer-signed invites) needs a contract change: **Deferred**. | Read `getEvents` |
 | D-7 personal Mac paths in docs | **Fixed** | `git grep "/Users/"` finds only the owner's audit file, whose only match is a user-name placeholder, not a real name. Old commits still carry author metadata: **Owner action** (removing it needs a history rewrite and force-push, which agents may not do). | Ran the grep on this tree |
-| D-8 production code imports from `mock.ts` | **In progress (R7 round 3)** | Still true: `app/src/lib/chain/starknetCircleService.ts:28`, `app/src/lib/paymasterHandler.ts:18`. | grep |
+| D-8 production code imports from `mock.ts` | **In progress** (partly fixed, round 4) | Real helpers moved to `app/src/lib/circleRules.ts` (`mock.ts:19`, `:49-67` re-exports them); `starknetCircleService.ts:28` imports from `../circleRules`; `paymasterHandler.ts:33` loads `./mock` lazily only in mock mode. Source-scan test in `app/src/lib/__tests__/r7ClientFixes.test.ts:476` forbids production `mock.ts` imports; 6 `PENDING_IMPORTERS` (`:467`) remain and are being finished in round 4. | Read `circleRules.ts`, `paymasterHandler.ts` and scan test |
 
 ## 2. Contract and design risks
 
 | ID | Status | Notes |
 |---|---|---|
 | T-1 exiting member loses what they paid | **Deferred** (contract rule; legal question) | Rule D8 is unchanged. The app shows the amount before exit. Added to `docs/GRANT_DRAFT.md` section 9 and `docs/LEGAL_QUESTIONS.md` section 5. Alternatives (move-to-end exit, organizer-approved substitute) need a contract change. |
-| T-2 organizer puts sock-puppets first | **Fixed** (UI mitigation) | Unverified badge plus short address on every order row. A warning when slot 1 is unverified, for the organizer while proposing and for members while confirming (`en.json:136-137`). A tip that suggests the organizer take a later slot. "Do you know everyone in this order?" before confirming. Test: `formingPanel.test.ts:363` "triggers approval, confirm, slot-1 unverified, and organizer-first warnings accurately". The contract cannot prove identity; social trust remains. |
+| T-2 organizer puts sock-puppets first | **Fixed** (UI mitigation) | Unverified badge plus short address on every order row. A warning when slot 1 is unverified, for the organizer while proposing and for members while confirming (`en.json:137-138`). A tip that suggests the organizer take a later slot. "Do you know everyone in this order?" before confirming. Test: `formingPanel.test.ts:363` "triggers approval, confirm, slot-1 unverified, and organizer-first warnings accurately". The contract cannot prove identity; social trust remains. |
 | T-3 recipient runs | **Deferred** (accepted MVP risk) | Social trust, as the RFP allows. Later options must not be debt- or interest-like (refundable security deposit returned in the final round, subject to counsel). In GRANT_DRAFT section 9. |
 | T-4 funds stuck forever (issuer blocklist; lost device or passkey) | **Deferred** (red line 1 consequence); **Owner action** to document Cartridge recovery | Disclosed before joining (C-04). Added to GRANT_DRAFT section 9 and `LEGAL_QUESTIONS.md` section 5. |
 | T-5 24 h start rule; `set_payout_order` does not check the first date | Countdown UI **Fixed**; contract check **Deferred** | Confirmed: `validate_schedule` (`contracts/src/circle_vault.cairo:376`) checks only count, order and spacing; only `start` (`:606-609`) compares with `now`. UI: `validateProposalDeadlines` rejects a first deadline under 24 h and warns with a countdown when less than 12 h remain before the start cutoff. Test: `formingPanel.test.ts:117` "enforces the 24-hour minimum lead time rule (T-5) and warns when close". A contract-side check is deferred: contracts are frozen. |
@@ -71,7 +72,7 @@ Round-2 commits: `673a625` (2-1 paymaster xreview), `95ac1ba` (2-2 server/header
 
 | ID | Status | Evidence | How verified |
 |---|---|---|---|
-| Ü-1 (U-1) passkey session opened without vault policies | **Fixed** (code); **Owner action** phone test | `connectCartridge(extra)` merges every vault the device knows for this network and factory (`app/src/lib/wallets/session.ts:211`, `:223`), so `WalletBar.tsx:125` and `HomeDashboard.tsx:290` now get all known vaults. The join page passes the new vault (`join/[id]/page.tsx:149`). After `create_circle` the service refreshes the session for the new vault (`starknetCircleService.ts:766`). If the refresh needs a new user gesture, the create page shows a retry button (`app/src/app/create/page.tsx:215`). Every other vault write calls `ensureSessionCovers(vault)` first (`starknetCircleService.ts:848`, `:867`, `:902`, `:917`, `:1063`, `:1104`). **Deviation:** a session holds at most `MAX_SESSION_VAULTS = 4` vaults (`starkzapWallet.ts:38`) to keep the Cartridge iframe URL bounded. A fifth circle is rotated in on use. Tests: `r7Session.test.ts:179` "connectCartridge merges every known vault …", `:267` "with 5+ vaults …", `:306` create flow, `:694` "ensureSessionCovers runs before every vault write …". | Read `session.ts` and the service write paths |
+| Ü-1 (U-1) passkey session opened without vault policies | **Fixed** (code); **Owner action** phone test | `connectCartridge(extra)` merges every vault the device knows for this network and factory (`app/src/lib/wallets/session.ts:211`, `:223`), so `WalletBar.tsx:125` and `HomeDashboard.tsx:290` now get all known vaults. The join page passes the new vault (`join/[id]/page.tsx:149`). After `create_circle` the service refreshes the session for the new vault (`starknetCircleService.ts:886`). If the refresh needs a new user gesture, the create page shows a retry button (`app/src/app/create/page.tsx:215`). Every other vault write calls `ensureSessionCovers(vault)` first (`starknetCircleService.ts:970`, `:1069`, `:1104`, `:1119`, `:1265`, `:1306`). **Deviation:** a session holds at most `MAX_SESSION_VAULTS = 4` vaults (`starkzapWallet.ts:38`) to keep the Cartridge iframe URL bounded. A fifth circle is rotated in on use. Tests: `r7Session.test.ts:179` "connectCartridge merges every known vault …", `:267` "with 5+ vaults …", `:306` create flow, `:694` "ensureSessionCovers runs before every vault write …". | Read `session.ts` and the service write paths |
 | Ü-2 (U-2) no order/date editing or cancel in chain mode | **Fixed** | `OrderScheduleEditor` (up/down, home-timezone date pickers, re-propose) at `FormingConfirmationPanel.tsx:266`; `CancelCircleDialog` (organizer, Forming only) at `:584`. Tests: `formingPanel.test.ts:69` reorder, `:86-328` deadlines and DST, `:445` "shows Cancel ONLY to the organizer during the Forming phase". | Read the panel wiring |
 
 ### Product gaps table
@@ -79,12 +80,12 @@ Round-2 commits: `673a625` (2-1 paymaster xreview), `95ac1ba` (2-2 server/header
 | Gap | Status |
 |---|---|
 | Payment reminders (email, `.ics`, WhatsApp) | `.ics` and WhatsApp **Fixed**: `app/src/lib/reminders.ts`, `PaymentReminderCard` on the home screen (`HomeDashboard.tsx:527-528`). Tests: `reminders.test.ts` (RFC 5545 output, folding, UTC, DST, wa.me encoding, no invite fragment or member list). Email **Deferred** (no server-side email store; would need a provider and consent). |
-| Email sign-in | **Deferred**: still disabled (`en.json:270`) until an operator-proof non-custodial option exists (DECISIONS signer lines). |
+| Email sign-in | **Deferred**: still disabled (`en.json:271`) until an operator-proof non-custodial option exists (DECISIONS signer lines). |
 | On/off-ramp; "Get test USDC" on testnet | Test USDC **Fixed**: `WalletBar.tsx:17` `shouldShowTestUsdcButton`, `:61` `mintTestUsdc`. Hidden for `SN_MAIN`, mainnet, the forbidden USDC addresses, fixture and unconfigured tokens. Tests: `r7Session.test.ts:441`, `:605`, `:674`. Real ramps **Deferred** (research only, `docs/RAMPS.md`). |
 | UI languages (ur, tl, es, ar) | **Deferred**: only `app/messages/en.json`; i18n is ready. Needs reviewed translations. |
 | Date-locked savings mode | **Deferred**: needs a new contract. |
 | STRK20 privacy | **Deferred** (later version). |
-| Public stats page (on-chain totals) | **In progress (R7 round 3)**. No `app/src/app/stats` in this tree. |
+| Public stats page (on-chain totals) | **Fixed** (cross-review in progress, round 4). `app/src/lib/stats.ts` (`computeOnChainStats` `:154`, `ALLOWED_STATS_OK_KEYS` `:58`, `MAX_STATS_VAULTS = 200` `:35`, `RPC_EVENT_SCAN_CAP = 25_000` `:41`), `app/src/app/stats/page.tsx` (`partial` shown as `"at least N"`, `:69-70`, `:134`), `app/src/app/api/stats/route.ts` (`cache-control: no-store`, rate-limited, 503 with no numbers on RPC/SN_MAIN error, testnet-only notice in mock mode). Red line 4 argument: L2 events are already public on-chain (T-6), while the app never acts as a directory — only flat scalar aggregate totals are returned, with no circle or member list. Tests: `app/src/lib/__tests__/stats.test.ts` (Red Line 4 privacy test `:462` asserting exact key allowlist and zero `0x`-hex strings; `partial` cap `:259`; fail-closed 503 `:288`, `:306`; mock/unconfigured `:342`). |
 
 ## 4. RFP table (section 5): Partial / No rows
 
@@ -118,7 +119,7 @@ Round-2 commits: `673a625` (2-1 paymaster xreview), `95ac1ba` (2-2 server/header
 | ID | Status | Evidence |
 |---|---|---|
 | H-1 "independent review" wording | **Fixed** | `docs/GRANT_DRAFT.md`: every occurrence now reads "cross-reviews by different AI agent accounts; no external human audit yet". |
-| H-2 stale numbers (245 tests / 24 files) | **Fixed** (pre-round-3 tree) | GRANT_DRAFT section 4 now shows 76 snforge tests and 480 app tests in 37 files, measured on this tree on 2026-11-29 (commands in an HTML comment). Round 4 refreshes them after the final merge. |
+| H-2 stale numbers (245 tests / 24 files) | **Fixed** (pre-round-3 tree) | GRANT_DRAFT section 4 shows 76 snforge tests and 480 app tests in 37 files (measured 2026-11-29 on the pre-round-3 tree, commands in an HTML comment); marked in an HTML comment to be refreshed in round 5 after the final merge. |
 | H-3 blockers: live demo link, public repo, license, video | LICENSE **Fixed** (MIT, root `LICENSE`). Live link, repo visibility and video: **Owner action** (listed in GRANT_DRAFT section 13). |
 
 ## 7. Round-2 cross-review findings
@@ -136,16 +137,16 @@ Prefixes are added here so that IDs from different reports do not clash: **XP** 
 | XP-7 domain type entry may be omitted | Not an issue | the account recomputes the hash on-chain |
 | XP-8 proxy cannot detect foreign signature | Not an issue | SNIP-12 hash binds the account |
 | XP-9 fixture forwarder address | Fixed | marked test-only |
-| XP-10 AVNU execute refused without `PAYMASTER_FORWARDER_ADDRESS` | Owner action | fail closed by design. Env docs: **In progress (R7 round 3)** |
+| XP-10 AVNU execute refused without `PAYMASTER_FORWARDER_ADDRESS` | Owner action | fail closed by design. Env docs: **In progress (round 4)** |
 | XP-11 no live AVNU test | Deferred | needs `PAYMASTER_API_KEY` |
 | XP-12 author edited `chainGates.test.ts` | Not an issue | |
 | XS-1 vault buckets usable without invite code | Fixed | counted after the invite check |
 | XS-2 refused requests still consumed later buckets | Fixed | stop at first refusal |
-| XS-3 IPv6 per /128 | Fixed for shared limits; paymaster per-instance limiter **In progress (R7 round 3)** | |
+| XS-3 IPv6 per /128 | Fixed | shared limits (`rateLimit.ts:142`) and paymaster per-instance limiter (`app/src/lib/paymasterHandler.ts:278`); tests `rateLimit.test.ts:243`, `r7ClientFixes.test.ts:603` |
 | XS-4 Redis pipeline + `EXPIRE NX` | Fixed | one Lua `EVAL` per bucket |
 | XS-5 invisible characters bypass unique names | Fixed | |
 | XS-6 full-map prune on every request | Fixed | prune to 90 % |
-| XS-7 (= "X-7") verified re-claim tried once, errors swallowed | **In progress (R7 round 3)** | Checked in code: the 2-2 report is right. `starknetCircleService.ts:856` calls `claimName(...).catch(() => undefined)` once after `request_join`; there is no retry and no re-claim on load. The 2-3 report (XR-P7) is also right that a re-claim exists, but it is a single best-effort try. |
+| XS-7 (= "X-7") verified re-claim tried once, errors swallowed | **Fixed** (retry + re-claim on load; cross-review in progress, round 4) | Evidence: `docs/notes/r7-client-fixes.md`, checked in `app/src/lib/chain/starknetCircleService.ts`: `reclaimVerifiedName` (`:990`, called after `request_join` at `:979`) retries up to 3× (`VERIFIED_RECLAIM_DELAYS_MS` `:175`, ~1/3/9 s) on retryable errors (`isRetryableClaimError` `:190`), logs without invite code (`logReclaimFailure` `:1021`), and `reclaimOnLoad` (`:1040`, using device-only `LocalStorageDisplayNameStore` `:137`) re-claims once per circle per load when deployed and missing/unverified. Tests: `r7ClientFixes.test.ts:130`, `:263`. |
 | XS-8 unverified name not evicted by verified claim | Not an issue (decision) | prevents verified impersonation |
 | XS-9 RPC outage during `is_valid_signature` gives 401/500 | Not an issue (fail closed); UX later | |
 | XS-10 ≥ 4 IPs can use a circle's claim budget | Deferred | needs revoke or single-use invites |
@@ -153,7 +154,7 @@ Prefixes are added here so that IDs from different reports do not clash: **XP** 
 | SH-1 possible double headers on Netlify | Mitigated; **Owner action** `curl -sI` check after deploy | |
 | SH-2 `static.cartridge.gg` missing from report-only CSP | Fixed | |
 | SH-3 `/icons` prefix too wide | Fixed | |
-| SH-4 (= "H-4") unanchored middleware matcher | **In progress (R7 round 3)** | `app/src/proxy.ts:12` |
+| SH-4 (= "H-4") unanchored middleware matcher | **In progress (round 4)** | `app/src/proxy.ts:12` |
 | SH-5 Permissions-Policy disables `payment`/`geolocation` | Not an issue | |
 | SH-6 no CSP report endpoint | Not an issue for now; owner checks console on phone | |
 | SH-7 LICENSE text | OK | |

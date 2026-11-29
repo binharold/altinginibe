@@ -81,7 +81,7 @@ All facts below are from `docs/STATUS.md` on `main`, measured 2026-11-29. The te
 Commands: `scripts/verify.sh` (snforge: "Tests: 76 passed, 0 failed"; vitest: "Test Files 37 passed (37)", "Tests 480 passed (480)"; RESULT: OK).
 Browser test count: `grep -n '^test(' app/e2e/circle.spec.ts` (1 golden-path test).
 Not re-measured here (copied from docs/STATUS.md): devnet e2e step counts and the 35 Sepolia transactions. -->
-<!-- R7 round 4: add stats page and refresh numbers after final merge -->
+<!-- Test counts below (76 snforge, 480 app tests in 37 files) will be refreshed in round 5 after the final merge. -->
 
 - **Repository:** https://github.com/binharold/altinginibe (private today; see the visibility item in section 13).
 
@@ -104,6 +104,7 @@ Not re-measured here (copied from docs/STATUS.md): devnet e2e step counts and th
   - **Sepolia "Get test USDC" button** (mock USDC mint), never shown on mainnet.
   - **Order and date editor and cancel button** for the organizer while the circle is forming.
   - **Payment reminders:** calendar file (.ics) and a WhatsApp reminder link.
+  - **Public `/stats` page:** shows aggregate totals read live from the chain (circles, payments, pots paid out), with no circle or member list.
 
 ## 5. Architecture
 
