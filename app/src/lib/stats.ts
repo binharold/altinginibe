@@ -1,0 +1,470 @@
+// Server-only on-chain aggregate stats reader, cache, and route handler (R7 8c).
+// RED LINE 4: returns ONLY aggregate totals — never vault, organizer or member addresses,
+// circle names, per-circle numbers, or lists of any kind.
+import { NextResponse } from "next/server";
+import { FeltReader } from "./chain/codec";
+import {
+  normalizeFelt,
+  readChainConfig,
+  sameFelt,
+  type ChainConfig,
+} from "./chain/config";
+import {
+  createChainRpc,
+  createRpcProvider,
+  selectorOf,
+  withChainGuard,
+  type ChainRpc,
+} from "./chain/rpc";
+import { CONTRACT_EVENTS } from "./contract/names";
+import type { SupportedNetwork } from "./contract/network";
+import { formatUsdcAmount } from "./dates";
+import { runtimeEnv } from "./hostingPlatform";
+import { getPaymasterClientKey } from "./paymasterHandler";
+import {
+  clientBucketId,
+  enforceRateLimit,
+  type RateLimiter,
+  type RateLimitRule,
+} from "./rateLimit";
+
+/** 5-minute in-memory cache TTL to protect RPC endpoints. */
+export const STATS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/** Maximum number of vaults scanned per refresh to bound server work. */
+export const MAX_STATS_VAULTS = 200;
+
+/**
+ * ChainRpc.getEvents stops after 50 pages × 500 events = 25,000 events (audit D-6).
+ * Reaching this count means more events may exist, so we mark `partial: true`.
+ */
+export const RPC_EVENT_SCAN_CAP = 25_000;
+
+/** Max concurrent vault event scans per refresh. */
+export const STATS_SCAN_CONCURRENCY = 5;
+
+/** Per-IP rate limit for GET /api/stats. */
+export const STATS_PER_IP: RateLimitRule = {
+  scope: "stats:ip",
+  limit: 30,
+  windowSeconds: 60,
+  sharedLimit: 2_000,
+};
+
+export const STATS_RPC_ERROR_MESSAGE =
+  "Could not read on-chain stats right now. Please try again shortly.";
+
+/** Exact allowlist of keys permitted in a 200 "ok" /api/stats JSON payload (Red Line 4). */
+export const ALLOWED_STATS_OK_KEYS = [
+  "status",
+  "network",
+  "circlesCreated",
+  "circlesStarted",
+  "circlesCompleted",
+  "paymentsMade",
+  "contributionsCount",
+  "arrearsPaymentsCount",
+  "potsPaidOut",
+  "totalPaidOutBaseUnits",
+  "totalPaidOutUsdc",
+  "asOfBlock",
+  "asOfTimestamp",
+  "partial",
+] as const;
+
+/** Exact allowlist of keys permitted in a 200 "unavailable" /api/stats JSON payload. */
+export const ALLOWED_STATS_UNAVAILABLE_KEYS = ["status", "reason"] as const;
+
+export interface OnChainStatsOk {
+  status: "ok";
+  network: SupportedNetwork;
+  circlesCreated: number;
+  circlesStarted: number;
+  circlesCompleted: number;
+  /** Contributed + ArrearsPaid events across vaults registered by the pinned factory. */
+  paymentsMade: number;
+  contributionsCount: number;
+  arrearsPaymentsCount: number;
+  /** PayoutReleased event count across those vaults. */
+  potsPaidOut: number;
+  /** Exact sum of PayoutReleased u256 amounts in 6-decimal base units (decimal string). */
+  totalPaidOutBaseUnits: string;
+  /** Exact 6-decimal formatted USDC string (no floating-point math). */
+  totalPaidOutUsdc: string;
+  asOfBlock: number;
+  asOfTimestamp: number;
+  /** True when MAX_STATS_VAULTS or RPC_EVENT_SCAN_CAP was reached (numbers are lower bounds). */
+  partial: boolean;
+}
+
+export interface OnChainStatsUnavailable {
+  status: "unavailable";
+  reason: "testnet_only";
+}
+
+export type OnChainStatsResponse = OnChainStatsOk | OnChainStatsUnavailable;
+
+export interface LatestBlockInfo {
+  blockNumber: number;
+  timestamp: number;
+}
+
+export interface ComputeStatsOptions {
+  rpc: ChainRpc;
+  config: ChainConfig;
+  getLatestBlock?: () => Promise<LatestBlockInfo>;
+  maxVaults?: number;
+  eventCap?: number;
+  concurrency?: number;
+}
+
+const SEL = {
+  circleCreated: selectorOf(CONTRACT_EVENTS.circleCreated),
+  started: selectorOf(CONTRACT_EVENTS.started),
+  completed: selectorOf(CONTRACT_EVENTS.completed),
+  contributed: selectorOf(CONTRACT_EVENTS.contributed),
+  arrearsPaid: selectorOf(CONTRACT_EVENTS.arrearsPaid),
+  payoutReleased: selectorOf(CONTRACT_EVENTS.payoutReleased),
+};
+
+const ZERO_FELT = "0x0";
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  let index = 0;
+  const runners = Array.from({ length: limit }, async () => {
+    while (index < items.length) {
+      const current = index;
+      index += 1;
+      await worker(items[current]);
+    }
+  });
+  await Promise.all(runners);
+}
+
+/**
+ * Reads aggregate totals directly from the chain via a chain-guarded ChainRpc.
+ * Only events whose `fromAddress` is a vault emitted by the configured factory's
+ * `CircleCreated` events are counted; lookalike contracts are ignored.
+ */
+export async function computeOnChainStats(
+  options: ComputeStatsOptions
+): Promise<OnChainStatsOk> {
+  const {
+    config,
+    getLatestBlock,
+    maxVaults = MAX_STATS_VAULTS,
+    eventCap = RPC_EVENT_SCAN_CAP,
+    concurrency = STATS_SCAN_CONCURRENCY,
+  } = options;
+
+  // Always enforce the chain-id guard so SN_MAIN can never be read.
+  const guardedRpc = withChainGuard(options.rpc, config.network);
+  await guardedRpc.getChainId();
+
+  const latestBlock: LatestBlockInfo | null = getLatestBlock
+    ? await getLatestBlock()
+    : null;
+  const fallbackTimestamp = latestBlock ? latestBlock.timestamp : await guardedRpc.getBlockTimestamp();
+
+  const factoryFromBlock = config.deployBlock ?? 0;
+  const factoryEvents = await guardedRpc.getEvents({
+    address: config.factoryAddress,
+    keys: [[SEL.circleCreated]],
+    fromBlock: factoryFromBlock,
+  });
+
+  let partial = factoryEvents.length >= eventCap;
+  let maxEventBlock = latestBlock?.blockNumber ?? 0;
+
+  // Deduplicate vaults by normalized address; record each vault's earliest known block.
+  const vaultStartBlock = new Map<string, number>();
+  for (const event of factoryEvents) {
+    if (
+      !sameFelt(event.fromAddress, config.factoryAddress) ||
+      event.keys.length !== 3 ||
+      !sameFelt(event.keys[0], SEL.circleCreated)
+    ) {
+      continue;
+    }
+    const vault = normalizeFelt(event.keys[2]);
+    if (vault === ZERO_FELT) continue;
+    const blockNum =
+      typeof event.blockNumber === "number" && event.blockNumber >= 0
+        ? event.blockNumber
+        : undefined;
+    if (blockNum !== undefined && blockNum > maxEventBlock) {
+      maxEventBlock = blockNum;
+    }
+    const startBlock =
+      blockNum !== undefined ? Math.max(factoryFromBlock, blockNum) : factoryFromBlock;
+    const prev = vaultStartBlock.get(vault);
+    if (prev === undefined || startBlock < prev) {
+      vaultStartBlock.set(vault, startBlock);
+    }
+  }
+
+  const allVaults = Array.from(vaultStartBlock.entries());
+  const circlesCreated = allVaults.length;
+
+  let vaultsToScan = allVaults;
+  if (allVaults.length > maxVaults) {
+    partial = true;
+    vaultsToScan = allVaults.slice(0, maxVaults);
+  }
+
+  const vaultSelectors = [
+    SEL.started,
+    SEL.completed,
+    SEL.contributed,
+    SEL.arrearsPaid,
+    SEL.payoutReleased,
+  ];
+
+  let circlesStarted = 0;
+  let circlesCompleted = 0;
+  let contributionsCount = 0;
+  let arrearsPaymentsCount = 0;
+  let potsPaidOut = 0;
+  let totalPaidOut = BigInt(0);
+
+  await runWithConcurrency(vaultsToScan, concurrency, async ([vault, fromBlock]) => {
+    const events = await guardedRpc.getEvents({
+      address: vault,
+      keys: [vaultSelectors],
+      fromBlock,
+    });
+    if (events.length >= eventCap) {
+      partial = true;
+    }
+    for (const event of events) {
+      // Strictly ignore events from any contract other than this factory-registered vault.
+      if (!sameFelt(event.fromAddress, vault) || event.keys.length === 0) {
+        continue;
+      }
+      if (
+        typeof event.blockNumber === "number" &&
+        event.blockNumber > maxEventBlock
+      ) {
+        maxEventBlock = event.blockNumber;
+      }
+      const selector = normalizeFelt(event.keys[0]);
+      if (selector === SEL.started) {
+        if (event.keys.length === 1 && event.data.length === 1) {
+          circlesStarted += 1;
+        }
+      } else if (selector === SEL.completed) {
+        if (event.keys.length === 1) {
+          circlesCompleted += 1;
+        }
+      } else if (selector === SEL.contributed) {
+        if (event.keys.length === 3 && event.data.length === 2) {
+          contributionsCount += 1;
+        }
+      } else if (selector === SEL.arrearsPaid) {
+        if (event.keys.length === 3 && event.data.length === 2) {
+          arrearsPaymentsCount += 1;
+        }
+      } else if (selector === SEL.payoutReleased) {
+        if (event.keys.length === 2 && event.data.length === 3) {
+          const reader = new FeltReader(event.data);
+          // Recipient is discarded immediately and never stored or returned.
+          reader.address("recipient");
+          const amount = reader.u256("amount");
+          potsPaidOut += 1;
+          totalPaidOut += amount;
+        }
+      }
+    }
+  });
+
+  const asOfBlock = latestBlock ? latestBlock.blockNumber : maxEventBlock;
+  const asOfTimestamp = latestBlock ? latestBlock.timestamp : fallbackTimestamp;
+
+  return {
+    status: "ok",
+    network: config.network,
+    circlesCreated,
+    circlesStarted,
+    circlesCompleted,
+    paymentsMade: contributionsCount + arrearsPaymentsCount,
+    contributionsCount,
+    arrearsPaymentsCount,
+    potsPaidOut,
+    totalPaidOutBaseUnits: totalPaidOut.toString(),
+    totalPaidOutUsdc: formatUsdcAmount(totalPaidOut),
+    asOfBlock,
+    asOfTimestamp,
+    partial,
+  };
+}
+
+interface CacheEntry {
+  value: OnChainStatsOk;
+  expiresAt: number;
+}
+
+const statsCache = new Map<string, CacheEntry>();
+const statsInFlight = new Map<string, Promise<OnChainStatsOk>>();
+
+/** Test-only: clears the in-memory stats cache and in-flight map. */
+export function resetStatsCacheForTests(): void {
+  statsCache.clear();
+  statsInFlight.clear();
+}
+
+export async function getCachedOnChainStats(
+  cacheKey: string,
+  loader: () => Promise<OnChainStatsOk>,
+  options: { nowMs?: number; ttlMs?: number } = {}
+): Promise<OnChainStatsOk> {
+  const nowMs = options.nowMs ?? Date.now();
+  const ttlMs = options.ttlMs ?? STATS_CACHE_TTL_MS;
+
+  const hit = statsCache.get(cacheKey);
+  if (hit && nowMs < hit.expiresAt) {
+    return hit.value;
+  }
+
+  const existing = statsInFlight.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = loader().then(
+    (value) => {
+      statsCache.set(cacheKey, { value, expiresAt: nowMs + ttlMs });
+      statsInFlight.delete(cacheKey);
+      return value;
+    },
+    (err) => {
+      statsInFlight.delete(cacheKey);
+      throw err;
+    }
+  );
+  statsInFlight.set(cacheKey, promise);
+  return promise;
+}
+
+export interface StatsHandlerOptions {
+  env?: Record<string, string | undefined>;
+  limiter?: RateLimiter;
+  nowMs?: number;
+  ttlMs?: number;
+  rpc?: ChainRpc;
+  getLatestBlock?: () => Promise<LatestBlockInfo>;
+  maxVaults?: number;
+  eventCap?: number;
+}
+
+function isMockWalletMode(env: Record<string, string | undefined>): boolean {
+  const raw = env.NEXT_PUBLIC_WALLET_MODE?.trim().toLowerCase();
+  return !raw || raw === "mock";
+}
+
+function defaultProductionReader(config: ChainConfig): {
+  rpc: ChainRpc;
+  getLatestBlock: () => Promise<LatestBlockInfo>;
+} {
+  const provider = createRpcProvider(config.rpcUrl);
+  const guardedRpc = withChainGuard(createChainRpc(provider), config.network);
+  return {
+    rpc: guardedRpc,
+    async getLatestBlock() {
+      await guardedRpc.getChainId();
+      const block = await provider.getBlock("latest");
+      return {
+        blockNumber: Number(block.block_number),
+        timestamp: Number(block.timestamp),
+      };
+    },
+  };
+}
+
+/**
+ * Handler for GET /api/stats.
+ * Enforces per-IP rate limiting, mock/unconfigured handling, 5-minute in-memory caching
+ * with single in-flight coalescing, and fail-closed 503 with no numbers on RPC errors.
+ */
+export async function handleStatsGet(
+  request: Request,
+  options: StatsHandlerOptions = {}
+): Promise<Response> {
+  const env = options.env ?? runtimeEnv();
+  const limited = await enforceRateLimit(
+    [
+      {
+        rule: STATS_PER_IP,
+        id: clientBucketId(getPaymasterClientKey(request, env)),
+      },
+    ],
+    { limiter: options.limiter, nowMs: options.nowMs }
+  );
+  if (limited) return limited;
+
+  if (isMockWalletMode(env)) {
+    const unavailable: OnChainStatsUnavailable = {
+      status: "unavailable",
+      reason: "testnet_only",
+    };
+    return NextResponse.json(unavailable, {
+      status: 200,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+
+  let config: ChainConfig | null;
+  try {
+    config = readChainConfig(env);
+  } catch {
+    return NextResponse.json(
+      { error: STATS_RPC_ERROR_MESSAGE },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
+
+  if (!config) {
+    const unavailable: OnChainStatsUnavailable = {
+      status: "unavailable",
+      reason: "testnet_only",
+    };
+    return NextResponse.json(unavailable, {
+      status: 200,
+      headers: { "cache-control": "no-store" },
+    });
+  }
+
+  const cacheKey = `${config.network}:${config.factoryAddress}:${config.deployBlock ?? 0}`;
+
+  try {
+    const stats = await getCachedOnChainStats(
+      cacheKey,
+      () => {
+        const reader = options.rpc
+          ? { rpc: options.rpc, getLatestBlock: options.getLatestBlock }
+          : defaultProductionReader(config);
+        return computeOnChainStats({
+          rpc: reader.rpc,
+          config,
+          getLatestBlock: reader.getLatestBlock,
+          maxVaults: options.maxVaults,
+          eventCap: options.eventCap,
+        });
+      },
+      { nowMs: options.nowMs, ttlMs: options.ttlMs }
+    );
+    return NextResponse.json(stats, {
+      status: 200,
+      headers: { "cache-control": "no-store" },
+    });
+  } catch {
+    return NextResponse.json(
+      { error: STATS_RPC_ERROR_MESSAGE },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
+}
