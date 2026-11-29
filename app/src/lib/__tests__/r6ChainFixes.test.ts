@@ -20,6 +20,7 @@ import {
   buildCircleActionTypedData,
   sha256Hex,
   SIGNATURE_MAX_AGE_SECONDS,
+  SIGNATURE_MAX_FUTURE_SKEW_SECONDS,
 } from "../metadata/typedData";
 import type { CircleMetadataClient, ClaimBody } from "../metadata/types";
 import {
@@ -468,12 +469,14 @@ describe("R5-C-03: issued_at never runs past the server freshness window", () =>
     return { svc, sleeps };
   }
 
-  it("the lead bound equals the server window", () => {
-    expect(MAX_ISSUED_AT_LEAD_SECONDS).toBe(SIGNATURE_MAX_AGE_SECONDS);
+  it("the lead bound stays below the server's future skew (R8 A-3)", () => {
     expect(SIGNATURE_MAX_AGE_SECONDS).toBe(600);
+    expect(SIGNATURE_MAX_FUTURE_SKEW_SECONDS).toBe(30);
+    expect(MAX_ISSUED_AT_LEAD_SECONDS).toBe(20);
+    expect(MAX_ISSUED_AT_LEAD_SECONDS).toBeLessThan(SIGNATURE_MAX_FUTURE_SKEW_SECONDS);
   });
 
-  it("reaches exactly +600 s (inclusive) in a frozen second, then waits for the next real second", async () => {
+  it("reaches exactly +20 s (inclusive) in a frozen second, then waits for the next real second", async () => {
     const clock = { now: NOW };
     const leads: number[] = [];
     const { svc, sleeps } = claimHarness({
@@ -483,14 +486,14 @@ describe("R5-C-03: issued_at never runs past the server freshness window", () =>
         return { verified: true };
       },
     });
-    for (let i = 0; i < 603; i += 1) await svc.claimName(VAULT, "Bob");
-    expect(leads.slice(0, 601)).toEqual(Array.from({ length: 601 }, (_, i) => i));
-    expect(Math.max(...leads)).toBe(600);
-    expect(sleeps).toHaveLength(2); // allocations 602 and 603 each waited one second
+    for (let i = 0; i < 23; i += 1) await svc.claimName(VAULT, "Bob");
+    expect(leads.slice(0, 21)).toEqual(Array.from({ length: 21 }, (_, i) => i));
+    expect(Math.max(...leads)).toBe(MAX_ISSUED_AT_LEAD_SECONDS);
+    expect(sleeps).toHaveLength(2); // allocations 22 and 23 each waited one second
     expect(clock.now).toBe(NOW + 2);
   });
 
-  it("server accepts issued_at exactly 600 s ahead and rejects 601 s (checks unchanged)", async () => {
+  it("server accepts issued_at exactly 30 s ahead and rejects 31 s (R8 A-3 future skew)", async () => {
     const chain = new FakeChain();
     chain.addAccount(ORG, ORG_KEY);
     chain.addAccount(BOB, BOB_KEY);
@@ -533,8 +536,8 @@ describe("R5-C-03: issued_at never runs past the server freshness window", () =>
         deps
       );
     };
-    expect((await claim(NOW + 601)).status).toBe(401);
-    expect((await claim(NOW + 600)).status).toBe(200);
+    expect((await claim(NOW + 31)).status).toBe(401);
+    expect((await claim(NOW + 30)).status).toBe(200);
   });
 
   it("serializes concurrent writes in one slot so they reach the server in issued_at order", async () => {

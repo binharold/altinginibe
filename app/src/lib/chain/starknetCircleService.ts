@@ -29,7 +29,7 @@ import { generateInviteCode, validateCircleName } from "../circleRules";
 import {
   buildCircleActionTypedData,
   sha256Hex,
-  SIGNATURE_MAX_AGE_SECONDS,
+  SIGNATURE_MAX_FUTURE_SKEW_SECONDS,
   validateDisplayName,
 } from "../metadata/typedData";
 import {
@@ -215,10 +215,11 @@ const MAX_ISSUED_AT_WAIT_ROUNDS = 3;
 
 /**
  * Maximum lead of a metadata issued_at over the local clock (R5-C-03). The server
- * accepts |now - issued_at| <= SIGNATURE_MAX_AGE_SECONDS (inclusive), so the client
- * never runs further ahead than that; beyond it, it waits for the next real second.
+ * accepts issued_at at most SIGNATURE_MAX_FUTURE_SKEW_SECONDS (30 s) ahead of its clock
+ * (R8 A-3); the client stays 10 s below that so a honest burst plus small clock drift
+ * still passes. Beyond the lead, it waits for the next real second.
  */
-export const MAX_ISSUED_AT_LEAD_SECONDS = SIGNATURE_MAX_AGE_SECONDS;
+export const MAX_ISSUED_AT_LEAD_SECONDS = SIGNATURE_MAX_FUTURE_SKEW_SECONDS - 10;
 
 const SEL = {
   circleCreated: selectorOf(CONTRACT_EVENTS.circleCreated),
@@ -227,6 +228,54 @@ const SEL = {
   roundSettled: selectorOf(CONTRACT_EVENTS.roundSettled),
   payoutReleased: selectorOf(CONTRACT_EVENTS.payoutReleased),
 };
+
+/** is_pending calls per JSON-RPC batch while reading join requests (R8 A-2). */
+export const PENDING_CHECK_CHUNK_SIZE = 20;
+/**
+ * Cap on join requesters without a metadata claim that get an is_pending check (R8 A-2).
+ * Anyone can emit JoinRequested; real members claim a name before request_join, so
+ * claimed addresses (bounded by MAX_CLAIMS_PER_CIRCLE) are always checked first.
+ */
+export const MAX_UNCLAIMED_PENDING_CHECKS = 20;
+
+/**
+ * Join requesters (JoinRequested, not on the roster) to check with is_pending (R8 A-2):
+ * addresses with a metadata claim first, then the others newest request first, capped at
+ * MAX_UNCLAIMED_PENDING_CHECKS. The kept set is returned in first-request order.
+ * `dropped` counts unclaimed requesters left out.
+ */
+export function pendingCheckCandidates(
+  events: readonly ChainEvent[],
+  roster: readonly Address[],
+  claims: ReadonlyMap<string, unknown>
+): { candidates: Address[]; dropped: number } {
+  const newestFirst: Address[] = [];
+  const seen = new Set<string>();
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const e = events[i];
+    if (!sameFelt(e.keys[0], SEL.joinRequested) || !e.keys[1]) continue;
+    const address = normalizeFelt(e.keys[1]);
+    if (seen.has(address)) continue;
+    seen.add(address);
+    if (roster.some((m) => sameFelt(m, address))) continue;
+    newestFirst.push(address);
+  }
+  const claimed = newestFirst.filter((a) => claims.has(a));
+  const unclaimed = newestFirst.filter((a) => !claims.has(a));
+  const kept = new Set([...claimed, ...unclaimed.slice(0, MAX_UNCLAIMED_PENDING_CHECKS)]);
+  // Same order as before the cap (first request first), so small circles read unchanged.
+  const firstRequested = Array.from(
+    new Set(
+      events
+        .filter((e) => sameFelt(e.keys[0], SEL.joinRequested) && e.keys[1])
+        .map((e) => normalizeFelt(e.keys[1]))
+    )
+  );
+  return {
+    candidates: firstRequested.filter((a) => kept.has(a)),
+    dropped: unclaimed.length - Math.min(unclaimed.length, MAX_UNCLAIMED_PENDING_CHECKS),
+  };
+}
 
 function shortAddress(address: string): string {
   const hex = normalizeFelt(address);
@@ -574,17 +623,19 @@ export class StarknetCircleService implements CircleService {
 
     // F1-03: pending requests only exist while Forming; is_pending is meaningless afterwards.
     if (phase === "Forming") {
-      const requested = Array.from(
-        new Set(
-          events
-            .filter((e) => sameFelt(e.keys[0], SEL.joinRequested) && e.keys[1])
-            .map((e) => normalizeFelt(e.keys[1]))
-        )
-      ).filter((a) => !roster.some((m) => sameFelt(m, a)));
-      const stillPending = await Promise.all(
-        requested.map((a) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [a]))
-      );
-      requested.forEach((address, i) => {
+      const requested = pendingCheckCandidates(events, roster, claims);
+      if (requested.dropped > 0) {
+        // No addresses or names in the log: only a count. A failing logger never breaks the read.
+        try {
+          this.warn(
+            `[circle] ${requested.dropped} unclaimed join request(s) not checked (cap ${MAX_UNCLAIMED_PENDING_CHECKS})`
+          );
+        } catch {
+          // ignore
+        }
+      }
+      const stillPending = await this.readPendingInChunks(vault, requested.candidates);
+      requested.candidates.forEach((address, i) => {
         if (!stillPending[i]) return;
         const claim = claims.get(address);
         members.push({
@@ -684,6 +735,24 @@ export class StarknetCircleService implements CircleService {
     };
 
     return { circle, members, contributions, rounds };
+  }
+
+  /**
+   * is_pending for each candidate in sequential chunks of PENDING_CHECK_CHUNK_SIZE (R8 A-2):
+   * the provider batches concurrent reads (rpc.ts batch: 0), so one chunk is one JSON-RPC
+   * batch of at most PENDING_CHECK_CHUNK_SIZE calls.
+   */
+  private async readPendingInChunks(vault: Address, candidates: readonly Address[]): Promise<boolean[]> {
+    const out: boolean[] = [];
+    for (let i = 0; i < candidates.length; i += PENDING_CHECK_CHUNK_SIZE) {
+      const chunk = candidates.slice(i, i + PENDING_CHECK_CHUNK_SIZE);
+      out.push(
+        ...(await Promise.all(
+          chunk.map((a) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [a]))
+        ))
+      );
+    }
+    return out;
   }
 
   async getCircle(circleIdOrVault: string): Promise<CircleDetails | null> {
