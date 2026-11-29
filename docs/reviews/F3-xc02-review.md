@@ -2,7 +2,7 @@
 
 - **Verdict: MERGE OK** — no changes requested; the test was merged unchanged.
 - **Commit under review:** `4398d32` (branch `ai-panel/2efaa880-3-2`, author: codex account), cherry-picked to `ai-panel/2efaa880-4-1`. Changes only `contracts/tests/scaffold.cairo`.
-- **Reviewer account:** Claude (Sonnet), which is a different account from the author (codex). Git shows the same local identity (`akay`) for both, because every agent commits from the same machine config.
+- **Reviewer account:** Claude (Sonnet), which is a different account from the author (codex).
 
 ## What was checked
 
