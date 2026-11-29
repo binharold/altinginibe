@@ -89,7 +89,18 @@ export function notConfigured(): Response {
   );
 }
 
+export function decodeVaultParam(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 export function methodNotAllowed(): Response {
   // There is deliberately no listing or search endpoint (red line 4).
-  return NextResponse.json({ error: "Method not allowed." }, { status: 405 });
+  return NextResponse.json(
+    { error: "Method not allowed." },
+    { status: 405, headers: { allow: "POST", "cache-control": "no-store" } }
+  );
 }

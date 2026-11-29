@@ -1,5 +1,6 @@
 import { handleView } from "@/lib/metadata/handlers";
 import {
+  decodeVaultParam,
   getMetadataDeps,
   methodNotAllowed,
   notConfigured,
@@ -23,5 +24,5 @@ export async function POST(
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
   const { vault } = await params;
-  return respond(() => handleView(decodeURIComponent(vault), body, deps));
+  return respond(() => handleView(decodeVaultParam(vault), body, deps));
 }

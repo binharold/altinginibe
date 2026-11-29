@@ -22,7 +22,7 @@ import {
   isRoundRecipient,
 } from "@/lib/mock";
 import { loadCircleForHome } from "@/lib/circleLoad";
-import { getHomeActions } from "@/lib/homeActions";
+import { getHomeActions, isRoundSettleable, sameAddress } from "@/lib/homeActions";
 import { getCircleService } from "@/lib/services";
 import type { CircleDetails } from "@/lib/types";
 import { connectCartridge } from "@/lib/wallets/session";
@@ -191,21 +191,15 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const potUsdc = formatUsdcAmount(potBaseUnits);
   // Chain snapshot time (latest block); mock rounds have no closesAt, so no settle button.
   const nowSeconds = circle.chainTime ?? 0;
-  const settleableRound = rounds.find(
-    (r) =>
-      actions.canSettle &&
-      circle.phase === "Active" &&
-      r.round === circle.currentRound &&
-      !r.settled &&
-      r.closesAt !== undefined &&
-      nowSeconds >= r.closesAt
+  const settleableRound = rounds.find((r) =>
+    isRoundSettleable(r, circle, actions.canSettle, nowSeconds)
   );
 
   const roundRecipientAddress = isActiveRound
     ? circle.payoutOrder[circle.currentRound - 1]
     : undefined;
-  const roundRecipient = members.find(
-    (m) => m.address.toLowerCase() === roundRecipientAddress?.toLowerCase()
+  const roundRecipient = members.find((m) =>
+    sameAddress(m.address, roundRecipientAddress)
   );
 
   const currentRoundContributions = isActiveRound
@@ -215,10 +209,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const expectedPayers =
     currentRoundState?.expectedPayers ?? Math.max(0, activeMembersCount - 1);
 
-  const currentUserMember = members.find(
-    (m) => m.address.toLowerCase() === user.address.toLowerCase()
-  );
-  const userHasLeft = currentUserMember?.status === "left";
+  const currentUserMember = walletConnected
+    ? members.find((m) => sameAddress(m.address, user.address))
+    : undefined;
+  const userHasLeft = actions.hasLeft;
 
   const allArrears = getAllMembersArrears(details);
   const userArrears = getMemberArrears(details, user.address);
@@ -348,6 +342,12 @@ function CircleDashboard({ requestedCircleId, wallet }: {
           </div>
         )}
 
+        {actions.payState === "closed" && (
+          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-xs font-medium text-white">
+            {tHome("roundClosedNotice")}
+          </div>
+        )}
+
         {actions.payState === "signIn" && (
           <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-sm text-white">
             {wallet.mode === "starkzap" ? (
@@ -464,11 +464,23 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       )}
 
       {circle.phase === "Forming" && (
-        <FormingConfirmationPanel
-          details={details}
-          currentUserAddress={user.address}
-          onUpdated={setDetails}
-        />
+        <>
+          {actions.canInvite && (
+            <div className="flex justify-end">
+              <Link
+                href={`/invite/${encodeURIComponent(circle.id)}`}
+                className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+              >
+                {tHome("inviteMembersButton")}
+              </Link>
+            </div>
+          )}
+          <FormingConfirmationPanel
+            details={details}
+            currentUserAddress={user.address}
+            onUpdated={setDetails}
+          />
+        </>
       )}
 
       {circle.phase !== "Forming" && (
@@ -491,26 +503,16 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                     : tHome("membersSectionSubtitle")}
                 </p>
               </div>
-              {actions.canInvite && (
-                <Link
-                  href={`/invite/${encodeURIComponent(circle.id)}`}
-                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
-                >
-                  {tHome("inviteMembersButton")}
-                </Link>
-              )}
             </div>
 
             <ul className="mt-3 divide-y divide-slate-100">
               {circle.payoutOrder.map((addr, index) => {
-                const member = members.find(
-                  (m) => m.address.toLowerCase() === addr.toLowerCase()
-                );
-                const contribution = currentRoundContributions.find(
-                  (c) => c.member.toLowerCase() === addr.toLowerCase()
+                const member = members.find((m) => sameAddress(m.address, addr));
+                const contribution = currentRoundContributions.find((c) =>
+                  sameAddress(c.member, addr)
                 );
                 const isCurrentUser =
-                  addr.toLowerCase() === user.address.toLowerCase();
+                  walletConnected && sameAddress(addr, user.address);
                 const isRecipient =
                   isActiveRound &&
                   isRoundRecipient(circle, circle.currentRound, addr);
@@ -595,12 +597,11 @@ function CircleDashboard({ requestedCircleId, wallet }: {
             ) : (
               <ul className="mt-3 space-y-2">
                 {allArrears.map((entry) => {
-                  const member = members.find(
-                    (m) =>
-                      m.address.toLowerCase() === entry.member.toLowerCase()
+                  const member = members.find((m) =>
+                    sameAddress(m.address, entry.member)
                   );
                   const isMe =
-                    entry.member.toLowerCase() === user.address.toLowerCase();
+                    walletConnected && sameAddress(entry.member, user.address);
                   return (
                     <li
                       key={entry.member}

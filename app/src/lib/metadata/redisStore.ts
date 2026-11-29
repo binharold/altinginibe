@@ -164,7 +164,7 @@ export class RedisRestMetadataStore implements MetadataStore {
         const ok = await this.command(["EVAL", CAS_SCRIPT, "1", key, version, JSON.stringify(record)]);
         if (ok === 1) return result;
         if (ok !== 0) throw new MetadataStoreError("Metadata store EVAL returned an unexpected value.");
-        await this.backoff(attempt);
+        if (attempt + 1 < REDIS_MAX_UPDATE_ATTEMPTS) await this.backoff(attempt);
       }
       throw new MetadataStoreError("Metadata store update conflicted too often; try again.");
     });
