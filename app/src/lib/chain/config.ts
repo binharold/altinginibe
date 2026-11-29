@@ -126,9 +126,17 @@ export function readChainConfig(
       throw new Error("NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK must be a non-negative block number.");
     }
     deployBlock = Number(deployBlockRaw);
-  } else if (network !== "devnet") {
+  }
+  if (network !== "devnet") {
     // R5-C-01: default bound for the known Sepolia deployment; devnet is unchanged.
-    deployBlock = knownFactoryDeployBlock(network, factoryAddress);
+    // R6-01: for a known deployment the bound can only move EARLIER: an explicit
+    // value later than the verified deploy block (typo) or 0 (no bound at all)
+    // would hide events, so the verified block caps it.
+    const known = knownFactoryDeployBlock(network, factoryAddress);
+    if (known !== undefined) {
+      deployBlock =
+        deployBlock !== undefined && deployBlock > 0 ? Math.min(deployBlock, known) : known;
+    }
   }
 
   return {

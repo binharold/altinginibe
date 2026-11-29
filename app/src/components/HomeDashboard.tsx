@@ -15,6 +15,11 @@ import {
 } from "@/lib/dates";
 import { CircleTxError } from "@/lib/chain/errors";
 import {
+  contributionStatusKey,
+  releaseUnknownRounds,
+  type ContributionStatusKey,
+} from "@/lib/chain/historyStatus";
+import {
   getAllMembersArrears,
   getLeaveImpact,
   getMemberArrears,
@@ -28,6 +33,16 @@ import type { CircleDetails } from "@/lib/types";
 import { connectCartridge } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
+
+const STATUS_CLASS: Record<ContributionStatusKey, string> = {
+  statusLeft: "bg-slate-200 text-slate-600",
+  statusRecipient: "bg-teal-100 text-teal-800",
+  statusPaidLate: "bg-amber-100 text-amber-800",
+  statusPaidLateUnknown: "bg-emerald-50 text-emerald-800",
+  statusPaid: "bg-emerald-100 text-emerald-800",
+  statusLate: "bg-rose-100 text-rose-800",
+  statusUnpaid: "bg-slate-100 text-slate-700",
+};
 
 export function HomeDashboard() {
   const searchParams = useSearchParams();
@@ -221,7 +236,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   );
 
   // R5-C-01: null means the release could not be confirmed without event history.
-  const releaseUnknownRounds = rounds.filter((r) => r.payoutReleased === null);
+  const releaseUnknown = releaseUnknownRounds(rounds);
 
   const leaveImpact = getLeaveImpact(details, user.address);
   const forfeitedPaidUsdc = formatUsdcAmount(leaveImpact.forfeitedPaidBaseUnits);
@@ -432,9 +447,9 @@ function CircleDashboard({ requestedCircleId, wallet }: {
         >
           <p className="font-semibold">{tHome("historyUnavailableTitle")}</p>
           <p>{tHome("historyUnavailableBody")}</p>
-          {releaseUnknownRounds.length > 0 && (
+          {releaseUnknown.length > 0 && (
             <ul className="list-disc pl-4">
-              {releaseUnknownRounds.map((r) => (
+              {releaseUnknown.map((r) => (
                 <li key={r.round}>{tHome("payoutReleaseUnknown", { round: r.round })}</li>
               ))}
             </ul>
@@ -538,29 +553,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                   isRoundRecipient(circle, circle.currentRound, addr);
                 const memberLeft = member?.status === "left";
 
-                let statusText = tHome("statusUnpaid");
-                let statusClass = "bg-slate-100 text-slate-700";
-
-                if (memberLeft) {
-                  statusText = tHome("statusLeft");
-                  statusClass = "bg-slate-200 text-slate-600";
-                } else if (isRecipient) {
-                  statusText = tHome("statusRecipient");
-                  statusClass = "bg-teal-100 text-teal-800";
-                } else if (contribution?.paid && contribution.late) {
-                  statusText = tHome("statusPaidLate");
-                  statusClass = "bg-amber-100 text-amber-800";
-                } else if (contribution?.paid && contribution.late === null) {
-                  // Paid is exact (has_paid); only the late flag is unknown.
-                  statusText = tHome("statusPaidLateUnknown");
-                  statusClass = "bg-emerald-50 text-emerald-800";
-                } else if (contribution?.paid) {
-                  statusText = tHome("statusPaid");
-                  statusClass = "bg-emerald-100 text-emerald-800";
-                } else if (contribution?.late) {
-                  statusText = tHome("statusLate");
-                  statusClass = "bg-rose-100 text-rose-800";
-                }
+                // R5-C-01: an unknown late flag (null) is never shown as plain "Paid".
+                const statusKey = contributionStatusKey(contribution, { memberLeft, isRecipient });
+                const statusText = tHome(statusKey);
+                const statusClass = STATUS_CLASS[statusKey];
 
                 return (
                   <li
