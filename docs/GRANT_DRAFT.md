@@ -1,0 +1,205 @@
+# Starknet Foundation Seed Grant: application draft
+
+> **Status: DRAFT for the owner to review and edit. The owner submits it personally; agents never do.**
+> Working name: `altinginibe` (final brand pending, see `docs/PLAN.md` section 9).
+> Facts are as of 2026-11-29 and come from `docs/STATUS.md` on `main` (`86f29aa`). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
+> Placeholders: `[OWNER: ...]` must be filled in by the owner before submission.
+
+## About the program (what this draft is written for)
+
+From the official Seed Grants page (https://www.starknet.io/grants/seed-grants/, accessed 2026-11-29):
+
+- Grants of up to **$25,000, paid in STRK**. A minimum is not stated. Larger requests go to Growth Grants.
+- Eligibility: early-stage teams with a clear plan and **an MVP or proof of concept**. Criteria listed: community involvement (for example a hackathon or builder program), use of Starknet tools and the ecosystem, and a compelling new application. Mature projects already live on Starknet with a core group of users are not eligible. **KYC/KYB is required.**
+- Teams must present **a clear plan for how the grant will be used in the next three months**. The Foundation checks in after three months; grantees share regular updates (blog posts, videos, AMAs).
+- Evaluation: potential impact, innovation, milestones, community engagement and track record, and embeddedness in the Starknet ecosystem.
+- Funds arrive after KYC and a signed grant agreement. **UNVERIFIED:** the milestone or tranche payment structure (not on the public page) and the exact form questions (the form is behind a link shortener we did not open). This draft follows the topics in the page's FAQ: overview and objectives, impact, ecosystem fit, unique value, team, and use of funds.
+
+The project answers a StarkWare idea page: "Savings circle vaults the organizer holds, not you" (https://strk20.starknet.io/rfp/savings-circle-vaults, published 2026-07-08, accessed 2026-11-29). That page is a community idea, not a Foundation funding commitment.
+
+---
+
+## 1. Summary
+
+We are building a non-custodial app for rotating savings circles (ROSCAs: tanda, susu, pardner, stokvel, kameti, paluwagan, ayuuto and others) on Starknet. Each circle gets its own vault contract, deployed by a factory that has no owner, no admin key, no upgrade path and no sweep function. The organizer's account controls the circle; the contract enforces the rules: a fixed contribution, a payout order and dates that every member confirms on-chain before the start, late and exit rules, and an automatic payout when a round closes. Members sign in with a passkey (no seed phrase) and pay no gas, using a paymaster. Membership is invite-only through WhatsApp, Telegram or SMS links. There is no bidding, no lottery, no yield, and the software is free in the MVP (any later fee is flat, never a share of the pot). A working testnet MVP already runs end to end on a local Starknet devnet. The grant would fund three months to put it on Sepolia, harden it, and run it with real groups on testnet.
+
+## 2. Problem and who it serves
+
+Savings circles are an old, global way for people who trust each other to save together: each member pays a fixed amount every period and one member takes the whole pot each time, in an agreed order. They run on cash, notebooks and group chats.
+
+The RFP describes why earlier digital versions failed: once the company held the pooled money, it was treated like a bank or money transmitter. It also notes that circles often cross borders (diaspora members and relatives at home), which today means cash and informal transfers.
+
+Who it serves:
+
+- Existing circle organizers who want the rules (amounts, dates, order, who paid) kept by software instead of a notebook, without handing the money to a company.
+- Members who want to see who has paid and when their payout comes, in their own time zone.
+- First corridors, as the RFP suggests and `docs/RAMPS.md` researches: **UK ↔ Pakistan** and **Gulf ↔ Philippines** (UK, PK, AE/SA/QA/KW/BH/OM, PH).
+
+We do not cite market-size or user numbers; we have no reputable source with a URL for them yet. `[OWNER: add a cited source only if you have one; otherwise leave this out.]`
+
+## 3. Solution and RFP fit
+
+| RFP requirement / red line (AGENTS.md) | How it is enforced | Where |
+|---|---|---|
+| Never hold or move the money, and never be able to (red line 1) | One vault per circle. Factory and vault have no owner, admin, backup signer, upgrade, pause, withdrawal, rescue or sweep. Payouts go only to the scheduled recipient. | `contracts/src/circle_factory.cairo`, `contracts/src/circle_vault.cairo`, `docs/CONTRACT_INTERFACE.md` (Trust boundary) |
+| Operator, backend and API keys never sign for users | Paymaster key is a server-only env var (`PAYMASTER_API_KEY`, `PAYMASTER_URL`); the paymaster only sponsors calls the user signed, against a chain-backed allowlist. | `app/src/lib/paymasterHandler.ts`, `app/src/lib/paymasterPolicy.ts`, `docs/DECISIONS.md` (D11) |
+| Flat software fee, never a % of the pot (red line 2) | MVP is free. The contracts contain no fee logic at all; pot = contribution × payers. | `docs/DECISIONS.md` (fees), `contracts/src/circle_vault.cairo` |
+| Group fixes payout order up front; platform never picks (red line 3) | Organizer proposes order and dates (`set_payout_order`); every approved member calls `confirm_order`; `start` requires all confirmations; order and dates are immutable after start. No randomness anywhere. | `contracts/src/circle_vault.cairo`, `contracts/tests/forming.cairo`, `contracts/tests/schedule.cairo` |
+| Invite-only; no listing, search, matching or advertising (red line 4) | Invite links shared via WhatsApp/Telegram/SMS. Factory exposes `is_circle(vault)` lookup only, no enumeration. Metadata API has no list or search route; reads need the invite code. | `app/src/lib/share.ts`, `app/src/app/api/circles/`, `contracts/src/circle_factory.cairo` |
+| No bidding circles (red line 5) | No auction or discount-for-early-payout function exists in the contract or app. | `contracts/src/interfaces.cairo` |
+| No yield; no sellable credits or play money (red line 6) | No DeFi, lending or staking integration; no points system. Money sits idle in the vault until payout. | `contracts/`, `app/` (no such code) |
+| Block countries that license the organizer: IN, GH, ZA, configurable (red line 7) | Edge country gate reads the host's IP-country header; `BLOCKED_COUNTRIES` env var, default `IN,GH,ZA`; fails closed in production when the header is missing (unless `GEO_MISSING_POLICY=allow`). | `app/src/proxy.ts`, `app/src/lib/countryGate.ts`, `app/src/lib/countryBlock.ts` |
+| Rules on-chain: schedule, order, late payment, exit, automatic payout | `contribute` (late flag within 24 h grace), `settle_round`, `release_payout` bundled with the last payment, `pay_arrears`, `leave` with exit rules. | `contracts/src/circle_vault.cairo`, `docs/CONTRACT_INTERFACE.md` |
+| Email or passkey, never a seed phrase or gas fee | Passkey via Cartridge Controller (key stays on the device), gasless via paymaster; local test wallet fallback on devnet. **Email sign-in is still disabled** pending a non-custodial option (see Risks). | `app/src/lib/wallets/`, `docs/DECISIONS.md` (signer) |
+| Licensed companies handle bank ↔ digital dollar and identity checks | Ramps stay external and non-custodial; per-country research. | `docs/RAMPS.md` |
+| Second mode: lock savings until a chosen date | Planned for the next version (section 12). | `docs/PLAN.md` section 8 |
+| Privacy optional | On-chain data is public in the MVP; STRK20 privacy planned. | `docs/PLAN.md` section 4 |
+
+## 4. What is already built
+
+All facts below are from `docs/STATUS.md` on `main`, checked 2026-11-29.
+
+- **Contracts:** `CircleFactory` plus one `CircleVault` per circle, Cairo (Scarb 2.22.0, OpenZeppelin Cairo 4.0.1). All lifecycle functions are implemented: join requests and approval, order proposal and confirmation, start, contribute, settle, release payout, arrears, exit, cancel. No admin, upgrade, pause or sweep.
+- **Contract tests:** **74 snforge tests, all passing**, covering the required scenarios: late payment, non-payment, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal/settlement, reentrancy, rounding, final-round close, plus USDC pause/blocklist behaviour and gas at the 30-member maximum.
+- **App:** Next.js mobile-first PWA with Tailwind and i18n (English now). Wired to the contracts; passkey wallet (Starkzap SDK + Cartridge Controller) and a local devnet wallet; paymaster route; invite links; country gate; time zones shown in each viewer's local zone. **136 app unit tests passing.**
+- **Devnet end-to-end:** `scripts/verify.sh e2e` runs a full lifecycle smoke test on a local starknet-devnet (12/12 steps), deploys the factory, seeds demo circles (forming, active, completed) with mock USDC, and runs the app's devnet integration tests. All PASS.
+- **Independent reviews** by a different account than the author: F0 (contract skeleton and interface; app), F1 (vault and tests: 0 high, 0 medium), F2 (app, with all important findings fixed and cross-checked). Reports in `docs/reviews/`.
+- **Sepolia: NOT deployed yet.** A deployer account exists but is unfunded (the faucet needs a CAPTCHA, an owner step).
+- **In progress, to update before submission:** Phase 3 browser end-to-end tests (Playwright: create, invite, join, pay, payout) and a Phase 3 security review of the contracts by a different account. `[OWNER: update with results and links before submitting.]`
+
+## 5. Architecture
+
+```
+Member phone (PWA: Next.js + Tailwind + i18n)
+   │  passkey sign-in (Starkzap SDK + Cartridge Controller), no seed phrase
+   │  user-signed calls ──► paymaster (AVNU or Cartridge, gasless; key server-only)
+   ▼
+Edge: country gate (BLOCKED_COUNTRIES, default IN,GH,ZA)
+Off-chain metadata API: circle name, home time zone, invite-code hash, display names
+   (no money, no keys; writes are SNIP-12 signed by the account)
+   ▼
+Starknet (devnet → Sepolia; never mainnet in this plan)
+   CircleFactory (no owner, no upgrade, token fixed at deploy)
+      └─ deploys CircleVault per circle ◄──► USDC (mock USDC on testnets)
+```
+
+- Times are stored on-chain as UTC seconds; the app computes deadlines in the circle's home time zone and shows them in each viewer's local time.
+- The last contributor's transaction also triggers `release_payout`, so the pot goes out in the same bundle. Settlement of partial rounds is permissionless: anyone (or an app keeper with no special rights) can call it.
+- Full interface: `docs/CONTRACT_INTERFACE.md`. Diagram: `docs/PLAN.md` section 2.
+
+## 6. Security model
+
+- **No admin key.** Nobody, including us, can pause, upgrade, redirect or sweep a vault. The other side of this is that contract bugs cannot be patched after deployment. So the contracts are kept small, tested heavily, and every contract change is reviewed by a different account than its author.
+- **Reviews so far:** F0, F1 and F2 (see section 4). Phase 3 contract security review: in progress.
+- **Token safety:** reentrancy lock on every path, exact balance-delta checks, exact single-contribution approvals (never unlimited), atomic rollback on any token failure.
+- **USDC issuer controls (C-04):** real USDC can pause and blocklist. A pause only delays. A blocklisted recipient's pot stays in the vault with no redirect, by design; other rounds keep going. A blocklisted vault freezes everything in it. The app discloses this before a member joins.
+- **"What if the recipient runs?"** In the MVP this is handled by **social trust**: circles are invite-only groups of people who already know each other, and the app shows the group who has paid and who is late. For later versions we will evaluate options that are **neither debt nor interest** (each needs legal review; from `docs/reviews/F0-contracts-review.md`): a refundable commitment deposit held in the vault, a payout holdback (self-escrow), group-decided order by trust, vouching without liability, a non-transferable completion record shown only with consent, smaller/shorter circles by default, and arrears visible inside the group. Rejected: credit lines, loans, insurance, interest, collateral with yield, public credit scores.
+
+## 7. Three-month plan
+
+Mainnet is out of scope for this grant period. Mainnet needs an external audit and legal counsel answers first, and real money is not used.
+
+### Milestone 1 (month 1): Public testnet deployment and hardened MVP
+
+Deliverables:
+- Phase 3 browser E2E tests and contract security review finished, findings fixed.
+- Factory and mock USDC deployed on Starknet Sepolia; one full demo circle run on Sepolia (create → join → confirm order → start → contribute → payout → complete).
+- CI running all checks on every push.
+
+Acceptance criteria (reviewer can verify):
+- Public repository link `[OWNER: make the repo public or grant reviewer access]` with `scripts/verify.sh` passing in CI.
+- Sepolia contract addresses and transaction hashes for each lifecycle step, listed in `docs/STATUS.md` and viewable on a Sepolia block explorer.
+- Published security review report in `docs/reviews/` with each finding's status.
+- Playwright test report from CI.
+
+Measured by: explorer links resolve to the listed contracts and transactions; CI status green; review report lists zero open high/medium findings.
+
+### Milestone 2 (month 2): Real-device readiness
+
+Deliverables:
+- Passkey sign-in and gasless transactions tested on real phones on Sepolia (iOS and Android browsers).
+- Hosted preview of the PWA on Sepolia with a persistent metadata store; installable PWA, offline shell, time-zone and accessibility checks.
+- A non-custodial email sign-in option, only if one is confirmed operator-proof; otherwise a written decision explaining why it stays disabled.
+- Written answers from counsel for `[OWNER: set target]` first-corridor question set(s) from `docs/LEGAL_QUESTIONS.md`, or a documented status if not yet received.
+
+Acceptance criteria:
+- Public preview URL; short screen recording of a passkey sign-in and gasless contribution on a phone, with the Sepolia transaction hash.
+- Accessibility and time-zone test results committed to the repo.
+- Decision record in `docs/DECISIONS.md` for the email sign-in question.
+
+Measured by: preview URL reachable; recorded transactions visible on the explorer; test reports in the repo.
+
+### Milestone 3 (month 3): Testnet pilot with real groups and published docs
+
+Deliverables:
+- Testnet pilot with existing savings groups on Sepolia using mock USDC only (no real money): `[OWNER: set target]` circles with `[OWNER: set target]` members in total.
+- Demo video (2–3 minutes) of the full flow.
+- Published docs: user guide, organizer guide, and an integration guide so existing circle companies can use the contracts as a rail.
+- Pilot feedback report and a design note for the next version (date-locked savings mode, recipient-protection options, STRK20 privacy).
+
+Acceptance criteria:
+- Pilot circles are verifiable on-chain: `CircleCreated` events from the published Sepolia factory, `PayoutReleased` events for completed rounds. The repo lists the vault addresses that pilot organizers agreed to share.
+- Demo video link; docs published in the repo (and on a site `[OWNER: optional]`).
+- Feedback report with the questions asked and the raw answer counts (no invented figures).
+
+Measured by: event counts read from the Sepolia factory and vaults; links to video and docs.
+
+## 8. Budget
+
+Total requested: `[OWNER: amount, max $25,000 in STRK]`.
+
+| Category | Amount |
+|---|---|
+| Engineering (contracts hardening, app, E2E tests, Sepolia deployment) | `[OWNER: amount]` |
+| Security (external review/audit scoping for later mainnet) | `[OWNER: amount]` |
+| Legal counsel questions for first corridors (`docs/LEGAL_QUESTIONS.md`) | `[OWNER: amount]` |
+| Infrastructure (hosting, persistent metadata store, test devices) | `[OWNER: amount]` |
+| Pilot support, design and translation | `[OWNER: amount]` |
+
+Gas sponsorship on testnet costs only test STRK. No part of the budget is pooled money or touches user funds.
+
+## 9. Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| **Legal classification** (money transmission, consumer credit, organizer licensing, forfeiture on exit, keeper, cross-border circles, arrears netting) | Product built around the RFP's red lines; open questions written for counsel per corridor in `docs/LEGAL_QUESTIONS.md`; no mainnet or real money until answered. |
+| **Email-login key custody**: some email-login providers can hold or recover user keys, which may create account-level custody | Passkey (key on the device) is the primary signer; server-managed wallets are forbidden; email sign-in stays disabled until a provider is confirmed operator-proof (`docs/DECISIONS.md`, signer lines). |
+| **USDC issuer controls (C-04)**: pause and blocklist can delay or freeze pots | Pull-style payout so one blocked recipient does not stop the circle; behaviour tested (`contracts/tests/tokens.cairo`); disclosure before joining; legal question 11 in `docs/LEGAL_QUESTIONS.md`. |
+| **Metadata persistence**: circle names, time zones and invite-code hashes live off-chain; the current file store is single-process and not durable on serverless hosting (F2R-12) | Milestone 2 moves to a free persistent store. Money and rules never depend on metadata; the contract state is the source of truth. |
+| **Irreversible contract bugs** (no admin key) | Small contracts, heavy testing, independent reviews, no mainnet before external audit. |
+| **Recipient stops paying after payout** | Social trust in the MVP; visible arrears; non-debt options for later (section 6). |
+
+## 10. Compliance
+
+- Country blocking: India (IN), Ghana (GH) and South Africa (ZA) blocked by default; the list is configurable via `BLOCKED_COUNTRIES`. The RFP calls this "a start, not a complete map"; the list will be reviewed with counsel.
+- No yield or interest; no points or credit convertible to money.
+- No bidding or auction for early payout.
+- No lottery or random draw; the group fixes the order before start.
+- Flat software fee only, never a percentage of the pot; the MVP is free.
+- Invite-only; no public listing, search or matching.
+- Testnet only, with mock USDC. No mainnet, no real money.
+
+## 11. Team
+
+- `[OWNER: team member role, relevant experience, public profile link]`
+- `[OWNER: Starknet community involvement, e.g. hackathon or builder program, if any]`
+- `[OWNER: contact channel for the Foundation]`
+
+## 12. Later (after the grant period)
+
+- **Date-locked savings mode**: a member locks contributions until a chosen date (for example a wedding, a holiday or Eid), as the RFP asks.
+- **STRK20 privacy**: hide balances and membership from the public while the group still sees who has paid.
+- Recipient-protection options from section 6, after legal review.
+- More UI languages (i18n is ready).
+
+## 13. Before submitting (owner)
+
+- [ ] Re-read the Seed Grant page and the form; map these sections to the actual form questions (not public, UNVERIFIED).
+- [ ] Update section 4 with Phase 3 results (browser E2E, security review) and, if done, Sepolia addresses.
+- [ ] Decide repo visibility for reviewers (the repo is private today; do not change it without deciding).
+- [ ] Add an open-source license file if you want the contracts usable as a rail (no LICENSE file in the repo yet).
+- [ ] Fill every `[OWNER: ...]` placeholder: amounts, targets, team, contact.
+- [ ] Pick the brand name after trademark and domain checks (`docs/PLAN.md` section 9).
+- [ ] Record the demo video (script: Phase 3 deliverable) and add the link.
+- [ ] Be ready for KYC/KYB.
+- [ ] Check that every number still matches `docs/STATUS.md` (audit list: `docs/notes/f3-grant.md`).
