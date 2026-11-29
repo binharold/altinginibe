@@ -122,3 +122,17 @@ scripts/sepolia-e2e.sh --resume  # round 2, once it has opened
   It prints when round 2 opens.
 - **`--resume`:** if the latest block is before round 2's opening, it prints the opening time in UTC and Europe/Istanbul and exits 0 without sending anything. Otherwise the organizer pays round 2 the same way, and the script asserts the member's exact gain, phase `Completed`, `current_round = 0` and vault balance 0. If the run comes after round 2 closes (deadline + 24 h), it stops with an error.
 - **State:** every transaction hash, the vault, the deadlines and the balances before and after go to the gitignored `contracts/target/deployments/sepolia-e2e.json`. Each write is saved as `pending` before sending; after an interruption, check the receipt and record or clear the step as above. Reruns skip recorded steps, and finished phases are re-verified read-only. The organizer must hold at least 20 STRK and the member at least 0.2 STRK before any write.
+
+## Vercel + free Redis store (off-chain metadata)
+
+Circle names, home time zones, invite-code hashes and display names live off-chain. Locally they go to `app/.data/circles.json`; on Vercel that file is not persistent, so the app needs a Redis REST store there. Design: `docs/notes/metadata-store.md`.
+
+1. In the Vercel project, open **Storage** (Marketplace), choose **Upstash for Redis**, pick the **Free** plan and connect it to the project. The free plan needs no card; if any step asks for a card or a paid plan, stop and leave it.
+2. Check that the project has these server-only variables (the integration usually adds them):
+   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, **or**
+   - `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Vercel's names; also accepted).
+
+   Never prefix them with `NEXT_PUBLIC_`. The read-only token (`KV_REST_API_READ_ONLY_TOKEN`) is not used.
+3. Redeploy. Registering a circle should then succeed. Without a complete pair, every metadata write on Vercel answers HTTP 503 `metadata store not configured`, and reads return nothing. The app never falls back to an ephemeral file there.
+
+Local dev, devnet and tests keep the JSON file store unless the two variables are set. The URL must be `https://` (plain `http://` only for `localhost`/`127.0.0.1`).

@@ -1,22 +1,15 @@
 // Server-only module: imported exclusively by route handlers under app/api/circles.
 import { promises as fs } from "node:fs";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { readChainConfig } from "../chain/config";
 import { createGuardedChainRpc } from "../chain/rpc";
 import { seedFromManifest, type DemoManifest, type HandlerResult, type MetadataDeps } from "./handlers";
-import { JsonFileMetadataStore, MemoryMetadataStore, type MetadataStore } from "./store";
+import { MetadataStoreError } from "./redisStore";
+import { createMetadataStore } from "./storeConfig";
 
 export const METADATA_MAX_BODY_BYTES = 4_096;
 
 let cached: { deps: MetadataDeps; seeded: Promise<void> } | null = null;
-
-function createStore(): MetadataStore {
-  if (process.env.METADATA_STORE === "memory") return new MemoryMetadataStore();
-  const file =
-    process.env.METADATA_FILE?.trim() || path.join(process.cwd(), ".data", "circles.json");
-  return new JsonFileMetadataStore(file);
-}
 
 async function seed(deps: MetadataDeps): Promise<void> {
   const file = process.env.OFFCHAIN_SEED_FILE?.trim();
@@ -37,7 +30,7 @@ export async function getMetadataDeps(): Promise<MetadataDeps | null> {
     const deps: MetadataDeps = {
       config,
       rpc: createGuardedChainRpc(config),
-      store: createStore(),
+      store: createMetadataStore(process.env),
     };
     cached = { deps, seeded: seed(deps) };
   }
@@ -67,6 +60,26 @@ export function toResponse(result: HandlerResult): Response {
     status: result.status,
     headers: { "cache-control": "no-store" },
   });
+}
+
+/**
+ * Runs a handler and maps store failures to 503. Unconfigured store (Vercel
+ * without Redis) -> "metadata store not configured"; Redis errors -> generic
+ * "metadata store unavailable". Store error messages never hold the token.
+ */
+export async function respond(run: () => Promise<HandlerResult>): Promise<Response> {
+  try {
+    return toResponse(await run());
+  } catch (err) {
+    if (err instanceof MetadataStoreError) {
+      console.error(err.message);
+      return NextResponse.json(
+        { error: err.publicMessage },
+        { status: 503, headers: { "cache-control": "no-store" } }
+      );
+    }
+    throw err;
+  }
 }
 
 export function notConfigured(): Response {
