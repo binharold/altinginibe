@@ -16,14 +16,18 @@ import { useWallet } from "@/lib/wallets/useWallet";
 
 export function shouldShowTestUsdcButton(
   wallet: Pick<WalletSnapshot, "mode" | "status" | "kind" | "address">,
-  config: Pick<ChainConfig, "network" | "tokenAddress"> | { network?: string | null; tokenAddress?: string | null } | null
+  config:
+    | (Pick<ChainConfig, "network" | "tokenAddress"> & { chainId?: string | null })
+    | { network?: string | null; tokenAddress?: string | null; chainId?: string | null }
+    | null,
+  targetTokenAddress?: string | null
 ): boolean {
   return (
     wallet.mode !== "mock" &&
     wallet.status === "connected" &&
     Boolean(wallet.address) &&
     (wallet.kind === "cartridge" || wallet.kind === "devnet") &&
-    canMintTestUsdc(config)
+    canMintTestUsdc(config, targetTokenAddress)
   );
 }
 

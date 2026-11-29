@@ -8,7 +8,13 @@ export const DEFAULT_MAX_KNOWN_VAULTS = 20;
 export function keyringNamespace(
   config: Pick<ChainConfig, "network" | "factoryAddress">
 ): string {
-  return `${config.network}:${config.factoryAddress}`;
+  let factory = config.factoryAddress;
+  try {
+    factory = normalizeFelt(config.factoryAddress);
+  } catch {
+    // Keep raw string if non-hex in tests.
+  }
+  return `${config.network}:${factory}`;
 }
 
 /**
