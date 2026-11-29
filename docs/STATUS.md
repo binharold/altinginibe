@@ -11,6 +11,7 @@ Last updated: 2026-11-29.
   - Shell scripts: **success** (`bash -n` + `shellcheck scripts/*.sh`).
 - **Preflight (local, before publishing):** shellcheck 0.11.0 reported no findings; `scripts/verify.sh` contracts/app paths have no macOS-only constructs; action inputs (`tool-versions`, `scarb-lock`) are valid for the pinned action majors. No script or template change was needed. `scripts/verify.sh`: **RESULT: OK**; `scripts/tests/enable-ci.test.sh`: all PASS.
 - **Annotations (non-blocking):** GitHub warns that `actions/checkout@v4` and `actions/setup-node@v4` target the deprecated Node 20 runtime (forced to Node 24); lint warns on 2 unused params in `app/src/lib/metadata/storeConfig.ts` (existing, 0 errors).
+- **Flake fixed after enabling CI:** a local `verify.sh` run after the docs commit failed `R6-03: a write that never settles blocks its slot only up to the cap` (5 s timeout, 1 of 6 full-suite runs). Same root cause as the `r6ChainFixes` flake (WebCrypto hash before slot entry → either caller may get the hanging request). Test-only fix in `app/src/lib/__tests__/r6ChainReview.test.ts`: 30/30 isolated, 10/10 full-suite runs, `scripts/verify.sh` **RESULT: OK**.
 - All earlier "CI staged, not active" / "`workflow` scope missing" lines below are **resolved** by this section.
 
 ## Closing step — every round branch is on `main`

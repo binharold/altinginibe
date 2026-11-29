@@ -255,8 +255,10 @@ describe("R6-02/03/04: signed metadata writes never hang", () => {
         return sent.length === 1 ? new Promise(() => undefined) : Promise.resolve({ verified: true });
       },
     });
-    void svc.claimName(VAULT, "Bob");
-    await expect(svc.claimName(VAULT, "Bob")).resolves.toEqual({ verified: true });
+    // claimName hashes with WebCrypto before entering the slot, so either caller may
+    // take the slot first (and get the hanging request). Whichever is second must settle.
+    const calls = [svc.claimName(VAULT, "Bob"), svc.claimName(VAULT, "Bob")];
+    await expect(Promise.any(calls)).resolves.toEqual({ verified: true });
     expect(sent).toEqual([NOW, NOW + 1]); // still strictly increasing
   });
 
