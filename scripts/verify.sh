@@ -164,6 +164,7 @@ verify_e2e() {
   fi
   if [[ $TARGET == e2e ]]; then
     run "e2e: scripts/devnet-smoke.sh" "$ROOT" bash scripts/devnet-smoke.sh
+    run "e2e: scripts/devnet-smoke-savings.sh" "$ROOT" bash scripts/devnet-smoke-savings.sh
   fi
 
   # Both targets use an isolated deployment. The full target also seeds demo circles.

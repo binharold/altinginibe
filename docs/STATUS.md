@@ -60,6 +60,10 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 - `scripts/verify.sh contracts`: **RESULT: OK**, snforge **106 passed / 0 failed** (30 new in
   `tests/savings_*.cairo`). Mutation check: 17 of 18 deliberate bugs caught; the 18th (not clearing
   stale deadlines beyond the new length) is unobservable through any entrypoint.
+- Local starknet-devnet 0.12.0 end to end: `scripts/devnet-smoke-savings.sh` **11/11 PASS** (unchanged
+  factory deploys the savings vault; consent; a late payment; an exit; early release refused with
+  `TOO_EARLY`; at unlock anyone releases and each member gets back exactly their own 2-3 payments;
+  vault empty, no fee). Added to `scripts/verify.sh e2e`; the rotating `devnet-smoke.sh` still 12/12.
 - **Not deployed. Needs an independent review by a different account (AGENTS.md) before any
   deployment.** App support (create, home, release screens) comes after that review.
 

@@ -343,4 +343,5 @@ Tests: `contracts/tests/savings_common.cairo` (fixtures), `savings_forming.cairo
 - [x] On-time, late and catch-up payments, payment before a round opens, double payment, non-members, non-payment, a member who stops paying, exit rules, release timing, release by anyone to the member only, double release and the final round up to unlock.
 - [x] One base unit, max u128 contributions, 60 rounds and 30 members, conservation after every step, direct transfers left untracked.
 - [x] False returns, wrong deltas, insufficient funds, reentry from every token callback and from the balance snapshot, pause, blocklisted member and blocklisted vault.
+- [x] Local devnet end to end (`scripts/devnet-smoke-savings.sh`, also run by `scripts/verify.sh e2e`): deployment through the unchanged factory, consent, late payment, exit, refused early release, release by anyone, empty vault.
 - [ ] Independent review by a different account before any deployment. App support (create, home, release) after that review.
