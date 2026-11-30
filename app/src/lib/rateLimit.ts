@@ -96,6 +96,18 @@ export const PAYMASTER_OVERALL: RateLimitRule = {
   limit: 120,
   windowSeconds: 60,
 };
+/**
+ * Sponsored executions per user account per UTC day (owner review R8 A-8). Counted only
+ * after the account itself confirmed the request's signature on-chain (is_valid_signature),
+ * so nobody can use up another account's budget by naming it. An organizer of a 30-member
+ * circle needs about 35 transactions on its busiest day (approvals, order, start, own
+ * payment); 100 leaves room for a second circle and retries.
+ */
+export const PAYMASTER_EXECUTE_PER_ACCOUNT: RateLimitRule = {
+  scope: "paymaster:execute:account",
+  limit: 100,
+  windowSeconds: 86_400,
+};
 export const OVERALL_ID = "__overall__";
 
 export interface RateLimitHit {

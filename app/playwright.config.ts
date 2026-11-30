@@ -26,6 +26,10 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   use: {
     headless: true,
+    // Optional: a preinstalled Chromium when the pinned Playwright browser is not installed.
+    ...(process.env.PW_CHROMIUM_PATH
+      ? { launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH } }
+      : {}),
     screenshot: "only-on-failure",
     // DOM snapshots also enable HAR capture, including devnet wallet RPC responses.
     trace: { mode: "retain-on-failure", snapshots: false, sources: false },

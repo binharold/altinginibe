@@ -2,7 +2,7 @@
 
 > **Status: DRAFT for the owner to review and edit. The owner submits it personally; agents never do.**
 > Working name: `altinginibe` (final brand pending, see `docs/PLAN.md` section 9).
-> Facts are as of 2026-11-29 and come from the status log on `main`, now archived as [docs/archive/STATUS-history.md](archive/STATUS-history.md) (latest checks: "Finish step" and "Round 4 merge" sections). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
+> Facts are as of 2026-11-30 (section 4 lists what changed that day) and come from the status log on `main`, now archived as [docs/archive/STATUS-history.md](archive/STATUS-history.md) (latest checks: "Finish step" and "Round 4 merge" sections). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
 > Placeholders: `[OWNER: ...]` must be filled in by the owner before submission.
 
 ## About the program (what this draft is written for)
@@ -21,7 +21,7 @@ The project answers a StarkWare idea page: "Savings circle vaults the organizer 
 
 ## 1. Summary
 
-We are building a non-custodial app for rotating savings circles (ROSCAs: tanda, susu, pardner, stokvel, kameti, paluwagan, ayuuto and others) on Starknet. Each circle gets its own vault contract, deployed by a factory that has no owner, no admin key, no upgrade path and no sweep function. The organizer's account controls the circle; the contract enforces the rules: a fixed contribution, a payout order and dates that every member confirms on-chain before the start, late and exit rules, and a fixed payout recipient. The app can release the pot in the last contribution bundle. Partial rounds need a separate settlement call after the grace period. Cartridge passkey sign-in and sponsorship are implemented and await a live mobile Sepolia test. Organizers share app invite links through WhatsApp, Telegram or SMS and approve membership on-chain. There is no bidding, no lottery, no yield, and the software is free in the MVP (any later fee is flat, never a share of the pot). A working testnet MVP already runs end to end on a local Starknet devnet, and one full 2-member circle has completed end to end on Starknet Sepolia (2 rounds, vault balance 0 at the end, 2026-11-30). The grant would fund three months to complete the Sepolia pilot, harden the MVP, and run it with real groups on testnet.
+We are building a non-custodial app for rotating savings circles (ROSCAs: tanda, susu, pardner, stokvel, kameti, paluwagan, ayuuto and others) on Starknet. Each circle gets its own vault contract, deployed by a factory that has no owner, no admin key, no upgrade path and no sweep function. The organizer's account controls the circle; the contract enforces the rules: a fixed contribution, a payout order and dates that every member confirms on-chain before the start, late and exit rules, and a fixed payout recipient. The app can release the pot in the last contribution bundle. Partial rounds need a separate settlement call after the grace period. Cartridge passkey sign-in and sponsorship are implemented and await a live mobile Sepolia test. Organizers share app invite links through WhatsApp, Telegram or SMS and approve membership on-chain. There is no bidding, no lottery, no yield, and the software is free in the MVP (any later fee is flat, never a share of the pot). A working testnet MVP already runs end to end on a local Starknet devnet, and one full 2-member circle has completed end to end on Starknet Sepolia (2 rounds, vault balance 0 at the end, 2026-11-30). Since then the app also speaks Urdu and Tagalog for the two corridors the RFP names, partner companies can run it under their own name and colour (white-label settings), members can optionally join and pay through a STRK20 private identity (beta, off by default), and the RFP's second mode, a vault that locks savings until a date the group chose, exists as a tested contract awaiting independent review. The grant would fund three months to complete the Sepolia pilot, harden the MVP, and run it with real groups on testnet.
 
 ## 2. Problem and who it serves
 
@@ -52,8 +52,10 @@ We do not cite market-size or user numbers; we have no reputable source with a U
 | Rules on-chain: schedule, order, late payment, exit, automatic payout | `contribute` (late flag within 24 h grace), `settle_round`, `release_payout` (optimistically bundled by the app in the last payer's multicall, with a separate permissionless retry), `pay_arrears`, `leave` with exit rules. | `contracts/src/circle_vault.cairo`, `docs/CONTRACT_INTERFACE.md` |
 | Email or passkey, never a seed phrase or gas fee | Cartridge Controller passkey and its own sponsorship path are implemented. Live mobile Sepolia verification is pending. Devnet uses a local test wallet. **Email sign-in is still disabled** pending a non-custodial option (see Risks). | `app/src/lib/wallets/`, `docs/DECISIONS.md` (signer) |
 | Licensed companies handle bank ↔ digital dollar and identity checks | Ramps stay external and non-custodial; per-country research. | `docs/RAMPS.md` |
-| Second mode: lock savings until a chosen date | Planned for the next version (section 12). | `docs/PLAN.md` section 8 |
-| Privacy optional | The STRK20 draft uses per-circle shadow addresses on Sepolia. Addresses in each vault, membership activity and amounts are public. Real-wallet verification and regulated selective disclosure remain open. | `docs/STRK20_PRIVATE_MODE.md` |
+| First corridors UK ↔ Pakistan and Gulf ↔ Philippines | UI in English, Urdu (right-to-left) and Tagalog with a language switcher; the browser language is picked up automatically. Translations are machine-drafted and get a native-speaker review before launch. The money side depends on licensed partners (row above). | `app/messages/`, `app/src/i18n/` |
+| White-label rail for licensed circle companies | A partner deployment sets its own product name and colour (build-time settings, validated); contracts, red lines and country blocking stay the same, and the partner never holds the pooled money. | `docs/WHITE_LABEL.md`, `app/src/lib/brand.ts` |
+| Second mode: lock savings until a chosen date | **Contract drafted, not deployed:** `SavingsVault` keeps every member's own contributions locked until one unlock date that every member confirmed on-chain, then returns each member exactly their own total (late payment allowed until unlock, exit stops future payments, no early withdrawal, no admin). Deployed through the unchanged factory. 30 snforge tests and a local devnet end-to-end run; independent review pending before any deployment, app screens after that (section 7). | `contracts/src/savings_vault.cairo` (pull request #4), `docs/CONTRACT_INTERFACE.md` |
+| Privacy optional | Optional STRK20 private mode (beta, off by default, Sepolia, members only): a member joins, pays and receives the pot through a per-circle shadow address from Ready or Xverse, so the main wallet is not linked to the circle on-chain. Addresses in each vault, membership activity and amounts stay public. Real-wallet verification and regulated selective disclosure remain open. | `docs/STRK20_PRIVATE_MODE.md` |
 
 ### 3.1 Rules-governed vault (a deliberate difference from the RFP's framing)
 
@@ -87,8 +89,8 @@ Sepolia total is 36 = those 35 + the round-2 transaction pay_round2 (one multica
 
 - **Contracts:** `CircleFactory` plus one `CircleVault` per circle, Cairo (Scarb 2.22.0, OpenZeppelin Cairo 4.0.1). All lifecycle functions are implemented: join requests and approval, order proposal and confirmation, start, contribute, settle, release payout, arrears, exit, cancel. No admin, upgrade, pause or sweep.
 - **Contract tests:** **76 snforge tests, all passing**, covering the required scenarios: late payment, non-payment, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal/settlement, reentrancy, rounding, final-round close, plus USDC pause/blocklist behaviour and gas at the 30-member maximum.
-- **App:** Next.js mobile-first PWA with Tailwind and i18n (English now). Wired to the contracts; passkey wallet (Starkzap SDK + Cartridge Controller; wired and unit-tested, pending live Sepolia test) and a local devnet wallet; paymaster route; invite links; country gate; time zones shown in each viewer's local zone. **702 app unit tests across 53 files passing** (`scripts/verify.sh`, merged docs-cleanup tree on `main`, 2026-11-30); the offline `scripts/enable-ci` checks (22) also pass. A cross-review by a different AI agent account (no external human audit yet) of the home-screen gating and the Redis metadata store (`docs/reviews/R4-app-review.md`) led to fixes with tests; iPhone safe-area layout is checked in the browser test (Chromium emulation, not a real iPhone).
-- **Devnet end-to-end:** `scripts/verify.sh e2e` runs a full lifecycle smoke test on a local starknet-devnet (12/12 steps; 13 steps in the latest recorded run), deploys the factory, seeds demo circles (forming, active, completed) with mock USDC, runs the app's devnet integration tests and the browser test. All PASS.
+- **App:** Next.js mobile-first PWA with Tailwind and i18n (English, Urdu and Tagalog with a language switcher). Wired to the contracts; passkey wallet (Starkzap SDK + Cartridge Controller; wired and unit-tested, pending live Sepolia test) and a local devnet wallet; paymaster route; invite links; country gate; time zones shown in each viewer's local zone. **942 app unit tests across 67 files passing** (`scripts/verify.sh` on `main` `3885861`, 2026-11-30); the offline `scripts/enable-ci` checks (22) also pass. A cross-review by a different AI agent account (no external human audit yet) of the home-screen gating and the Redis metadata store (`docs/reviews/R4-app-review.md`) led to fixes with tests; iPhone safe-area layout is checked in the browser test (Chromium emulation, not a real iPhone).
+- **Devnet end-to-end:** `scripts/verify.sh e2e` runs a full lifecycle smoke test on a local starknet-devnet (12/12 steps), deploys the factory, seeds demo circles (forming, active, completed) with mock USDC, runs the app's devnet integration tests and the browser test. All PASS in the latest full run (2026-11-30, `main` plus two test-harness fixes in pull request #7).
 - **Browser end-to-end (Playwright, Chromium):** one golden-path test on a fresh local devnet: the organizer creates a 3-person circle and shares the invite, two members join in separate browser sessions, the organizer approves them and proposes order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the pot to the first recipient in the same transaction (balances checked on-chain). 1 test, passing.
 - **One-command local demo & demo-video scripts:** `scripts/demo.sh` starts a local devnet with three demo circles and the app. `scripts/record-demo.sh` records a silent mobile walkthrough on local devnet (approximately 70 seconds), and `scripts/make-demo-video.sh` builds a captioned, locally narrated MP4 into git-ignored `demo-output/` from `docs/DEMO_SCRIPT.md` (with optional owner narration via `DEMO_VOICE_DIR`; see `docs/notes/demo-recording.md`).
 - **Cross-reviews by different AI agent accounts; no external human audit yet.** Each review was done by a different account than the author: F0 (contract skeleton and interface; app), F1 (vault and tests: 0 high, 0 medium), F2 (app, with all important findings fixed and cross-checked), F3 (contract security review: 0 high, 0 medium, 3 low fixed with no interface change, 2 informational items open). Reports in `docs/reviews/`.
@@ -105,6 +107,13 @@ Sepolia total is 36 = those 35 + the round-2 transaction pay_round2 (one multica
   - **Order and date editor and cancel button** for the organizer while the circle is forming.
   - **Payment reminders:** calendar file (.ics) and a WhatsApp reminder link.
   - **Public `/stats` page:** shows aggregate totals read live from the chain (circles, payments, pots paid out, USDC released from vaults), with no circle or member list. Includes test circles created by the team and by anyone on testnet; these are activity counts, not user counts.
+
+- **Added on 2026-11-30** (all with tests; contracts on `main` unchanged):
+  - **Audit follow-up (pull request #2, different AI account):** guarded private-wallet writes, bounded body sizes, paymaster upstream timeout and `no-store`, shared Redis cache for the public stats.
+  - **STRK20 private mode (beta, pull request #1):** see the privacy row in section 3. Off unless `NEXT_PUBLIC_PRIVATE_MODE=1`; not yet tried with a real Ready or Xverse wallet.
+  - **Corridor languages (pull request #3)** and **white-label settings (pull request #5)**: see section 3.
+  - **Date-locked savings vault (pull request #4, not merged, not deployed):** see section 3; awaiting review by a different account.
+  - **Authenticated per-account sponsorship quota (pull request #6):** 100 sponsored transactions per account per day, counted only after the account confirms the signature on-chain. It closes the last code precondition before a paymaster key may ever be set.
 
 ## 5. Architecture
 
@@ -174,7 +183,8 @@ Deliverables:
 - Testnet pilot with existing savings groups on Sepolia using mock USDC only (no real money): `[OWNER: set target]` circles with `[OWNER: set target]` members in total.
 - Demo video (2–3 minutes) of the full flow.
 - Published docs: user guide, organizer guide, and an integration guide so existing circle companies can use the contracts as a rail.
-- Pilot feedback report and a design note for the next version (date-locked savings mode, recipient-protection options, STRK20 privacy).
+- Date-locked savings mode on Sepolia, if its independent review passes: a savings factory (the unchanged `CircleFactory` constructed with the `SavingsVault` class), plus create, home and release screens.
+- Pilot feedback report and a design note for the next version (recipient-protection options, fuller STRK20 privacy).
 
 Acceptance criteria:
 - Pilot circles are verifiable on-chain: `CircleCreated` events from the published Sepolia factory, `PayoutReleased` events for completed rounds. The repo lists the vault addresses that pilot organizers agreed to share.
@@ -209,7 +219,7 @@ Gas sponsorship on testnet costs only test STRK. No part of the budget is pooled
 | **Recipient stops paying after payout** (T-3) | Social trust in the MVP, as the RFP allows; visible arrears; C-01 netting only catches members whose turn has not come yet. Later options must be neither debt- nor interest-like, for example a refundable security deposit that every member gets back in the final round, subject to counsel (section 6). |
 | **Exit forfeits what was paid** (T-1): a member who leaves after the start loses their slot and gets no refund of contributions already paid | The app shows the amount at stake before the member confirms the exit. Question for counsel per corridor (`docs/LEGAL_QUESTIONS.md` section 5). Later alternatives for review: exit by moving to the last slot, or an organizer-approved substitute member; both need a reviewed contract change. |
 | **Funds stuck forever** (T-4): if the USDC issuer blocklists a recipient or the vault, the money stays in the vault (no rescue path, by design); if a member loses their device and passkey, payouts go to an account they cannot reach, and recovery depends on Cartridge | Disclose both before joining; document Cartridge's recovery steps for users; legal questions 11 and section 5 in `docs/LEGAL_QUESTIONS.md`. No admin rescue will be added (red line 1). |
-| **No on-chain privacy** (T-6): membership, amounts, who paid, and every circle (factory `CircleCreated` events) are public on-chain; "no public listing" holds only in the app | Tell users plainly before they join; the app never lists or searches circles. STRK20 privacy is planned for a later version (section 12). |
+| **No on-chain privacy** (T-6): membership, amounts, who paid, and every circle (factory `CircleCreated` events) are public on-chain; "no public listing" holds only in the app | Tell users plainly before they join; the app never lists or searches circles. The optional STRK20 private mode (beta) hides the link between a member's main wallet and the circle; amounts and vault activity stay public (section 12). |
 
 ## 10. Compliance
 
@@ -229,10 +239,10 @@ Gas sponsorship on testnet costs only test STRK. No part of the budget is pooled
 
 ## 12. Later (after the grant period)
 
-- **Date-locked savings mode**: a member locks contributions until a chosen date (for example a wedding, a holiday or Eid), as the RFP asks.
-- **STRK20 privacy**: hide balances and membership from the public while the group still sees who has paid.
+- **Date-locked savings mode on mainnet**, after an external audit (the contract exists; see section 3).
+- **Fuller STRK20 privacy**: hide amounts and membership from the public while the group still sees who has paid, with disclosure to licensed partners where the law requires it.
 - Recipient-protection options from section 6, after legal review.
-- More UI languages (i18n is ready).
+- More corridor languages (English, Urdu and Tagalog exist).
 
 ## 13. Before submitting (owner)
 
@@ -246,3 +256,5 @@ Gas sponsorship on testnet costs only test STRK. No part of the budget is pooled
 - [ ] Generate or record the demo video with `scripts/make-demo-video.sh` (using `docs/DEMO_SCRIPT.md`, or manually with `scripts/demo.sh`), and add the link.
 - [ ] Be ready for KYC/KYB.
 - [ ] Check that every number still matches `docs/STATUS.md` (audit list: `docs/notes/f3-grant.md`).
+- [ ] Before describing the savings mode as finished: independent review of pull request #4 by a different account.
+- [ ] Native-speaker review of the Urdu and Tagalog texts before a public launch.

@@ -67,8 +67,32 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 - **Not deployed. Needs an independent review by a different account (AGENTS.md) before any
   deployment.** App support (create, home, release screens) comes after that review.
 
+## Paymaster per-account quota (merged into `main`, PR #6)
+
+- Closes owner review R8 A-8, the last code precondition before `PAYMASTER_API_KEY` may be set:
+  a sponsored execution counts against its account's budget (100 per UTC day, shared Redis
+  limiter) only after the account itself confirmed the signature on-chain (`is_valid_signature`),
+  so nobody can use up another account's budget by naming it. Unconfirmed signatures get 401, an
+  RPC outage 503; neither counts or reaches the upstream. Quotes keep the per-IP and overall limits.
+- The proxy stays passive (Cartridge sponsors its own transactions); keep `PAYMASTER_API_KEY` empty.
+- New test `paymasterAccountQuota.test.ts` (8); included in the `main` results below.
+
+## E2E maintenance (merged into `main`, PR #7)
+
+- `scripts/verify.sh e2e` failed outside macOS: Debian's `mawk` buffers its input, so the
+  `awk` filter never wrote the devnet port ("devnet did not become alive"). `verify.sh` and
+  `record-demo.sh` now use `grep --line-buffered` (GNU and BSD grep).
+- `circleFlow.devnet.test.ts` still expected a join's name to be verified at once. Since the audit
+  follow-up (PR #2) the verified claim is the background re-claim right after `request_join`
+  (intended); the test now awaits it. No app code change.
+- Optional `PW_CHROMIUM_PATH` lets the Chromium suite use a preinstalled browser.
+- Full `scripts/verify.sh e2e` on this branch (= `main` + these fixes): **RESULT: OK**: devnet
+  smoke 12/12, deploy, demo seed, app devnet integration (3 passed, 1 skipped), Playwright
+  Chromium golden path 1/1. This is the first full e2e run since R7 round 5.
+
 ## Latest verified results (`main`)
 
+- **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. Still open: [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a review by a different account.
 - **PRs #3 and #5 merged into `main` (2026-11-30):** [#3](https://github.com/binharold/altinginibe/pull/3) (Urdu, Tagalog, language switcher) as `104daef`, then [#5](https://github.com/binharold/altinginibe/pull/5) (white-label settings) as `8e53738`, both with the owner's approval. `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 67 files / 942 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI on `8e53738`: **success** (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46489290654. `contracts/` unchanged.
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
 - **Sepolia E2E circle completed (2026-11-30):** a full 2-member circle ran end to end on Starknet Sepolia: **2 rounds paid out, phase Completed, vault MockUSDC balance 0**. Owner's run of `scripts/sepolia-e2e.sh --resume` printed `PASS sepolia-e2e --resume: phase Completed, vault balance 0`. Round-2 tx: [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65). Details: [Sepolia round 2](#sepolia-round-2-done-2026-11-30). Docs-only update; `scripts/verify.sh` on this tree: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build); `contracts/` unchanged.
@@ -192,7 +216,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 |---|---|---|
 | A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | Deferred | The phone passkey test must pass first, so an enforced CSP does not break Cartridge sign-in. |
 | A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Partly addressed in draft PR #2 | Shared Redis cache and bounded scan range implemented. Incremental indexing remains open. The API exposes contributions and arrears counts separately. |
-| A-8 paymaster quota, upstream timeout, and `no-store` | Partly addressed in draft PR #2 | Timeout and no-store implemented. The proxy stays passive pending an authenticated per-account sponsorship budget. |
+| A-8 paymaster quota, upstream timeout, and `no-store` | Fixed (quota on branch `claude/paymaster-account-quota`) | Timeout and no-store in PR #2; authenticated per-account quota in the section above. The proxy stays passive. |
 | F-2 Vercel and Netlify both supported | Deferred | Not in scope yet. |
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Partly done | `docs/archive/` created in the 2026-11-30 docs cleanup; `SECURITY.md` not written yet. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
@@ -213,7 +237,7 @@ real-clock `late` in `MockCircleService.contribute`.
 - STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request).
 - First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`).
-- Before ever enabling `PAYMASTER_API_KEY`: set `PAYMASTER_FORWARDER_ADDRESS` from AVNU and close A-8.
+- Before ever enabling `PAYMASTER_API_KEY`: set `PAYMASTER_FORWARDER_ADDRESS` from AVNU (A-8 quota is in place once the quota PR is merged).
 - Revoke the GitHub PAT at https://github.com/settings/tokens if it was ever pasted into a chat.
 - Commit e-mail with local host name (low; fixing it needs a history rewrite, which agents may not do).
 - Counsel review ([LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) section 5) and an external human security audit before any mainnet plan.
