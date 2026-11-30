@@ -2,10 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 // layout.tsx pulls in fonts, next-intl and client components; only the static viewport
 // export matters here, so stub the rest.
-vi.mock("next/font/google", () => ({
-  Geist: () => ({ variable: "geist" }),
-  Geist_Mono: () => ({ variable: "geist-mono" }),
-}));
+vi.mock("geist/font/sans", () => ({ GeistSans: { variable: "geist" } }));
+vi.mock("geist/font/mono", () => ({ GeistMono: { variable: "geist-mono" } }));
 vi.mock("next-intl", () => ({ NextIntlClientProvider: () => null }));
 vi.mock("next-intl/server", () => ({
   getLocale: async () => "en",
