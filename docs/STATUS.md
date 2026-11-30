@@ -18,6 +18,19 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   Chromium at phone width: no horizontal scroll in any locale, switcher sets the cookie and the
   page re-renders in Urdu with `dir="rtl"`. `contracts/` unchanged.
 
+## White-label settings (branch `claude/white-label`, PR on top of the corridor-languages PR)
+
+- A partner deployment can set `NEXT_PUBLIC_BRAND_NAME` and `NEXT_PUBLIC_BRAND_COLOR` (build time) to
+  show its own product name and colour: header, tab title, home-screen manifest, blocked page, invite
+  warning and calendar reminders; the teal accent palette is remixed from the one colour. Invalid
+  values fall back to the defaults; contracts, red lines and country blocking do not change.
+  Guide: [WHITE_LABEL.md](WHITE_LABEL.md).
+- `public/manifest.webmanifest` became `app/src/app/manifest.ts` (same default content, still served
+  at `/manifest.webmanifest`, outside the country gate). The offline page title is now generic.
+- New test `brand.test.ts`. `scripts/verify.sh app`: **RESULT: OK**. Checked in Chromium with a
+  partner name and colour (English, Urdu, blocked page): name, colour and theme colour applied, no
+  console errors. Default build: manifest identical to before, no extra CSS.
+
 ## Audit follow-up (draft PR #2)
 
 - [PR #2](https://github.com/binharold/altinginibe/pull/2) targets the STRK20 draft. The follow-up guards

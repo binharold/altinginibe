@@ -257,7 +257,7 @@
     "noSeedNote": "Simulated ang email at passkey sign-in sa demo na ito.",
     "lookupUnavailable": "Hindi namin masuri ang imbitasyong ito ngayon. Subukan ulit maya-maya.",
     "unverifiedVaultTitle": "Hindi beripikadong vault ng paluwagan",
-    "unverifiedVaultBody": "Hindi tumutugma ang invite link na ito sa vault na ginawa ng Savings Circle factory. Humingi ng tamang link sa organizer mo.",
+    "unverifiedVaultBody": "Hindi tumutugma ang invite link na ito sa vault na ginawa ng factory ng {brand}. Humingi ng tamang link sa organizer mo.",
     "invalidCodeTitle": "Maling invite link",
     "invalidCodeBody": "Wala ang invite code sa link na ito o hindi ito tumutugma sa paluwagang ito.",
     "backHome": "Bumalik sa home",
@@ -273,7 +273,7 @@
   },
   "blocked": {
     "title": "Hindi available sa rehiyon mo",
-    "body": "Hindi pa available ang Paluwagan sa bansa mo dahil sa mga panrehiyong paghihigpit.",
+    "body": "Hindi pa available ang {brand} sa bansa mo dahil sa mga panrehiyong paghihigpit.",
     "hint": "Kung sa tingin mo ay mali ito, suriin ang network mo o kontakin ang organizer ng paluwagan mo."
   },
   "wallet": {

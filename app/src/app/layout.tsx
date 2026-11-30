@@ -6,6 +6,7 @@ import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { AppShell } from "@/components/AppShell";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import { isRtlLocale } from "@/i18n/config";
+import { BRAND, brandPaletteCss } from "@/lib/brand";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -13,7 +14,6 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: t("title"),
     description: t("description"),
-    manifest: "/manifest.webmanifest",
     appleWebApp: {
       capable: true,
       statusBarStyle: "default",
@@ -23,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export const viewport: Viewport = {
-  themeColor: "#0f766e",
+  themeColor: BRAND.color,
   width: "device-width",
   initialScale: 1,
   // Lets iOS draw edge to edge; AppShell/globals.css pad the header, content and bottom nav
@@ -38,6 +38,8 @@ export default async function RootLayout({
 }) {
   const locale = await getLocale();
   const messages = await getMessages();
+  // Empty unless a partner colour is configured (white-label); validated #rrggbb only.
+  const paletteCss = brandPaletteCss(BRAND.color);
 
   return (
     <html
@@ -46,6 +48,7 @@ export default async function RootLayout({
       className={`${GeistSans.variable} ${GeistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-slate-50 text-slate-900">
+        {paletteCss && <style dangerouslySetInnerHTML={{ __html: paletteCss }} />}
         <NextIntlClientProvider locale={locale} messages={messages}>
           <ServiceWorkerRegistrar />
           <AppShell>{children}</AppShell>
