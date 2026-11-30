@@ -92,3 +92,55 @@ pub trait ICircleVault<T> {
     fn release_payout(ref self: T, round: u16);
     fn pay_arrears(ref self: T, round: u16);
 }
+
+// ------------------------------------------------------------ date-locked savings mode
+// Spec: docs/CONTRACT_INTERFACE.md, "Date-locked savings vault". Deployed through the
+// unchanged CircleFactory (constructed with the SavingsVault class hash).
+
+pub const MAX_SAVINGS_ROUNDS: u16 = 60;
+
+#[derive(Copy, Drop, Debug, PartialEq, Serde)]
+pub struct SavingsRoundInfo {
+    pub opens_at: u64,
+    pub deadline: u64,
+    pub payers: u16,
+    pub total: u256,
+}
+
+#[starknet::interface]
+pub trait ISavingsVault<T> {
+    fn config(self: @T) -> Config;
+    fn organizer(self: @T) -> ContractAddress;
+    fn factory(self: @T) -> ContractAddress;
+    fn token(self: @T) -> ContractAddress;
+    fn phase(self: @T) -> Phase;
+    fn approved_count(self: @T) -> u16;
+    fn members(self: @T) -> Array<ContractAddress>;
+    fn is_pending(self: @T, member: ContractAddress) -> bool;
+    fn is_member(self: @T, member: ContractAddress) -> bool;
+    fn schedule_version(self: @T) -> u32;
+    fn schedule_hash(self: @T) -> felt252;
+    fn proposed_schedule(self: @T) -> (Array<u64>, u64);
+    fn is_confirmed(self: @T, member: ContractAddress) -> bool;
+    fn round_count(self: @T) -> u16;
+    fn unlock_at(self: @T) -> u64;
+    fn started_at(self: @T) -> u64;
+    fn current_round(self: @T) -> u16;
+    fn exit_round(self: @T, member: ContractAddress) -> u16;
+    fn round_info(self: @T, round: u16) -> SavingsRoundInfo;
+    fn has_paid(self: @T, round: u16, member: ContractAddress) -> bool;
+    fn is_eligible(self: @T, round: u16, member: ContractAddress) -> bool;
+    fn saved_of(self: @T, member: ContractAddress) -> u256;
+    fn total_saved(self: @T) -> u256;
+    fn request_join(ref self: T);
+    fn approve_member(ref self: T, member: ContractAddress);
+    fn reject_request(ref self: T, member: ContractAddress);
+    fn remove_member(ref self: T, member: ContractAddress);
+    fn set_schedule(ref self: T, deadlines: Span<u64>, unlock_at: u64);
+    fn confirm_schedule(ref self: T, schedule_version: u32);
+    fn start(ref self: T);
+    fn leave(ref self: T);
+    fn cancel(ref self: T);
+    fn contribute(ref self: T, round: u16);
+    fn release_savings(ref self: T, member: ContractAddress);
+}

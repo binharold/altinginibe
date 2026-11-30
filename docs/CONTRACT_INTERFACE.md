@@ -220,3 +220,127 @@ From the independent round-3 review [reviews/F0-contract-review-r3.md](reviews/F
 - **C-08 (low)** applied: per-call gas at 30 members in `tests/gas.cairo` (numbers in `docs/archive/STATUS-history.md`).
 - **C-11 (medium)** applied as real tests instead of ignored placeholders, plus the reentrant mock token.
 - C-05, C-09 (invite-only on-chain, request spam), C-10 (client start window), C-12..C-14 stay open as client or process items.
+
+## Date-locked savings vault (second mode, draft)
+
+The RFP's second mode: "a second mode locks savings until a chosen date". Every member saves the same fixed amount on a fixed schedule, nobody receives anyone else's money, and all contributions stay locked in the vault until one unlock date that every member confirmed on-chain. From that date each member's own total goes back to that member only. **Status: draft, not deployed. It needs an independent review by a different account before any deployment**, like the rotating vault.
+
+* **Separate class, unchanged rotating contracts.** `SavingsVault` is a new contract class. `CircleVault` and `CircleFactory` are not modified (their compiled classes stay byte-identical). A savings factory is a second deployment of the **unchanged `CircleFactory`** constructed with the `SavingsVault` class hash: `create_circle(member_capacity, contribution, period_kind)` then deploys a `SavingsVault` with the same `Config`, registers it in that factory and emits the same `CircleCreated`. Clients tell the two modes apart by factory address and vault class hash.
+* **Same trust boundary and red lines.** No owner, admin, upgrade, pause, sweep, rescue, early withdrawal or redirect. Tokens leave the vault only through `release_savings(member)`: only to that member, only their own unreleased total, only from `unlock_at` on. No payout order, interest, yield, bidding, lottery or points.
+* **Same Forming flow.** Requests, organizer approval, rejection, removal, departure and cancellation behave as in the rotating vault. Instead of a payout order the organizer proposes the contribution deadlines and the unlock date, and every approved member confirms that exact version before start.
+* **Errors.** The vault reuses the existing error constants; it adds none.
+
+```cairo
+pub const MAX_SAVINGS_ROUNDS: u16 = 60;
+
+pub struct SavingsRoundInfo {
+    pub opens_at: u64,
+    pub deadline: u64,
+    pub payers: u16,
+    pub total: u256,
+}
+
+pub trait ISavingsVault<T> {
+    fn config(self: @T) -> Config;
+    fn organizer(self: @T) -> ContractAddress;
+    fn factory(self: @T) -> ContractAddress;
+    fn token(self: @T) -> ContractAddress;
+    fn phase(self: @T) -> Phase;
+    fn approved_count(self: @T) -> u16;
+    fn members(self: @T) -> Array<ContractAddress>;
+    fn is_pending(self: @T, member: ContractAddress) -> bool;
+    fn is_member(self: @T, member: ContractAddress) -> bool;
+    fn schedule_version(self: @T) -> u32;
+    fn schedule_hash(self: @T) -> felt252;
+    fn proposed_schedule(self: @T) -> (Array<u64>, u64);
+    fn is_confirmed(self: @T, member: ContractAddress) -> bool;
+    fn round_count(self: @T) -> u16;
+    fn unlock_at(self: @T) -> u64;
+    fn started_at(self: @T) -> u64;
+    fn current_round(self: @T) -> u16;
+    fn exit_round(self: @T, member: ContractAddress) -> u16;
+    fn round_info(self: @T, round: u16) -> SavingsRoundInfo;
+    fn has_paid(self: @T, round: u16, member: ContractAddress) -> bool;
+    fn is_eligible(self: @T, round: u16, member: ContractAddress) -> bool;
+    fn saved_of(self: @T, member: ContractAddress) -> u256;
+    fn total_saved(self: @T) -> u256;
+    fn request_join(ref self: T);
+    fn approve_member(ref self: T, member: ContractAddress);
+    fn reject_request(ref self: T, member: ContractAddress);
+    fn remove_member(ref self: T, member: ContractAddress);
+    fn set_schedule(ref self: T, deadlines: Span<u64>, unlock_at: u64);
+    fn confirm_schedule(ref self: T, schedule_version: u32);
+    fn start(ref self: T);
+    fn leave(ref self: T);
+    fn cancel(ref self: T);
+    fn contribute(ref self: T, round: u16);
+    fn release_savings(ref self: T, member: ContractAddress);
+}
+```
+
+The constructor takes the same `Config` with the same checks as `CircleVault` (`INVALID_CONFIG`), stores its deployer as factory and enters Forming.
+
+### Savings state and views
+
+* `phase()` is derived: a stored Active vault reads as **Completed** once `now ≥ unlock_at`. No transaction is needed for this and there is no Completed event. Every phase check below uses the derived phase.
+* `round_count()`, `unlock_at()`, `proposed_schedule()` (`(deadlines, unlock_at)`) and `schedule_hash()` describe the current proposal in Forming (zero or empty when there is none) and are frozen at start. `schedule_version()` increases by one on every `set_schedule`, never wraps, and nothing else changes it. Roster changes do **not** clear the schedule or anyone's consent, because the schedule does not depend on who is in the group. A member who is removed or leaves in Forming loses their recorded confirmation, so a re-approved member must confirm again. `is_confirmed(m)` means a nonzero version equal to m's recorded version.
+* `started_at()` is zero before start. `current_round()` is zero unless the derived phase is Active; then it is the greatest round r ≤ round_count with opens_at(r) ≤ now. opens_at(1) = started_at and opens_at(r > 1) = deadline(r − 1).
+* `exit_round(m)` is zero or the first round m no longer pays after leaving in Active. `is_eligible(r, m)` is true iff m is approved and (exit_round(m) = 0 or r < exit_round(m)), independent of time and payment. `is_member` keeps exited members after start.
+* `has_paid(r, m)` and `round_info(r)` (opens_at, deadline, collected payers and total) reject `round == 0 || round > round_count()` with `WRONG_ROUND`. Other views have no application errors.
+* `saved_of(m)` is m's collected and not yet released total; `total_saved()` is the sum over all members. Invariant: vault token balance = total_saved + untracked direct transfers. Direct transfers are never credited and stay in the vault forever (no sweep).
+
+### Savings schedule
+
+1. `set_schedule` takes 1 to 60 deadlines (`BAD_SCHEDULE` otherwise). Each is at most u64::MAX − 86400. They strictly increase with the rotating vault's spacing: weekly [7 days − 1 hour, 7 days + 1 hour], monthly [28 days − 1 hour, 31 days + 1 hour], inclusive.
+2. `unlock_at − last deadline` must be in [86400, maximum spacing for the kind], inclusive (`BAD_SCHEDULE`). The last round therefore keeps at least one day for late payment, and a typing mistake cannot lock savings far beyond the schedule.
+3. At start the first deadline must be ≥ now and its distance from now in [86400, maximum spacing for the kind] (`BAD_SCHEDULE`), as in the rotating vault.
+4. `ScheduleSet` commits to Cairo `poseidon_hash_span` of the Serde encoding of the deadlines (length, timestamps) followed by unlock_at.
+
+### Savings calls and reverts
+
+Checks run in this order: reentrancy guard, phase, organizer, round range, then each row's preconditions in the order listed.
+
+| Call | Phase and caller | Preconditions, changes and other errors |
+|---|---|---|
+| request_join, approve_member, reject_request, remove_member, cancel | As in the rotating vault | Same checks and events, except that approving or removing a member never changes the schedule or its version. |
+| leave | Forming or Active, caller | Forming: as in the rotating vault (a pending request is withdrawn with `RequestWithdrawn`; an approved member leaves with `MemberLeft` and zero; `BAD_MEMBER` if neither); the schedule stays. Active: require an approved member who has not exited (`BAD_MEMBER`). Let k be the greatest round with opens_at(k) ≤ now; require k < round_count (`EXIT_LOCKED`). Set exit_round = k + 1 and emit `MemberLeft`. Nothing is refunded early: money already saved stays locked until unlock_at and is then released like everyone else's. |
+| set_schedule | Forming, organizer | Validate (`BAD_SCHEDULE`), replace the proposal, bump the version and emit `ScheduleSet`. |
+| confirm_schedule | Forming, approved caller | Require membership (`BAD_MEMBER`), a proposal (`BAD_SCHEDULE`) and the current version (`STALE_VERSION`). Record consent. Reconfirming the same version is idempotent. |
+| start | Forming, organizer | Require at least two approved members (`BAD_MEMBER`), a proposal (`BAD_SCHEDULE`), every approved member confirmed on the current version (`UNCONFIRMED`) and valid first-deadline timing (`BAD_SCHEDULE`). Record the start time, freeze roster and schedule, enter Active. |
+| contribute | Active (now < unlock_at), eligible caller | Require an opened round (`TOO_EARLY`), an eligible caller (`BAD_MEMBER`) and no earlier payment for that round (`ALREADY_PAID`). Collect exactly one contribution; mark paid; add it to the round's payers and total, to saved_of(caller) and to total_saved. Late payment (deadline < now) is accepted until unlock_at and flagged in the event. Nobody can pay a round before it opens. |
+| release_savings | Active or Completed, anyone | Require now ≥ unlock_at (`TOO_EARLY`) and saved_of(member) > 0 (`NOTHING_OWED`). Set it to zero, reduce total_saved and transfer exactly that amount to `member`. The funds can go nowhere else. A failed call rolls back and can be retried. |
+
+Late payment, non-payment and exit only change what a member has saved; nobody else's balance depends on them. Issuer controls work as in the rotating vault: a pause delays contributions and releases (retry after unpause); a blocklisted member's savings stay in the vault with no redirect; a blocklisted vault freezes everything with no rescue.
+
+### Savings token accounting and events
+
+Same rules as [Token accounting](#token-accounting): exact `balance_of` deltas on both sides (`BAD_AMOUNT`), `TOKEN_FAILED` on a false return, the reentrancy lock held across all reads and writes, effects before transfers.
+
+| Operation | Token call | Source delta | Destination delta |
+|---|---|---|---|
+| Collection | transfer_from(member, vault, c) | member −c | vault +c |
+| Release | transfer(member, s) | vault −s | member +s |
+
+s is saved_of(member) at release time.
+
+| Event | Additional keys | Data |
+|---|---|---|
+| JoinRequested / RequestRejected / RequestWithdrawn / MemberApproved / MemberRemoved | member | — |
+| ScheduleSet | — | schedule_version: u32, schedule_hash: felt252 |
+| ScheduleConfirmed | member | schedule_version: u32 |
+| Started | — | started_at: u64 |
+| MemberLeft | member | effective_round: u16 (zero in Forming) |
+| Cancelled | — | — |
+| Contributed | round, member | amount: u128, late: bool |
+| SavingsReleased | member | amount: u256 |
+
+### Savings verification checklist
+
+Tests: `contracts/tests/savings_common.cairo` (fixtures), `savings_forming.cairo`, `savings_rounds.cairo`, `savings_tokens.cairo`.
+
+- [x] Deployment through the unchanged factory, registry, constructor checks, Forming defaults and bounded round views.
+- [x] Organizer-only calls, roster changes that keep the schedule and consent, schedule validation at every inclusive bound, hash commitment, stale and missing consent, start conditions and cancellation.
+- [x] On-time, late and catch-up payments, payment before a round opens, double payment, non-members, non-payment, a member who stops paying, exit rules, release timing, release by anyone to the member only, double release and the final round up to unlock.
+- [x] One base unit, max u128 contributions, 60 rounds and 30 members, conservation after every step, direct transfers left untracked.
+- [x] False returns, wrong deltas, insufficient funds, reentry from every token callback and from the balance snapshot, pause, blocklisted member and blocklisted vault.
+- [ ] Independent review by a different account before any deployment. App support (create, home, release) after that review.

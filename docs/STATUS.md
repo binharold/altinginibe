@@ -21,6 +21,21 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   Signed invites and date-locked savings need separately reviewed contract work. The existing Sepolia
   vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
 
+## Date-locked savings mode (branch `claude/date-locked-savings`, PR, not on `main`)
+
+- New contract `SavingsVault` for the RFP's second mode: members save a fixed amount on a fixed
+  schedule and everything stays locked until one unlock date that every member confirmed on-chain;
+  then each member gets back exactly their own total. Late payment is accepted until the unlock date;
+  leaving stops future payments but releases nothing early. No admin, sweep, redirect or yield.
+- Deployed through a second instance of the **unchanged** `CircleFactory`; `CircleVault`,
+  `CircleFactory` and `MockUSDC` compiled classes are byte-identical to `main` (sha256 checked).
+  No new error constants. Spec: [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#date-locked-savings-vault-second-mode-draft).
+- `scripts/verify.sh contracts`: **RESULT: OK**, snforge **106 passed / 0 failed** (30 new in
+  `tests/savings_*.cairo`). Mutation check: 17 of 18 deliberate bugs caught; the 18th (not clearing
+  stale deadlines beyond the new length) is unobservable through any entrypoint.
+- **Not deployed. Needs an independent review by a different account (AGENTS.md) before any
+  deployment.** App support (create, home, release screens) comes after that review.
+
 ## Latest verified results (`main`)
 
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
