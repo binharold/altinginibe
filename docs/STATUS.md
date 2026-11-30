@@ -4,6 +4,20 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
+## Corridor languages (branch `claude/corridor-languages`, PR, not on `main`)
+
+- PR #1 (STRK20 private mode) and PR #2 (audit follow-up) are merged into `main` (`28e1b95`); the
+  two sections below describe them as they were before the merge.
+- UI now offers **English, Urdu (RTL) and Tagalog** (UK-Pakistan and Gulf-Philippines corridors).
+  Choice order: saved cookie `NEXT_LOCALE`, then the browser's `Accept-Language` (`fil` maps to
+  Tagalog), then English. A header switcher saves the choice; missing keys fall back to English.
+- Translations are **machine-drafted**; a native speaker must review them before a public launch.
+- CSP (report-only) no longer lists the local devnet RPC `http://127.0.0.1:5050` (app and `netlify.toml`).
+- New test `i18nLocales.test.ts`: resolver, RTL, fallback, identical keys and ICU placeholders
+  in every locale, no red-line wording. `scripts/verify.sh app`: **RESULT: OK**. Checked in
+  Chromium at phone width: no horizontal scroll in any locale, switcher sets the cookie and the
+  page re-renders in Urdu with `dir="rtl"`. `contracts/` unchanged.
+
 ## Audit follow-up (draft PR #2)
 
 - [PR #2](https://github.com/binharold/altinginibe/pull/2) targets the STRK20 draft. The follow-up guards

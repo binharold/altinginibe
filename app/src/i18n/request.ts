@@ -1,12 +1,17 @@
+import { cookies, headers } from "next/headers";
 import { getRequestConfig } from "next-intl/server";
-import { DEFAULT_LOCALE } from "./config";
+import english from "../../messages/en.json";
+import { DEFAULT_LOCALE, LOCALE_COOKIE, resolveLocale, withEnglishFallback } from "./config";
 
 export default getRequestConfig(async () => {
-  // Future locales can be resolved from a cookie, user preference, or URL prefix.
-  const locale = DEFAULT_LOCALE;
-
-  return {
-    locale,
-    messages: (await import(`../../messages/${locale}.json`)).default,
-  };
+  const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
+  const locale = resolveLocale(
+    cookieStore.get(LOCALE_COOKIE)?.value,
+    headerStore.get("accept-language")
+  );
+  if (locale === DEFAULT_LOCALE) {
+    return { locale, messages: english };
+  }
+  const localized = (await import(`../../messages/${locale}.json`)).default;
+  return { locale, messages: withEnglishFallback(english, localized) };
 });
