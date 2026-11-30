@@ -90,7 +90,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   smoke 12/12, deploy, demo seed, app devnet integration (3 passed, 1 skipped), Playwright
   Chromium golden path 1/1. This is the first full e2e run since R7 round 5.
 
-## Security review R9 and session fix (PR, not on `main`)
+## Security review R9 and session fix (merged into `main`, PR #9)
 
 - Whole-repo review on `main` `a3c359b`: [reviews/R9-security-review.md](reviews/R9-security-review.md).
   No Critical/High finding in code that holds or moves money.
@@ -107,6 +107,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 
 ## Latest verified results (`main`)
 
+- **PR #9 merged into `main` (2026-11-30, owner's approval):** security review R9 plus the R9-1/R9-2 session fix and R9-4, as `ec0c923`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge incl. the 30 `SavingsVault` tests from PR #4, 69 files / 957 vitest, enable-ci tests, lint, typecheck, build). Hosted CI on `ec0c923`: **success**: https://github.com/binharold/altinginibe/actions/runs/46535688446. No pull request is open. PR #4 (`SavingsVault`) was merged by the owner on GitHub earlier the same evening; it is not deployed and still needs a different-account review before any deployment (R9-5).
 - **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. Still open: [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a review by a different account.
 - **PRs #3 and #5 merged into `main` (2026-11-30):** [#3](https://github.com/binharold/altinginibe/pull/3) (Urdu, Tagalog, language switcher) as `104daef`, then [#5](https://github.com/binharold/altinginibe/pull/5) (white-label settings) as `8e53738`, both with the owner's approval. `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 67 files / 942 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI on `8e53738`: **success** (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46489290654. `contracts/` unchanged.
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
