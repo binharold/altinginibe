@@ -425,6 +425,7 @@
     "suggestNickname": "Suggest a nickname",
     "pendingNote": "Your private join request is waiting for the organizer's approval.",
     "memberNote": "Your private identity is already a member of this circle.",
+    "nameClaimUnavailable": "The name proof is unavailable on this device. If your organizer needs to identify you, share this circle address with them privately: {address}",
     "nameClaimPending": "Your name is not saved for this circle yet. Your join already proved it is yours, so you can save it now.",
     "nameClaimLabel": "Name to save",
     "nameClaimRetry": "Save my name",

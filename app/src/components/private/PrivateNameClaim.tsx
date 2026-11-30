@@ -67,7 +67,14 @@ export function PrivateNameClaim({
     pending = null;
   }
   // While the claim after the join is still being sent, there is nothing to retry yet.
-  if (!pending || (pending.inFlight && busy !== "saveName")) return null;
+  if (!pending) {
+    return (
+      <p className="break-all text-xs text-slate-600">
+        {t("nameClaimUnavailable", { address: shadowAddress })}
+      </p>
+    );
+  }
+  if (pending.inFlight && busy !== "saveName") return null;
   const value = name ?? pending.displayName;
 
   return (

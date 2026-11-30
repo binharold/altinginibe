@@ -110,6 +110,9 @@ export class LocalStoragePrivateClaimStore extends MemoryPrivateClaimStore {
             this.entries.set(keyOf(entry.vault, entry.address), entry);
           }
         }
+        if (this.entries.size !== parsed.length) this.persist();
+      } else if (raw !== null) {
+        this.persist();
       }
     } catch {
       // Unreadable storage: start empty.

@@ -183,7 +183,9 @@ a secret only the joining device knows (`claimProof.ts`):
    **Join privately** again after a closed page does not join twice: it only sends the claim. A failed or
    refused join keeps the same secret for the next attempt, so whichever join lands can be proven. If the
    pending claim is lost before the name is stored (storage cleared, another device), the member stays a
-   Private member without a name.
+   Private member without a name. The panel shows the member's circle address so they can identify
+   themselves to the organizer through a trusted channel. The browser removes pending claims older than
+   30 days when the store opens.
 
 **Names and privacy (review A2):** the name is shown next to the shadow address to everyone with the
 invite link and to this app's server, so a real name, or one the member uses elsewhere, can undo the

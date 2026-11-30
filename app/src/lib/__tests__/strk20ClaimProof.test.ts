@@ -174,6 +174,9 @@ describe("pending private claims on the device", () => {
     const store = new LocalStoragePrivateClaimStore("ns", 1_000 + PENDING_CLAIM_MAX_AGE_SECONDS + 1);
     expect(store.get("0x1", SHADOW)).toBeNull();
     expect(store.get("0x2", SHADOW)).not.toBeNull();
+    expect(JSON.parse(storage.get(key) ?? "[]")).toEqual([
+      expect.objectContaining({ vault: "0x2" }),
+    ]);
     for (let i = 0; i < MAX_PENDING_CLAIMS + 5; i += 1) store.put(entry({ vault: `0x${(0x100 + i).toString(16)}` }));
     expect((JSON.parse(storage.get(key) ?? "[]") as unknown[]).length).toBe(MAX_PENDING_CLAIMS);
   });
