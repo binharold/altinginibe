@@ -660,10 +660,9 @@ export class StarknetCircleService implements CircleService {
     meta?: CircleMetadataView | null
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(vaultAddress);
-    const metadata = meta === undefined ? await this.loadMetadata(vault) : meta;
-
-    const [cfg, phase, size, approvedCount, currentRound, startedAt, grace, roster, orderVersion, schedule, now] =
+    const [metadata, cfg, phase, size, approvedCount, currentRound, startedAt, grace, roster, orderVersion, schedule, now] =
       await Promise.all([
+        meta === undefined ? this.loadMetadata(vault) : meta,
         this.readVaultConfig(vault),
         this.readPhase(vault),
         this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size),
@@ -683,13 +682,18 @@ export class StarknetCircleService implements CircleService {
     // Without a bound (R5-C-01) event-derived state is reported as unknown, not empty.
     const { canScan, fromBlock } = this.resolveEventFromBlock(metadata?.fromBlock);
     const historyAvailable = canScan;
-    const scan = canScan
-      ? await this.rpc.getEvents({
-          address: vault,
-          keys: [[SEL.joinRequested, SEL.contributed, SEL.payoutReleased]],
-          fromBlock,
-        })
-      : { events: [], truncated: false };
+    const [scan, confirmed, exitRounds, infos] = await Promise.all([
+      canScan
+        ? this.rpc.getEvents({
+            address: vault,
+            keys: [[SEL.joinRequested, SEL.contributed, SEL.payoutReleased]],
+            fromBlock,
+          })
+        : { events: [], truncated: false },
+      Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m]))),
+      Promise.all(roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m]))),
+      Promise.all(Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1))),
+    ]);
     const events = scan.events;
     // D-6: a truncated scan is never complete history. Absent events mean "unknown".
     const historyTruncated = canScan && scan.truncated;
@@ -708,17 +712,6 @@ export class StarknetCircleService implements CircleService {
     );
     const nameOf = (addr: Address) =>
       claims.get(normalizeFelt(addr))?.displayName ?? shortAddress(addr);
-
-    const [confirmed, exitRounds] = await Promise.all([
-      Promise.all(
-        roster.map((m) =>
-          this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m])
-        )
-      ),
-      Promise.all(
-        roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m]))
-      ),
-    ]);
 
     const members: Member[] = roster.map((address, i) => {
       const claim = claims.get(address);
@@ -784,9 +777,6 @@ export class StarknetCircleService implements CircleService {
     const rounds: RoundState[] = [];
     const contributions: Contribution[] = [];
     if (size > 0) {
-      const infos = await Promise.all(
-        Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1))
-      );
       for (let i = 0; i < infos.length; i += 1) {
         const r = i + 1;
         const info = infos[i];

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeFelt, readChainConfig } from "../chain/config";
 import { CircleTxError, mapTxError, type TxErrorKey } from "../chain/errors";
 import { MemoryInviteKeyring } from "../chain/keyring";
@@ -150,6 +150,24 @@ describe("invite pin checks", () => {
 });
 
 describe("phase-aware reads (F1-03)", () => {
+  it("starts chain reads while off-chain metadata is still loading", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    const { service, store, keyring } = makeService(chain, null);
+    keyring.set(VAULT, "a".repeat(32));
+    const pendingMetadata = Promise.withResolvers<null>();
+    store.get = () => pendingMetadata.promise;
+    const loading = service.readDetails(VAULT);
+    try {
+      await vi.waitFor(() => {
+        expect(chain.reads.some((call) => call.entrypoint === "config")).toBe(true);
+      });
+    } finally {
+      pendingMetadata.resolve(null);
+      await loading;
+    }
+  });
+
   it("surfaces pending requests only while Forming", async () => {
     const chain = new FakeChain();
     installVault(chain, { organizer: ORG, roster: [ORG] });
