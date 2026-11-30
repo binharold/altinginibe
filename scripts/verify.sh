@@ -7,6 +7,9 @@
 #   e2e        smoke, deployment, demo seed, app integration and Chromium on devnet
 #   browser    fresh local deployment and Chromium golden path
 #
+# PW_CHROMIUM_PATH=/path/to/chromium makes e2e/browser use a preinstalled Chromium when the
+# browser pinned by @playwright/test is not installed (e.g. cloud containers).
+#
 # Parts that do not exist yet (no contracts/Scarb.toml, no app/package.json)
 # are reported as SKIP so this script works before every branch is merged.
 set -euo pipefail
@@ -144,7 +147,8 @@ verify_e2e() {
   local probe=0
   (cd "$ROOT/app" && node -e '
     const { chromium } = require("@playwright/test");
-    chromium.launch().then(b => b.close()).catch(e => {
+    const path = process.env.PW_CHROMIUM_PATH;
+    chromium.launch(path ? { executablePath: path } : {}).then(b => b.close()).catch(e => {
       if (/Executable doesn.t exist at /.test(e.message)) process.exit(77);
       console.error(e.message);
       process.exit(1);
@@ -182,7 +186,7 @@ verify_e2e() {
 
   printf '\n==> e2e: start fresh local devnet\n'
   RUST_LOG=info starknet-devnet --host 127.0.0.1 --port 0 --seed 42 --chain-id TESTNET --accounts 10 \
-    > >(awk '/Devnet listening on 127[.]0[.]0[.]1:/ {print; fflush()}' >"$E2E_TMP/node.log") 2>&1 &
+    > >(grep --line-buffered 'Devnet listening on 127[.]0[.]0[.]1:' >"$E2E_TMP/node.log") 2>&1 &
   E2E_PID=$!
 
   local port="" base="" deadline=$((SECONDS + 15))

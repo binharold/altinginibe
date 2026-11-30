@@ -165,10 +165,16 @@ describe.skipIf(!config)("StarknetCircleService on starknet-devnet", () => {
     expect((await metadata.view(vault, onSecond.circle.inviteCode))?.name).toBe("Devnet integration circle");
     expect((await metadata.view(vault, code))?.name).toBe("Devnet integration circle");
 
+    // Since the audit follow-up (PR #2) a name is stored as verified only once its account is
+    // pending on-chain, so the signed re-claim runs in the background right after request_join
+    // (XCF-6). Wait for it before switching signer, then read fresh details.
     as(p2);
     await service.requestJoin(vault, { address: p2.address, displayName: "Member Two" });
+    expect((await service.pendingNameReclaimForTests())?.status).toBe("verified");
     as(p3);
-    const afterRequests = await service.requestJoin(vault, { address: p3.address, displayName: "Member Three" });
+    await service.requestJoin(vault, { address: p3.address, displayName: "Member Three" });
+    expect((await service.pendingNameReclaimForTests())?.status).toBe("verified");
+    const afterRequests = (await service.getCircle(vault))!;
     const pending = afterRequests.members.filter((m) => m.status === "pending");
     expect(pending).toHaveLength(2);
     expect(pending.every((m) => m.claimMatched && m.nameVerified)).toBe(true);

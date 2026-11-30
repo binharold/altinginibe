@@ -74,7 +74,7 @@ mkdir -p "$DEPLOY_DIR"
 
 echo "==> Starting fresh local starknet-devnet"
 RUST_LOG=info starknet-devnet --host 127.0.0.1 --port 0 --seed 42 --chain-id TESTNET --accounts 10 \
-  > >(awk '/Devnet listening on 127[.]0[.]0[.]1:/ {print; fflush()}' >"$TMP_DIR/node.log") 2>&1 &
+  > >(grep --line-buffered 'Devnet listening on 127[.]0[.]0[.]1:' >"$TMP_DIR/node.log") 2>&1 &
 DEVNET_PID=$!
 
 port=""
