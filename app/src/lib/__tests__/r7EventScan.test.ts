@@ -222,7 +222,7 @@ describe("D-6: the chain service never treats truncated history as complete", ()
     expect(d.circle.eventHistoryTruncated).toBe(true);
     expect(eventHistoryNotice(d.circle)).toBe("truncated");
     const bob = d.contributions.find((c) => c.round === 1 && c.member === BOB);
-    // Paid bit still comes from has_paid (exact); only the event-derived late flag is unknown.
+    // The full payer count proves payment, and the event-derived late flag remains unknown.
     expect(bob).toMatchObject({ paid: true, late: null });
     expect(d.rounds[0].payoutReleased).toBeNull();
     // Rounds the views settle stay definitive even when truncated.

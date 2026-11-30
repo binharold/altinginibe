@@ -19,16 +19,25 @@ import type {
   ClaimBody,
   MemberClaim,
   MetadataErrorCode,
+  PrivateClaimBody,
   RegisterCircleBody,
 } from "./types";
 import { displayNameKey } from "./displayNameKey";
 import { NAME_TAKEN_ERROR } from "./types";
 import { SignatureCheckUnavailableError, verifyAccountSignature, type SignatureVerdict } from "./verify";
+import type { Strk20Infrastructure } from "../strk20/config";
+import { checkClaimProof } from "../strk20/claimProof";
+import { cachedShadowAccount, ensureServerInfra, isNonZeroFeltHex } from "./privateClaimChecks";
 
 export interface MetadataDeps {
   config: ChainConfig;
   rpc: ChainRpc;
   store: MetadataStore;
+  /**
+   * STRK20 infrastructure when private mode (beta) is on for this deployment; null or
+   * absent keeps the private-claim route closed (404).
+   */
+  strk20?: Strk20Infrastructure | null;
   now?: () => number;
   /**
    * Per-vault rate limit (server.ts limitVault, R7 O-1). Returns Retry-After seconds when
@@ -39,7 +48,8 @@ export interface MetadataDeps {
   limitVault?: (kind: VaultLimitKind, vault: string) => Promise<number | null>;
 }
 
-export type VaultLimitKind = "organizer" | "claim" | "view";
+/** "privateClaim": private mode (beta) has its own, stricter bucket (PR1 review A6). */
+export type VaultLimitKind = "organizer" | "claim" | "privateClaim" | "view";
 
 export interface HandlerResult<T = unknown> {
   status: number;
@@ -531,6 +541,11 @@ export async function handleClaim(
     if (!verified && existing?.verified) {
       return { record: null, result: fail(409, "A verified name already exists for this account.") };
     }
+    // Private mode (beta): a shadow account's name is write-once; the signed route never
+    // replaces it (a keyless shadow account cannot sign anyway).
+    if (existing?.source === "private") {
+      return { record: null, result: fail(409, "A name already exists for this account.") };
+    }
     // R8 A-3: a verified claim always replaces the same address's unverified one, even
     // if that one carries a newer (future-dated) issued_at; otherwise anyone could lock
     // an undeployed address's slot. The replay guard stays for every other pair.
@@ -564,6 +579,124 @@ export async function handleClaim(
       issuedAt,
     };
     return { record: current, result: { status: 200, body: { verified } } };
+  });
+}
+
+const NOT_A_SHADOW_ACCOUNT = "Not a STRK20 shadow account for this commitment.";
+const NOT_LINKED_YET = "Join the circle on-chain before claiming a name.";
+const JOIN_TX_NOT_FOUND = "Join transaction not found yet.";
+const CLAIM_PROOF_MISMATCH = "The claim proof does not match this join.";
+/** S1 (PR1 review): this route checks no signature, so say what was unavailable. */
+const PRIVATE_CHECK_UNAVAILABLE = "On-chain check temporarily unavailable. Try again shortly.";
+
+/**
+ * Private mode (beta) name claim for a STRK20 shadow account, without a signature (a
+ * shadow account has no keys). Accepted only when ALL hold:
+ * - private mode is on for this deployment (deps.strk20), else 404 like an unknown route;
+ * - the invite code matches (same 404 as handleClaim), then the separate per-vault
+ *   "privateClaim" rate limit (PR1 review A6);
+ * - the pinned STRK20 infrastructure still matches the chain and the canonical
+ *   anonymizer's registry maps `commitment` to `address` (only the anonymizer writes it,
+ *   so this proves a real shadow account deployed through the STRK20 pool);
+ * - join-bound claim proof (PR1 review A1): `joinTx` is a SUCCEEDED transaction in which
+ *   the vault emitted JoinRequested(member = address) AND the circle token emitted exactly
+ *   one zero-value Transfer from `address`, to claimProofTarget(claimSecret). Only the
+ *   client that built the join knows the secret, so someone who merely watches the chain
+ *   and holds the invite link can no longer claim a name for the member;
+ * - the address is still pending or a member of the vault on-chain.
+ * 403 means "not visible yet" (the client retries while the join propagates), 422 a proof
+ * that can never match, and any RPC failure a 503 that stores nothing.
+ * Stored as source "private", never verified, never expiring. Write-once: an address
+ * that already has a private, verified or seed name keeps it (409); only its own
+ * unverified claim may be replaced, and re-sending the same proven claim answers 200.
+ * Like a verified writer the claim is chain-linked, so it displaces unverified squatters
+ * on its name, but never a verified, seed or private holder (409 NAME_TAKEN).
+ */
+export async function handlePrivateClaim(
+  vaultRaw: unknown,
+  raw: unknown,
+  deps: MetadataDeps
+): Promise<HandlerResult<{ ok: true }>> {
+  const infra = deps.strk20;
+  if (!infra) return fail(404, "Not found.");
+  const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
+  if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
+  const body = raw as Partial<PrivateClaimBody>;
+  const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  if (!record) return fail(404, "Not found.");
+  if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
+  if (!isNonZeroFeltHex(body.commitment)) return fail(400, "Invalid commitment.");
+  if (!isNonZeroFeltHex(body.joinTx)) return fail(400, "Invalid join transaction.");
+  if (!isNonZeroFeltHex(body.claimSecret)) return fail(400, "Invalid claim proof.");
+  let displayName: string;
+  try {
+    displayName = validateDisplayName(String(body.displayName ?? ""));
+  } catch {
+    return fail(400, "Invalid name.");
+  }
+
+  const vault = normalizeFelt(record.vault);
+  const address = normalizeFelt(body.address);
+  const limited = await vaultLimited(deps, "privateClaim", vault);
+  if (limited) return limited;
+  const joinTx = normalizeFelt(body.joinTx);
+  const codeHash = await sha256Hex(String(body.inviteCode));
+  const nowMs = now * 1000;
+  let linked: boolean;
+  try {
+    await ensureServerInfra(deps.rpc, infra, nowMs);
+    const stored = await cachedShadowAccount(deps.rpc, infra, body.commitment, nowMs);
+    if (!stored || !sameFelt(stored, address)) return fail(403, NOT_A_SHADOW_ACCOUNT);
+    const receipt = await deps.rpc.getTransactionReceipt(joinTx);
+    if (!receipt) return fail(403, JOIN_TX_NOT_FOUND);
+    const verdict = checkClaimProof(receipt, {
+      vault,
+      token: deps.config.tokenAddress,
+      address,
+      secret: body.claimSecret,
+    });
+    if (verdict !== "ok") return fail(422, CLAIM_PROOF_MISMATCH);
+    linked = await isLinkedOnChain(deps.rpc, vault, address);
+  } catch {
+    return fail(503, PRIVATE_CHECK_UNAVAILABLE);
+  }
+  if (!linked) return fail(403, NOT_LINKED_YET);
+
+  return deps.store.update<HandlerResult<{ ok: true }>>(vault, (current) => {
+    if (!current || !matchingCodeHash(current, codeHash)) {
+      return { record: null, result: fail(404, "Not found.") };
+    }
+    pruneExpiredClaims(current.claims, now);
+    const existing = current.claims[address];
+    if (
+      existing?.source === "private" &&
+      existing.proofTx !== undefined &&
+      sameFelt(existing.proofTx, joinTx) &&
+      existing.displayName === displayName
+    ) {
+      // The same proven claim again (the first answer was lost): nothing to change.
+      return { record: null, result: { status: 200, body: { ok: true as const } } };
+    }
+    if (existing && !isUnverifiedClaim(existing)) {
+      return { record: null, result: fail(409, "A name already exists for this account.") };
+    }
+    const conflict = nameConflict(current.claims, address, displayName, true);
+    if (conflict.taken) {
+      return { record: null, result: nameTaken() };
+    }
+    for (const slot of conflict.evict) delete current.claims[slot];
+    if (!existing && Object.keys(current.claims).length >= MAX_CLAIMS_PER_CIRCLE) {
+      return { record: null, result: fail(429, "Too many claims for this circle.") };
+    }
+    current.claims[address] = {
+      address,
+      displayName,
+      verified: false,
+      source: "private",
+      claimedAt: now,
+      proofTx: joinTx,
+    };
+    return { record: current, result: { status: 200, body: { ok: true as const } } };
   });
 }
 

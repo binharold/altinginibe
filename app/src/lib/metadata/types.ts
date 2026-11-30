@@ -4,7 +4,13 @@
  * names. Never money, balances or keys.
  */
 
-export type ClaimSource = "signature" | "unverifiable" | "seed";
+/**
+ * "private": a STRK20 shadow account (private mode, beta). It has no keys and cannot sign,
+ * so the name is never verified; the server only checked that the address is the
+ * canonical anonymizer's shadow account for the given commitment and that it is pending
+ * or a member of the vault on-chain.
+ */
+export type ClaimSource = "signature" | "unverifiable" | "seed" | "private";
 
 export interface MemberClaim {
   address: string;
@@ -15,6 +21,11 @@ export interface MemberClaim {
   claimedAt: number;
   /** issued_at of the accepted signature; later claims must be strictly newer (replay guard). */
   issuedAt?: number;
+  /**
+   * Private claims only: the join transaction that carried the claim proof (PR1 review A1).
+   * Public on-chain anyway; never part of the view. Lets a re-sent identical claim answer 200.
+   */
+  proofTx?: string;
 }
 
 export interface CircleMetadataRecord {
@@ -77,12 +88,31 @@ export interface ClaimBody extends SignedEnvelope {
   displayName: string;
 }
 
+/**
+ * Private mode (beta): unsigned name claim for a STRK20 shadow account. The commitment is
+ * the one the anonymizer stores for the address (public once deployed); it lets the
+ * server check the address without any signature. `joinTx` and `claimSecret` are the
+ * join-bound claim proof (PR1 review A1, lib/strk20/claimProof.ts): the join transaction
+ * carried a zero-value transfer to claimProofTarget(claimSecret). No main-wallet data is
+ * sent.
+ */
+export interface PrivateClaimBody {
+  address: string;
+  commitment: string;
+  inviteCode: string;
+  displayName: string;
+  joinTx: string;
+  claimSecret: string;
+}
+
 export interface CircleMetadataClient {
   register(body: RegisterCircleBody): Promise<void>;
   /** Returns null when the vault is unknown or the code is wrong (indistinguishable). */
   view(vault: string, inviteCode: string): Promise<CircleMetadataView | null>;
   claim(vault: string, body: ClaimBody): Promise<{ verified: boolean }>;
   addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void>;
+  /** Private mode (beta) only; absent on clients that do not support it. */
+  privateClaim?(vault: string, body: PrivateClaimBody): Promise<void>;
   /**
    * Optional clock hint (R8 round 3 F4): server clock minus device clock in whole
    * seconds, learned from the X-Server-Time response header, or null while unknown.
@@ -102,7 +132,8 @@ export class MetadataError extends Error {
     public readonly status: number,
     message: string,
     /** Set when the server's JSON carried a known `code` (e.g. "NAME_TAKEN"). */
-    public readonly code?: MetadataErrorCode
+    public readonly code?: MetadataErrorCode,
+    public readonly retryAfterSeconds?: number
   ) {
     super(message);
     this.name = "MetadataError";

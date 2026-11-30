@@ -4,6 +4,23 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
+## Audit follow-up (draft PR #2)
+
+- [PR #2](https://github.com/binharold/altinginibe/pull/2) targets the STRK20 draft. The follow-up guards
+  private wallet writes, refreshes concurrent payouts, improves private name recovery and retries,
+  reduces RPC reads, shares aggregate Sepolia snapshots via Redis, bundles fonts, and adds paymaster
+  timeouts and no-store responses.
+- The follow-up also caps streamed API bodies, lets members retry unavailable invites, provides a
+  generic offline page, and adds on-demand circle refresh. Confirmed payments stay visible when a
+  refresh fails. Independent chain and metadata reads overlap, and app copy now describes vault
+  control and wallet fees accurately.
+- Real Ready/Xverse and Cartridge phone flows, live hosting checks, and an authenticated paymaster budget
+  are still pending. The Zod advisory persists in transitive v3 dependencies. Cartridge 0.14 is outside
+  Starkzap 4.0.1's supported peer range. Any upgrade needs compatible releases and wallet validation.
+- Organizer-only admission is enforced on-chain. Pending requests still bypass the web invite check.
+  Signed invites and date-locked savings need separately reviewed contract work. The existing Sepolia
+  vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
+
 ## Latest verified results (`main`)
 
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
@@ -17,6 +34,17 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 - **Pushed to `main`:** `4cd9a09` (plain fast-forward push). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46310458662 — **success** (Contracts, App, Shell scripts), 0 annotations.
 - Last recorded `scripts/verify.sh e2e` **RESULT: OK** (local starknet-devnet) was in R7 round 5 on tree `71bcab6`; see the history.
 - Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
+
+## STRK20 private mode (beta), draft PR, not on `main` (2026-11-30)
+
+- Branch `claude/strk20-private-mode`, opened as a **draft** pull request to `main`; not merged. Needs a review by a different account (AGENTS.md).
+- What: optional private mode behind `NEXT_PUBLIC_PRIVATE_MODE=1` (default off, Sepolia only, member-only). A member joins, confirms, pays and receives the pot through a per-circle STRK20 shadow account from Ready/Xverse (starknet.js 10.8.0 `WalletAccountV6`, Wallet API 0.10.4); payments withdraw exactly one contribution from the shielded balance in the same transaction; "Return to private balance" collects the pot into an open note. Names of shadow accounts are unsigned **Private member** claims (`POST /api/circles/[vault]/private-claims`, chain-checked). Cartridge passkey flow unchanged. Design, limits and manual steps: [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md).
+- `contracts/` unchanged; nothing deployed; no new npm dependency.
+- MockUSDC check: the Sepolia STRK20 pool (v2.1) has no token allowlist and already holds arbitrary test tokens, so mUSDC is expected to shield at protocol level; **wallet support (Ready/Xverse) is unverified**. Fallback options: [STRK20_PRIVATE_MODE.md section 5](STRK20_PRIVATE_MODE.md#5-token-support-check-can-mockusdc-be-shielded).
+- `scripts/verify.sh` on the branch: **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **63 files / 842 tests passed** (140 new in `strk20*.test.ts`), lint, typecheck, build, enable-ci tests **22 PASS**. Extra checks: production build with private mode on and the Sepolia config; the panel driven in Chromium against the live Sepolia anonymizer with a mocked wallet (warning → connect → bind), no console errors.
+- Hosted CI on `1772a3c`: **success** for both the push and the pull-request run (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46423048401
+- **Not tested:** a real Ready or Xverse wallet (no browser extension here). Owner steps: [STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet). Turkish owner summary: [YAPTIKLARIM.md](YAPTIKLARIM.md).
+- **PR #1 review fixes (2026-11-30, same branch):** all findings of the owner-shared code review fixed: A1 join-bound name-claim proof (zero-value marker transfer + secret; Save my name retry), A2 nickname hint and suggestion (warning v2), A3 same-name wallets listed by id with a warning, A4 member-only call guard, A5/S4 formula probe, 10-minute re-check and registry match before funds move, A6 own rate-limit bucket, S1–S6, O1–O5 (incl. lazy-loaded panel). Per finding: [reviews/PR1-strk20-review-response.md](reviews/PR1-strk20-review-response.md). `scripts/verify.sh` **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **64 files / 902 tests passed** (200 in `strk20*.test.ts`), lint, typecheck, build, enable-ci tests **22 PASS**. Extra: production build with private mode on; Chromium check with two same-name mock wallets (warning v2 → duplicate warning with id/version → connect the chosen one by id → bind), the other wallet received no request, no console errors. `contracts/` unchanged. Still open: real-wallet test (now incl. the claim-proof transfer) and a different-account review.
 
 ## Docs cleanup (2026-11-30)
 
@@ -116,8 +144,8 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | ID | Status | Note |
 |---|---|---|
 | A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | Deferred | The phone passkey test must pass first, so an enforced CSP does not break Cartridge sign-in. |
-| A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Deferred | Move the cache to Redis and fix the scan range later; define the counts in the grant text. |
-| A-8 paymaster: no per-account quota, no upstream timeout, no `no-store` | Deferred | The proxy is passive. The README lists these three as preconditions before `PAYMASTER_API_KEY` is ever set. |
+| A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Partly addressed in draft PR #2 | Shared Redis cache and bounded scan range implemented. Incremental indexing remains open. The API exposes contributions and arrears counts separately. |
+| A-8 paymaster quota, upstream timeout, and `no-store` | Partly addressed in draft PR #2 | Timeout and no-store implemented. The proxy stays passive pending an authenticated per-account sponsorship budget. |
 | F-2 Vercel and Netlify both supported | Deferred | Not in scope yet. |
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Partly done | `docs/archive/` created in the 2026-11-30 docs cleanup; `SECURITY.md` not written yet. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
@@ -135,6 +163,7 @@ real-clock `late` in `MockCircleService.contribute`.
 ## Owner actions
 
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages.
+- STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request).
 - First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`).
 - Before ever enabling `PAYMASTER_API_KEY`: set `PAYMASTER_FORWARDER_ADDRESS` from AVNU and close A-8.

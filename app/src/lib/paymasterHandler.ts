@@ -24,6 +24,7 @@ import {
   type PaymasterPolicyDeps,
 } from "./paymasterPolicy";
 import { clientBucketId } from "./rateLimit";
+import { readBoundedBody } from "./requestBody";
 
 /**
  * Mock-mode policy reads use the simulated store. It is loaded only when a mock-mode
@@ -234,13 +235,19 @@ export function resetPaymasterRateLimiter(): void {
   defaultOverallRateLimiter.reset();
 }
 
+const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
+
+function paymasterJson(body: unknown, status: number): NextResponse {
+  return NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
+}
+
 export function handlePaymasterGet(env: Env = runtimeEnv()) {
   const sponsored = Boolean(
     isPaymasterSponsorshipAllowed(env) &&
       getPaymasterApiKey(env) &&
       getPaymasterUrl(env)
   );
-  return NextResponse.json({ sponsored }, { status: 200 });
+  return paymasterJson({ sponsored }, 200);
 }
 
 export async function handlePaymasterPost(
@@ -250,35 +257,12 @@ export async function handlePaymasterPost(
   env: Env = runtimeEnv(),
   overallLimiter: InMemoryRateLimiter = defaultOverallRateLimiter
 ) {
-  const contentLengthHeader = request.headers.get("content-length");
-  if (contentLengthHeader) {
-    const declaredLength = Number.parseInt(contentLengthHeader, 10);
-    if (
-      Number.isFinite(declaredLength) &&
-      declaredLength > PAYMASTER_MAX_BODY_BYTES
-    ) {
-      return NextResponse.json(
-        { error: "Request body exceeds maximum allowed size." },
-        { status: 413 }
-      );
-    }
+  const body = await readBoundedBody(request, PAYMASTER_MAX_BODY_BYTES);
+  if (body.kind === "tooLarge") {
+    return paymasterJson({ error: "Request body exceeds maximum allowed size." }, 413);
   }
-
-  let rawBody: string;
-  try {
-    rawBody = await request.text();
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to read request body." },
-      { status: 400 }
-    );
-  }
-
-  if (Buffer.byteLength(rawBody, "utf8") > PAYMASTER_MAX_BODY_BYTES) {
-    return NextResponse.json(
-      { error: "Request body exceeds maximum allowed size." },
-      { status: 413 }
-    );
+  if (body.kind === "unreadable") {
+    return paymasterJson({ error: "Unable to read request body." }, 400);
   }
 
   // R7 X-3: same bucket id as the shared limiter (IPv6 per /64, ::ffff:a.b.c.d as IPv4).
@@ -287,48 +271,36 @@ export async function handlePaymasterPost(
     !limiter.check(clientKey) ||
     !overallLimiter.check(OVERALL_RATE_LIMIT_KEY)
   ) {
-    return NextResponse.json(
-      { error: "Too many paymaster requests. Please try again shortly." },
-      { status: 429 }
-    );
+    return paymasterJson({ error: "Too many paymaster requests. Please try again shortly." }, 429);
   }
 
   let parsedBody: unknown;
   try {
-    parsedBody = rawBody.length > 0 ? JSON.parse(rawBody) : null;
+    parsedBody = body.text.length > 0 ? JSON.parse(body.text) : null;
   } catch {
-    return NextResponse.json(
-      { error: "Malformed JSON request body." },
-      { status: 400 }
-    );
+    return paymasterJson({ error: "Malformed JSON request body." }, 400);
   }
 
   const validation = await validatePaymasterRequest(parsedBody, deps);
   if (!validation.allowed || !validation.upstreamBody) {
-    return NextResponse.json(
-      { error: validation.reason ?? "Request rejected by paymaster policy." },
-      { status: validation.status ?? 403 }
-    );
+    return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
   }
 
   if (!isPaymasterSponsorshipAllowed(env)) {
-    return NextResponse.json(
-      { error: "Paymaster sponsorship is disabled in self-hosted environments." },
-      { status: 503 }
-    );
+    return paymasterJson({ error: "Paymaster sponsorship is disabled in self-hosted environments." }, 503);
   }
 
   const apiKey = getPaymasterApiKey(env);
   const paymasterUrl = getPaymasterUrl(env);
   if (!apiKey || !paymasterUrl) {
-    return NextResponse.json(
-      { error: "Paymaster sponsorship is not configured." },
-      { status: 501 }
-    );
+    return paymasterJson({ error: "Paymaster sponsorship is not configured." }, 501);
   }
 
+  const deadline = AbortSignal.timeout(PAYMASTER_UPSTREAM_TIMEOUT_MS);
   try {
     const upstreamResponse = await fetch(paymasterUrl, {
+      cache: "no-store",
+      signal: AbortSignal.any([request.signal, deadline]),
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -346,23 +318,20 @@ export async function handlePaymasterPost(
         upstreamResponse.status,
         redactSecrets(upstreamText, [apiKey, paymasterUrl]).slice(0, 200)
       );
-      return NextResponse.json(
-        { error: "Paymaster sponsorship request failed." },
-        { status: 502 }
-      );
+      return paymasterJson({ error: "Paymaster sponsorship request failed." }, 502);
     }
 
     const upstreamJson = await upstreamResponse.json();
-    return NextResponse.json(upstreamJson, { status: 200 });
+    return paymasterJson(upstreamJson, 200);
   } catch (err) {
+    if (deadline.aborted) {
+      return paymasterJson({ error: "Paymaster service timed out." }, 504);
+    }
     const message = err instanceof Error ? err.message : String(err);
     console.error(
       "Paymaster proxy error:",
       redactSecrets(message, [apiKey, paymasterUrl])
     );
-    return NextResponse.json(
-      { error: "Paymaster service unavailable." },
-      { status: 502 }
-    );
+    return paymasterJson({ error: "Paymaster service unavailable." }, 502);
   }
 }

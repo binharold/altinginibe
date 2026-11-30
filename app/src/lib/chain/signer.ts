@@ -14,6 +14,25 @@ export interface CircleSigner {
   execute(calls: ContractCall[]): Promise<{ transactionHash: string }>;
   /** SNIP-12 typed-data signature, verified server-side through is_valid_signature. */
   signTypedData(typedData: TypedData): Promise<string[]>;
+  /**
+   * Set only for a STRK20 shadow account (private mode, beta). Such a signer is keyless:
+   * `address` is the per-circle shadow account, `execute` runs through the member's
+   * privacy wallet (shadow_account_invoke) and `signTypedData` always throws.
+   */
+  readonly privateShadow?: PrivateShadowInfo;
+}
+
+/** Private-mode identity of one member in one circle (see lib/strk20). */
+export interface PrivateShadowInfo {
+  /** The only circle this shadow account may act on. */
+  readonly vault: Address;
+  /** Full shadow commitment for (dapp name, per-circle nonce); public once deployed. */
+  readonly commitment: string;
+  /**
+   * Moves the shadow account's whole token balance back into the member's shielded
+   * balance (one open note), releasing the listed rounds' payouts first.
+   */
+  collectToPrivate(releaseRounds: readonly number[]): Promise<{ transactionHash: string }>;
 }
 
 /**

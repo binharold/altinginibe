@@ -48,12 +48,18 @@ export interface ChainRpc {
   callContract(call: ReadCall): Promise<string[]>;
   getClassHashAt(address: Address): Promise<string>;
   waitForTransaction(transactionHash: string): Promise<ChainReceipt>;
+  /**
+   * The receipt of an already submitted transaction without waiting, or null when the node
+   * does not know the hash (TXN_HASH_NOT_FOUND). Any other failure throws.
+   */
+  getTransactionReceipt(transactionHash: string): Promise<ChainReceipt | null>;
   /** Timestamp (UNIX seconds) of the latest block: the clock the contract uses. */
   getBlockTimestamp(): Promise<number>;
   getEvents(filter: {
     address: Address;
     keys: string[][];
     fromBlock?: number;
+    toBlock?: number;
   }): Promise<EventScan>;
   getChainId(): Promise<string>;
 }
@@ -71,6 +77,16 @@ export function isContractNotFoundError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const e = err as { code?: unknown; baseError?: { code?: unknown } };
   return e.code === RPC_CONTRACT_NOT_FOUND || e.baseError?.code === RPC_CONTRACT_NOT_FOUND;
+}
+
+/** Starknet JSON-RPC error code TXN_HASH_NOT_FOUND. */
+export const RPC_TXN_HASH_NOT_FOUND = 29;
+
+/** True only when the node answered TXN_HASH_NOT_FOUND (29); see isContractNotFoundError. */
+export function isTxNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; baseError?: { code?: unknown } };
+  return e.code === RPC_TXN_HASH_NOT_FOUND || e.baseError?.code === RPC_TXN_HASH_NOT_FOUND;
 }
 
 /** Starknet JSON-RPC error codes for a call the contract itself rejected (starknet.js 10.x `RPCSPEC09.errorCodes`). */
@@ -113,6 +129,22 @@ function toChainEvent(e: RawEvent): ChainEvent {
   };
 }
 
+/**
+ * `missingStatus` is used when the node omits execution_status: waitForTransaction keeps
+ * its historical "SUCCEEDED", getTransactionReceipt (claim proofs) fails closed.
+ */
+function toChainReceipt(transactionHash: string, raw: unknown, missingStatus: string): ChainReceipt {
+  const receipt = raw as { value?: Record<string, unknown> } & Record<string, unknown>;
+  const value = (receipt.value ?? receipt) as Record<string, unknown>;
+  const events = ((value.events as RawEvent[] | undefined) ?? []).map(toChainEvent);
+  return {
+    transactionHash,
+    executionStatus: String(value.execution_status ?? missingStatus),
+    revertReason: typeof value.revert_reason === "string" ? value.revert_reason : undefined,
+    events,
+  };
+}
+
 export function createRpcProvider(rpcUrl: string): RpcProvider {
   // batch: 0 merges concurrent reads into one JSON-RPC batch request.
   return new RpcProvider({ nodeUrl: rpcUrl, batch: 0 });
@@ -134,30 +166,24 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
       return normalizeFelt(await provider.getClassHashAt(address, "latest"));
     },
     async waitForTransaction(transactionHash) {
-      const receipt = (await provider.waitForTransaction(transactionHash, {
+      const receipt = await provider.waitForTransaction(transactionHash, {
         retryInterval: 500,
-      })) as unknown as {
-        value?: Record<string, unknown>;
-      } & Record<string, unknown>;
-      const value = (receipt.value ?? receipt) as Record<string, unknown>;
-      const events = ((value.events as RawEvent[] | undefined) ?? []).map(
-        toChainEvent
-      );
-      return {
-        transactionHash,
-        executionStatus: String(value.execution_status ?? "SUCCEEDED"),
-        revertReason:
-          typeof value.revert_reason === "string"
-            ? value.revert_reason
-            : undefined,
-        events,
-      };
+      });
+      return toChainReceipt(transactionHash, receipt, "SUCCEEDED");
+    },
+    async getTransactionReceipt(transactionHash) {
+      try {
+        return toChainReceipt(transactionHash, await provider.getTransactionReceipt(transactionHash), "UNKNOWN");
+      } catch (err) {
+        if (isTxNotFoundError(err)) return null;
+        throw err;
+      }
     },
     async getBlockTimestamp() {
       const block = await provider.getBlock("latest");
       return Number(block.timestamp);
     },
-    async getEvents({ address, keys, fromBlock }) {
+    async getEvents({ address, keys, fromBlock, toBlock }) {
       const events: ChainEvent[] = [];
       let continuationToken: string | undefined;
       // Bounded pagination (D-6): stop after EVENT_SCAN_MAX_PAGES and report, never hide,
@@ -167,7 +193,7 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
           address,
           keys,
           from_block: { block_number: fromBlock ?? 0 },
-          to_block: "latest",
+          to_block: toBlock === undefined ? "latest" : { block_number: toBlock },
           chunk_size: EVENT_SCAN_CHUNK_SIZE,
           continuation_token: continuationToken,
         });
@@ -221,6 +247,10 @@ export function withChainGuard(rpc: ChainRpc, network: SupportedNetwork): ChainR
     async waitForTransaction(transactionHash) {
       await ensure();
       return rpc.waitForTransaction(transactionHash);
+    },
+    async getTransactionReceipt(transactionHash) {
+      await ensure();
+      return rpc.getTransactionReceipt(transactionHash);
     },
     async getBlockTimestamp() {
       await ensure();

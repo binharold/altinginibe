@@ -1,6 +1,7 @@
 import {
   handleAddInviteCode,
   handleClaim,
+  handlePrivateClaim,
   handleRegister,
   handleView,
   type HandlerResult,
@@ -12,14 +13,18 @@ import {
   type CircleMetadataClient,
   type CircleMetadataView,
   type ClaimBody,
+  type PrivateClaimBody,
   type RegisterCircleBody,
 } from "./types";
-import { metadataErrorCode } from "./client";
+import { metadataErrorCode, metadataRetryAfter } from "./client";
 
 function unwrap<T>(result: HandlerResult<T>): T {
   if (result.status !== 200) {
     const err = result.body as { error?: string };
-    throw new MetadataError(result.status, err.error ?? "Request failed", metadataErrorCode(result.body));
+    throw new MetadataError(
+      result.status, err.error ?? "Request failed", metadataErrorCode(result.body),
+      metadataRetryAfter(result.headers?.["retry-after"])
+    );
   }
   return result.body as T;
 }
@@ -46,5 +51,9 @@ export class InProcessMetadataClient implements CircleMetadataClient {
 
   async addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void> {
     unwrap(await handleAddInviteCode(vault, JSON.parse(JSON.stringify(body)), this.deps));
+  }
+
+  async privateClaim(vault: string, body: PrivateClaimBody): Promise<void> {
+    unwrap(await handlePrivateClaim(vault, JSON.parse(JSON.stringify(body)), this.deps));
   }
 }

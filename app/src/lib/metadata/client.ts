@@ -6,6 +6,7 @@ import {
   type CircleMetadataClient,
   type CircleMetadataView,
   type ClaimBody,
+  type PrivateClaimBody,
   type RegisterCircleBody,
 } from "./types";
 
@@ -37,6 +38,13 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<MetadataErrorCode>(["NAME_TAKEN
 export function metadataErrorCode(json: unknown): MetadataErrorCode | undefined {
   const code = json && typeof json === "object" ? (json as { code?: unknown }).code : undefined;
   return typeof code === "string" && KNOWN_CODES.has(code) ? (code as MetadataErrorCode) : undefined;
+}
+
+/** This app's rate limit responses send Retry-After as integer seconds. */
+export function metadataRetryAfter(value: string | null | undefined): number | undefined {
+  if (!value || !/^\d+$/.test(value)) return undefined;
+  const seconds = Number(value);
+  return Number.isSafeInteger(seconds) ? seconds : undefined;
 }
 
 function toError(status: number, json: unknown, fallback: string): MetadataError {
@@ -77,7 +85,7 @@ export class HttpMetadataClient implements CircleMetadataClient {
     return this.offsetSeconds;
   }
 
-  private async post<T>(path: string, body: unknown): Promise<{ status: number; json: T }> {
+  private async post<T>(path: string, body: unknown): Promise<{ status: number; json: T; retryAfterSeconds?: number }> {
     let res: Response;
     try {
       res = await fetch(`${this.baseUrl}${path}`, {
@@ -95,7 +103,8 @@ export class HttpMetadataClient implements CircleMetadataClient {
     if (offset !== null) this.offsetSeconds = offset;
     // A non-JSON body (for example an HTML error page from the host) parses to {}.
     const json = (await res.json().catch(() => ({}))) as T;
-    return { status: res.status, json };
+    const retryAfterSeconds = metadataRetryAfter(res.headers?.get?.("retry-after"));
+    return { status: res.status, json, retryAfterSeconds };
   }
 
   async register(body: RegisterCircleBody): Promise<void> {
@@ -135,6 +144,19 @@ export class HttpMetadataClient implements CircleMetadataClient {
     );
     if (status !== 200) {
       throw toError(status, json, "Adding the invite code failed");
+    }
+  }
+
+  /** Private mode (beta): unsigned name claim for a STRK20 shadow account. */
+  async privateClaim(vault: string, body: PrivateClaimBody): Promise<void> {
+    const { status, json, retryAfterSeconds } = await this.post<{ error?: string }>(
+      `/api/circles/${encodeURIComponent(vault)}/private-claims`,
+      body
+    );
+    if (status !== 200) {
+      throw new MetadataError(
+        status, metadataErrorMessage(status, json, "Private claim failed"), metadataErrorCode(json), retryAfterSeconds
+      );
     }
   }
 }

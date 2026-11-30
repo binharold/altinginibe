@@ -168,5 +168,7 @@ export function publicEnv(): Record<string, string | undefined> {
     NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION:
       process.env.NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    // STRK20 private mode (beta): "1" turns it on (lib/strk20/config.ts).
+    NEXT_PUBLIC_PRIVATE_MODE: process.env.NEXT_PUBLIC_PRIVATE_MODE,
   };
 }

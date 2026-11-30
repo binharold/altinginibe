@@ -67,6 +67,10 @@ export class FakeChain implements ChainRpc {
     );
   }
 
+  async getTransactionReceipt(transactionHash: string): Promise<ChainReceipt | null> {
+    return this.receipts.get(transactionHash) ?? null;
+  }
+
   async getBlockTimestamp(): Promise<number> {
     return this.timestamp;
   }

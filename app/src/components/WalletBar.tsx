@@ -102,6 +102,21 @@ export function WalletBar() {
           </label>
           <p className="text-slate-500">{t("devnetHint")}</p>
         </div>
+      ) : wallet.kind === "private" && wallet.address ? (
+        // STRK20 private mode (beta): the address is this circle's shadow account.
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-violet-900">
+            {t("privateConnectedAs", { address: short(wallet.address) })}
+          </span>
+          <button
+            type="button"
+            // Ends private mode through the session hook (no private-mode code in this bundle).
+            onClick={() => void disconnectWallet()}
+            className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold"
+          >
+            {t("signOut")}
+          </button>
+        </div>
       ) : wallet.kind === "cartridge" && wallet.address ? (
         <div className="flex items-center justify-between gap-2">
           <span>{t("connectedAs", { address: short(wallet.address) })}</span>

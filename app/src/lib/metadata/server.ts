@@ -14,6 +14,7 @@ import {
   enforceRateLimit,
   getRateLimiter,
   METADATA_ORGANIZER_PER_VAULT,
+  METADATA_PRIVATE_CLAIM_PER_VAULT,
   METADATA_VIEW_PER_IP,
   METADATA_VIEW_PER_VAULT,
   METADATA_WRITE_PER_IP,
@@ -21,6 +22,8 @@ import {
   type RateLimiter,
 } from "../rateLimit";
 import type { VaultLimitKind } from "./handlers";
+import { readBoundedBody } from "../requestBody";
+import { isPrivateModeEnabled, strk20InfrastructureFor } from "../strk20/config";
 
 export const METADATA_MAX_BODY_BYTES = 4_096;
 
@@ -46,6 +49,8 @@ export async function getMetadataDeps(): Promise<MetadataDeps | null> {
       config,
       rpc: createGuardedChainRpc(config),
       store: createMetadataStore(runtimeEnv()),
+      // STRK20 private mode (beta): the private-claim route stays 404 unless it is on.
+      strk20: isPrivateModeEnabled(process.env) ? strk20InfrastructureFor(config.network) : null,
       limitVault: (kind, vault) => limitVault(kind, vault),
     };
     cached = { deps, seeded: seed(deps) };
@@ -64,18 +69,16 @@ export function serverTimeHeader(nowMs: number = Date.now()): Record<string, str
 }
 
 export async function readJsonBody(request: Request): Promise<unknown | Response> {
-  const headers = serverTimeHeader();
-  const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
-  if (Number.isFinite(declared) && declared > METADATA_MAX_BODY_BYTES) {
+  const headers = { ...serverTimeHeader(), "cache-control": "no-store" };
+  const body = await readBoundedBody(request, METADATA_MAX_BODY_BYTES);
+  if (body.kind === "tooLarge") {
     return NextResponse.json({ error: "Body too large." }, { status: 413, headers });
   }
-  const text = await request.text().catch(() => null);
-  if (text === null) return NextResponse.json({ error: "Unreadable body." }, { status: 400, headers });
-  if (Buffer.byteLength(text, "utf8") > METADATA_MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "Body too large." }, { status: 413, headers });
+  if (body.kind === "unreadable") {
+    return NextResponse.json({ error: "Unreadable body." }, { status: 400, headers });
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(body.text);
   } catch {
     return NextResponse.json({ error: "Malformed JSON." }, { status: 400, headers });
   }
@@ -142,6 +145,7 @@ export async function limitMetadataRequest(
 const VAULT_RULES = {
   organizer: METADATA_ORGANIZER_PER_VAULT,
   claim: METADATA_WRITE_PER_VAULT,
+  privateClaim: METADATA_PRIVATE_CLAIM_PER_VAULT,
   view: METADATA_VIEW_PER_VAULT,
 } as const;
 

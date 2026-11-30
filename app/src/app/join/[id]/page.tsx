@@ -18,9 +18,15 @@ import {
   SessionRefreshError,
 } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
+import { LazyPrivateModePanel } from "@/components/private/LazyPrivateModePanel";
 
 export default function JoinCirclePage() {
   const params = useParams<{ id: string }>();
+  const vault = params?.id ?? "";
+  return <JoinCircle key={vault} vaultParam={vault} />;
+}
+
+function JoinCircle({ vaultParam }: { vaultParam: string }) {
   const router = useRouter();
   const t = useTranslations("join");
   const tCommon = useTranslations("common");
@@ -31,9 +37,8 @@ export default function JoinCirclePage() {
   const [joinName, setJoinName] = useState("");
   const [joinError, setJoinError] = useState<string | null>(null);
 
-  const vaultParam = params?.id ? decodeURIComponent(params.id) : "";
-
-  const [lookup, setLookup] = useState<InviteLookupResult | null>(null);
+  const [lookup, setLookup] = useState<InviteLookupResult | "unavailable" | null>(null);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [email, setEmail] = useState("");
   const [joining, setJoining] = useState(false);
 
@@ -43,11 +48,11 @@ export default function JoinCirclePage() {
       // Off-chain invite token is read from URL fragment (#t=...) so it is never sent to servers (A-05).
       const inviteCode = extractInviteCodeFromHash(window.location.hash);
       // Verify factory.is_circle(vaultAddress) and invite token before rendering circle details.
-      let result: InviteLookupResult;
+      let result: InviteLookupResult | "unavailable";
       try {
         result = await getCircleService().getCircleByInvite(vaultParam, inviteCode);
       } catch {
-        result = { verifiedVault: false, validInviteCode: false, details: null };
+        result = "unavailable";
       }
       if (active) {
         setLookup(result);
@@ -57,13 +62,31 @@ export default function JoinCirclePage() {
     return () => {
       active = false;
     };
-  }, [vaultParam]);
+  }, [vaultParam, lookupAttempt]);
 
   if (!lookup) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
         {tCommon("loading")}
       </div>
+    );
+  }
+
+  if (lookup === "unavailable") {
+    return (
+      <section role="alert" className="rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+        <p className="text-sm text-amber-900">{t("lookupUnavailable")}</p>
+        <button
+          type="button"
+          className="mt-4 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white"
+          onClick={() => {
+            setLookup(null);
+            setLookupAttempt((attempt) => attempt + 1);
+          }}
+        >
+          {tCommon("retry")}
+        </button>
+      </section>
     );
   }
 
@@ -237,32 +260,50 @@ export default function JoinCirclePage() {
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
             />
           </div>
-          <button
-            type="button"
-            disabled={joining || joinName.trim().length === 0}
-            onClick={handleChainJoin}
-            className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
-          >
-            {joining
-              ? t("joining")
-              : wallet.kind === "devnet"
-                ? t("continueDevnet")
-                : t("continuePasskey")}
-          </button>
-          <button
-            type="button"
-            disabled
-            title={tWallet("emailComingSoonHint")}
-            className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-400"
-          >
-            {tWallet("emailComingSoon")}
-          </button>
+          {wallet.kind === "private" ? (
+            // Private mode (beta) is active: joining goes through the panel below, as this
+            // circle's shadow account. Sign out of private mode to use the passkey instead.
+            <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs text-violet-900">
+              {t("privateModeActiveNote")}
+            </p>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={joining || joinName.trim().length === 0}
+                onClick={handleChainJoin}
+                className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+              >
+                {joining
+                  ? t("joining")
+                  : wallet.kind === "devnet"
+                    ? t("continueDevnet")
+                    : t("continuePasskey")}
+              </button>
+              <button
+                type="button"
+                disabled
+                title={tWallet("emailComingSoonHint")}
+                className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-400"
+              >
+                {tWallet("emailComingSoon")}
+              </button>
+            </>
+          )}
           {joinError && (
             <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
               {joinError}
             </p>
           )}
-          <p className="text-center text-xs text-slate-500">{t("noSeedNote")}</p>
+          <p className="text-center text-xs text-slate-500">{t("passkeyNote")}</p>
+          <LazyPrivateModePanel
+            vault={circle.id}
+            mode="join"
+            details={lookup.details}
+            joinName={joinName}
+            onSuggestName={setJoinName}
+            onJoined={() => router.push(`/?circle=${encodeURIComponent(circle.id)}`)}
+          />
         </div>
         ) : (
         <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">

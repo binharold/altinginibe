@@ -158,6 +158,11 @@ export default function CreateCirclePage() {
       setError(t("signInFirst"));
       return;
     }
+    if (wallet.kind === "private") {
+      // STRK20 private mode (beta) is member-only: organizing needs a signing account.
+      setError(t("privateModeOrganizerNotSupported"));
+      return;
+    }
     const membersValid = chainMode
       ? organizerName.trim().length > 0
       : cleanedNames.length >= MIN_MEMBER_COUNT &&

@@ -33,18 +33,22 @@ async function loadDevnetModule(): Promise<typeof import("./devnetWallet") | nul
   return import("./devnetWallet");
 }
 
-export type WalletKind = "mock" | "devnet" | "cartridge";
+/** "private": a STRK20 shadow account of one circle (private mode, beta; lib/strk20). */
+export type WalletKind = "mock" | "devnet" | "cartridge" | "private";
 
 export interface WalletSnapshot {
   mode: WalletMode;
   status: "idle" | "connecting" | "connected" | "readOnly";
   kind: WalletKind | null;
+  /** kind "private": the per-circle shadow account, never the member's main wallet. */
   address: string | null;
   personas: DevnetPersona[];
   personaIndex: number | null;
   /** i18n key under `wallet` explaining a read-only or failed state. */
   messageKey: string | null;
   gasless: boolean;
+  /** kind "private": the only circle the active shadow signer may act on. */
+  privateVault?: string | null;
 }
 
 const PERSONA_KEY = "savings-circle-devnet-persona";
@@ -55,6 +59,56 @@ let signer: CircleSigner | null = null;
 let cartridgeConn: StarkzapConnection | null = null;
 const listeners = new Set<() => void>();
 let autoConnectStarted = false;
+/**
+ * Registered by lib/strk20/privateSession when private mode connects a wallet, so the
+ * other sign-in paths can end it first (one identity at a time). Avoids an import cycle.
+ */
+let privateTeardown: (() => Promise<void>) | null = null;
+
+export function registerPrivateTeardown(teardown: (() => Promise<void>) | null): void {
+  privateTeardown = teardown;
+}
+
+async function endPrivateMode(): Promise<void> {
+  const teardown = privateTeardown;
+  if (!teardown) return;
+  privateTeardown = null;
+  await teardown().catch(() => undefined);
+}
+
+/**
+ * Private mode (beta): makes the shadow account of `vault` the active signer. The
+ * snapshot address becomes the shadow address, so every existing circle screen treats
+ * the member exactly as on-chain (the vault only knows the shadow account).
+ */
+export function setPrivateIdentity(shadowSigner: CircleSigner, vault: string): void {
+  signer = shadowSigner;
+  set({
+    status: "connected",
+    kind: "private",
+    address: shadowSigner.address,
+    personas: [],
+    personaIndex: null,
+    messageKey: null,
+    gasless: false,
+    privateVault: normalizeFelt(vault),
+  });
+}
+
+/** Drops the shadow signer (wallet disconnected, account/network changed, unbinding). */
+export function clearPrivateIdentity(messageKey: string | null = null): void {
+  if (snapshot.kind !== "private") return;
+  signer = null;
+  set({
+    status: messageKey ? "readOnly" : "idle",
+    kind: null,
+    address: null,
+    personaIndex: null,
+    messageKey,
+    gasless: false,
+    privateVault: null,
+  });
+}
 
 /**
  * Thrown when refreshing the Cartridge Controller session to include a newly
@@ -172,6 +226,7 @@ export async function connectDevnet(index?: number): Promise<void> {
     set({ status: "readOnly", messageKey: "notConfigured" });
     return;
   }
+  await endPrivateMode();
   set({ status: "connecting", messageKey: null });
   try {
     if (!devnet) {
@@ -218,6 +273,7 @@ export async function connectCartridge(extra: readonly string[] = []): Promise<v
     await connectDevnet();
     return;
   }
+  await endPrivateMode();
   set({ status: "connecting", messageKey: null });
   try {
     const mergedVaults = mergeSessionVaults(config, extra);
@@ -289,10 +345,18 @@ export async function ensureSessionCovers(vault: string): Promise<void> {
 }
 
 export async function disconnectWallet(): Promise<void> {
+  await endPrivateMode();
   if (cartridgeConn) await cartridgeConn.disconnect().catch(() => undefined);
   cartridgeConn = null;
   signer = null;
-  set({ status: "idle", kind: null, address: null, personaIndex: null, messageKey: null });
+  set({
+    status: "idle",
+    kind: null,
+    address: null,
+    personaIndex: null,
+    messageKey: null,
+    privateVault: null,
+  });
 }
 
 /** Test-only helper to reset the module-level wallet session store. */
@@ -300,6 +364,7 @@ export function resetWalletSessionForTests(): void {
   cartridgeConn = null;
   devnet = null;
   signer = null;
+  privateTeardown = null;
   autoConnectStarted = false;
   snapshot = initialSnapshot();
   for (const l of listeners) l();
