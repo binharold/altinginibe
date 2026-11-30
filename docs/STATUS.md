@@ -10,6 +10,10 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   private wallet writes, refreshes concurrent payouts, improves private name recovery and retries,
   reduces RPC reads, shares aggregate Sepolia snapshots via Redis, bundles fonts, and adds paymaster
   timeouts and no-store responses.
+- The follow-up also caps streamed API bodies, lets members retry unavailable invites, provides a
+  generic offline page, and adds on-demand circle refresh. Confirmed payments stay visible when a
+  refresh fails. Independent chain and metadata reads overlap, and app copy now describes vault
+  control and wallet fees accurately.
 - Real Ready/Xverse and Cartridge phone flows, live hosting checks, and an authenticated paymaster budget
   are still pending. The Zod advisory persists in transitive v3 dependencies. Cartridge 0.14 is outside
   Starkzap 4.0.1's supported peer range. Any upgrade needs compatible releases and wallet validation.
