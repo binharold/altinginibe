@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   computeActivePotBaseUnits,
   formatLocalDate,
@@ -87,24 +87,30 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const [leaveImpactChangedNotice, setLeaveImpactChangedNotice] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [settlingRound, setSettlingRound] = useState<number | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loadState, setLoadState] = useState<"loading" | "refreshing" | "ready" | "config" | "network">("loading");
+  const [refreshRequest, setRefreshRequest] = useState(0);
+  const detailsRevision = useRef(0);
   const [actionError, setActionError] = useState<ActionErrorUi | null>(null);
   const [refreshingSession, setRefreshingSession] = useState(false);
   const [sessionRefreshed, setSessionRefreshed] = useState(false);
-  const [configError, setConfigError] = useState(false);
-  const [loadError, setLoadError] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const tErr = useTranslations("txErrors");
   const tJoin = useTranslations("join");
   const tWallet = useTranslations("wallet");
 
-  function applyDetails(
+  const applyDetails = useCallback((
     next: CircleDetails | null,
     fetchedAt: number = getCurrentUnixSeconds()
-  ) {
+  ) => {
+    detailsRevision.current += 1;
     setDetails(next);
     setDetailsFetchedAt(fetchedAt);
     setWallNowSeconds(fetchedAt);
+  }, []);
+
+  function refreshCircle() {
+    setLoadState(details ? "refreshing" : "loading");
+    setRefreshRequest((request) => request + 1);
   }
 
   const isMockMode = wallet.mode === "mock";
@@ -113,23 +119,26 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
   useEffect(() => {
     let active = true;
+    const revision = detailsRevision.current;
     async function load() {
       const result = await loadCircleForHome(getCircleService, requestedCircleId);
       if (!active) return;
-      setConfigError(result.kind === "config");
-      setLoadError(result.kind === "network");
+      if (revision !== detailsRevision.current) {
+        setLoadState("ready");
+        return;
+      }
       if (result.kind === "ok") {
         applyDetails(result.details);
         setShowLeaveConfirm(false);
         setLeaveImpactChangedNotice(false);
       }
-      setLoaded(true);
+      setLoadState(result.kind === "ok" ? "ready" : result.kind);
     }
     load();
     return () => {
       active = false;
     };
-  }, [requestedCircleId, wallet.address]);
+  }, [applyDetails, refreshRequest, requestedCircleId]);
 
   async function runTx(action: () => Promise<void>) {
     setActionError(null);
@@ -160,7 +169,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     }
   }
 
-  if (configError) {
+  if (loadState === "config") {
     return (
       <div role="alert" className="rounded-2xl border border-rose-200 bg-white p-6 text-center text-sm text-rose-800">
         {tHome("configError")}
@@ -168,15 +177,22 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     );
   }
 
-  if (loadError) {
+  if (loadState === "network" && !details) {
     return (
       <div role="alert" className="rounded-2xl border border-amber-200 bg-white p-6 text-center text-sm text-amber-900">
-        {tHome("loadError")}
+        <p>{tHome("loadError")}</p>
+        <button
+          type="button"
+          onClick={refreshCircle}
+          className="mt-4 rounded-xl bg-teal-700 px-4 py-2.5 font-semibold text-white"
+        >
+          {tCommon("retry")}
+        </button>
       </div>
     );
   }
 
-  if (loaded && !details) {
+  if (loadState === "ready" && !details) {
     return (
       <section className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
         <h1 className="text-lg font-semibold text-slate-900">{tHome("noCircleTitle")}</h1>
@@ -390,10 +406,25 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl bg-teal-700 p-5 text-white shadow-sm">
-        <p className="text-sm font-medium leading-snug text-teal-50">
-          {summaryLine}
+      {loadState === "network" && (
+        <p role="status" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {tHome("refreshFailed")}
         </p>
+      )}
+      <section className="rounded-2xl bg-teal-700 p-5 text-white shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <p className="min-w-0 flex-1 text-sm font-medium leading-snug text-teal-50">
+            {summaryLine}
+          </p>
+          <button
+            type="button"
+            onClick={refreshCircle}
+            disabled={loadState === "refreshing"}
+            className="rounded-lg border border-teal-200/60 px-3 py-2 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-60"
+          >
+            {loadState === "refreshing" ? tHome("refreshing") : tHome("refreshCircle")}
+          </button>
+        </div>
         {userPayoutExactDate && (
           <p className="mt-1 text-xs text-teal-200">
             {tHome("exactPayoutDate", { date: userPayoutExactDate })}
