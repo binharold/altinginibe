@@ -58,6 +58,19 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 - The proxy stays passive (Cartridge sponsors its own transactions); keep `PAYMASTER_API_KEY` empty.
 - New test `paymasterAccountQuota.test.ts` (8). `scripts/verify.sh app`: see the PR.
 
+## E2E maintenance (branch `claude/e2e-fixes`, PR, not on `main`)
+
+- `scripts/verify.sh e2e` failed outside macOS: Debian's `mawk` buffers its input, so the
+  `awk` filter never wrote the devnet port ("devnet did not become alive"). `verify.sh` and
+  `record-demo.sh` now use `grep --line-buffered` (GNU and BSD grep).
+- `circleFlow.devnet.test.ts` still expected a join's name to be verified at once. Since the audit
+  follow-up (PR #2) the verified claim is the background re-claim right after `request_join`
+  (intended); the test now awaits it. No app code change.
+- Optional `PW_CHROMIUM_PATH` lets the Chromium suite use a preinstalled browser.
+- Full `scripts/verify.sh e2e` on this branch (= `main` + these fixes): **RESULT: OK**: devnet
+  smoke 12/12, deploy, demo seed, app devnet integration (3 passed, 1 skipped), Playwright
+  Chromium golden path 1/1. This is the first full e2e run since R7 round 5.
+
 ## Latest verified results (`main`)
 
 - **PRs #3 and #5 merged into `main` (2026-11-30):** [#3](https://github.com/binharold/altinginibe/pull/3) (Urdu, Tagalog, language switcher) as `104daef`, then [#5](https://github.com/binharold/altinginibe/pull/5) (white-label settings) as `8e53738`, both with the owner's approval. `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 67 files / 942 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI on `8e53738`: **success** (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46489290654. `contracts/` unchanged.
