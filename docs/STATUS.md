@@ -6,6 +6,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 
 ## Latest verified results (`main`)
 
+- **Sepolia E2E circle completed (2026-11-30):** a full 2-member circle ran end to end on Starknet Sepolia: **2 rounds paid out, phase Completed, vault MockUSDC balance 0**. Owner's run of `scripts/sepolia-e2e.sh --resume` printed `PASS sepolia-e2e --resume: phase Completed, vault balance 0`. Round-2 tx: [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65). Details: [Sepolia round 2](#sepolia-round-2-done-2026-11-30). Docs-only update; `scripts/verify.sh` on this tree: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build); `contracts/` unchanged.
 - **Docs cleanup finish step (2026-11-30):** `main` = `origin/main` = `21245eb` already contained all three branches (`ai-panel/080729e8-1-1`, `-1-2`, `-2-1`); nothing left to merge. `scripts/verify.sh` re-run on `21245eb`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI checked with `gh run list`: runs `46313025624` (`7535011`) and `46313206078` (`21245eb`) both **success**.
 - **Docs cleanup pushed to `main` (2026-11-30):** `7535011` (plain fast-forward push, `--no-ff` merges of `ai-panel/080729e8-1-1` and `-1-2` plus follow-ups). `scripts/verify.sh` RESULT: OK (76 snforge, 53 files / 702 vitest, 22 enable-ci). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46313025624 — **success** (Contracts, App, Shell scripts).
 - **Merged into `main`** (`--no-ff`, no conflicts): `ai-panel/eff16823-5-1` (all R8 rounds 1-5) with merge commit `be34933`, then `ai-panel/eff16823-5-2` (`docs/reviews/R8-round5-clock-scan.md`) with `0917c12`.
@@ -44,10 +45,12 @@ in the original deployment checkout ([DEPLOY.md](DEPLOY.md)).
 | Deploy-check vault (3 members, 1.25 USDC/month, Forming) | [`0xe141d8b0ba6095fef4f6fd24d47a74364598fe0d7c0c8b67a2eadbd44a24de`](https://sepolia.voyager.online/contract/0xe141d8b0ba6095fef4f6fd24d47a74364598fe0d7c0c8b67a2eadbd44a24de) |
 | Demo `forming` vault (capacity 4, 50 USDC/month, 1 approved) | [`0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096`](https://sepolia.voyager.online/contract/0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096) |
 | Demo `active` vault (2 members, 25 USDC/week, started, round 1 open) | [`0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a`](https://sepolia.voyager.online/contract/0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a) |
-| E2E vault (2 members, 10 USDC/week, round 1 paid out) | [`0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55`](https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55) |
+| E2E vault (2 members, 10 USDC/week, Completed: 2 rounds paid out, balance 0) | [`0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55`](https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55) |
 
-**Key transactions** (all 35 deployment, demo-seed and E2E receipts are listed in
-[archive/STATUS-history.md](archive/STATUS-history.md#sepolia-deployment-demo-seed-on-chain-e2e-and-app-read-check-2026-11-29)):
+**Key transactions** (36 Sepolia transactions in total, all `SUCCEEDED`: the first 35 deployment, demo-seed and E2E
+receipts are listed in
+[archive/STATUS-history.md](archive/STATUS-history.md#sepolia-deployment-demo-seed-on-chain-e2e-and-app-read-check-2026-11-29);
+the 36th is `pay_round2` below):
 
 | Step | Tx |
 |---|---|
@@ -57,31 +60,53 @@ in the original deployment checkout ([DEPLOY.md](DEPLOY.md)).
 | E2E `set_payout_order` | [`0x0073cecaaf0e6732dbc30e1b2ef5bfd2d452df58e545b77b5f5ff3d320fa6d97`](https://sepolia.voyager.online/tx/0x0073cecaaf0e6732dbc30e1b2ef5bfd2d452df58e545b77b5f5ff3d320fa6d97) |
 | E2E `start` | [`0x022f51db80bc8ffaa43e2f705c5c0d8d23afb904cd80097eca26156a7b330d89`](https://sepolia.voyager.online/tx/0x022f51db80bc8ffaa43e2f705c5c0d8d23afb904cd80097eca26156a7b330d89) |
 | E2E `pay_round1` (approve + contribute(1) + release_payout(1)) | [`0x06a47912b6490f8feec10dfb2f8965354819449a957bb6b18461412ef6dc512a`](https://sepolia.voyager.online/tx/0x06a47912b6490f8feec10dfb2f8965354819449a957bb6b18461412ef6dc512a) |
+| E2E `pay_round2` (approve + contribute(2) + release_payout(2)) | [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65) |
+
+**E2E circle, all 13 steps** (order `[circle-f0, circle-m1]`, contribution 10,000,000 = 10 USDC,
+deadlines `1796017321`, `1796622121`):
+
+| # | Step | Tx |
+|---|---|---|
+| 1 | `mint_organizer` | [`0x072fd6734e3588ee045f6cc853044ba0efd1c42b6cfff82c354b54e3b5d51477`](https://sepolia.voyager.online/tx/0x072fd6734e3588ee045f6cc853044ba0efd1c42b6cfff82c354b54e3b5d51477) |
+| 2 | `mint_member` | [`0x00bc6866b4cc00ab0c7e1ca1df4f67a9d6c0ab04a40c5a2c20afaf0271df78de`](https://sepolia.voyager.online/tx/0x00bc6866b4cc00ab0c7e1ca1df4f67a9d6c0ab04a40c5a2c20afaf0271df78de) |
+| 3 | `create_circle` | [`0x0303256f8f0fb87067499afa499a1b42ef66efa02016bb765f8e96930718dc19`](https://sepolia.voyager.online/tx/0x0303256f8f0fb87067499afa499a1b42ef66efa02016bb765f8e96930718dc19) |
+| 4 | `join_organizer` | [`0x017404f48a55d8cb951b4fff2010e78129c77b6d2b825099f19d23d93f656381`](https://sepolia.voyager.online/tx/0x017404f48a55d8cb951b4fff2010e78129c77b6d2b825099f19d23d93f656381) |
+| 5 | `join_member` | [`0x04be9754e3edc93a4f8e2350aea73b40960500a1b872b30ae7cda89d0d54ee35`](https://sepolia.voyager.online/tx/0x04be9754e3edc93a4f8e2350aea73b40960500a1b872b30ae7cda89d0d54ee35) |
+| 6 | `approve_organizer` | [`0x03ea1289b3d909c1dc066f414bbe21950a01e039df58a52b30f457573699ebb8`](https://sepolia.voyager.online/tx/0x03ea1289b3d909c1dc066f414bbe21950a01e039df58a52b30f457573699ebb8) |
+| 7 | `approve_member` | [`0x018253f16a2f61157d45e1fea0a6da8edfa3ce43361fbc5e95e871fe11830425`](https://sepolia.voyager.online/tx/0x018253f16a2f61157d45e1fea0a6da8edfa3ce43361fbc5e95e871fe11830425) |
+| 8 | `set_payout_order` | [`0x0073cecaaf0e6732dbc30e1b2ef5bfd2d452df58e545b77b5f5ff3d320fa6d97`](https://sepolia.voyager.online/tx/0x0073cecaaf0e6732dbc30e1b2ef5bfd2d452df58e545b77b5f5ff3d320fa6d97) |
+| 9 | `confirm_organizer` | [`0x05343019404edf337ebae3de745dff321fa224e33ff09d98e75846b98e8931a2`](https://sepolia.voyager.online/tx/0x05343019404edf337ebae3de745dff321fa224e33ff09d98e75846b98e8931a2) |
+| 10 | `confirm_member` | [`0x01545c4c85f81d37b4efc6822ae4eafc0fea00918b238f38d92cc4e056bae1ef`](https://sepolia.voyager.online/tx/0x01545c4c85f81d37b4efc6822ae4eafc0fea00918b238f38d92cc4e056bae1ef) |
+| 11 | `start` | [`0x022f51db80bc8ffaa43e2f705c5c0d8d23afb904cd80097eca26156a7b330d89`](https://sepolia.voyager.online/tx/0x022f51db80bc8ffaa43e2f705c5c0d8d23afb904cd80097eca26156a7b330d89) |
+| 12 | `pay_round1` | [`0x06a47912b6490f8feec10dfb2f8965354819449a957bb6b18461412ef6dc512a`](https://sepolia.voyager.online/tx/0x06a47912b6490f8feec10dfb2f8965354819449a957bb6b18461412ef6dc512a) |
+| 13 | `pay_round2` | [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65) |
 
 **Round-1 result (asserted on-chain by `scripts/sepolia-e2e.sh`):** recipient (`circle-f0`, slot 1)
 MockUSDC balance 1,020,000,000 → 1,030,000,000 base units = **+10,000,000 = required_payers (1) ×
 contribution (10 USDC)**; `round_info(1)`: settled, not forfeited, payers 1/1, payout_owed 0;
 `current_round() = 2`; vault MockUSDC balance **0**.
 
-**STRK:** the 35 receipts used **69.52 test STRK** in total. Last read-only check: `circle-f0` held
+**Round-2 result (asserted on-chain by `scripts/sepolia-e2e.sh --resume`, owner's run 2026-11-30):** recipient
+(`circle-m1`, slot 2) MockUSDC balance 1,010,000,000 → 1,020,000,000 base units = **+10,000,000 = required_payers
+(1) × contribution (10 USDC)**; phase **Completed**; vault MockUSDC balance **0**. Re-checked read-only via ZAN
+JSON-RPC on 2026-11-30: `pay_round2` receipt `SUCCEEDED` (block 18927931, 2026-11-30 11:32:20 UTC),
+`balance_of(vault) = 0`, `phase() = 2` (Completed), `current_round() = 0`. The recipient balances were not
+re-read (they come from the script's assertions).
+
+**STRK:** the first 35 receipts used **69.52 test STRK** in total (the round-2 fee was not added up). Last read-only check: `circle-f0` held
 **197.754394699185424416 STRK** (block 18869268, 2026-11-29 05:49 UTC). No more STRK is needed.
 
 **RPC notes:** the app uses ZAN (`https://api.zan.top/public/starknet-sepolia/rpc/v0_10`). ZAN could
 not declare classes (`-32603 Internal error`); the documented workaround is in [DEPLOY.md](DEPLOY.md).
 The Cartridge public Sepolia RPC answers "starknet sepolia is discontinued".
 
-## Sepolia round 2 window (to do)
+## Sepolia round 2 (done 2026-11-30)
 
-- **Window:** from **30 Nov 2026 08:42:01** until before **8 Dec 2026 08:42:01** Europe/Istanbul
-  (05:42:01 UTC on both dates). Deadlines: round 1 `1796017321` (2026-11-30 05:42:01 UTC),
-  round 2 `1796622121` (2026-12-07 05:42:01 UTC); round 2 closes at 2026-12-08 05:42:01 UTC.
-- **Command:** `scripts/sepolia-e2e.sh --resume`, run in the original deployment checkout (it needs
-  the gitignored manifest and the account file in `~/.altinginibe-secrets/`). Not automatic: the
-  owner runs it or asks an agent. Before the window it prints the opening time and exits 0 without
-  sending a transaction.
-- **Expected end state:** phase Completed, E2E vault MockUSDC balance 0. Record the new tx hashes
-  here when done.
-- `contracts/` stays frozen until round 2 is done: the Sepolia contracts depend on it.
+- `scripts/sepolia-e2e.sh --resume` (owner's run in the original deployment checkout) sent one multicall,
+  `pay_round2` (approve + contribute(2) + release_payout(2)): [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65).
+  Result: phase Completed, vault MockUSDC balance 0 (see the round-2 result above). The circle is finished; a
+  rerun of `--resume` only re-checks and sends no transaction.
+- `contracts/` was not changed. The Sepolia contracts are immutable; any contract change needs a new Sepolia deploy and a review by a different account.
 
 ## Open items
 
@@ -108,7 +133,6 @@ real-clock `late` in `MockCircleService.contribute`.
 
 ## Owner actions
 
-- Sepolia round 2 (`scripts/sepolia-e2e.sh --resume`, window above).
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request).
 - First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`).

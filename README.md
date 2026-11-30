@@ -4,7 +4,7 @@ An invite-only savings circle (ROSCA — *tanda, susu, pardner, stokvel, kameti*
 
 An organizer creates a circle with fixed rules (member capacity, USDC per round, weekly or monthly schedule), shares a private invite link, and proposes the payout order and dates. Every approved member confirms the order on-chain before the circle starts. In each round, eligible members contribute exact USDC amounts; when the last contribution closes the round, the pot is released to that round's fixed recipient.
 
-> **Status note:** This repository is a working testnet MVP: end to end on a local devnet, and deployed to **Starknet Sepolia** with mock USDC (see [Sepolia deployment](#sepolia-deployment)). It is **never** deployed to mainnet.
+> **Status note:** This repository is a working testnet MVP: end to end on a local devnet, and deployed to **Starknet Sepolia** with mock USDC (see [Sepolia deployment](#sepolia-deployment)). A full 2-member circle completed end to end on Sepolia (2 rounds, vault balance 0; round-2 payout tx [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65)). It is **never** deployed to mainnet.
 
 ## Product red lines & enforcement
 
@@ -99,7 +99,7 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 |---|---|
 | [docs/CONTRACT_INTERFACE.md](docs/CONTRACT_INTERFACE.md) | Single source of truth for contract entrypoints, views, events, and errors |
 | [docs/PLAN.md](docs/PLAN.md) | Phased delivery plan |
-| [docs/STATUS.md](docs/STATUS.md) | Current state: latest verified results, Sepolia deployment, round-2 window, open items |
+| [docs/STATUS.md](docs/STATUS.md) | Current state: latest verified results, Sepolia deployment and completed E2E circle, open items |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture and product decision log |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Local devnet and Sepolia deployment, demo seeding, and hosting the app on [Netlify](docs/DEPLOY.md#netlify-free-plan--free-upstash-redis) (main path; repo-root `netlify.toml`: base `app`, `npm run build`, publish `.next`, Node 22, edge function `country-gate`) or Vercel (alternative), free plans only |
 | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | 2–3 minute demo video script and recording checklist |
@@ -116,19 +116,19 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 
 Facts from [docs/STATUS.md](docs/STATUS.md) (R8 finish step, merged `main`, 2026-11-30):
 
-- **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**76 passed / 0 failed**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds. `contracts/` is frozen while the Sepolia round-2 test runs.
+- **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**76 passed / 0 failed**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds. `contracts/` is unchanged since the Sepolia deploy.
 - **Web app:** lint, typecheck, `npm test` (**702 tests across 53 files passed**), and build pass. Offline CI script tests: **22 PASS**. `scripts/verify.sh`: **RESULT: OK**.
 - **Hosted CI:** green on `main` ([run 46310458662](https://github.com/binharold/altinginibe/actions/runs/46310458662): Contracts, App, Shell scripts).
 - **Devnet E2E and browser golden path:** `scripts/verify.sh e2e` (`devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, Playwright Chromium) last passed in R7 round 5; it was not re-run in R8. The Playwright test: on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction.
 - **Security reviews:** every independent review, author response and owner audit is listed in [docs/reviews/README.md](docs/reviews/README.md) (see also [Security model](#security-model)).
-- **Sepolia:** deployed 2026-11-29 with mock USDC. A fresh 2-member circle ran on-chain through start and a round-1 payout (`scripts/sepolia-e2e.sh`). Round 2 runs with `scripts/sepolia-e2e.sh --resume` between 30 Nov 08:42 and 8 Dec 08:42 (Istanbul). See [Sepolia deployment](#sepolia-deployment).
+- **Sepolia:** deployed 2026-11-29 with mock USDC. A full 2-member circle completed end to end on Sepolia (`scripts/sepolia-e2e.sh`, then `--resume` on 2026-11-30): 2 rounds paid out, vault balance 0 (round-2 payout tx [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65)). See [Sepolia deployment](#sepolia-deployment).
 - **Open items:** A-5, A-6, A-8, F-2, F-3 (partly), F-4, the "Verify my name" button and owner actions (phone passkey test, first Netlify deploy); list in [docs/STATUS.md](docs/STATUS.md#open-items).
 - **Mainnet:** Never deployed (forbidden by project rules).
 - **Email sign-in:** Disabled (`coming soon`) until a non-custodial signer option is approved; passkey sign-in via Starkzap + Cartridge Controller is used on testnet.
 
 ## Sepolia deployment
 
-Testnet only. The token is a mock USDC with public test minting. Addresses and key transactions: [docs/STATUS.md](docs/STATUS.md#sepolia-deployment-testnet-only-2026-11-29); full transaction list: [docs/archive/STATUS-history.md](docs/archive/STATUS-history.md). How to run it: [docs/DEPLOY.md](docs/DEPLOY.md).
+Testnet only. The token is a mock USDC with public test minting. Addresses and key transactions: [docs/STATUS.md](docs/STATUS.md#sepolia-deployment-testnet-only-2026-11-29); the first 35 transactions: [docs/archive/STATUS-history.md](docs/archive/STATUS-history.md); all 13 E2E circle steps, including round 2: [docs/STATUS.md](docs/STATUS.md#sepolia-deployment-testnet-only-2026-11-29). How to run it: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 | Item | Address |
 |---|---|
@@ -138,7 +138,9 @@ Testnet only. The token is a mock USDC with public test minting. Addresses and k
 | Factory deploy block | `18866511` (`NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK`) |
 | Demo forming vault | [`0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096`](https://sepolia.voyager.online/contract/0x56197a2e8e4341bf5cdba19280977b8a975f82838f11a7b9f55a089696d3096) |
 | Demo active vault | [`0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a`](https://sepolia.voyager.online/contract/0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a) |
-| E2E vault (round 1 paid out) | [`0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55`](https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55) |
+| E2E vault (completed: 2 rounds, balance 0) | [`0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55`](https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55) |
+| E2E round-1 payout tx | [`0x06a47912b6490f8feec10dfb2f8965354819449a957bb6b18461412ef6dc512a`](https://sepolia.voyager.online/tx/0x06a47912b6490f8feec10dfb2f8965354819449a957bb6b18461412ef6dc512a) |
+| E2E round-2 payout tx | [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65) |
 
 Open a circle read-only at `/?circle=<vault>` with `NEXT_PUBLIC_STARKNET_NETWORK=sepolia` and `NEXT_PUBLIC_STARKNET_RPC_URL=https://api.zan.top/public/starknet-sepolia/rpc/v0_10`.
 
