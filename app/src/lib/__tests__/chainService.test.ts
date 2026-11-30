@@ -184,8 +184,20 @@ describe("phase-aware reads (F1-03)", () => {
     expect(d.circle.orderVersion).toBe(3);
     expect(d.rounds[0]).toMatchObject({ settled: true, payoutReleased: true, expectedPayers: 1 });
     expect(d.contributions.find((c) => c.round === 1)).toMatchObject({ paid: true, late: true });
-    // Round 2 opens in the future: no has_paid reads for it.
+    // The complete round needs no per-member reads and the next round is still closed.
+    expect(chain.reads.filter((r) => r.entrypoint === "has_paid")).toEqual([]);
     expect(d.contributions.some((c) => c.round === 2)).toBe(false);
+
+    // Arrears can mark a member paid even when the round was only partially funded.
+    chain.setView(VAULT, "round_info", (cd) =>
+      Number(cd[0]) === 1
+        ? roundInfoFelts({ opensAt: 1, recipient: ORG, requiredPayers: 1, payers: 0, total: BigInt(0), settled: true })
+        : roundInfoFelts({ opensAt: 1_900_100_000, recipient: BOB, requiredPayers: 1, payers: 0, total: BigInt(0) })
+    );
+    chain.events = [];
+    const partial = await service.readDetails(VAULT, null);
+    expect(partial.contributions.find((c) => c.round === 1)).toMatchObject({ paid: true });
+    expect(chain.reads.filter((r) => r.entrypoint === "has_paid")).toHaveLength(1);
   });
 });
 

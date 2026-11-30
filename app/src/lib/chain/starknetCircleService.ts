@@ -805,16 +805,29 @@ export class StarknetCircleService implements CircleService {
         });
       }
       const pairs: Array<{ r: number; m: Address }> = [];
-      // Paid bits come from has_paid (definitive); only the late flag needs events.
+      const paid: boolean[] = [];
+      const unresolved: Array<{ index: number; round: number; member: Address }> = [];
       for (const round of rounds) {
         if (round.forfeited || (round.opensAt ?? 0) > now) continue;
-        roster.forEach((m, idx) => {
-          if (sameFelt(m, round.recipient)) return;
-          if (exitRounds[idx] > 0 && round.round >= exitRounds[idx]) return;
-          pairs.push({ r: round.round, m });
-        });
+        const eligible = roster.filter((member, i) =>
+          !sameFelt(member, round.recipient) && (exitRounds[i] === 0 || round.round < exitRounds[i])
+        );
+        // The vault counts each eligible payer only once. A fully funded round with
+        // a matching roster proves every eligible member paid. Partial rounds still
+        // need has_paid because arrears do not increment the contribution count.
+        const allPaid = round.paidCount === round.expectedPayers && eligible.length === round.expectedPayers;
+        for (const member of eligible) {
+          if (!allPaid) unresolved.push({ index: pairs.length, round: round.round, member });
+          pairs.push({ r: round.round, m: member });
+          paid.push(allPaid);
+        }
       }
-      const paid = await Promise.all(pairs.map((p) => this.hasPaid(vault, p.r, p.m)));
+      const batchSize = 20;
+      for (let i = 0; i < unresolved.length; i += batchSize) {
+        const batch = unresolved.slice(i, i + batchSize);
+        const values = await Promise.all(batch.map(({ round, member }) => this.hasPaid(vault, round, member)));
+        batch.forEach(({ index }, j) => { paid[index] = values[j]; });
+      }
       pairs.forEach((p, i) => {
         contributions.push({
           round: p.r,
