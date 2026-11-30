@@ -90,6 +90,21 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   smoke 12/12, deploy, demo seed, app devnet integration (3 passed, 1 skipped), Playwright
   Chromium golden path 1/1. This is the first full e2e run since R7 round 5.
 
+## Security review R9 and session fix (PR, not on `main`)
+
+- Whole-repo review on `main` `a3c359b`: [reviews/R9-security-review.md](reviews/R9-security-review.md).
+  No Critical/High finding in code that holds or moves money.
+- **R9-1 fixed in code:** the passkey session no longer holds a method-only `token.approve` (any
+  spender, any amount). Each covered vault that passes the pin check gets one bounded approval
+  (spender = the vault, amount = its on-chain contribution) through Cartridge's object-form policies;
+  checked against the real Cartridge 0.13.16 conversion in `r9SecurityReview.test.ts`.
+- **R9-2 fixed in code:** `leave` is out of the session, so every exit shows Cartridge's confirmation;
+  `confirm_order` stays (moves no money, on everyone's path to start).
+- **Phone check still needed:** sign-in, a gasless contribution with no extra prompt, and the `leave`
+  confirmation (and whether Cartridge sponsors it). R9-4 fixed (`poweredByHeader: false`).
+- R9-5: `SavingsVault` is on `main` (PR #4) without a recorded different-account review; it is not
+  deployed. Review it before any savings deployment.
+
 ## Latest verified results (`main`)
 
 - **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. Still open: [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a review by a different account.

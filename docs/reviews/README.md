@@ -49,3 +49,4 @@ owner's audits in Turkish.
 
 Later rounds superseded some findings; the per-finding status files (`*-response.md`) and
 [`docs/STATUS.md`](../STATUS.md) hold the current state.
+| [R9-security-review.md](R9-security-review.md) | R9 (2026-11-30) | Whole repo on `main` at `a3c359b` (incl. `SavingsVault`), deps, CI, secrets scan | No Critical/High in money-holding code. R9-1/R9-2 Medium (passkey session pre-authorized unbounded `approve` and `leave`), fixed in code the same day (bounded approval per vault; `leave` always asks), phone check pending, R9-3 Low (A-5), R9-4 fixed, R9-5 process (savings vault needs independent review before deployment), R9-6 upstream deps. |

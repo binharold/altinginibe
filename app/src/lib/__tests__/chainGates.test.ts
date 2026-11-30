@@ -57,14 +57,16 @@ describe("wallet modes", () => {
     ).toThrow(/devnet/);
   });
 
-  it("requests narrow Cartridge session policies (factory, approve, known vault writes only)", () => {
+  it("requests narrow Cartridge session policies (factory and known vault writes; no method-only approve, no leave)", () => {
     const policies = buildSessionPolicies(TEST_CONFIG, [VAULT, VAULT.toUpperCase().replace("0X", "0x")]);
     expect(policies[0]).toEqual({ target: FACTORY, method: "create_circle" });
-    expect(policies[1]).toEqual({ target: TOKEN, method: "approve" });
-    const methods = policies.slice(2).map((p) => p.method);
-    expect(methods).toHaveLength(13);
+    const methods = policies.slice(1).map((p) => p.method);
+    expect(methods).toHaveLength(12);
+    expect(methods).not.toContain("approve");
+    expect(methods).not.toContain("leave");
     expect(methods).not.toContain("transfer");
     expect(methods).not.toContain("transfer_from");
+    expect(policies.some((p) => p.target === TOKEN)).toBe(false);
     expect(policies.every((p) => p.target !== "*")).toBe(true);
   });
 });
