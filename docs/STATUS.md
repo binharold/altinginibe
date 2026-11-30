@@ -4,6 +4,19 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
+## Audit follow-up (draft PR #2)
+
+- [PR #2](https://github.com/binharold/altinginibe/pull/2) targets the STRK20 draft. The follow-up guards
+  private wallet writes, refreshes concurrent payouts, improves private name recovery and retries,
+  reduces RPC reads, shares aggregate Sepolia snapshots via Redis, bundles fonts, and adds paymaster
+  timeouts and no-store responses.
+- Real Ready/Xverse and Cartridge phone flows, live hosting checks, and an authenticated paymaster budget
+  are still pending. The Zod advisory persists in transitive v3 dependencies. Cartridge 0.14 is outside
+  Starkzap 4.0.1's supported peer range. Any upgrade needs compatible releases and wallet validation.
+- Organizer-only admission is enforced on-chain. Pending requests still bypass the web invite check.
+  Signed invites and date-locked savings need separately reviewed contract work. The existing Sepolia
+  vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
+
 ## Latest verified results (`main`)
 
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
@@ -127,8 +140,8 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | ID | Status | Note |
 |---|---|---|
 | A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | Deferred | The phone passkey test must pass first, so an enforced CSP does not break Cartridge sign-in. |
-| A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Deferred | Move the cache to Redis and fix the scan range later; define the counts in the grant text. |
-| A-8 paymaster: no per-account quota, no upstream timeout, no `no-store` | Deferred | The proxy is passive. The README lists these three as preconditions before `PAYMASTER_API_KEY` is ever set. |
+| A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Partly addressed in draft PR #2 | Shared Redis cache and bounded scan range implemented. Incremental indexing remains open. The API exposes contributions and arrears counts separately. |
+| A-8 paymaster quota, upstream timeout, and `no-store` | Partly addressed in draft PR #2 | Timeout and no-store implemented. The proxy stays passive pending an authenticated per-account sponsorship budget. |
 | F-2 Vercel and Netlify both supported | Deferred | Not in scope yet. |
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Partly done | `docs/archive/` created in the 2026-11-30 docs cleanup; `SECURITY.md` not written yet. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
