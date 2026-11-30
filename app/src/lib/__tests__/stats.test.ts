@@ -21,7 +21,7 @@ import {
   TOKEN,
   VAULT_CLASS,
 } from "./fakeChain";
-import type { ChainEvent } from "../chain/rpc";
+import type { ChainEvent, ChainRpc } from "../chain/rpc";
 
 const ORG_A = "0x0111111111111111111111111111111111111111111111111111111111111111";
 const ORG_B = "0x0222222222222222222222222222222222222222222222222222222222222222";
@@ -135,6 +135,7 @@ function testnetEnv(overrides: Record<string, string | undefined> = {}) {
     NEXT_PUBLIC_STARKNET_NETWORK: "sepolia",
     NEXT_PUBLIC_STARKNET_RPC_URL: "https://rpc.example.invalid",
     NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS: FACTORY,
+    NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK: "1",
     NEXT_PUBLIC_USDC_TOKEN_ADDRESS: TOKEN,
     NEXT_PUBLIC_VAULT_CLASS_HASH: VAULT_CLASS,
     ...overrides,
@@ -290,6 +291,34 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     });
     expect(truncated.partial).toBe(true);
     expect(truncated.circlesCreated).toBe(2);
+  });
+
+  it("uses one block ceiling across the factory and vault scans", async () => {
+    const chain = new FakeChain();
+    chain.events = [circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 120)];
+    const rpc: ChainRpc = chain;
+    const getEvents = vi.spyOn(rpc, "getEvents");
+    await computeOnChainStats({
+      rpc: chain,
+      config: { ...TEST_CONFIG, network: "sepolia", deployBlock: 100 },
+      getLatestBlock: async () => ({ blockNumber: 125, timestamp: chain.timestamp }),
+    });
+    expect(getEvents.mock.calls.map(([filter]) => [filter.fromBlock, filter.toBlock])).toEqual([
+      [100, 125], [120, 125],
+    ]);
+  });
+
+  it("returns 503 without scanning from genesis for an unbound Sepolia factory", async () => {
+    const chain = new FakeChain();
+    const rpc: ChainRpc = chain;
+    const getEvents = vi.spyOn(rpc, "getEvents");
+    const response = await handleStatsGet(makeRequest(), {
+      env: testnetEnv({ NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK: undefined }),
+      limiter: new MemoryRateLimiter(),
+      rpc: chain,
+    });
+    expect(response.status).toBe(503);
+    expect(getEvents).not.toHaveBeenCalled();
   });
 
   it("rejects SN_MAIN via chain guard and returns 503 with no numbers", async () => {

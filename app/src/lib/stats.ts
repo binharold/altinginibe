@@ -157,6 +157,9 @@ export async function computeOnChainStats(
     concurrency = STATS_SCAN_CONCURRENCY,
   } = options;
 
+  if (config.network === "sepolia" && !config.deployBlock) {
+    throw new Error("Sepolia stats require the factory deployment block.");
+  }
   // Always enforce the chain-id guard so SN_MAIN can never be read.
   const guardedRpc = withChainGuard(options.rpc, config.network);
   await guardedRpc.getChainId();
@@ -167,10 +170,15 @@ export async function computeOnChainStats(
   const fallbackTimestamp = latestBlock ? latestBlock.timestamp : await guardedRpc.getBlockTimestamp();
 
   const factoryFromBlock = config.deployBlock ?? 0;
+  const toBlock = latestBlock?.blockNumber;
+  if (toBlock !== undefined && toBlock < factoryFromBlock) {
+    throw new Error("The RPC has not reached the factory deployment block.");
+  }
   const factoryScan = await guardedRpc.getEvents({
     address: config.factoryAddress,
     keys: [[SEL.circleCreated]],
     fromBlock: factoryFromBlock,
+    toBlock,
   });
   const factoryEvents = factoryScan.events;
 
@@ -234,6 +242,7 @@ export async function computeOnChainStats(
       address: vault,
       keys: [vaultSelectors],
       fromBlock,
+      toBlock,
     });
     if (scan.truncated) {
       partial = true;
