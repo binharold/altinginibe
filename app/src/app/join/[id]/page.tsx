@@ -295,7 +295,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
               {joinError}
             </p>
           )}
-          <p className="text-center text-xs text-slate-500">{t("noSeedNote")}</p>
+          <p className="text-center text-xs text-slate-500">{t("passkeyNote")}</p>
           <LazyPrivateModePanel
             vault={circle.id}
             mode="join"

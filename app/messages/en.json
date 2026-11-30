@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Savings Circle",
-    "description": "Invite-only savings circle vaults held by your organizer on Starknet."
+    "description": "Invite-only savings circles with on-chain vault rules on Starknet."
   },
   "nav": {
     "brand": "Savings Circle",
@@ -23,7 +23,7 @@
     "feeLabel": "Software fee",
     "feeValue": "Free during MVP",
     "feeHint": "Flat software fee only — never a percentage of the pot.",
-    "organizerCustodyNote": "Your organizer holds the vault. Rules run on-chain with no admin keys.",
+    "organizerCustodyNote": "Your organizer manages the circle. The smart contract controls payouts under the agreed rules.",
     "retry": "Try again",
     "loading": "Loading circle..."
   },
@@ -253,7 +253,8 @@
     "continuePasskey": "Request to join with passkey",
     "joining": "Submitting request...",
     "requestSubmittedNotice": "Your join request was sent and is waiting for organizer approval.",
-    "noSeedNote": "Sign in with email or passkey. No seed phrase and no gas fees.",
+    "passkeyNote": "Join with a passkey. Transaction fees depend on your wallet.",
+    "noSeedNote": "Email and passkey sign-in are simulated in this demo.",
     "lookupUnavailable": "We could not check this invite right now. Try again in a moment.",
     "unverifiedVaultTitle": "Unverified circle vault",
     "unverifiedVaultBody": "This invite link does not match a vault created by the Savings Circle factory. Ask your organizer for a valid link.",
