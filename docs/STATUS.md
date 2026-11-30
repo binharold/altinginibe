@@ -25,7 +25,8 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 - `contracts/` unchanged; nothing deployed; no new npm dependency.
 - MockUSDC check: the Sepolia STRK20 pool (v2.1) has no token allowlist and already holds arbitrary test tokens, so mUSDC is expected to shield at protocol level; **wallet support (Ready/Xverse) is unverified**. Fallback options: [STRK20_PRIVATE_MODE.md section 5](STRK20_PRIVATE_MODE.md#5-token-support-check-can-mockusdc-be-shielded).
 - `scripts/verify.sh` on the branch: **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **63 files / 842 tests passed** (140 new in `strk20*.test.ts`), lint, typecheck, build, enable-ci tests **22 PASS**. Extra checks: production build with private mode on and the Sepolia config; the panel driven in Chromium against the live Sepolia anonymizer with a mocked wallet (warning → connect → bind), no console errors.
-- **Not tested:** a real Ready or Xverse wallet (no browser extension here). Owner steps: [STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet).
+- Hosted CI on `1772a3c`: **success** for both the push and the pull-request run (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46423048401
+- **Not tested:** a real Ready or Xverse wallet (no browser extension here). Owner steps: [STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet). Turkish owner summary: [YAPTIKLARIM.md](YAPTIKLARIM.md).
 
 ## Docs cleanup (2026-11-30)
 
