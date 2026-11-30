@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getHomeActions, isRoundSettleable, sameAddress } from "../homeActions";
+import { getHomeActions, isRoundSettleable, sameAddress, withConfirmedContribution } from "../homeActions";
 import {
   doesMemberOweRound,
   getAllMembersArrears,
@@ -73,6 +73,20 @@ function activeCircle(overrides: { chainTime?: number; members?: Member[]; paid?
     rounds: [round(1, ORGANIZER, { settled: true }), round(2, ALICE)],
   };
 }
+
+describe("confirmed payment with a stale dashboard", () => {
+  it("marks the member paid without inventing settlement or changing another member's entry", () => {
+    const details = activeCircle({ paid: [ORGANIZER] });
+    details.contributions.push({ round: 2, member: BOB, paid: false, late: false });
+    const payment = { round: 2, member: "0x333", paid: true, late: true };
+    const updated = withConfirmedContribution(details, payment);
+    expect(getHomeActions(updated, { address: BOB, connected: true }).payState).toBe("paid");
+    expect(updated.contributions).toEqual([details.contributions[0], payment]);
+    expect(updated.rounds).toBe(details.rounds);
+    expect(details.contributions[1].paid).toBe(false);
+    expect(withConfirmedContribution(updated, { ...payment, late: null })).toBe(updated);
+  });
+});
 
 const noWallet = { connected: false, address: null };
 const as = (address: string) => ({ connected: true, address });

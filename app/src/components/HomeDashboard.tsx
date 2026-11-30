@@ -30,7 +30,7 @@ import {
   eventHistoryNoticeBodyKey,
 } from "@/lib/circleRules";
 import { loadCircleForHome } from "@/lib/circleLoad";
-import { getHomeActions, isRoundSettleable, sameAddress } from "@/lib/homeActions";
+import { getHomeActions, isRoundSettleable, sameAddress, withConfirmedContribution } from "@/lib/homeActions";
 import { getCircleService } from "@/lib/services";
 import { getNextDueRoundForMember } from "@/lib/reminders";
 import { classifyActionError, type ActionErrorUi } from "@/lib/txErrorUi";
@@ -330,13 +330,22 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     setPayingRound(roundNumber);
     await runTx(async () => {
       const service = getCircleService();
-      if (arrears) {
-        await service.payArrears(details.circle.id, roundNumber, user.address);
-      } else {
-        await service.payContribution(details.circle.id, roundNumber, user.address);
+      const circleId = details.circle.id;
+      const result = arrears
+        ? await service.payArrears(circleId, roundNumber, user.address)
+        : await service.payContribution(circleId, roundNumber, user.address);
+
+      // The payment has succeeded. A later read failure should only mark the view stale.
+      const revision = ++detailsRevision.current;
+      setDetails((current) => current && withConfirmedContribution(current, result.contribution));
+      try {
+        const refreshed = await service.getCircle(circleId);
+        if (revision !== detailsRevision.current) return;
+        if (refreshed) applyDetails(withConfirmedContribution(refreshed, result.contribution));
+        setLoadState(refreshed ? "ready" : "network");
+      } catch {
+        if (revision === detailsRevision.current) setLoadState("network");
       }
-      const refreshed = await service.getCircle(details.circle.id);
-      if (refreshed) applyDetails(refreshed);
     });
     setPayingRound(null);
   }

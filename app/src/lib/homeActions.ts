@@ -1,4 +1,4 @@
-import type { Address, Circle, CircleDetails, RoundState } from "./types";
+import type { Address, Circle, CircleDetails, Contribution, RoundState } from "./types";
 
 /**
  * Which actions the home screen may offer to the current viewer (pure; unit-tested).
@@ -84,6 +84,19 @@ export function sameAddress(a?: Address | null, b?: Address | null): boolean {
   } catch {
     return a.toLowerCase() === b.toLowerCase();
   }
+}
+
+/** Merge the member's confirmed payment while preserving the last known round and payout state. */
+export function withConfirmedContribution(details: CircleDetails, payment: Contribution): CircleDetails {
+  const index = details.contributions.findIndex(
+    (entry) => entry.round === payment.round && sameAddress(entry.member, payment.member)
+  );
+  const prior = details.contributions[index];
+  if (prior?.paid && prior.late !== null) return details;
+  const contributions = [...details.contributions];
+  if (index >= 0) contributions[index] = payment;
+  else contributions.push(payment);
+  return { ...details, contributions };
 }
 
 export function getHomeActions(
