@@ -48,7 +48,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   Signed invites and date-locked savings need separately reviewed contract work. The existing Sepolia
   vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
 
-## Date-locked savings mode (branch `claude/date-locked-savings`, PR, not on `main`)
+## Date-locked savings mode (PR #4, not deployed)
 
 - New contract `SavingsVault` for the RFP's second mode: members save a fixed amount on a fixed
   schedule and everything stays locked until one unlock date that every member confirmed on-chain;
