@@ -58,6 +58,17 @@ export const METADATA_ORGANIZER_PER_VAULT: RateLimitRule = {
   limit: 20,
   windowSeconds: 60,
 };
+/**
+ * Private mode (beta) name claims per vault per minute (PR1 review A6). Own bucket, so
+ * unsigned private claims can never use up the signed members' claim budget, and stricter:
+ * each private member normally needs one or two requests. Counted after the invite code
+ * matched, like METADATA_WRITE_PER_VAULT.
+ */
+export const METADATA_PRIVATE_CLAIM_PER_VAULT: RateLimitRule = {
+  scope: "circles:privclaim:vault",
+  limit: 20,
+  windowSeconds: 60,
+};
 /** Invite-code view reads per vault per minute, counted after the code matched. */
 export const METADATA_VIEW_PER_VAULT: RateLimitRule = {
   scope: "circles:view:vault",

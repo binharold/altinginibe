@@ -18,7 +18,7 @@ import {
   SessionRefreshError,
 } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
-import { PrivateModePanel } from "@/components/private/PrivateModePanel";
+import { LazyPrivateModePanel } from "@/components/private/LazyPrivateModePanel";
 
 export default function JoinCirclePage() {
   const params = useParams<{ id: string }>();
@@ -274,11 +274,12 @@ export default function JoinCirclePage() {
             </p>
           )}
           <p className="text-center text-xs text-slate-500">{t("noSeedNote")}</p>
-          <PrivateModePanel
+          <LazyPrivateModePanel
             vault={circle.id}
             mode="join"
             details={lookup.details}
             joinName={joinName}
+            onSuggestName={setJoinName}
             onJoined={() => router.push(`/?circle=${encodeURIComponent(circle.id)}`)}
           />
         </div>

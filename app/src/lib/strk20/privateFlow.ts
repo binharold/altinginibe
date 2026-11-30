@@ -104,3 +104,65 @@ export function releasableRoundsFor(details: CircleDetails, address: string | nu
     })
     .map((r) => r.round);
 }
+
+/**
+ * PR1 review O2: the parts of the circle that can change the shadow account's public
+ * token balance, as one string for effect dependencies. Routine polling hands the panel
+ * new objects with the same values; the balance is read again only when this changes.
+ */
+export function shadowBalanceKey(details: CircleDetails | null, address: string | null): string {
+  if (!details || !address) return "";
+  const rounds = details.rounds
+    .map((r) => {
+      const released = r.payoutReleased === null ? "?" : r.payoutReleased ? "1" : "0";
+      return `${r.round}:${r.settled ? 1 : 0}:${r.forfeited ? 1 : 0}:${r.payoutOwed}:${released}`;
+    })
+    .join(",");
+  return [details.circle.phase, membershipOf(details, address), details.contributions.length, rounds].join("|");
+}
+
+const NICKNAME_ADJECTIVES = [
+  "Calm",
+  "Bright",
+  "Swift",
+  "Quiet",
+  "Brave",
+  "Kind",
+  "Lucky",
+  "Steady",
+  "Bold",
+  "Gentle",
+  "Sunny",
+  "Clever",
+] as const;
+const NICKNAME_NOUNS = [
+  "Falcon",
+  "Otter",
+  "Cedar",
+  "River",
+  "Harbor",
+  "Lynx",
+  "Maple",
+  "Comet",
+  "Robin",
+  "Fox",
+  "Willow",
+  "Heron",
+] as const;
+
+function secureRandom(): number {
+  const buf = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(buf);
+  return buf[0] / 2 ** 32;
+}
+
+/**
+ * PR1 review A2: a random nickname such as "Calm Otter 42". The private member's name is
+ * visible next to their shadow address to everyone with the invite link and to this
+ * app's server, so a real name (or one used elsewhere) can undo the unlinkability.
+ */
+export function suggestPrivateNickname(random: () => number = secureRandom): string {
+  const pick = (list: readonly string[]) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+  const number = 10 + Math.min(89, Math.floor(random() * 90));
+  return `${pick(NICKNAME_ADJECTIVES)} ${pick(NICKNAME_NOUNS)} ${number}`;
+}

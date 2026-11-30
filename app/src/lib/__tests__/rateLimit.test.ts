@@ -13,6 +13,7 @@ import {
   MemoryRateLimiter,
   MEMORY_MAX_BUCKETS,
   METADATA_ORGANIZER_PER_VAULT,
+  METADATA_PRIVATE_CLAIM_PER_VAULT,
   METADATA_VIEW_PER_IP,
   METADATA_VIEW_PER_VAULT,
   METADATA_WRITE_PER_IP,
@@ -264,11 +265,16 @@ describe("limiter selection and responses", () => {
     expect(await limitVault("claim", "0x0AbC", { limiter })).toBe(42);
     await limitVault("view", "0xabc", { limiter });
     await limitVault("organizer", "0xabc", { limiter });
+    await limitVault("privateClaim", "0xabc", { limiter });
     expect(limiter.calls).toEqual([
       [{ rule: METADATA_WRITE_PER_VAULT, id: "0xabc" }],
       [{ rule: METADATA_VIEW_PER_VAULT, id: "0xabc" }],
       [{ rule: METADATA_ORGANIZER_PER_VAULT, id: "0xabc" }],
+      // STRK20 private mode (beta, PR1 review A6): its own, stricter bucket.
+      [{ rule: METADATA_PRIVATE_CLAIM_PER_VAULT, id: "0xabc" }],
     ]);
+    expect(METADATA_PRIVATE_CLAIM_PER_VAULT.scope).not.toBe(METADATA_WRITE_PER_VAULT.scope);
+    expect(METADATA_PRIVATE_CLAIM_PER_VAULT.limit).toBeLessThan(METADATA_WRITE_PER_VAULT.limit);
     expect(await limitVault("claim", "0xabc", { limiter: new MemoryRateLimiter() })).toBeNull();
   });
 

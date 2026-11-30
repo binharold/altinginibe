@@ -32,13 +32,21 @@ class MockPrivacyAccount implements Strk20WalletAccount {
   }
 }
 
-function signerFor(account: MockPrivacyAccount) {
+function signerFor(account: MockPrivacyAccount, beforeFundsMove?: () => Promise<void>) {
   return createShadowSigner({
     account,
     binding: { vault: VAULT, token: TOKEN, shadowAddress: SHADOW, nonce: "0x2a", dappName: "altinginibe" },
     commitment: "0xc0ffee",
+    beforeFundsMove,
   });
 }
+
+const CONTRIBUTE = buildContributeMulticall({
+  tokenAddress: TOKEN,
+  vaultAddress: VAULT,
+  round: 1,
+  contributionBaseUnits: BigInt(5),
+});
 
 describe("shadow signer", () => {
   it("acts as the shadow account, never as the main wallet", () => {
@@ -50,9 +58,7 @@ describe("shadow signer", () => {
 
   it("submits circle calls as STRK20 actions and returns the wallet's transaction hash", async () => {
     const account = new MockPrivacyAccount();
-    const { transactionHash } = await signerFor(account).execute(
-      buildContributeMulticall({ tokenAddress: TOKEN, vaultAddress: VAULT, round: 1, contributionBaseUnits: BigInt(5) })
-    );
+    const { transactionHash } = await signerFor(account).execute(CONTRIBUTE);
     expect(transactionHash).toBe("0xbeef01");
     expect(account.submitted[0].map((a) => a.type)).toEqual(["withdraw", "shadow_account_invoke"]);
   });
@@ -75,6 +81,49 @@ describe("shadow signer", () => {
     await expect(signerFor(account).execute([buildRequestJoinCall("0x7a018")])).rejects.toMatchObject({
       key: "PRIVATE_CALL_REJECTED",
     });
+    expect(account.submitted).toHaveLength(0);
+  });
+
+  it("runs the funds guard before a payment and before collecting the pot, never for a join (review A5/S4)", async () => {
+    const account = new MockPrivacyAccount();
+    let guards = 0;
+    const signer = signerFor(account, async () => {
+      guards += 1;
+    });
+    await signer.execute([buildRequestJoinCall(VAULT)]);
+    expect(guards).toBe(0);
+    await signer.execute(CONTRIBUTE);
+    expect(guards).toBe(1);
+    await signer.privateShadow.collectToPrivate([]);
+    expect(guards).toBe(2);
+    expect(account.submitted).toHaveLength(3);
+  });
+
+  it("sends nothing when the funds guard fails, and keeps its error key", async () => {
+    const account = new MockPrivacyAccount();
+    const infra = signerFor(account, async () => {
+      throw new CircleTxError("PRIVATE_INFRA_CHANGED");
+    });
+    await expect(infra.execute(CONTRIBUTE)).rejects.toMatchObject({ key: "PRIVATE_INFRA_CHANGED" });
+    const unknown = signerFor(account, async () => {
+      throw new Error("registry says otherwise");
+    });
+    await expect(unknown.privateShadow.collectToPrivate([1])).rejects.toMatchObject({
+      key: "PRIVATE_IDENTITY_MISMATCH",
+    });
+    expect(account.submitted).toHaveLength(0);
+  });
+
+  it("refuses a disallowed call before the funds guard or the wallet runs", async () => {
+    const account = new MockPrivacyAccount();
+    let guards = 0;
+    const signer = signerFor(account, async () => {
+      guards += 1;
+    });
+    await expect(
+      signer.execute([{ contractAddress: VAULT, entrypoint: "start", calldata: [] }])
+    ).rejects.toMatchObject({ key: "PRIVATE_CALL_REJECTED" });
+    expect(guards).toBe(0);
     expect(account.submitted).toHaveLength(0);
   });
 

@@ -9,12 +9,14 @@ import { STRK20_SEPOLIA } from "../strk20/config";
 import { REQUIRED_STARKNET_FEATURES } from "../strk20/discovery";
 import { shadowAddressFromCommitment, shadowNonceForVault } from "../strk20/shadowIdentity";
 import { FakeChain } from "./fakeChain";
+import { installAnonymizer } from "./strk20Fixtures";
 
 const VAULT = "0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55";
 const TOKEN = "0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0";
 const MAIN = "0x0123456789abcdef";
 const COMMITMENT = "0x4c0ffee";
 const SHADOW = shadowAddressFromCommitment(COMMITMENT, STRK20_SEPOLIA);
+const VAULT_B = "0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a";
 
 const ENV = {
   NEXT_PUBLIC_PRIVATE_MODE: "1",
@@ -32,7 +34,7 @@ interface WalletRequest {
 }
 
 /** A Wallet Standard wallet that answers Wallet API 0.10.4 requests like Ready / Xverse. */
-function mockPrivacyWallet(name = "Mock Ready") {
+function mockPrivacyWallet(name = "Mock Ready", walletApiId = "mock") {
   const requests: WalletRequest[] = [];
   const changeListeners = new Set<(change: unknown) => void>();
   const answers: Record<string, unknown> = {
@@ -61,7 +63,7 @@ function mockPrivacyWallet(name = "Mock Ready") {
   };
   features["starknet:walletApi"] = {
     version: "1.0.0",
-    id: "mock",
+    id: walletApiId,
     walletVersion: "1.0.0",
     request: async (req: WalletRequest) => {
       requests.push(req);
@@ -81,13 +83,30 @@ function mockPrivacyWallet(name = "Mock Ready") {
   };
 }
 
-function infraChain() {
+/** Canonical anonymizer; the shadow account is undeployed unless `deployed`. */
+function infraChain(deployed = false) {
   const chain = new FakeChain();
-  chain.classHashes.set(normalizeFelt(STRK20_SEPOLIA.anonymizer), STRK20_SEPOLIA.anonymizerClassHash);
-  chain.setView(STRK20_SEPOLIA.anonymizer, "get_privacy_contract", [STRK20_SEPOLIA.pool]);
-  chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", ["0x0"]);
+  installAnonymizer(chain);
+  chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", (cd) =>
+    deployed && BigInt(cd[0]) === BigInt(COMMITMENT) ? [SHADOW] : ["0x0"]
+  );
   return chain;
 }
+
+function registerWallet(target: EventTarget, wallet: unknown) {
+  target.dispatchEvent(
+    new CustomEvent("wallet-standard:register-wallet", {
+      detail: (api: { register: (w: unknown) => void }) => api.register(wallet),
+    })
+  );
+}
+
+const CONTRIBUTION_CALLS = buildContributeMulticall({
+  tokenAddress: TOKEN,
+  vaultAddress: VAULT,
+  round: 1,
+  contributionBaseUnits: BigInt(1_000_000),
+});
 
 async function loadModules() {
   vi.resetModules();
@@ -117,18 +136,21 @@ describe("private session with a mocked privacy wallet", () => {
     vi.unstubAllGlobals();
   });
 
+  /** Id of the first discovered wallet with this name (ids never come from names). */
+  function walletId(priv: Awaited<ReturnType<typeof loadModules>>["priv"], name = "Mock Ready"): string {
+    const option = priv.getPrivateSessionSnapshot().wallets.find((w) => w.name === name);
+    if (!option) throw new Error(`no wallet ${name}`);
+    return option.id;
+  }
+
   async function connected(chain = infraChain()) {
     const mods = await loadModules();
     const mock = mockPrivacyWallet();
     mods.priv.setPrivateSessionRpcForTests(chain);
     mods.priv.initPrivateSession();
-    target.dispatchEvent(
-      new CustomEvent("wallet-standard:register-wallet", {
-        detail: (api: { register: (w: unknown) => void }) => api.register(mock.wallet),
-      })
-    );
+    registerWallet(target, mock.wallet);
     mods.priv.acknowledgePrivateWarning();
-    await mods.priv.connectPrivateWalletByName("Mock Ready");
+    await mods.priv.connectPrivateWalletById(walletId(mods.priv));
     return { ...mods, mock, chain };
   }
 
@@ -143,14 +165,56 @@ describe("private session with a mocked privacy wallet", () => {
     );
     expect(priv.getPrivateSessionSnapshot().wallets.map((w) => w.name)).toEqual(["Mock Ready"]);
     priv.acknowledgePrivateWarning();
+    expect(priv.PRIVATE_WARNING_ACK_KEY).toBe("altinginibe:private-mode-ack:v2");
     expect(storage.get(priv.PRIVATE_WARNING_ACK_KEY)).toBe("1");
+  });
+
+  it("shows the changed warning again: an acknowledgement of the old version does not count", async () => {
+    storage.set("altinginibe:private-mode-ack:v1", "1");
+    const { priv } = await loadModules();
+    priv.initPrivateSession();
+    expect(priv.getPrivateSessionSnapshot().acknowledged).toBe(false);
   });
 
   it("does not connect before the warning is accepted", async () => {
     const { priv } = await loadModules();
     priv.initPrivateSession();
-    await priv.connectPrivateWalletByName("Mock Ready");
+    registerWallet(target, mockPrivacyWallet().wallet);
+    await priv.connectPrivateWalletById(walletId(priv));
     expect(priv.getPrivateSessionSnapshot().connection).toBe("none");
+  });
+
+  it("lists two wallets with the same name and connects exactly the chosen one (review A3)", async () => {
+    const { priv } = await loadModules();
+    priv.setPrivateSessionRpcForTests(infraChain());
+    priv.initPrivateSession();
+    const impostor = mockPrivacyWallet("Mock Ready", "impostor");
+    const real = mockPrivacyWallet("Mock Ready", "real");
+    registerWallet(target, impostor.wallet);
+    registerWallet(target, real.wallet);
+    const options = priv.getPrivateSessionSnapshot().wallets;
+    expect(options.map((o) => [o.name, o.walletApiId, o.duplicateName])).toEqual([
+      ["Mock Ready", "impostor", true],
+      ["Mock Ready", "real", true],
+    ]);
+    priv.acknowledgePrivateWarning();
+    await priv.connectPrivateWalletById(options[1].id);
+    expect(priv.getPrivateSessionSnapshot().connection).toBe("connected");
+    expect(impostor.requests).toEqual([]);
+    expect(real.requests.length).toBeGreaterThan(0);
+  });
+
+  it("ignores a second connect while the first is still connecting (review S3)", async () => {
+    const { priv } = await loadModules();
+    priv.setPrivateSessionRpcForTests(infraChain());
+    priv.initPrivateSession();
+    const mock = mockPrivacyWallet();
+    registerWallet(target, mock.wallet);
+    priv.acknowledgePrivateWarning();
+    const id = walletId(priv);
+    await Promise.all([priv.connectPrivateWalletById(id), priv.connectPrivateWalletById(id)]);
+    expect(mock.requests.filter((r) => r.type === "wallet_supportedWalletApi")).toHaveLength(1);
+    expect(priv.getPrivateSessionSnapshot().connection).toBe("connected");
   });
 
   it("checks Wallet API 0.10.4 and Sepolia, then connects without reading private balances", async () => {
@@ -173,10 +237,23 @@ describe("private session with a mocked privacy wallet", () => {
     expect(session.getActiveSigner()?.address).toBe(SHADOW);
   });
 
+  it("binds the latest circle when another bind arrives while one is running (review S2)", async () => {
+    const { priv, mock } = await connected();
+    const first = priv.bindPrivateCircle(VAULT);
+    const second = priv.bindPrivateCircle(VAULT_B);
+    await Promise.all([first, second]);
+    await vi.waitFor(() => expect(priv.getPrivateSessionSnapshot().boundVault).toBe(normalizeFelt(VAULT_B)));
+    expect(priv.getPrivateSessionSnapshot().binding).toBe(false);
+    const nonces = mock.requests
+      .filter((r) => r.type === "wallet_strk20ShadowAccountCommitment")
+      .map((r) => r.params?.nonce);
+    expect(nonces).toEqual([shadowNonceForVault(VAULT), shadowNonceForVault(VAULT_B)]);
+  });
+
   it("asks the wallet again for another circle and gets a different identity", async () => {
     const { priv, mock } = await connected();
     await priv.bindPrivateCircle(VAULT);
-    await priv.bindPrivateCircle("0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a");
+    await priv.bindPrivateCircle(VAULT_B);
     const nonces = mock.requests
       .filter((r) => r.type === "wallet_strk20ShadowAccountCommitment")
       .map((r) => r.params?.nonce);
@@ -184,16 +261,10 @@ describe("private session with a mocked privacy wallet", () => {
   });
 
   it("sends wallet-API-shaped actions for a contribution (withdraw exact amount, then the vault calls)", async () => {
-    const { priv, session, mock } = await connected();
+    const { priv, session, mock } = await connected(infraChain(true));
     await priv.bindPrivateCircle(VAULT);
     const signer = session.getActiveSigner();
-    const calls = buildContributeMulticall({
-      tokenAddress: TOKEN,
-      vaultAddress: VAULT,
-      round: 1,
-      contributionBaseUnits: BigInt(1_000_000),
-    });
-    expect(await signer?.execute(calls)).toEqual({ transactionHash: "0x7a7a" });
+    expect(await signer?.execute(CONTRIBUTION_CALLS)).toEqual({ transactionHash: "0x7a7a" });
     const submit = mock.requests.find((r) => r.type === "wallet_strk20InvokeTransaction");
     const actions = submit?.params?.actions as Array<Record<string, unknown>>;
     expect(actions[0]).toEqual({ type: "withdraw", token: normalizeFelt(TOKEN), amount: "0xf4240", recipient: SHADOW });
@@ -206,6 +277,55 @@ describe("private session with a mocked privacy wallet", () => {
     const walletCalls = actions[1].calls as Array<{ contract_address: string; entry_point: string; calldata: string[] }>;
     expect(walletCalls.map((c) => c.entry_point)).toEqual(["approve", "contribute"]);
     expect(walletCalls[0].calldata.map((x) => BigInt(x))).toEqual([BigInt(VAULT), BigInt(1_000_000), BigInt(0)]);
+  });
+
+  it("moves no funds to a shadow account the anonymizer has not deployed (review S4)", async () => {
+    const { priv, session, mock } = await connected(infraChain(false));
+    await priv.bindPrivateCircle(VAULT);
+    expect(priv.getPrivateSessionSnapshot()).toMatchObject({ shadowAddress: SHADOW, shadowDeployed: false });
+    await expect(session.getActiveSigner()?.execute(CONTRIBUTION_CALLS)).rejects.toMatchObject({
+      key: "PRIVATE_IDENTITY_MISMATCH",
+    });
+    expect(mock.requests.some((r) => r.type === "wallet_strk20InvokeTransaction")).toBe(false);
+  });
+
+  it("checks the infrastructure again after 10 minutes before moving funds (review A5)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-30T10:00:00Z"));
+      const chain = infraChain(true);
+      const { priv, session, mock } = await connected(chain);
+      await priv.bindPrivateCircle(VAULT);
+      const poolReads = () => chain.reads.filter((r) => r.entrypoint === "get_privacy_contract").length;
+      expect(poolReads()).toBe(1);
+      // Within the TTL: no new infrastructure read, but the registry is read again.
+      vi.setSystemTime(new Date("2026-11-30T10:05:00Z"));
+      await session.getActiveSigner()?.execute(CONTRIBUTION_CALLS);
+      expect(poolReads()).toBe(1);
+      // After the TTL the anonymizer was replaced: nothing is sent.
+      vi.setSystemTime(new Date("2026-11-30T10:11:00Z"));
+      chain.classHashes.set(normalizeFelt(STRK20_SEPOLIA.anonymizer), "0xdead");
+      const sentBefore = mock.requests.filter((r) => r.type === "wallet_strk20InvokeTransaction").length;
+      await expect(session.getActiveSigner()?.execute(CONTRIBUTION_CALLS)).rejects.toMatchObject({
+        key: "PRIVATE_INFRA_CHANGED",
+      });
+      expect(mock.requests.filter((r) => r.type === "wallet_strk20InvokeTransaction")).toHaveLength(sentBefore);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets the join through while the shadow account is not deployed yet (no funds move)", async () => {
+    const { priv, session, mock } = await connected(infraChain(false));
+    await priv.bindPrivateCircle(VAULT);
+    const readsBefore = mock.requests.length;
+    await session.getActiveSigner()?.execute([
+      { contractAddress: VAULT, entrypoint: "request_join", calldata: [] },
+    ]);
+    const submit = mock.requests.slice(readsBefore).find((r) => r.type === "wallet_strk20InvokeTransaction");
+    expect((submit?.params?.actions as Array<{ type: string }>).map((a) => a.type)).toEqual([
+      "shadow_account_invoke",
+    ]);
   });
 
   it("stops before anything is sent when the deployed shadow account does not match the derivation", async () => {
@@ -239,18 +359,14 @@ describe("private session with a mocked privacy wallet", () => {
     mock.answers.wallet_supportedWalletApi = ["0.10.3"];
     mods.priv.setPrivateSessionRpcForTests(infraChain());
     mods.priv.initPrivateSession();
-    target.dispatchEvent(
-      new CustomEvent("wallet-standard:register-wallet", {
-        detail: (api: { register: (w: unknown) => void }) => api.register(mock.wallet),
-      })
-    );
+    registerWallet(target, mock.wallet);
     mods.priv.acknowledgePrivateWarning();
-    await mods.priv.connectPrivateWalletByName("Mock Ready");
+    await mods.priv.connectPrivateWalletById(walletId(mods.priv));
     expect(mods.priv.getPrivateSessionSnapshot()).toMatchObject({ connection: "none", errorKey: "PRIVATE_WALLET_UNSUPPORTED" });
     mock.answers.wallet_supportedWalletApi = ["0.10.4"];
     mock.answers.wallet_requestChainId = "0x534e5f4d41494e";
     mods.priv.clearPrivateError();
-    await mods.priv.connectPrivateWalletByName("Mock Ready");
+    await mods.priv.connectPrivateWalletById(walletId(mods.priv));
     expect(mods.priv.getPrivateSessionSnapshot().errorKey).toBe("PRIVATE_WRONG_NETWORK");
   });
 
@@ -279,6 +395,31 @@ describe("private session with a mocked privacy wallet", () => {
     mock.emitChange({ accounts: [{ address: MAIN, chains: ["starknet:SN_MAIN"] }] });
     await vi.waitFor(() => expect(priv.getPrivateSessionSnapshot().errorKey).toBe("PRIVATE_WALLET_CHANGED"));
     expect(session.getActiveSigner()).toBeNull();
+  });
+
+  it("reads private balances on request and says 'could not read' instead of 0 (review S5)", async () => {
+    const { priv, mock } = await connected();
+    const tools = await import("../strk20/privateTools");
+    mock.answers.wallet_strk20Balances = [
+      { token: TOKEN, balance: "0x2faf080" },
+      { token: STRK20_SEPOLIA.strkToken, balance: "not a number" },
+    ];
+    expect(await tools.readPrivateBalances()).toEqual({ token: BigInt(50_000_000), strk: null });
+    mock.answers.wallet_strk20Balances = [{ token: TOKEN, amount: "0x10" }];
+    expect(await tools.readPrivateBalances()).toEqual({ token: BigInt(16), strk: null });
+    mock.answers.wallet_strk20Balances = { unexpected: true };
+    expect(await tools.readPrivateBalances()).toEqual({ token: null, strk: null });
+    mock.failures.wallet_strk20Balances = { code: 113, message: "An error occurred (USER_REFUSED_OP)" };
+    await expect(tools.readPrivateBalances()).rejects.toMatchObject({ key: "USER_REJECTED" });
+    expect(priv.getPrivateSessionSnapshot().connection).toBe("connected");
+  });
+
+  it("maps a missing chain configuration to a private-mode error, not a raw one (review S5)", async () => {
+    const { priv } = await connected();
+    const tools = await import("../strk20/privateTools");
+    vi.stubEnv("NEXT_PUBLIC_STARKNET_NETWORK", "devnet");
+    await expect(tools.readPrivateBalances()).rejects.toMatchObject({ key: "PRIVATE_INFRA_CHANGED" });
+    expect(priv.getPrivateSessionSnapshot().connection).toBe("connected");
   });
 
   it("ends private mode when the user signs out from the header", async () => {

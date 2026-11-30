@@ -7,14 +7,19 @@
  * Privacy rules kept here:
  * - Only the FULL commitment of one circle is ever requested from the wallet; the
  *   partial commitment (which would link all of a member's circles) never is.
- * - Commitments and shadow addresses live in memory only, never in storage or on our
- *   server; after a reload the wallet is asked again.
+ * - This module keeps commitments and shadow addresses in memory only; after a reload
+ *   the wallet is asked again. The one device copy elsewhere is a pending private name
+ *   claim (lib/strk20/pendingClaims.ts), deleted once the server stored the name; the
+ *   server itself receives the shadow address and commitment only with that claim.
  * - The member's main wallet address is never sent to our server.
+ *
+ * Safety rules (PR1 review A5/S4): the STRK20 infrastructure check is repeated at most
+ * every INFRA_CHECK_TTL_MS, and before any action that moves funds the anonymizer registry
+ * must map this circle's commitment to the derived, deployed shadow address.
  */
 import { normalizeFelt, publicEnv, readChainConfig, sameFelt, type ChainConfig } from "../chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
-import { txStatusBus } from "../chain/signer";
-import { buildMockMintCall, TEST_USDC_MINT_AMOUNT } from "../contract/callBuilder";
+import { CircleTxError } from "../chain/errors";
 import {
   clearPrivateIdentity,
   disconnectWallet,
@@ -22,8 +27,6 @@ import {
   registerPrivateTeardown,
   setPrivateIdentity,
 } from "../wallets/session";
-import { canMintTestUsdc } from "../wallets/starkzapWallet";
-import { buildShieldActions } from "./actions";
 import {
   privateModeAvailability,
   SHADOW_DAPP_NAME,
@@ -35,7 +38,7 @@ import { startWalletDiscovery, type StarknetStandardWallet, type WalletDiscovery
 import {
   connectPrivateWallet,
   PrivateWalletError,
-  safeWalletIcon,
+  type PrivateWalletAccount,
   type PrivateWalletConnection,
 } from "./privateWallet";
 import {
@@ -47,14 +50,21 @@ import {
 } from "./shadowIdentity";
 import { createShadowSigner } from "./shadowSigner";
 import { toPrivateTxError } from "./walletErrors";
+import { findWalletById, walletOptions, type PrivateWalletOption } from "./walletOptions";
 
-/** Versioned so a materially changed warning is shown again. */
-export const PRIVATE_WARNING_ACK_KEY = "altinginibe:private-mode-ack:v1";
+export type { PrivateWalletOption };
 
-export interface PrivateWalletOption {
-  name: string;
-  icon: string | null;
-}
+/**
+ * Versioned so a materially changed warning is shown again (v2: the display name is
+ * visible next to the private identity; use a nickname, PR1 review A2).
+ */
+export const PRIVATE_WARNING_ACK_KEY = "altinginibe:private-mode-ack:v2";
+
+/** How long an infrastructure check stays valid before it is repeated (review A5). */
+export const INFRA_CHECK_TTL_MS = 10 * 60 * 1000;
+
+
+
 
 export interface PrivateSessionSnapshot {
   availability: PrivateModeAvailability;
@@ -75,7 +85,10 @@ let discovery: WalletDiscovery | null = null;
 let discovered: StarknetStandardWallet[] = [];
 let connection: PrivateWalletConnection | null = null;
 let unsubscribeChange: (() => void) | null = null;
-let infraVerified = false;
+/** Date.now() of the last successful infrastructure check, or null. */
+let infraVerifiedAt: number | null = null;
+/** Latest circle asked for while another bind was running (review S2: the latest wins). */
+let queuedBindVault: string | null = null;
 let rpcCache: { config: ChainConfig; rpc: ChainRpc } | null = null;
 /** Test-only replacement for the RPC (unit tests never touch the network). */
 let rpcOverride: ChainRpc | null = null;
@@ -144,9 +157,7 @@ export function initPrivateSession(): void {
   discovery = startWalletDiscovery(window);
   const publish = (wallets: StarknetStandardWallet[]) => {
     discovered = wallets;
-    set({
-      wallets: wallets.map((w) => ({ name: w.name, icon: safeWalletIcon(w.icon) })),
-    });
+    set({ wallets: walletOptions(wallets) });
   };
   publish(discovery.getWallets());
   discovery.subscribe(publish);
@@ -185,6 +196,46 @@ function errorKeyOf(err: unknown): string {
   return toPrivateTxError(err).key;
 }
 
+/** Re-checks the STRK20 infrastructure when the last check is older than the TTL. */
+async function ensureInfra(rpc: ChainRpc, infra: Strk20Infrastructure): Promise<void> {
+  if (infraVerifiedAt !== null && Date.now() - infraVerifiedAt < INFRA_CHECK_TTL_MS) return;
+  infraVerifiedAt = null;
+  await verifyStrk20Infrastructure(rpc, infra);
+  infraVerifiedAt = Date.now();
+}
+
+/**
+ * Guard before every withdraw to the shadow account and every pot collection (review
+ * A5/S4): same wallet and circle as when bound, infrastructure still as pinned, and the
+ * anonymizer registry maps this commitment to exactly this deployed shadow address.
+ * Fails closed; nothing is sent when it throws.
+ */
+async function assertFundsSafe(
+  conn: PrivateWalletConnection,
+  vault: string,
+  commitment: string,
+  shadowAddress: string
+): Promise<void> {
+  if (connection !== conn || !snapshot.boundVault || !sameFelt(snapshot.boundVault, vault)) {
+    throw new CircleTxError("WRONG_ACCOUNT", { message: "The private identity changed." });
+  }
+  let deployed: string | null;
+  try {
+    const { rpc, infra } = chainContext();
+    await ensureInfra(rpc, infra);
+    deployed = await readDeployedShadowAccount(rpc, infra, commitment);
+  } catch (err) {
+    if (err instanceof Strk20InfrastructureError) {
+      throw new CircleTxError("PRIVATE_INFRA_CHANGED", { cause: err });
+    }
+    throw new CircleTxError("NETWORK", { cause: err });
+  }
+  if (!deployed || !sameFelt(deployed, shadowAddress)) {
+    throw new CircleTxError("PRIVATE_IDENTITY_MISMATCH");
+  }
+  if (snapshot.shadowDeployed !== true) set({ shadowDeployed: true });
+}
+
 async function teardown(messageKey: string | null): Promise<void> {
   unsubscribeChange?.();
   unsubscribeChange = null;
@@ -204,10 +255,14 @@ async function teardown(messageKey: string | null): Promise<void> {
   if (conn) await conn.disconnect();
 }
 
-/** Connects the named privacy wallet. Ends any passkey or devnet session first. */
-export async function connectPrivateWalletByName(name: string): Promise<void> {
+/**
+ * Connects the privacy wallet with this id (PrivateWalletOption.id). Ends any passkey or
+ * devnet session first. A second call while one is connecting is ignored (review S3).
+ */
+export async function connectPrivateWalletById(id: string): Promise<void> {
   if (snapshot.availability !== "on" || !snapshot.acknowledged) return;
-  const wallet = discovered.find((w) => w.name === name);
+  if (snapshot.connection === "connecting") return;
+  const wallet = findWalletById(discovered, id);
   if (!wallet) {
     set({ errorKey: "PRIVATE_WALLET_UNSUPPORTED" });
     return;
@@ -241,15 +296,27 @@ export async function connectPrivateWalletByName(name: string): Promise<void> {
  */
 export async function bindPrivateCircle(vaultAddress: string): Promise<void> {
   const conn = connection;
-  if (!conn || snapshot.binding) return;
+  if (!conn) return;
   const vault = normalizeFelt(vaultAddress);
+  if (snapshot.binding) {
+    // Review S2: never drop a request silently; the latest circle is bound next.
+    queuedBindVault = vault;
+    return;
+  }
+  queuedBindVault = null;
   set({ binding: true, errorKey: null });
+  await bindNow(conn, vault);
+  const next = queuedBindVault;
+  queuedBindVault = null;
+  if (next && connection === conn && (!snapshot.boundVault || !sameFelt(next, snapshot.boundVault))) {
+    await bindPrivateCircle(next);
+  }
+}
+
+async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<void> {
   try {
     const { config, rpc, infra } = chainContext();
-    if (!infraVerified) {
-      await verifyStrk20Infrastructure(rpc, infra);
-      infraVerified = true;
-    }
+    await ensureInfra(rpc, infra);
     const nonce = shadowNonceForVault(vault);
     let commitment = commitments.get(vault);
     if (!commitment) {
@@ -267,6 +334,7 @@ export async function bindPrivateCircle(vaultAddress: string): Promise<void> {
       set({ binding: false });
       return;
     }
+    const boundCommitment = commitment;
     const shadowSigner = createShadowSigner({
       account: conn.account,
       binding: {
@@ -277,6 +345,7 @@ export async function bindPrivateCircle(vaultAddress: string): Promise<void> {
         dappName: SHADOW_DAPP_NAME,
       },
       commitment,
+      beforeFundsMove: () => assertFundsSafe(conn, vault, boundCommitment, shadowAddress),
     });
     setPrivateIdentity(shadowSigner, vault);
     set({
@@ -323,81 +392,17 @@ export function clearPrivateError(): void {
   set({ errorKey: null });
 }
 
-/** Testnet helper: mints 1,000 test mUSDC to the member's own wallet account (public). */
-export async function mintTestTokenToPrivateWallet(): Promise<void> {
-  const conn = connection;
-  if (!conn) return;
-  const { config, rpc } = chainContext();
-  if (!canMintTestUsdc({ ...config, chainId: await rpc.getChainId() })) {
-    throw new Error("Test minting is only available on Sepolia with the configured mock token.");
-  }
-  await trackWalletTx("privateMint", rpc, async () => {
-    const tx = await conn.account.execute([
-      buildMockMintCall(config.tokenAddress, conn.account.address, TEST_USDC_MINT_AMOUNT),
-    ]);
-    return tx.transaction_hash;
-  });
-}
-
-/** Testnet helper: shields `amount` base units of the circle token from the main account. */
-export async function shieldTestToken(amount: bigint): Promise<void> {
-  const conn = connection;
-  if (!conn) return;
-  const { config, rpc } = chainContext();
-  await trackWalletTx("privateShield", rpc, async () => {
-    const result = await conn.account.strk20InvokeTransaction(buildShieldActions(config.tokenAddress, amount));
-    return result.transaction_hash;
-  });
-}
-
 /**
- * Reads the shielded balances of the circle token and STRK. The wallet asks the user
- * first: this reveals private balances to the app, so it only runs on an explicit tap.
+ * The connected privacy wallet account, or null. For the testnet tools
+ * (lib/strk20/privateTools.ts); every circle action goes through the shadow signer.
  */
-export async function readPrivateBalances(): Promise<{ token: bigint; strk: bigint } | null> {
-  const conn = connection;
-  if (!conn) return null;
-  const { config, infra } = chainContext();
-  try {
-    const entries = await conn.account.strk20Balances([config.tokenAddress, infra.strkToken]);
-    const find = (token: string) => {
-      const entry = entries.find((e) => sameFelt(e.token, token)) as
-        | { balance?: string; amount?: string }
-        | undefined;
-      try {
-        // Wallet API 0.10.4 names the field `balance`; starknet.js docs show `amount`.
-        return BigInt(entry?.balance ?? entry?.amount ?? "0");
-      } catch {
-        return BigInt(0);
-      }
-    };
-    return { token: find(config.tokenAddress), strk: find(infra.strkToken) };
-  } catch (err) {
-    throw toPrivateTxError(err);
-  }
+export function currentPrivateAccount(): PrivateWalletAccount | null {
+  return connection?.account ?? null;
 }
 
-async function trackWalletTx(
-  label: string,
-  rpc: ChainRpc,
-  submit: () => Promise<string>
-): Promise<void> {
-  const id = txStatusBus.newId();
-  txStatusBus.emit({ id, label, status: "pending" });
-  let transactionHash: string | undefined;
-  try {
-    transactionHash = await submit();
-    txStatusBus.emit({ id, label, status: "pending", transactionHash });
-    const receipt = await rpc.waitForTransaction(transactionHash);
-    if (receipt.executionStatus !== "SUCCEEDED") {
-      throw new Error(receipt.revertReason ?? "Transaction reverted");
-    }
-    txStatusBus.emit({ id, label, status: "confirmed", transactionHash });
-  } catch (err) {
-    const mapped = toPrivateTxError(err);
-    txStatusBus.emit({ id, label, status: "failed", transactionHash, errorKey: mapped.key });
-    throw mapped;
-  }
+/** Chain config, RPC and pinned STRK20 infrastructure. Throws Strk20InfrastructureError. */
+export function privateChainContext(): { config: ChainConfig; rpc: ChainRpc; infra: Strk20Infrastructure } {
+  return chainContext();
 }
 
 /** Test-only reset of the module state. */
@@ -407,7 +412,8 @@ export function resetPrivateSessionForTests(): void {
   discovered = [];
   connection = null;
   unsubscribeChange = null;
-  infraVerified = false;
+  infraVerifiedAt = null;
+  queuedBindVault = null;
   rpcCache = null;
   rpcOverride = null;
   commitments.clear();

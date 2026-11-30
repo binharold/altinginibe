@@ -14,6 +14,7 @@ import {
   enforceRateLimit,
   getRateLimiter,
   METADATA_ORGANIZER_PER_VAULT,
+  METADATA_PRIVATE_CLAIM_PER_VAULT,
   METADATA_VIEW_PER_IP,
   METADATA_VIEW_PER_VAULT,
   METADATA_WRITE_PER_IP,
@@ -145,6 +146,7 @@ export async function limitMetadataRequest(
 const VAULT_RULES = {
   organizer: METADATA_ORGANIZER_PER_VAULT,
   claim: METADATA_WRITE_PER_VAULT,
+  privateClaim: METADATA_PRIVATE_CLAIM_PER_VAULT,
   view: METADATA_VIEW_PER_VAULT,
 } as const;
 

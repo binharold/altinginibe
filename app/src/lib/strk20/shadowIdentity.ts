@@ -71,22 +71,44 @@ export class Strk20InfrastructureError extends Error {
 }
 
 /**
- * Checks the anonymizer's class and pool binding against the pinned values. Reads only
- * public, user-independent data, so it reveals nothing about the member.
+ * User-independent probe for the address formula (PR1 review A5): the anonymizer's own
+ * get_shadow_accounts view must derive the same address as this app for a fixed,
+ * meaningless partial commitment. This checks the Primer class hash and the formula on
+ * chain without revealing anything about any member.
+ */
+export const ADDRESS_FORMULA_PROBE = { partial: "0x1234", nonce: "0x0" } as const;
+
+/**
+ * Checks the anonymizer's class, its pool binding and its address formula against the
+ * pinned values. Reads only public, user-independent data, so it reveals nothing about the
+ * member.
  */
 export async function verifyStrk20Infrastructure(
   rpc: Pick<ChainRpc, "getClassHashAt" | "callContract">,
   infra: Strk20Infrastructure
 ): Promise<void> {
-  const [classHash, boundPool] = await Promise.all([
+  const [classHash, boundPool, probe] = await Promise.all([
     rpc.getClassHashAt(infra.anonymizer),
     rpc.callContract({ contractAddress: infra.anonymizer, entrypoint: "get_privacy_contract" }),
+    rpc.callContract({
+      contractAddress: infra.anonymizer,
+      entrypoint: "get_shadow_accounts",
+      calldata: [ADDRESS_FORMULA_PROBE.partial, ADDRESS_FORMULA_PROBE.nonce, "0x1", "0x0"],
+    }),
   ]);
   if (!sameFelt(classHash, infra.anonymizerClassHash)) {
     throw new Strk20InfrastructureError("The STRK20 shadow-account anonymizer class changed.");
   }
   if (!sameFelt(boundPool[0], infra.pool)) {
     throw new Strk20InfrastructureError("The STRK20 anonymizer is bound to another pool.");
+  }
+  // Span<ShadowAccountInfo> = [length, nonce, address, is_deployed].
+  const expected = shadowAddressFromCommitment(
+    shadowCommitmentFromPartial(ADDRESS_FORMULA_PROBE.partial, ADDRESS_FORMULA_PROBE.nonce),
+    infra
+  );
+  if (probe.length < 4 || !sameFelt(probe[0], "0x1") || !sameFelt(probe[2], expected)) {
+    throw new Strk20InfrastructureError("The STRK20 anonymizer derives shadow addresses differently.");
   }
 }
 

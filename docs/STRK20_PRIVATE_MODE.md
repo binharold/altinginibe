@@ -6,6 +6,8 @@
 The Cartridge passkey flow stays the default and is unchanged. **No contract changed**
 (`contracts/` untouched) and nothing was deployed. **Not yet tested with a real Ready or Xverse
 wallet** (only with mocked wallets in unit tests): see [Manual test steps](#7-manual-test-steps-sepolia-real-wallet).
+The findings of the first code review (A1–A6, S1–S6, O1–O5) are fixed; see
+[docs/reviews/PR1-strk20-review-response.md](reviews/PR1-strk20-review-response.md).
 
 Private mode lets a member join a circle, pay contributions and receive the pot through a
 **STRK20 shadow account** instead of their main wallet, so the circle's public vault never shows the
@@ -55,13 +57,17 @@ Pinned Sepolia infrastructure (verified 2026-11-30, see [Evidence](#6-evidence))
   `@module-federation/runtime`, `ox` and more; rejected to keep the dependency tree unchanged). Only
   wallets with the four Starknet features are listed. Legacy `window.starknet_*` injection is not
   scanned (shadow accounts need Wallet API 0.10.4, which only recent wallet-standard wallets expose).
+- **Look-alike wallets (review A3):** wallet names are not unique, so a second wallet with the same
+  name is never hidden. Every wallet object gets its own id for the page (`walletOptions.ts`, never
+  derived from the name) and the app connects by that id. When two wallets share a name, the chooser
+  shows a warning and the Wallet API id and version each one reports.
 - Connect: `wallet_supportedWalletApi` must include a version >= 0.10.4, `wallet_requestChainId`
   must be `SN_SEPOLIA`, then `WalletAccountV6.connect({ nodeUrl }, wallet)`. `strk20Balances` is never
   used as a probe (it asks the user to reveal balances); it only runs on the explicit
   "Check my private balance" tap.
 - One identity at a time: connecting private mode ends a passkey or devnet session; signing in with
   the passkey or signing out ends private mode. An account or network switch in the wallet drops every
-  private identity.
+  private identity. A second tap on "Connect" while a connection is pending is ignored (review S3).
 
 ### 2.3 Per-circle shadow identity (`shadowIdentity.ts`, `privateSession.ts`)
 
@@ -79,13 +85,27 @@ Pinned Sepolia infrastructure (verified 2026-11-30, see [Evidence](#6-evidence))
   Pinned by unit tests to three values read from the live Sepolia `get_shadow_accounts` view. (The
   starknet.js 10.8.0 guide's recipe uses `get_shadow_account_class_hash()` and gives a **wrong**
   address; see the demo repo's DX findings.)
-- **Checks before use (fail closed):** the anonymizer's class hash and pool binding must match the pins;
-  when the anonymizer registry already holds the commitment (`get_shadow_account`), it must equal the
-  derived address. Any mismatch stops private mode before anything is sent.
-- **No funding before deployment:** the join transaction deploys the shadow account (no funds move);
-  funds only ever move to an address the anonymizer registry and the vault already know.
-- Commitments and shadow addresses are kept **in memory only** (never in storage, never sent to our
-  server except the private claim below). After a reload the wallet is asked again.
+- **Checks before use (fail closed):** the anonymizer's class hash and pool binding must match the pins,
+  and the anonymizer's own `get_shadow_accounts` view must derive the same address as this app for a
+  fixed, meaningless probe (`partial = 0x1234`, `nonce = 0`): this checks the pinned Primer class and the
+  formula on chain without revealing anything about any member (review A5). When the anonymizer registry
+  already holds the commitment (`get_shadow_account`), it must equal the derived address. Any mismatch
+  stops private mode before anything is sent. The infrastructure check is repeated at most every
+  10 minutes (`INFRA_CHECK_TTL_MS`), not once per page.
+- **No funding before deployment (review S4):** the join transaction deploys the shadow account (no funds
+  move). Before **every** action that moves funds (a withdraw to the shadow account for a payment, or the
+  pot collection) the session runs `beforeFundsMove`: same wallet and circle as when bound, the
+  infrastructure check (TTL above), and the anonymizer registry must map this circle's commitment to
+  exactly this derived, deployed address. Otherwise nothing is sent.
+- **Bind requests are never dropped (review S2):** a bind that arrives while another one runs is queued;
+  the latest circle wins.
+- **What is stored where:** the session keeps commitments and shadow addresses in memory only; after a
+  reload the wallet is asked again. The only device copy is a **pending private name claim**
+  (`pendingClaims.ts`, localStorage, namespaced per network and factory): circle, shadow address, chosen
+  name, the random claim secret and the join transaction hash. It exists from just before the join until
+  the server stored the name, normally a few seconds. It never holds the main wallet address, the
+  commitment or the invite code. Correction to the first version of this document: the earlier code also
+  wrote the private name next to the shadow address into the device name store; it no longer does.
 
 ### 2.4 Actions (`actions.ts`, `shadowSigner.ts`)
 
@@ -94,7 +114,7 @@ existing screens and `StarknetCircleService` flows work unchanged with `address 
 
 | Member action | STRK20 actions sent to the wallet (`strk20InvokeTransaction`) |
 |---|---|
-| Join | `shadow_account_invoke([vault.request_join()])` |
+| Join | `shadow_account_invoke([vault.request_join(), mUSDC.transfer(claim_proof_target, 0)])` (the zero-value transfer is the name-claim proof, section 2.5) |
 | Confirm order / leave / release a payout | `shadow_account_invoke([vault.<call>])` |
 | Pay a contribution | `withdraw(mUSDC, exactly one contribution, shadow)`, then `shadow_account_invoke([approve(vault, c), contribute(r)])` |
 | Last payer of a round | same, with `release_payout(r)` appended (retried without it if proving fails, as for Cartridge) |
@@ -105,11 +125,20 @@ existing screens and `StarknetCircleService` flows work unchanged with `address 
 All invokes use `collect_policy: { type: "exact", amount: "0x0" }` when no open note is created. The
 wallet adds its own fee action (a withdrawal of shielded STRK to its relayer).
 
-**Call guard:** a shadow signer refuses (before the wallet is asked) any call that is not a vault write
-of *its own* circle or `token.approve(its vault, exact bounded amount)`; at most one approve per bundle.
-So a shadow identity can never touch another circle (which would link circles on-chain), never transfer
-tokens elsewhere, never approve an unbounded amount. Organizer actions are not offered (the create
-page refuses private mode).
+**Call guard (least privilege, review A4):** a shadow signer refuses, before the wallet is asked, any
+call except:
+
+- the member's own writes to *its own* circle's vault: `request_join`, `confirm_order`, `leave`,
+  `contribute`, `pay_arrears` and the permissionless `release_payout` / `settle_round`. Organizer
+  writes (`approve_member`, `reject_request`, `remove_member`, `set_payout_order`, `start`, `cancel`) are
+  refused even though the contract would refuse them too;
+- `token.approve(its vault, amount)` with exactly three calldata felts and 0 < amount ≤ u128 (malformed
+  amounts are refused, never guessed; review S6), at most once per bundle;
+- `token.transfer(recipient ≠ 0, 0)`, the zero-value claim-proof marker, at most once per bundle.
+
+So a shadow identity can never touch another circle (which would link circles on-chain), never move
+tokens anywhere except into its own vault, never approve an unbounded amount. Organizer actions are not
+offered either (the create page refuses private mode).
 
 ### 2.5 Display names: "Private member"
 
@@ -117,44 +146,91 @@ A shadow account has no keys (its class exposes only `execute`, `initialize`, `o
 `is_valid_signature`), so it cannot sign the SNIP-12 name claim. Signing with the main wallet is
 **not** done, because it would hand the main-wallet ↔ shadow link to our server. Instead:
 
-- After the join transaction is confirmed, the app posts an **unsigned private claim**
-  `{ address, commitment, inviteCode, displayName }` to `POST /api/circles/[vault]/private-claims`
-  (retried with backoff while the server's RPC catches up; it never fails the join).
-- The server (`handlePrivateClaim`) accepts it only when: private mode is on (else 404); the invite code
-  matches; the anonymizer registry maps `commitment` to `address` (only the anonymizer writes it, so this
-  proves a real STRK20 shadow account); and the address is pending or a member of the vault on-chain.
-- Stored as source `private`, `verified: false`, never expiring. **Write-once** (nobody with the invite
-  link can rename a private member; the signed route cannot overwrite it either). Chain-linked like a
-  verified claim, so it displaces unverified squatters on its name but never a verified, seed or
-  private holder (409 `NAME_TAKEN`). The client checks the name list before sending the join.
-- UI: a violet **Private member** badge with the explanation that the name cannot be signature-verified.
-  Slot-1 warnings treat it as unverified. The organizer approves the request like any other matched
-  request and should confirm the person outside the app.
+**Join-bound claim proof (review A1).** The shadow address, its commitment and the join transaction
+are public once the account joined, so anyone holding the invite link could otherwise claim a
+(write-once) name for the member before the member's own claim arrives. The claim is therefore bound to
+a secret only the joining device knows (`claimProof.ts`):
+
+1. Before the wallet prompt the client draws a random 248-bit `secret` and stores it with the chosen
+   name in the pending-claim store.
+2. The join bundle carries `mUSDC.transfer(target, 0)` with
+   `target = poseidon(short_string("altinginibe:claim-proof:v1"), secret) mod 2^250`. No funds move and
+   no name or personal data goes on-chain; the target does not reveal the secret.
+3. Right after the SUCCEEDED receipt (first attempt at once, then 2, 5, 12 and 25 s; review O4) the
+   client posts `{ address, commitment, inviteCode, displayName, joinTx, claimSecret }` to
+   `POST /api/circles/[vault]/private-claims`. It never fails the join.
+4. The server (`handlePrivateClaim`) accepts it only when: private mode is on (else 404); the invite
+   code matches; its own per-vault bucket `circles:privclaim:vault` (20/min) allows it (review A6); the
+   pinned STRK20 infrastructure still matches the chain; the anonymizer registry maps `commitment` to
+   `address`; the receipt of `joinTx` is SUCCEEDED, contains the vault's `JoinRequested(member =
+   address)` (only `address` itself can cause that event) and **exactly one** zero-value `Transfer` from
+   `address`, whose recipient is the target of `claimSecret` (a second zero-value transfer, which anyone
+   could add with `transfer_from(address, x, 0)` only inside the same transaction, makes the proof
+   ambiguous and it is refused); and the address is still pending or a member. Answers: 403 while the
+   join is not visible yet (the client retries), 422 for a proof that can never match, 503 "On-chain
+   check temporarily unavailable" for any RPC failure (review S1; nothing is stored). The infrastructure
+   check and positive registry answers are cached per server for 10 min / 60 s (review O5; a registry
+   entry never changes once written, misses are not cached).
+5. Stored as source `private`, `verified: false`, never expiring, with the proof transaction
+   (`proofTx`, not part of the view). **Write-once**: nobody can rename a private member, the signed route
+   cannot overwrite it, and the same proven claim sent again answers 200. Chain-linked like a verified
+   claim, so it displaces unverified squatters on its name but never a verified, seed or private holder
+   (409 `NAME_TAKEN`). The client checks the name list before sending the join.
+6. **If the claim does not get through** (server down, page closed), the pending claim stays on the
+   device. The panel then shows **Save my name** (no new transaction, no wallet prompt; after
+   `NAME_TAKEN` another name can be entered). If the device does not know the join transaction yet, it
+   finds it from the vault's `JoinRequested` events by checking the proof in their receipts. Pressing
+   **Join privately** again after a closed page does not join twice: it only sends the claim. A failed or
+   refused join keeps the same secret for the next attempt, so whichever join lands can be proven. If the
+   pending claim is lost before the name is stored (storage cleared, another device), the member stays a
+   Private member without a name.
+
+**Names and privacy (review A2):** the name is shown next to the shadow address to everyone with the
+invite link and to this app's server, so a real name, or one the member uses elsewhere, can undo the
+unlinkability. The join step shows a nickname hint and a **Suggest a nickname** button (random
+"Calm Otter 42" style names), and the warning screen says it.
+
+UI: a violet **Private member** badge with the explanation that the name cannot be signature-verified.
+Slot-1 warnings treat it as unverified. The organizer approves the request like any other matched
+request and should confirm the person outside the app.
 
 ### 2.6 Warning screen
 
 Shown before the first private connection on a device (versioned key
-`altinginibe:private-mode-ack:v1`), and on request via "What stays public?". It needs a tick and
-covers: viewing-key backup (Ready: Settings → account → Export viewing key; Xverse: Settings →
-Advanced → Export private viewing key), circle amounts being public, fixed amounts and dates weakening
-privacy, the unverified name, who can still observe (wallet, prover, relayer, RPC, our server), and
-testnet beta.
+`altinginibe:private-mode-ack:v2`; v2 because the name item changed, so it is shown again), and on
+request via "What stays public?". It needs a tick and covers: viewing-key backup (Ready: Settings →
+account → Export viewing key; Xverse: Settings → Advanced → Export private viewing key), circle amounts
+being public, fixed amounts and dates weakening privacy, **use a nickname** (unverified, cannot be changed
+later, visible to invite holders and our server), who can still observe (wallet, prover, relayer, RPC,
+our server), and testnet beta.
 
 ### 2.7 Code map
 
 | File | Role |
 |---|---|
 | `app/src/lib/strk20/config.ts` | flag, pinned Sepolia infrastructure, dapp name |
-| `app/src/lib/strk20/shadowIdentity.ts` | nonce, commitment, address, on-chain checks |
-| `app/src/lib/strk20/actions.ts` | STRK20 action builders and the call guard (pure) |
-| `app/src/lib/strk20/shadowSigner.ts` | `CircleSigner` for a shadow account |
+| `app/src/lib/strk20/shadowIdentity.ts` | nonce, commitment, address, on-chain checks (incl. the formula probe) |
+| `app/src/lib/strk20/actions.ts` | STRK20 action builders and the least-privilege call guard (pure) |
+| `app/src/lib/strk20/claimProof.ts` | claim secret, target, marker call and receipt check (browser and server) |
+| `app/src/lib/strk20/pendingClaims.ts` | device store of pending private name claims |
+| `app/src/lib/strk20/shadowSigner.ts` | `CircleSigner` for a shadow account (with the `beforeFundsMove` guard) |
 | `app/src/lib/strk20/walletErrors.ts` | Wallet API error codes → `txErrors` keys |
-| `app/src/lib/strk20/discovery.ts`, `privateWallet.ts` | Wallet Standard discovery, WalletAccountV6 connect |
-| `app/src/lib/strk20/privateSession.ts`, `usePrivateSession.ts` | client session (connect, bind, helpers) |
-| `app/src/lib/strk20/privateFlow.ts` | pure view model (panel steps, circle actions) |
-| `app/src/components/private/*` | panel and warning screen |
-| `app/src/lib/metadata/handlers.ts` (`handlePrivateClaim`), `app/src/app/api/circles/[vault]/private-claims/route.ts` | private claim |
-| `app/src/lib/chain/starknetCircleService.ts` | private join, `returnPotToPrivate`, `readTokenBalance` |
+| `app/src/lib/strk20/discovery.ts`, `walletOptions.ts`, `privateWallet.ts` | Wallet Standard discovery, wallet ids and duplicates, WalletAccountV6 connect |
+| `app/src/lib/strk20/privateSession.ts`, `usePrivateSession.ts` | client session (connect, bind queue, funds guard) |
+| `app/src/lib/strk20/privateTools.ts` | testnet tools (mint, shield, private balance read) |
+| `app/src/lib/strk20/privateFlow.ts` | pure view model (panel steps, circle actions, balance key, nickname) |
+| `app/src/components/private/LazyPrivateModePanel.tsx` | loads the panel chunk only when private mode is available (review O3) |
+| `app/src/components/private/*` | panel, wallet chooser, Save my name, testnet tools, warning screen |
+| `app/src/lib/metadata/handlers.ts` (`handlePrivateClaim`), `privateClaimChecks.ts`, `app/src/app/api/circles/[vault]/private-claims/route.ts` | private claim and its cached on-chain checks |
+| `app/src/lib/chain/starknetCircleService.ts` | private join with proof, pending claim and retry, `returnPotToPrivate`, `readTokenBalance` |
+
+**Loading and refresh (reviews O2, O3):** pages import only `LazyPrivateModePanel`, which renders nothing
+and never fetches the private-mode chunk unless private mode is available. The header's sign-out uses the
+general wallet session, not the private session module. The panel re-reads the shadow balance only when a
+value that can change it changes (`shadowBalanceKey`: phase, membership, contributions, round
+settlement and payouts) or after **Return to private balance**, not on every poll. **Return to private
+balance** reads the fixed payout order (`proposed_schedule`) and only the member's own round(s), not every
+round (review O1).
 
 ## 3. What is hidden and what is not
 
@@ -165,12 +241,15 @@ testnet beta.
 | The main wallet as transaction sender | Amounts (the fixed contribution, the pot, the open-note amount when the pot returns) |
 | Who owns the open note that receives the pot | Timing of every action, the payout order and the dates |
 | The member's viewing key and note state | The main wallet's own public actions: minting test tokens, shielding (deposit amount, time), unshielding |
+| The claim secret (only its one-way target is on-chain) | The zero-value claim-proof transfer in the join transaction |
 
 Also **not hidden from**: the privacy wallet (it builds every action), its prover and relayer, the
 deposit screening service (Elliptic screens depositors; with the `Delegated` policy the shadow address is
 screened when the pot returns to an open note), the RPC provider (sees which addresses the browser
-reads), and this app's server (sees the private claim and the IP; it never receives the main wallet
-address). Shadow accounts give unlinkability against chain observers, not anonymity.
+reads), and this app's server (sees the private claim, including the join transaction and the claim
+secret, and the IP; it never receives the main wallet address). The display name is visible next to
+the shadow address to everyone with the invite link and to our server (use a nickname). Shadow
+accounts give unlinkability against chain observers, not anonymity.
 
 ## 4. Limits and known risks
 
@@ -187,7 +266,12 @@ address). Shadow accounts give unlinkability against chain observers, not anonym
 - **Viewing key.** Losing it can make shielded funds unreachable; leaking it exposes all private activity
   (not spending). The app never asks for it.
 - **Names.** Private names are never verified; a member who joins privately with someone else's name could
-  only be caught by the organizer checking outside the app (as for unverified names today).
+  only be caught by the organizer checking outside the app (as for unverified names today). A private name
+  cannot be changed after it is stored, and it is lost for good if the pending claim is lost first.
+- **Claim-proof marker untested with wallets.** The join bundle's zero-value `transfer` to a hash-derived
+  address has only been tested with mocked wallets. If a wallet refuses it (for example with
+  `PRIVACY_LEAK`), the private join fails with that message; nothing is sent. This is part of the manual
+  test (section 7).
 - **Organizer, create circle, invite codes** stay on signing accounts. A private member who is also the
   organizer is out of scope.
 - **Infrastructure changes.** If StarkWare replaces the anonymizer (it is replaceable) or moves the pool,
@@ -262,9 +346,14 @@ normal passkey flow.
 5. Testnet tools: **Mint 1,000 test USDC to my wallet** (public tx from the main account), then **Shield
    test USDC** (e.g. 100). Record whether the wallet accepts the mUSDC deposit (section 5). Wait about
    10 blocks; **Check my private balance** should show the mUSDC and STRK.
-6. Enter a display name and **Join privately**. Expect one wallet approval and a long proof (tens of
-   seconds). On Voyager: the join transaction is from the relayer, the vault's `JoinRequested` member is the
-   shadow address, and the main wallet does not appear.
+6. Enter a nickname (or tap **Suggest a nickname**) and **Join privately**. Expect one wallet approval and a
+   long proof (tens of seconds). Record whether the wallet shows and accepts the two calls (`request_join`
+   and a 0 mUSDC transfer: the claim proof). On Voyager: the join transaction is from the relayer, the
+   vault's `JoinRequested` member is the shadow address, there is a `Transfer` of 0 mUSDC from the shadow
+   address, and the main wallet does not appear. The name appears with a **Private member** badge within
+   seconds.
+   Optional: block `/api/circles/*/private-claims` in the browser's devtools before joining; after the
+   join, unblock it and tap **Save my name** (no wallet prompt).
 7. **Organizer:** the request shows with a **Private member** badge; approve it, propose order and dates.
 8. **Member:** confirm the order (private, no funds move). Organizer starts the circle.
 9. **Member pays** round 1 (or the round where the member is a payer). On Voyager: a `Withdrawal` of exactly
@@ -276,7 +365,8 @@ normal passkey flow.
     with the pot amount; no address of the main wallet.
 11. Negative checks: switch the wallet's account → private mode disconnects; reject a wallet prompt → "You
     cancelled the request"; try with too little shielded STRK → the private-balance message; reload → the
-    same shadow address comes back for the same circle; a second circle gives a different shadow address.
+    same shadow address comes back for the same circle; a second circle gives a different shadow address;
+    with two wallet extensions installed, both are listed (a warning appears only if they share a name).
 12. Report the results (wallet name and version, each step pass/fail, transaction hashes) to the agent.
 
 ## 8. Owner actions
@@ -289,8 +379,13 @@ normal passkey flow.
 ## 9. Tests
 
 `app/src/lib/__tests__/strk20*.test.ts` (Vitest, mocked wallets, no network): flag matrix and pins;
-nonce, commitment and live-pinned address fixtures; on-chain checks; action builders and the call guard;
-shadow signer and Wallet API error mapping; Wallet Standard discovery and connection checks; panel steps;
-private-claim server rules; private join, payment (incl. retry rules), confirmation and pot return through
-`StarknetCircleService`; the private session end to end through the real starknet.js `WalletAccountV6`
-layer with a mocked Wallet Standard wallet; warning-screen content and UI wiring.
+nonce, commitment and live-pinned address fixtures; on-chain checks including the live formula probe;
+action builders and the least-privilege call guard; shadow signer, its funds guard and Wallet API error
+mapping; Wallet Standard discovery (same-name wallets), wallet ids and connection checks; panel steps,
+balance key and nickname; claim proof, pending-claim store and the server's cached checks
+(`strk20ClaimProof.test.ts`); private-claim server rules (proof, 403/422/503, own rate-limit bucket,
+idempotency, write-once); private join with proof, retry, Save my name, NAME_TAKEN, no double join,
+payment (incl. retry rules), confirmation and pot return (own round only) through `StarknetCircleService`;
+the private session end to end through the real starknet.js `WalletAccountV6` layer with a mocked Wallet
+Standard wallet (TTL re-check, undeployed account, bind queue, double connect, balances that cannot be
+read); warning-screen content, wallet chooser, Save my name and lazy-loading wiring.

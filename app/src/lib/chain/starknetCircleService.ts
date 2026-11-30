@@ -63,6 +63,17 @@ import {
 import { normalizeFelt, sameFelt, type ChainConfig } from "./config";
 import { CircleTxError, PRIVATE_TX_ERROR_KEYS, toCircleTxError } from "./errors";
 import { keyringNamespace, type InviteKeyring } from "./keyring";
+import {
+  buildClaimProofCall,
+  checkClaimProof,
+  claimProofTarget,
+  generateClaimSecret,
+} from "../strk20/claimProof";
+import {
+  LocalStoragePrivateClaimStore,
+  MemoryPrivateClaimStore,
+  type PrivateClaimStore,
+} from "../strk20/pendingClaims";
 import { selectorOf, type ChainEvent, type ChainReceipt, type ChainRpc } from "./rpc";
 import { txStatusBus, type CircleSigner } from "./signer";
 import {
@@ -101,6 +112,12 @@ export interface StarknetCircleServiceDeps {
    * Default: localStorage in the browser, memory elsewhere. It never holds invite codes.
    */
   displayNames?: DisplayNameStore;
+  /**
+   * Private mode (beta): on-device pending private name claims (claim secret, name, join
+   * transaction) between the private join and the stored name (PR1 review A1). Default:
+   * localStorage in the browser, memory elsewhere.
+   */
+  privateClaims?: PrivateClaimStore;
   /** Logger for best-effort failures (default console.warn). Never given invite codes. */
   warn?: (message: string) => void;
 }
@@ -191,13 +208,37 @@ export type VerifiedReclaimOutcome =
       httpStatus?: number;
     };
 
-/** Result of a private-mode name claim (beta). Never carries the name or invite code. */
+/**
+ * Private mode (beta) claim attempts after the join receipt (PR1 review O4): the first at
+ * once, because the client already holds the SUCCEEDED receipt, then backoff for a
+ * metadata server whose RPC node lags (403 "not found yet").
+ */
+export const PRIVATE_CLAIM_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 12_000, 25_000];
+
+/** A user-started "Save my name" retry: one quick attempt, then two short waits. */
+export const PRIVATE_CLAIM_RETRY_DELAYS_MS: readonly number[] = [0, 3_000, 8_000];
+
+/**
+ * Result of a private-mode name claim (beta). Never carries the name, the claim secret or
+ * the invite code. Reasons that end the claim for good (the pending entry is deleted):
+ * "proof" (HTTP 422) and "exists" (another name is already stored for this address).
+ * "nameTaken" keeps the entry so the member can pick another name and retry.
+ */
 export type PrivateClaimOutcome =
   | { status: "stored"; attempts: number }
   | {
       status: "failed";
       attempts: number;
-      reason: "network" | "http" | "other" | "unsupported";
+      reason:
+        | "network"
+        | "http"
+        | "other"
+        | "unsupported"
+        | "proof"
+        | "exists"
+        | "nameTaken"
+        | "noPending"
+        | "noJoin";
       httpStatus?: number;
     };
 
@@ -216,6 +257,31 @@ export function isRetryableClaimError(err: unknown): boolean {
 function claimFailureReason(err: unknown): "network" | "http" | "other" {
   if (err instanceof MetadataError) return "http";
   return err instanceof MetadataTransportError ? "network" : "other";
+}
+
+/** Private claim failure reason; see PrivateClaimOutcome for which ones end the claim. */
+function privateClaimFailureReason(
+  err: unknown
+): "network" | "http" | "other" | "proof" | "exists" | "nameTaken" {
+  if (err instanceof MetadataError) {
+    if (err.status === 422) return "proof";
+    if (err.status === 409) return err.code === "NAME_TAKEN" ? "nameTaken" : "exists";
+    return "http";
+  }
+  return err instanceof MetadataTransportError ? "network" : "other";
+}
+
+/**
+ * True when the join certainly never reached the chain: the user refused in the wallet, or
+ * the app or wallet guards of private mode stopped it before submission.
+ */
+function isNotSubmitted(err: unknown): boolean {
+  return (
+    err instanceof CircleTxError &&
+    (err.key === "USER_REJECTED" ||
+      err.key === "WRONG_ACCOUNT" ||
+      (PRIVATE_TX_ERROR_KEYS as readonly string[]).includes(err.key))
+  );
 }
 
 /** Default cap on waiting for a stuck earlier write in the same replay slot (R6-03). */
@@ -423,10 +489,13 @@ export class StarknetCircleService implements CircleService {
   private readonly slotWaitTimeoutMs: number;
   private readonly ensureSessionCovers?: (vault: Address) => Promise<void>;
   private readonly displayNames: DisplayNameStore;
+  private readonly privateClaims: PrivateClaimStore;
   private readonly warn: (message: string) => void;
   /** Detached post-join name re-claim (XCF-6); never rejects. Exposed for tests only. */
   private backgroundReclaim: Promise<VerifiedReclaimOutcome | null> | null = null;
   private backgroundPrivateClaim: Promise<PrivateClaimOutcome | null> | null = null;
+  /** "vault|address" of private claims being sent right now (the UI hides its retry). */
+  private readonly privateClaimsInFlight = new Set<string>();
   private chainIdCache: string | null = null;
   /** Last issued_at per server replay slot (organizer per vault, claim per vault+member). */
   private readonly lastIssuedAt = new Map<string, number>();
@@ -449,6 +518,11 @@ export class StarknetCircleService implements CircleService {
       (typeof window === "undefined"
         ? new MemoryDisplayNameStore()
         : new LocalStorageDisplayNameStore(keyringNamespace(deps.config)));
+    this.privateClaims =
+      deps.privateClaims ??
+      (typeof window === "undefined"
+        ? new MemoryPrivateClaimStore()
+        : new LocalStoragePrivateClaimStore(keyringNamespace(deps.config)));
     this.warn = deps.warn ?? ((message) => console.warn(message));
   }
 
@@ -1196,9 +1270,15 @@ export class StarknetCircleService implements CircleService {
 
   /**
    * Private mode (beta): request_join from this circle's STRK20 shadow account. The shadow
-   * account has no keys, so there is no SNIP-12 claim: after the join is on-chain the name
-   * goes to the private-claim route (server checks the anonymizer registry and
-   * is_pending). Nothing about the member's main wallet is sent anywhere.
+   * account has no keys, so there is no SNIP-12 claim. Instead the join carries a
+   * join-bound claim proof (PR1 review A1): a zero-value token transfer to
+   * claimProofTarget(secret) in the same STRK20 transaction. After the SUCCEEDED receipt
+   * the name goes to the private-claim route with the secret; the server checks the
+   * receipt, the anonymizer registry and is_pending. The secret and the chosen name wait in
+   * the pending-claim store until the server stored the name. If an earlier private join
+   * from this device is already on-chain (the page closed before the name was stored),
+   * nothing is joined twice: only the claim is sent again. Nothing about the member's main
+   * wallet is sent anywhere, and the name is not written to the device name store.
    */
   private async requestJoinPrivately(
     vault: Address,
@@ -1214,17 +1294,60 @@ export class StarknetCircleService implements CircleService {
     const code = this.keyring.get(vault);
     if (!code) throw new Error("Invite code missing for this circle");
     const clean = validateDisplayName(displayName);
-    await this.assertNameFreeForPrivateClaim(vault, code, clean, signer.address);
-    await this.send("requestJoin", [buildRequestJoinCall(vault)], signer.address);
-    this.keyring.setLastUsed(vault);
-    this.displayNames.set(vault, signer.address, clean);
-    this.startPrivateClaim(vault, {
-      address: normalizeFelt(signer.address),
-      commitment: normalizeFelt(shadow.commitment),
-      inviteCode: code,
+    const address = normalizeFelt(signer.address);
+    const pending = this.privateClaims.get(vault, address);
+    let alreadyJoined = false;
+    if (pending) {
+      try {
+        alreadyJoined = await this.isLinkedForClaim(vault, address);
+      } catch (err) {
+        throw toCircleTxError(err);
+      }
+    }
+    if (pending && alreadyJoined) {
+      if (pending.displayName !== clean) this.privateClaims.put({ ...pending, displayName: clean });
+      this.keyring.setLastUsed(vault);
+      this.startPrivateClaim(vault, address, shadow.commitment);
+      return this.readDetails(vault);
+    }
+    await this.assertNameFreeForPrivateClaim(vault, code, clean, address);
+    // An earlier attempt's secret is reused, so whichever join lands carries the proof the
+    // stored entry can open. Saved before the wallet prompt: a page closed mid-join can
+    // still claim the name later.
+    const entry = {
+      vault,
+      address,
       displayName: clean,
-    });
+      claimSecret: pending?.claimSecret ?? generateClaimSecret(),
+      joinTx: pending?.joinTx ?? null,
+      createdAt: pending?.createdAt ?? Math.floor(this.now()),
+    };
+    this.privateClaims.put(entry);
+    const calls = [
+      buildRequestJoinCall(vault),
+      buildClaimProofCall(this.config.tokenAddress, claimProofTarget(entry.claimSecret)),
+    ];
+    let receipt: ChainReceipt;
+    try {
+      receipt = await this.send("requestJoin", calls, address);
+    } catch (err) {
+      // Nothing was sent for a refusal or a private-mode guard error: forget a fresh secret.
+      if (!pending && isNotSubmitted(err)) this.privateClaims.delete(vault, address);
+      throw err;
+    }
+    this.privateClaims.put({ ...entry, joinTx: normalizeFelt(receipt.transactionHash) });
+    this.keyring.setLastUsed(vault);
+    this.startPrivateClaim(vault, address, shadow.commitment);
     return this.readDetails(vault);
+  }
+
+  /** is_pending or is_member (what the private-claim route requires). Throws on RPC failure. */
+  private async isLinkedForClaim(vault: Address, address: Address): Promise<boolean> {
+    const [pending, member] = await Promise.all([
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [normalizeFelt(address)]),
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isMember, [normalizeFelt(address)]),
+    ]);
+    return pending || member;
   }
 
   /**
@@ -1259,14 +1382,18 @@ export class StarknetCircleService implements CircleService {
   }
 
   /** XCF-6 style: the private claim runs detached after the join and never throws. */
-  private startPrivateClaim(vault: Address, body: PrivateClaimBody): void {
+  private startPrivateClaim(vault: Address, address: Address, commitment: string): void {
     try {
       this.backgroundPrivateClaim = Promise.resolve()
-        .then(() => this.submitPrivateClaim(vault, body))
+        .then(() => this.submitPendingPrivateClaim(vault, address, commitment))
         .catch(() => null);
     } catch {
       this.backgroundPrivateClaim = null;
     }
+  }
+
+  private static claimKey(vault: Address, address: Address): string {
+    return `${normalizeFelt(vault)}|${normalizeFelt(address)}`;
   }
 
   /** Test hook: the last detached private claim, or null. The promise never rejects. */
@@ -1275,14 +1402,158 @@ export class StarknetCircleService implements CircleService {
   }
 
   /**
-   * Sends the private claim until it is stored. Retries network errors, 429, 5xx and 403
-   * (the metadata server's RPC node may not see the join yet); stops on anything else.
-   * Logs only the vault, counts and HTTP status: never the name or the invite code.
+   * Private mode (beta): the name this device still has to store for this circle's
+   * private identity, or null. The UI shows "Save my name" while it is set.
+   */
+  pendingPrivateClaim(
+    vaultAddress: Address,
+    address: Address
+  ): { displayName: string; inFlight: boolean } | null {
+    try {
+      const entry = this.privateClaims.get(normalizeFelt(vaultAddress), normalizeFelt(address));
+      if (!entry) return null;
+      const inFlight = this.privateClaimsInFlight.has(StarknetCircleService.claimKey(vaultAddress, address));
+      return { displayName: entry.displayName, inFlight };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Private mode (beta): "Save my name". Sends this device's pending claim for the bound
+   * private identity again, optionally with another name (after NAME_TAKEN).
+   */
+  async retryPrivateClaim(
+    circleId: string,
+    displayName?: string,
+    delaysMs: readonly number[] = PRIVATE_CLAIM_RETRY_DELAYS_MS
+  ): Promise<PrivateClaimOutcome> {
+    const vault = normalizeFelt(circleId);
+    const signer = this.requireSigner();
+    const shadow = signer.privateShadow;
+    if (!shadow || !sameFelt(shadow.vault, vault)) {
+      throw new CircleTxError("WRONG_ACCOUNT", {
+        message: "Saving a private name needs this circle's private identity",
+      });
+    }
+    const address = normalizeFelt(signer.address);
+    const entry = this.privateClaims.get(vault, address);
+    if (!entry) return { status: "failed", attempts: 0, reason: "noPending" };
+    if (displayName !== undefined) {
+      const clean = validateDisplayName(displayName);
+      if (clean !== entry.displayName) this.privateClaims.put({ ...entry, displayName: clean });
+    }
+    return this.submitPendingPrivateClaim(vault, address, shadow.commitment, delaysMs);
+  }
+
+  /**
+   * Sends the pending private claim of (vault, address) until it is stored. Finds the join
+   * transaction by its proof when this device does not know it yet. Deletes the pending
+   * entry once the name is stored or can never be (422 proof, 409 other name stored).
+   */
+  async submitPendingPrivateClaim(
+    vaultAddress: Address,
+    addressRaw: Address,
+    commitment: string,
+    delaysMs: readonly number[] = PRIVATE_CLAIM_DELAYS_MS
+  ): Promise<PrivateClaimOutcome> {
+    const vault = normalizeFelt(vaultAddress);
+    const address = normalizeFelt(addressRaw);
+    const key = StarknetCircleService.claimKey(vault, address);
+    this.privateClaimsInFlight.add(key);
+    try {
+      return await this.sendPendingPrivateClaim(vault, address, commitment, delaysMs);
+    } finally {
+      this.privateClaimsInFlight.delete(key);
+    }
+  }
+
+  private async sendPendingPrivateClaim(
+    vault: Address,
+    address: Address,
+    commitment: string,
+    delaysMs: readonly number[]
+  ): Promise<PrivateClaimOutcome> {
+    const entry = this.privateClaims.get(vault, address);
+    if (!entry) return { status: "failed", attempts: 0, reason: "noPending" };
+    const code = this.keyring.get(vault);
+    if (!code) return this.logPrivateClaim(vault, { status: "failed", attempts: 0, reason: "other" });
+    let joinTx = entry.joinTx;
+    if (!joinTx) {
+      try {
+        joinTx = await this.findPrivateJoinTx(vault, address, entry.claimSecret);
+      } catch {
+        return this.logPrivateClaim(vault, { status: "failed", attempts: 0, reason: "network" });
+      }
+      if (!joinTx) return this.logPrivateClaim(vault, { status: "failed", attempts: 0, reason: "noJoin" });
+      this.privateClaims.put({ ...entry, joinTx });
+    }
+    const outcome = await this.submitPrivateClaim(
+      vault,
+      {
+        address,
+        commitment: normalizeFelt(commitment),
+        inviteCode: code,
+        displayName: entry.displayName,
+        joinTx,
+        claimSecret: entry.claimSecret,
+      },
+      delaysMs
+    );
+    if (
+      outcome.status === "stored" ||
+      (outcome.status === "failed" && (outcome.reason === "proof" || outcome.reason === "exists"))
+    ) {
+      this.privateClaims.delete(vault, address);
+    }
+    return outcome;
+  }
+
+  /**
+   * The SUCCEEDED join transaction of `address` whose receipt carries the proof for
+   * `secret`, from the vault's JoinRequested events; null when none is visible (yet).
+   * Throws on RPC failure.
+   */
+  private async findPrivateJoinTx(vault: Address, address: Address, secret: string): Promise<string | null> {
+    const meta = await this.loadMetadata(vault);
+    const { canScan, fromBlock } = this.resolveEventFromBlock(meta?.fromBlock);
+    if (!canScan) return null;
+    const scan = await this.rpc.getEvents({
+      address: vault,
+      keys: [[SEL.joinRequested], [normalizeFelt(address)]],
+      fromBlock,
+    });
+    const hashes = [
+      ...new Set(
+        scan.events
+          .filter((e) => sameFelt(e.fromAddress, vault) && sameFelt(e.keys[1], address))
+          .map((e) => e.transactionHash)
+          .filter((h): h is string => typeof h === "string")
+      ),
+    ].reverse();
+    for (const hash of hashes.slice(0, 5)) {
+      const receipt = await this.rpc.getTransactionReceipt(hash);
+      if (!receipt) continue;
+      const verdict = checkClaimProof(receipt, {
+        vault,
+        token: this.config.tokenAddress,
+        address,
+        secret,
+      });
+      if (verdict === "ok") return normalizeFelt(hash);
+    }
+    return null;
+  }
+
+  /**
+   * Sends one private claim body until it is stored. Retries network errors, 429, 5xx and
+   * 403 (the metadata server's RPC node may not see the join yet); stops on anything else.
+   * Logs only the vault, counts and HTTP status: never the name, secret or invite code.
    */
   async submitPrivateClaim(
     vault: Address,
     body: PrivateClaimBody,
-    delaysMs: readonly number[] = VERIFIED_RECLAIM_DELAYS_MS
+    delaysMs: readonly number[] = PRIVATE_CLAIM_DELAYS_MS
   ): Promise<PrivateClaimOutcome> {
     const send = this.metadata.privateClaim?.bind(this.metadata);
     let outcome: PrivateClaimOutcome = { status: "failed", attempts: 0, reason: "other" };
@@ -1291,7 +1562,7 @@ export class StarknetCircleService implements CircleService {
     } else {
       for (let i = 0; i < delaysMs.length; i += 1) {
         try {
-          await this.sleep(delaysMs[i]);
+          if (delaysMs[i] > 0) await this.sleep(delaysMs[i]);
         } catch {
           break;
         }
@@ -1303,14 +1574,19 @@ export class StarknetCircleService implements CircleService {
           outcome = {
             status: "failed",
             attempts,
-            reason: claimFailureReason(err),
+            reason: privateClaimFailureReason(err),
             httpStatus: err instanceof MetadataError ? err.status : undefined,
           };
-          const notLinkedYet = err instanceof MetadataError && err.status === 403;
-          if (!isRetryableClaimError(err) && !notLinkedYet) break;
+          const notVisibleYet = err instanceof MetadataError && err.status === 403;
+          if (!isRetryableClaimError(err) && !notVisibleYet) break;
         }
       }
     }
+    return this.logPrivateClaim(vault, outcome);
+  }
+
+  private logPrivateClaim(vault: Address, outcome: PrivateClaimOutcome): PrivateClaimOutcome {
+    if (outcome.status === "stored") return outcome;
     try {
       const status = outcome.httpStatus ? ` (HTTP ${outcome.httpStatus})` : "";
       this.warn(
@@ -1344,12 +1620,17 @@ export class StarknetCircleService implements CircleService {
         message: "Return to private balance needs this circle's private identity",
       });
     }
-    const size = await this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size);
-    const infos = await Promise.all(
-      Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1))
-    );
+    // PR1 review O1: the payout order is fixed (proposed_schedule stays frozen after start
+    // and a round keeps its recipient even when forfeited), so only this account's own
+    // slot(s) are read instead of every round.
+    const schedule = decodeSchedule(await this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule));
+    const ownRounds = schedule.order
+      .map((recipient, i) => ({ recipient, round: i + 1 }))
+      .filter(({ recipient }) => sameFelt(recipient, signer.address))
+      .map(({ round }) => round);
+    const infos = await Promise.all(ownRounds.map((round) => this.readRoundInfo(vault, round)));
     const releaseRounds = infos
-      .map((info, i) => ({ info, round: i + 1 }))
+      .map((info, i) => ({ info, round: ownRounds[i] }))
       .filter(
         ({ info }) =>
           info.settled &&

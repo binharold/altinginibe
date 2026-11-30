@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { validateDisplayName } from "../metadata/typedData";
 import {
   membershipOf,
   privateCircleActions,
   privateStep,
   releasableRoundsFor,
+  shadowBalanceKey,
+  suggestPrivateNickname,
   type PrivateFlowInput,
 } from "../strk20/privateFlow";
 import type { CircleDetails } from "../types";
@@ -115,5 +118,56 @@ describe("circle state of the shadow account", () => {
   it("lists only settled rounds paid to the shadow account with a payout still owed", () => {
     expect(releasableRoundsFor(details, SHADOW)).toEqual([1]);
     expect(releasableRoundsFor(details, null)).toEqual([]);
+  });
+});
+
+describe("shadow balance refresh key (review O2)", () => {
+  const base = {
+    circle: { phase: "Active" },
+    members: [{ address: SHADOW, status: "approved", exitEffectiveRound: 0 }],
+    contributions: [{ round: 1, member: "0xb0b", paid: true }],
+    rounds: [
+      { round: 1, recipient: SHADOW, settled: false, forfeited: false, payoutOwed: "0", payoutReleased: false },
+      { round: 2, recipient: "0xb0b", settled: false, forfeited: false, payoutOwed: "0", payoutReleased: false },
+    ],
+  };
+  const clone = () => JSON.parse(JSON.stringify(base)) as CircleDetails;
+
+  it("stays the same when polling returns new but equal details", () => {
+    expect(shadowBalanceKey(clone(), SHADOW)).toBe(shadowBalanceKey(clone(), SHADOW));
+    expect(shadowBalanceKey(null, SHADOW)).toBe("");
+    expect(shadowBalanceKey(clone(), null)).toBe("");
+  });
+
+  it("changes when a round settles, a payout changes, a payment lands or the membership changes", () => {
+    const before = shadowBalanceKey(clone(), SHADOW);
+    const settled = clone();
+    settled.rounds[0].settled = true;
+    settled.rounds[0].payoutOwed = "1000000";
+    const released = clone();
+    released.rounds[0].payoutReleased = true;
+    const paid = clone();
+    paid.contributions.push({ round: 1, member: "0xca201", paid: true, late: false });
+    const left = clone();
+    left.members[0].exitEffectiveRound = 2;
+    for (const changed of [settled, released, paid, left]) {
+      expect(shadowBalanceKey(changed, SHADOW)).not.toBe(before);
+    }
+  });
+});
+
+describe("nickname suggestion (review A2)", () => {
+  it("is a valid display name that carries no personal data", () => {
+    for (let i = 0; i < 50; i += 1) {
+      const name = suggestPrivateNickname();
+      expect(validateDisplayName(name)).toBe(name);
+      expect(name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+ [1-9][0-9]$/);
+    }
+  });
+
+  it("uses the given randomness and stays in range at the edges", () => {
+    expect(suggestPrivateNickname(() => 0)).toBe("Calm Falcon 10");
+    expect(suggestPrivateNickname(() => 0.999999)).toBe("Clever Heron 99");
+    expect(suggestPrivateNickname(() => 1)).toBe("Clever Heron 99");
   });
 });

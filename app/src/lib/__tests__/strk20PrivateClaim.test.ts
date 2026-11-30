@@ -7,11 +7,14 @@ import {
   handleRegister,
   handleView,
   type MetadataDeps,
+  type VaultLimitKind,
 } from "../metadata/handlers";
 import { MemoryMetadataStore } from "../metadata/store";
 import { buildCircleActionTypedData, sha256Hex } from "../metadata/typedData";
+import { claimProofTarget } from "../strk20/claimProof";
 import { STRK20_SEPOLIA } from "../strk20/config";
-import { CHAIN_ID, FakeChain, installVault, signTyped, TEST_CONFIG, VAULT } from "./fakeChain";
+import { CHAIN_ID, FakeChain, installVault, signTyped, TEST_CONFIG, TOKEN, VAULT } from "./fakeChain";
+import { installAnonymizer, joinReceipt } from "./strk20Fixtures";
 
 const ORG = "0xa11ce";
 const ORG_KEY = "0x5eed";
@@ -21,6 +24,9 @@ const SHADOW = "0x5ad0";
 const COMMITMENT = "0xc0ffee";
 const CODE = "0123456789abcdef0123456789abcdef";
 const NOW = 1_900_000_000;
+/** Only the joining client knows this; the chain shows just claimProofTarget(SECRET). */
+const SECRET = "0x5ec2e7c0de";
+const JOIN_TX = "0x10a1";
 
 async function registerCircle(deps: MetadataDeps) {
   const fields = {
@@ -45,17 +51,27 @@ async function registerCircle(deps: MetadataDeps) {
 }
 
 function privateBody(overrides: Record<string, unknown> = {}) {
-  return { address: SHADOW, commitment: COMMITMENT, inviteCode: CODE, displayName: "Zeynep", ...overrides };
+  return {
+    address: SHADOW,
+    commitment: COMMITMENT,
+    inviteCode: CODE,
+    displayName: "Zeynep",
+    joinTx: JOIN_TX,
+    claimSecret: SECRET,
+    ...overrides,
+  };
 }
 
 describe("private member claims (STRK20 private mode, beta)", () => {
   let chain: FakeChain;
   let deps: MetadataDeps;
   let pending: Set<bigint>;
+  let limited: VaultLimitKind[];
 
   beforeEach(async () => {
     chain = new FakeChain();
     installVault(chain, { organizer: ORG });
+    installAnonymizer(chain);
     chain.addAccount(ORG, ORG_KEY);
     chain.addAccount(BOB, BOB_KEY);
     pending = new Set([BigInt(SHADOW), BigInt(BOB)]);
@@ -65,12 +81,22 @@ describe("private member claims (STRK20 private mode, beta)", () => {
       BigInt(cd[0]) === BigInt(COMMITMENT) ? [SHADOW] : ["0x0"]
     );
     chain.classHashes.set(normalizeFelt(SHADOW), STRK20_SEPOLIA.shadowAccountClassHash);
+    // The member's own join: JoinRequested(SHADOW) plus the zero-value proof marker.
+    chain.receipts.set(
+      JOIN_TX,
+      joinReceipt({ hash: JOIN_TX, vault: VAULT, token: TOKEN, member: SHADOW, markers: [{ to: claimProofTarget(SECRET) }] })
+    );
+    limited = [];
     deps = {
       config: TEST_CONFIG,
       rpc: chain,
       store: new MemoryMetadataStore(),
       strk20: STRK20_SEPOLIA,
       now: () => NOW,
+      limitVault: async (kind) => {
+        limited.push(kind);
+        return null;
+      },
     };
     await registerCircle(deps);
   });
@@ -80,6 +106,7 @@ describe("private member claims (STRK20 private mode, beta)", () => {
     expect(res.status).toBe(200);
     const view = await handleView(VAULT, { inviteCode: CODE }, deps);
     const claims = (view.body as { claims: Array<Record<string, unknown>> }).claims;
+    // The view never shows the proof transaction or anything about the secret.
     expect(claims).toContainEqual({ address: normalizeFelt(SHADOW), displayName: "Zeynep", verified: false, source: "private" });
   });
 
@@ -92,30 +119,97 @@ describe("private member claims (STRK20 private mode, beta)", () => {
     expect((await handlePrivateClaim(VAULT, privateBody({ inviteCode: "e".repeat(32) }), deps)).status).toBe(404);
   });
 
+  it("refuses a claim without the join's secret: watching the chain is not enough (review A1)", async () => {
+    // Everything an observer with the invite link can see: address, commitment, join tx.
+    const wrongSecret = await handlePrivateClaim(VAULT, privateBody({ claimSecret: "0xbadbad", displayName: "Organizer" }), deps);
+    expect(wrongSecret.status).toBe(422);
+    // The public target itself is not the secret either.
+    const target = await handlePrivateClaim(VAULT, privateBody({ claimSecret: claimProofTarget(SECRET) }), deps);
+    expect(target.status).toBe(422);
+    expect((await handlePrivateClaim(VAULT, privateBody({ claimSecret: undefined }), deps)).status).toBe(400);
+    const record = await deps.store.get(normalizeFelt(VAULT));
+    expect(record?.claims[normalizeFelt(SHADOW)]).toBeUndefined();
+    // The member, with the secret, can still claim afterwards.
+    expect((await handlePrivateClaim(VAULT, privateBody(), deps)).status).toBe(200);
+  });
+
+  it("accepts the proof only from this address's own successful join", async () => {
+    const target = claimProofTarget(SECRET);
+    const cases: Array<[string, ReturnType<typeof joinReceipt>]> = [
+      ["0x20a1", joinReceipt({ hash: "0x20a1", vault: VAULT, token: TOKEN, member: BOB, markers: [{ from: SHADOW, to: target }] })],
+      ["0x20a2", joinReceipt({ hash: "0x20a2", vault: VAULT, token: TOKEN, member: SHADOW, markers: [{ to: target }], status: "REVERTED" })],
+      ["0x20a3", joinReceipt({ hash: "0x20a3", vault: VAULT, token: TOKEN, member: SHADOW })],
+      ["0x20a4", joinReceipt({ hash: "0x20a4", vault: VAULT, token: TOKEN, member: SHADOW, markers: [{ to: target, low: "0x1" }] })],
+      ["0x20a5", joinReceipt({ hash: "0x20a5", vault: "0x7a018", token: TOKEN, member: SHADOW, markers: [{ to: target }] })],
+      ["0x20a6", joinReceipt({ hash: "0x20a6", vault: VAULT, token: "0x70c4", member: SHADOW, markers: [{ to: target }] })],
+      // Ambiguous: a second zero-value Transfer from the address (transfer_from(address, x, 0)).
+      ["0x20a7", joinReceipt({ hash: "0x20a7", vault: VAULT, token: TOKEN, member: SHADOW, markers: [{ to: target }, { to: "0xe71" }] })],
+    ];
+    for (const [hash, receipt] of cases) {
+      chain.receipts.set(hash, receipt);
+      expect((await handlePrivateClaim(VAULT, privateBody({ joinTx: hash }), deps)).status).toBe(422);
+    }
+  });
+
+  it("answers 403 while the join transaction is not visible yet (the client retries)", async () => {
+    const res = await handlePrivateClaim(VAULT, privateBody({ joinTx: "0x404" }), deps);
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "Join transaction not found yet." });
+  });
+
   it("refuses an address that is not the anonymizer's shadow account for the commitment", async () => {
     expect((await handlePrivateClaim(VAULT, privateBody({ commitment: "0xbad" }), deps)).status).toBe(403);
     // A normal account that is pending cannot use the unsigned route either.
     expect((await handlePrivateClaim(VAULT, privateBody({ address: BOB }), deps)).status).toBe(403);
   });
 
-  it("refuses a shadow account that has not joined the circle on-chain yet (client retries)", async () => {
+  it("refuses a shadow account that is no longer pending or a member on-chain", async () => {
     pending.delete(BigInt(SHADOW));
     const res = await handlePrivateClaim(VAULT, privateBody(), deps);
     expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "Join the circle on-chain before claiming a name." });
   });
 
-  it("answers 503 and stores nothing when the chain cannot be read", async () => {
+  it("answers 503 with an on-chain (not signature) message and stores nothing when the chain cannot be read (review S1)", async () => {
     chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", () => {
       throw new Error("fetch failed");
     });
+    const res = await handlePrivateClaim(VAULT, privateBody(), deps);
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ error: "On-chain check temporarily unavailable. Try again shortly." });
+    const record = await deps.store.get(normalizeFelt(VAULT));
+    expect(record?.claims[normalizeFelt(SHADOW)]).toBeUndefined();
+  });
+
+  it("checks the STRK20 infrastructure on the server too and fails closed when it changed", async () => {
+    chain.classHashes.set(normalizeFelt(STRK20_SEPOLIA.anonymizer), "0xdead");
     expect((await handlePrivateClaim(VAULT, privateBody(), deps)).status).toBe(503);
     const record = await deps.store.get(normalizeFelt(VAULT));
     expect(record?.claims[normalizeFelt(SHADOW)]).toBeUndefined();
   });
 
-  it("is write-once: nobody with the invite link can rename a private member", async () => {
+  it("counts against its own per-vault rate limit, after the invite code matched (review A6)", async () => {
+    limited.length = 0; // registerCircle used the organizer bucket
+    await handlePrivateClaim(VAULT, privateBody({ inviteCode: "e".repeat(32) }), deps);
+    expect(limited).toEqual([]);
+    await handlePrivateClaim(VAULT, privateBody(), deps);
+    expect(limited).toEqual(["privateClaim"]);
+    const refused = await handlePrivateClaim(VAULT, privateBody(), { ...deps, limitVault: async () => 30 });
+    expect(refused.status).toBe(429);
+    expect(refused.headers).toEqual({ "retry-after": "30" });
+  });
+
+  it("is write-once, and the same proven claim sent again answers 200", async () => {
+    expect((await handlePrivateClaim(VAULT, privateBody(), deps)).status).toBe(200);
     expect((await handlePrivateClaim(VAULT, privateBody(), deps)).status).toBe(200);
     expect((await handlePrivateClaim(VAULT, privateBody({ displayName: "Mallory" }), deps)).status).toBe(409);
+    const record = await deps.store.get(normalizeFelt(VAULT));
+    expect(record?.claims[normalizeFelt(SHADOW)]).toMatchObject({
+      displayName: "Zeynep",
+      source: "private",
+      verified: false,
+      proofTx: normalizeFelt(JOIN_TX),
+    });
   });
 
   it("cannot take a name a verified member holds, and verified members cannot take it back", async () => {
@@ -174,10 +268,21 @@ describe("private member claims (STRK20 private mode, beta)", () => {
   });
 
   it("validates the body", async () => {
-    expect((await handlePrivateClaim(VAULT, privateBody({ commitment: "0x0" }), deps)).status).toBe(400);
-    expect((await handlePrivateClaim(VAULT, privateBody({ commitment: "zz" }), deps)).status).toBe(400);
-    expect((await handlePrivateClaim(VAULT, privateBody({ address: "nope" }), deps)).status).toBe(400);
-    expect((await handlePrivateClaim(VAULT, privateBody({ displayName: "see https://x.io" }), deps)).status).toBe(400);
+    const felt252Overflow = `0x${"f".repeat(64)}`;
+    for (const bad of [
+      { commitment: "0x0" },
+      { commitment: "zz" },
+      { address: "nope" },
+      { displayName: "see https://x.io" },
+      { joinTx: undefined },
+      { joinTx: "0x0" },
+      { joinTx: felt252Overflow },
+      { claimSecret: "0x0" },
+      { claimSecret: "secret" },
+      { claimSecret: felt252Overflow },
+    ]) {
+      expect((await handlePrivateClaim(VAULT, privateBody(bad), deps)).status).toBe(400);
+    }
     expect((await handlePrivateClaim(VAULT, null, deps)).status).toBe(400);
   });
 

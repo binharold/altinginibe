@@ -30,6 +30,16 @@ export function isStarknetStandardWallet(wallet: unknown): wallet is StarknetSta
   return REQUIRED_STARKNET_FEATURES.every((f) => f in features);
 }
 
+/** Wallet API identity the wallet reports in its `starknet:walletApi` feature, for display. */
+export function walletApiIdentity(wallet: StarknetStandardWallet): { id: string | null; version: string | null } {
+  const feature = (wallet.features as unknown as Record<string, { id?: unknown; walletVersion?: unknown }>)[
+    "starknet:walletApi"
+  ];
+  const clean = (v: unknown) =>
+    typeof v === "string" && /^[\w .:@/+-]{1,40}$/.test(v.trim()) ? v.trim() : null;
+  return { id: clean(feature?.id), version: clean(feature?.walletVersion) };
+}
+
 export interface WalletDiscovery {
   getWallets(): StarknetStandardWallet[];
   subscribe(listener: (wallets: StarknetStandardWallet[]) => void): () => void;
@@ -57,7 +67,10 @@ export function startWalletDiscovery(target: Window | undefined = globalThis.win
       const added: StarknetStandardWallet[] = [];
       for (const candidate of candidates) {
         if (!isStarknetStandardWallet(candidate)) continue;
-        if (wallets.some((w) => w.name === candidate.name)) continue;
+        // Only the same wallet object registering twice is ignored. A second wallet with the
+        // SAME NAME is kept (PR1 review A3): an extension that registers first as "Ready"
+        // must not hide the real one; the UI shows both and warns.
+        if (wallets.includes(candidate)) continue;
         wallets = [...wallets, candidate];
         added.push(candidate);
       }

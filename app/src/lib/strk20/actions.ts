@@ -1,21 +1,19 @@
 /**
  * Pure builders for the STRK20 Wallet API actions used by private mode (beta).
  *
- * A shadow account can only act on the ONE circle it was derived for:
- * - any vault write entrypoint of that vault, and
- * - token.approve(vault, exact amount) of the circle's token.
- * Everything else is refused before the wallet is asked, so a shadow identity can never
- * touch another circle (which would link the member's circles on-chain) and never
- * approves an unbounded amount.
+ * A shadow account can only act as a MEMBER of the ONE circle it was derived for
+ * (least privilege, PR1 review A4):
+ * - the member's vault writes of that vault (request_join, confirm_order, leave,
+ *   contribute, pay_arrears and the permissionless release_payout / settle_round),
+ * - token.approve(vault, exact bounded amount) of the circle's token, at most once, and
+ * - token.transfer(target, 0): the zero-value claim-proof marker of the join (review A1).
+ * Everything else is refused before the wallet is asked: no organizer call, no other
+ * circle (which would link the member's circles on-chain), no transfer of value, no
+ * unbounded approval.
  */
 import type { Call, STRK20_ACTION } from "starknet";
 import { normalizeFelt, sameFelt } from "../chain/config";
-import {
-  combineU256,
-  MAX_U256,
-  buildReleasePayoutCall,
-  type ContractCall,
-} from "../contract/callBuilder";
+import { combineU256, buildReleasePayoutCall, type ContractCall } from "../contract/callBuilder";
 import { CONTRACT_CONSTANTS, ERC20_ENTRYPOINTS, VAULT_WRITE_ENTRYPOINTS } from "../contract/names";
 
 /** u128: STRK20 notes and withdrawals carry 128-bit amounts. */
@@ -40,10 +38,36 @@ export class ShadowCallRejectedError extends Error {
   }
 }
 
-const VAULT_WRITES: ReadonlySet<string> = new Set(Object.values(VAULT_WRITE_ENTRYPOINTS));
+/** Vault writes a member's shadow account may make (review A4: no organizer calls). */
+export const SHADOW_VAULT_ENTRYPOINTS: ReadonlySet<string> = new Set([
+  VAULT_WRITE_ENTRYPOINTS.requestJoin,
+  VAULT_WRITE_ENTRYPOINTS.confirmOrder,
+  VAULT_WRITE_ENTRYPOINTS.leave,
+  VAULT_WRITE_ENTRYPOINTS.contribute,
+  VAULT_WRITE_ENTRYPOINTS.payArrears,
+  VAULT_WRITE_ENTRYPOINTS.releasePayout,
+  VAULT_WRITE_ENTRYPOINTS.settleRound,
+]);
 
 function hexAmount(value: bigint): string {
   return `0x${value.toString(16)}`;
+}
+
+function parseU256(low: string | undefined, high: string | undefined): bigint | null {
+  if (typeof low !== "string" || typeof high !== "string" || !low.trim() || !high.trim()) return null;
+  try {
+    return combineU256(low, high);
+  } catch {
+    return null;
+  }
+}
+
+function isNonZeroFelt(value: string | undefined): boolean {
+  try {
+    return value !== undefined && BigInt(value) !== BigInt(0);
+  } catch {
+    return false;
+  }
 }
 
 function toStarknetCall(call: ContractCall): Call {
@@ -67,9 +91,10 @@ export function assertShadowCallsAllowed(
   }
   let fundAmount = BigInt(0);
   let approves = 0;
+  let markers = 0;
   for (const call of calls) {
     if (sameFelt(call.contractAddress, binding.vault)) {
-      if (!VAULT_WRITES.has(call.entrypoint)) {
+      if (!SHADOW_VAULT_ENTRYPOINTS.has(call.entrypoint)) {
         throw new ShadowCallRejectedError(`Vault entrypoint not allowed: ${call.entrypoint}`);
       }
       continue;
@@ -79,20 +104,33 @@ export function assertShadowCallsAllowed(
       if (call.calldata.length !== 3 || !sameFelt(spender, binding.vault)) {
         throw new ShadowCallRejectedError("Approve must name this circle's vault as spender.");
       }
-      const amount = combineU256(low, high);
-      if (amount <= BigInt(0) || amount >= MAX_U256 || amount > MAX_U128) {
+      const amount = parseU256(low, high);
+      // u128 bound: STRK20 withdrawals carry 128-bit amounts; also excludes "unlimited".
+      if (amount === null || amount <= BigInt(0) || amount > MAX_U128) {
         throw new ShadowCallRejectedError("Approve amount must be exact and bounded.");
       }
       approves += 1;
       fundAmount += amount;
       continue;
     }
+    if (sameFelt(call.contractAddress, binding.token) && call.entrypoint === ERC20_ENTRYPOINTS.transfer) {
+      const [recipient, low, high] = call.calldata;
+      const amount = parseU256(low, high);
+      if (call.calldata.length !== 3 || amount !== BigInt(0) || !isNonZeroFelt(recipient)) {
+        throw new ShadowCallRejectedError("A shadow account may only send zero-value marker transfers.");
+      }
+      markers += 1;
+      continue;
+    }
     throw new ShadowCallRejectedError(
-      "A shadow account may only call its own circle and approve the circle token."
+      "A shadow account may only make member calls to its own circle and approve the circle token."
     );
   }
   if (approves > 1) {
     throw new ShadowCallRejectedError("At most one approve per private payment.");
+  }
+  if (markers > 1) {
+    throw new ShadowCallRejectedError("At most one claim-proof marker per transaction.");
   }
   return { fundAmount };
 }

@@ -21,6 +21,11 @@ export interface MemberClaim {
   claimedAt: number;
   /** issued_at of the accepted signature; later claims must be strictly newer (replay guard). */
   issuedAt?: number;
+  /**
+   * Private claims only: the join transaction that carried the claim proof (PR1 review A1).
+   * Public on-chain anyway; never part of the view. Lets a re-sent identical claim answer 200.
+   */
+  proofTx?: string;
 }
 
 export interface CircleMetadataRecord {
@@ -86,13 +91,18 @@ export interface ClaimBody extends SignedEnvelope {
 /**
  * Private mode (beta): unsigned name claim for a STRK20 shadow account. The commitment is
  * the one the anonymizer stores for the address (public once deployed); it lets the
- * server check the address without any signature. No main-wallet data is sent.
+ * server check the address without any signature. `joinTx` and `claimSecret` are the
+ * join-bound claim proof (PR1 review A1, lib/strk20/claimProof.ts): the join transaction
+ * carried a zero-value transfer to claimProofTarget(claimSecret). No main-wallet data is
+ * sent.
  */
 export interface PrivateClaimBody {
   address: string;
   commitment: string;
   inviteCode: string;
   displayName: string;
+  joinTx: string;
+  claimSecret: string;
 }
 
 export interface CircleMetadataClient {

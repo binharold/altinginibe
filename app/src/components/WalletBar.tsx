@@ -13,7 +13,6 @@ import {
 } from "@/lib/wallets/session";
 import { canMintTestUsdc } from "@/lib/wallets/starkzapWallet";
 import { useWallet } from "@/lib/wallets/useWallet";
-import { disconnectPrivateWallet } from "@/lib/strk20/privateSession";
 
 export function shouldShowTestUsdcButton(
   wallet: Pick<WalletSnapshot, "mode" | "status" | "kind" | "address">,
@@ -111,7 +110,8 @@ export function WalletBar() {
           </span>
           <button
             type="button"
-            onClick={() => void disconnectPrivateWallet()}
+            // Ends private mode through the session hook (no private-mode code in this bundle).
+            onClick={() => void disconnectWallet()}
             className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold"
           >
             {t("signOut")}

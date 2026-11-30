@@ -26,7 +26,8 @@ import { displayNameKey } from "./displayNameKey";
 import { NAME_TAKEN_ERROR } from "./types";
 import { SignatureCheckUnavailableError, verifyAccountSignature, type SignatureVerdict } from "./verify";
 import type { Strk20Infrastructure } from "../strk20/config";
-import { readDeployedShadowAccount } from "../strk20/shadowIdentity";
+import { checkClaimProof } from "../strk20/claimProof";
+import { cachedShadowAccount, ensureServerInfra, isNonZeroFeltHex } from "./privateClaimChecks";
 
 export interface MetadataDeps {
   config: ChainConfig;
@@ -47,7 +48,8 @@ export interface MetadataDeps {
   limitVault?: (kind: VaultLimitKind, vault: string) => Promise<number | null>;
 }
 
-export type VaultLimitKind = "organizer" | "claim" | "view";
+/** "privateClaim": private mode (beta) has its own, stricter bucket (PR1 review A6). */
+export type VaultLimitKind = "organizer" | "claim" | "privateClaim" | "view";
 
 export interface HandlerResult<T = unknown> {
   status: number;
@@ -580,25 +582,35 @@ export async function handleClaim(
   });
 }
 
-const HEX_FELT_PATTERN = /^0x[0-9a-fA-F]{1,64}$/;
 const NOT_A_SHADOW_ACCOUNT = "Not a STRK20 shadow account for this commitment.";
 const NOT_LINKED_YET = "Join the circle on-chain before claiming a name.";
+const JOIN_TX_NOT_FOUND = "Join transaction not found yet.";
+const CLAIM_PROOF_MISMATCH = "The claim proof does not match this join.";
+/** S1 (PR1 review): this route checks no signature, so say what was unavailable. */
+const PRIVATE_CHECK_UNAVAILABLE = "On-chain check temporarily unavailable. Try again shortly.";
 
 /**
  * Private mode (beta) name claim for a STRK20 shadow account, without a signature (a
  * shadow account has no keys). Accepted only when ALL hold:
  * - private mode is on for this deployment (deps.strk20), else 404 like an unknown route;
- * - the invite code matches (same 404 as handleClaim);
- * - the canonical anonymizer's registry maps `commitment` to `address` (only the
- *   anonymizer writes it, so this proves a real shadow account deployed through the
- *   STRK20 pool; the commitment is public on-chain once the account exists);
- * - the address is pending or a member of the vault on-chain (403 otherwise, the client
- *   retries while its join transaction propagates).
+ * - the invite code matches (same 404 as handleClaim), then the separate per-vault
+ *   "privateClaim" rate limit (PR1 review A6);
+ * - the pinned STRK20 infrastructure still matches the chain and the canonical
+ *   anonymizer's registry maps `commitment` to `address` (only the anonymizer writes it,
+ *   so this proves a real shadow account deployed through the STRK20 pool);
+ * - join-bound claim proof (PR1 review A1): `joinTx` is a SUCCEEDED transaction in which
+ *   the vault emitted JoinRequested(member = address) AND the circle token emitted exactly
+ *   one zero-value Transfer from `address`, to claimProofTarget(claimSecret). Only the
+ *   client that built the join knows the secret, so someone who merely watches the chain
+ *   and holds the invite link can no longer claim a name for the member;
+ * - the address is still pending or a member of the vault on-chain.
+ * 403 means "not visible yet" (the client retries while the join propagates), 422 a proof
+ * that can never match, and any RPC failure a 503 that stores nothing.
  * Stored as source "private", never verified, never expiring. Write-once: an address
  * that already has a private, verified or seed name keeps it (409); only its own
- * unverified claim may be replaced. Like a verified writer the claim is chain-linked, so
- * it displaces unverified squatters on its name, but never a verified, seed or private
- * holder (409 NAME_TAKEN). Any RPC failure is a 503 and stores nothing.
+ * unverified claim may be replaced, and re-sending the same proven claim answers 200.
+ * Like a verified writer the claim is chain-linked, so it displaces unverified squatters
+ * on its name, but never a verified, seed or private holder (409 NAME_TAKEN).
  */
 export async function handlePrivateClaim(
   vaultRaw: unknown,
@@ -612,13 +624,12 @@ export async function handlePrivateClaim(
   const body = raw as Partial<PrivateClaimBody>;
   const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
   if (!record) return fail(404, "Not found.");
-  const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
+  const limited = await vaultLimited(deps, "privateClaim", normalizeFelt(record.vault));
   if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
-  if (typeof body.commitment !== "string" || !HEX_FELT_PATTERN.test(body.commitment)) {
-    return fail(400, "Invalid commitment.");
-  }
-  if (BigInt(body.commitment) === BigInt(0)) return fail(400, "Invalid commitment.");
+  if (!isNonZeroFeltHex(body.commitment)) return fail(400, "Invalid commitment.");
+  if (!isNonZeroFeltHex(body.joinTx)) return fail(400, "Invalid join transaction.");
+  if (!isNonZeroFeltHex(body.claimSecret)) return fail(400, "Invalid claim proof.");
   let displayName: string;
   try {
     displayName = validateDisplayName(String(body.displayName ?? ""));
@@ -628,14 +639,26 @@ export async function handlePrivateClaim(
 
   const vault = normalizeFelt(record.vault);
   const address = normalizeFelt(body.address);
+  const joinTx = normalizeFelt(body.joinTx);
   const codeHash = await sha256Hex(String(body.inviteCode));
+  const nowMs = now * 1000;
   let linked: boolean;
   try {
-    const stored = await readDeployedShadowAccount(deps.rpc, infra, body.commitment);
+    await ensureServerInfra(deps.rpc, infra, nowMs);
+    const stored = await cachedShadowAccount(deps.rpc, infra, body.commitment, nowMs);
     if (!stored || !sameFelt(stored, address)) return fail(403, NOT_A_SHADOW_ACCOUNT);
+    const receipt = await deps.rpc.getTransactionReceipt(joinTx);
+    if (!receipt) return fail(403, JOIN_TX_NOT_FOUND);
+    const verdict = checkClaimProof(receipt, {
+      vault,
+      token: deps.config.tokenAddress,
+      address,
+      secret: body.claimSecret,
+    });
+    if (verdict !== "ok") return fail(422, CLAIM_PROOF_MISMATCH);
     linked = await isLinkedOnChain(deps.rpc, vault, address);
   } catch {
-    return fail(503, SIGNATURE_UNAVAILABLE);
+    return fail(503, PRIVATE_CHECK_UNAVAILABLE);
   }
   if (!linked) return fail(403, NOT_LINKED_YET);
 
@@ -645,6 +668,15 @@ export async function handlePrivateClaim(
     }
     pruneExpiredClaims(current.claims, now);
     const existing = current.claims[address];
+    if (
+      existing?.source === "private" &&
+      existing.proofTx !== undefined &&
+      sameFelt(existing.proofTx, joinTx) &&
+      existing.displayName === displayName
+    ) {
+      // The same proven claim again (the first answer was lost): nothing to change.
+      return { record: null, result: { status: 200, body: { ok: true as const } } };
+    }
     if (existing && !isUnverifiedClaim(existing)) {
       return { record: null, result: fail(409, "A name already exists for this account.") };
     }
@@ -662,6 +694,7 @@ export async function handlePrivateClaim(
       verified: false,
       source: "private",
       claimedAt: now,
+      proofTx: joinTx,
     };
     return { record: current, result: { status: 200, body: { ok: true as const } } };
   });

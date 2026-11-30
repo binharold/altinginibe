@@ -14,6 +14,38 @@ Uygulamaya isteğe bağlı bir **gizli mod (beta)** ekledim. Üye, ana cüzdanı
 - **Cartridge passkey girişi aynen duruyor** ve varsayılan yol olmaya devam ediyor.
 - **Gerçek cüzdanla henüz denenmedi.** Testler sahte (mock) cüzdanla yapıldı.
 
+## İnceleme düzeltmeleri (30 Kasım)
+
+Paylaştığınız inceleme raporundaki tüm maddeleri (A1–A6, S1–S6, O1–O5) kodda düzelttim. Her maddenin ayrıntısı İngilizce olarak [reviews/PR1-strk20-review-response.md](reviews/PR1-strk20-review-response.md) dosyasında.
+
+- **A1, isim kapma (en önemlisi):** Davet linkini bilen biri artık üyenin adına isim yazamıyor.
+  - Üye katılırken tarayıcı rastgele bir gizli sayı üretiyor.
+  - Katılma işlemine, bu sayıdan türetilen bir adrese **0 USDC'lik** bir transfer ekleniyor. Para hareket etmiyor.
+  - Sunucu ismi yalnızca bu gizli sayıyı bilen kişiden kabul ediyor. Zinciri izleyen biri bu sayıyı göremez.
+  - İsim kaydı bir sebeple başarısız olursa panelde **"Save my name"** düğmesi çıkıyor. Bu düğme yeni bir işlem ya da cüzdan onayı istemiyor.
+- **A2, isim gizliliği:** Katılma adımında "takma ad kullanın" uyarısı ve **"Suggest a nickname"** düğmesi var. Uyarı ekranı da bunu söylüyor. Ekran değiştiği için herkese bir kez daha gösteriliyor.
+- **A3, sahte cüzdan:** Aynı isimli iki cüzdan varsa ikisi de listeleniyor. Ayrıca bir uyarı çıkıyor ve her birinin kimliği ile sürümü gösteriliyor. Bağlantı isimle değil, her cüzdana verilen ayrı bir kimlikle yapılıyor.
+- **A4, geniş izin listesi:** Shadow hesap artık yalnızca üye işlemlerini yapabiliyor: katılma, sıra onayı, ayrılma, ödeme, borç ödeme, potu serbest bırakma. Organizatör işlemleri cüzdana sorulmadan reddediliyor.
+- **A5 ve S4, altyapı ve adres kontrolü:** Para hareket etmeden önce her seferinde iki şey kontrol ediliyor:
+  - Altyapı değişmemiş olmalı. Bu kontrol en fazla 10 dakikada bir yenileniyor.
+  - Shadow adres zincirde gerçekten bu üyenin çember kimliği olmalı.
+  - Biri tutmazsa hiçbir şey gönderilmiyor.
+- **A6:** Gizli isim kayıtlarının artık kendi hız sınırı var (çember başına dakikada 20).
+- **S1, S2, S3, S5, S6:**
+  - Yanlış hata mesajı düzeltildi.
+  - Hızlı art arda tıklamalar artık sorun çıkarmıyor.
+  - Okunamayan bakiye "0" değil, "could not read" olarak gösteriliyor.
+  - Gereksiz kontrol kaldırıldı.
+- **O1–O5:**
+  - Pot alınırken artık yalnızca üyenin kendi turu okunuyor.
+  - Bakiye her yenilemede değil, yalnızca gerekince okunuyor.
+  - Bayrak kapalıyken gizli mod kodu hiç yüklenmiyor.
+  - İsim kaydı katılmadan hemen sonra deneniyor.
+  - Sunucu, tekrar eden zincir okumalarını kısa süre önbellekte tutuyor.
+- **Raporun kaçırdığı nokta:** İlk sürüm, isimle shadow adresi tarayıcının localStorage'ına da yazıyordu. Artık yazmıyor. Cihazda yalnızca isim kaydı bitene kadar (genelde birkaç saniye) bekleyen bir kayıt tutuluyor. Ana cüzdan adresi hiçbir zaman saklanmıyor.
+
+Kontratlara yine dokunulmadı, yeni paket eklenmedi. Gerçek cüzdanla deneme hâlâ yapılmadı. 0 USDC'lik kanıt transferini gerçek cüzdanın kabul edip etmediği de bu denemede görülecek.
+
 ## Dokunmadıklarım
 
 - `contracts/` klasörüne dokunmadım; yeni kontrat yazmadım ve deploy etmedim.
@@ -46,7 +78,7 @@ Uygulamaya isteğe bağlı bir **gizli mod (beta)** ekledim. Üye, ana cüzdanı
 5. **Ödeme:**
    - Gizli bakiyeden **tam katkı tutarı** shadow adrese çekiliyor.
    - Aynı işlemde `approve(kasa, katkı)` + `contribute(r)` yapılıyor. Turun son ödeyeniyse `release_payout(r)` de ekleniyor.
-   - Shadow hesap yalnızca kendi çemberinin kasasını çağırabiliyor ve yalnızca tam tutarda onay verebiliyor.
+   - Shadow hesap yalnızca kendi çemberinin kasasında üye işlemlerini yapabiliyor ve yalnızca tam tutarda onay verebiliyor (inceleme A4 ile daraltıldı).
 6. **Pot alma:**
    - Pot shadow adrese geliyor.
    - **"Return to private balance"** düğmesi gerekiyorsa önce potu serbest bırakıyor, sonra tüm bakiyeyi açık not (open note) ile gizli bakiyeye geri alıyor.
@@ -54,12 +86,13 @@ Uygulamaya isteğe bağlı bir **gizli mod (beta)** ekledim. Üye, ana cüzdanı
    - Shadow hesap imza atamıyor. Ana cüzdanla da imzalatmadım, çünkü bu, bağlantıyı sunucuya sızdırırdı.
    - Bunun yerine yeni bir sunucu yolu ekledim: `/api/circles/[vault]/private-claims`. Gizli mod kapalıyken 404 döner.
    - Sunucu, adresin gerçekten resmi shadow account olduğunu ve kasada bekleyen ya da üye olduğunu zincirden kontrol ediyor.
+   - İnceleme A1'den sonra sunucu ayrıca katılma işlemindeki gizli kanıtı da istiyor (yukarıda).
    - İsim **"Private member"** rozetiyle, doğrulanmamış olarak görünüyor. Bir kez yazılıyor; sonradan kimse değiştiremiyor.
 8. **Uyarı ekranı:** Kutu işaretlenmeden devam edilemiyor. Şunları anlatıyor:
    - Viewing key yedeği ve Ready/Xverse'ten dışa aktarma yolu
    - Kasa tutarlarının herkese açık olması
    - Sabit tutar ve tarihin gizliliği zayıflatması
-   - İsmin doğrulanmamış olması
+   - Takma ad kullanılması gerektiği (isim doğrulanamaz, sonradan değişmez, davetliler ve sunucu görür)
    - Kimlerin hâlâ görebildiği (cüzdan, prover, relayer, RPC sağlayıcısı, sunucumuz)
    - Uygulamanın testnet ve beta olması
 9. **Testnet araçları (panelde):**
@@ -86,20 +119,23 @@ Uygulamaya isteğe bağlı bir **gizli mod (beta)** ekledim. Üye, ana cüzdanı
 
 ## Doğrulama sonuçları
 
-- `scripts/verify.sh`: **RESULT: OK**
+- `scripts/verify.sh` (inceleme düzeltmelerinden sonra): **RESULT: OK**
   - 76 kontrat testi geçti.
-  - 63 dosyada 842 uygulama testi geçti (140'ı yeni).
+  - 64 dosyada 902 uygulama testi geçti. Bunların 200'ü gizli mod testi (ilk sürümde 140'tı).
   - Lint, tip kontrolü, build ve 22 CI betiği testi geçti.
+- İlk sürümde (commit `1772a3c`): 63 dosyada 842 uygulama testi, yine RESULT: OK.
 - **GitHub CI** (commit `1772a3c`): push ve pull request çalıştırmalarının ikisi de **başarılı** (Contracts, App, Shell scripts).
   - https://github.com/binharold/altinginibe/actions/runs/46423048401
 - **Ek kontroller:**
   - Gizli mod açık ve Sepolia ayarlarıyla üretim build'i başarılı.
   - Paneli gerçek Chromium tarayıcıda sahte cüzdanla, canlı Sepolia'ya karşı tıkladım: uyarı → bağlan → çember kimliği. Konsolda hata yoktu.
+  - Düzeltmelerden sonra aynı denemeyi aynı isimli iki sahte cüzdanla tekrarladım. Yeni uyarı ekranı ve "aynı isimli cüzdan" uyarısı göründü. Seçtiğim cüzdan bağlandı, diğerine hiç istek gitmedi. Konsolda hata yoktu.
 
 ## Test edemediklerim
 
 - Gerçek Ready veya Xverse cüzdanı (burada tarayıcı eklentisi yok).
 - Gerçek proof üretimi, gerçek ücretler ve cüzdanın mUSDC'yi kabul edip etmediği.
+- Gerçek cüzdanın katılma işlemindeki 0 USDC'lik kanıt transferini kabul edip etmediği. Reddederse gizli katılma o cüzdanla çalışmaz; hata mesajı gösterilir, hiçbir şey gönderilmez.
 - Katılma sayfasındaki paneli gerçek tarayıcıda göremedim, çünkü kayıtlı bir davet kodu gerekiyor. Bu kısım yalnızca birim testleriyle kontrol edildi.
 
 ## Gerçek cüzdanla deneme (adım adım)
@@ -126,7 +162,9 @@ Uygulamaya isteğe bağlı bir **gizli mod (beta)** ekledim. Üye, ana cüzdanı
    - Önce **Mint 1,000 test USDC to my wallet**, sonra **Shield test USDC** deyin (ör. 100).
    - Cüzdanın mUSDC'yi kabul edip etmediğini not edin.
    - Yaklaşık 10 blok bekleyip **Check my private balance** ile bakiyeyi kontrol edin.
-8. İsminizi yazıp **Join privately** deyin ve cüzdanda onaylayın. Proof üretimi onlarca saniye sürebilir.
+8. Bir takma ad yazın (ya da **Suggest a nickname** deyin) ve **Join privately** deyin, cüzdanda onaylayın. Proof üretimi onlarca saniye sürebilir.
+   - Cüzdan iki çağrı göstermeli: `request_join` ve 0 mUSDC'lik bir transfer (isim kanıtı). Cüzdanın bunu kabul edip etmediğini not edin.
+   - Birkaç saniye içinde isminiz "Private member" rozetiyle görünmeli. Görünmezse panelde **Save my name** deyin.
 9. Organizatör "Private member" rozetli isteği onaylasın ve sırayla tarihleri önersin. Siz sırayı onaylayın, sonra organizatör çemberi başlatsın.
 10. Ödemeyi yapın. Voyager'da şunları görmelisiniz:
     - Havuzdan shadow adrese tam katkı tutarı gidiyor.

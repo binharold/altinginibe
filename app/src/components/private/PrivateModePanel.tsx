@@ -2,8 +2,9 @@
 
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { sameFelt } from "@/lib/chain/config";
 import { CircleTxError } from "@/lib/chain/errors";
-import { formatUsdcAmount, parseUsdcAmount } from "@/lib/dates";
+import { formatUsdcAmount } from "@/lib/dates";
 import { MetadataError } from "@/lib/metadata/types";
 import { getChainCircleService, getCircleService } from "@/lib/services";
 import {
@@ -11,21 +12,23 @@ import {
   privateCircleActions,
   privateStep,
   releasableRoundsFor,
+  shadowBalanceKey,
+  suggestPrivateNickname,
 } from "@/lib/strk20/privateFlow";
 import {
   acknowledgePrivateWarning,
   bindPrivateCircle,
   clearPrivateError,
-  connectPrivateWalletByName,
+  connectPrivateWalletById,
   disconnectPrivateWallet,
-  mintTestTokenToPrivateWallet,
-  readPrivateBalances,
   refreshShadowDeployment,
-  shieldTestToken,
 } from "@/lib/strk20/privateSession";
 import { usePrivateSession } from "@/lib/strk20/usePrivateSession";
 import type { CircleDetails } from "@/lib/types";
 import { PrivateModeWarning } from "./PrivateModeWarning";
+import { PrivateNameClaim } from "./PrivateNameClaim";
+import { PrivateTestnetTools } from "./PrivateTestnetTools";
+import { PrivateWalletChooser } from "./PrivateWalletChooser";
 
 /** Private-mode keys that are not transaction errors (wallet connection problems). */
 const CONNECTION_ERROR_KEYS = new Set([
@@ -39,37 +42,32 @@ function shortAddress(address: string): string {
   return hex.length <= 14 ? hex : `${hex.slice(0, 8)}…${hex.slice(-6)}`;
 }
 
-/** STRK has 18 decimals; two decimals are enough for a fee check. */
-function formatStrk(baseUnits: bigint): string {
-  const scale = BigInt(10) ** BigInt(16);
-  const hundredths = baseUnits / scale;
-  const whole = hundredths / BigInt(100);
-  const frac = (hundredths % BigInt(100)).toString().padStart(2, "0");
-  return `${whole}.${frac}`;
-}
-
-interface PrivateModePanelProps {
+export interface PrivateModePanelProps {
   vault: string;
   /** "join": the invite page (offers Join privately). "home": the circle dashboard. */
   mode: "join" | "home";
   details: CircleDetails | null;
   /** Join page: the display name typed by the member. */
   joinName?: string;
+  /** Join page: fills the name field (nickname suggestion, PR1 review A2). */
+  onSuggestName?: (name: string) => void;
   onJoined?: () => void;
   onDetailsChanged?: (details: CircleDetails) => void;
 }
 
 /**
- * STRK20 private mode (beta) panel. Renders nothing unless NEXT_PUBLIC_PRIVATE_MODE=1 on
- * Sepolia. Every on-chain action of the circle then runs as this circle's shadow account
- * through the member's privacy wallet (Ready / Xverse); the Cartridge passkey flow stays
- * the default and is unchanged.
+ * STRK20 private mode (beta) panel. Load it through LazyPrivateModePanel, which renders
+ * nothing (and fetches no code) unless NEXT_PUBLIC_PRIVATE_MODE=1 on Sepolia. Every
+ * on-chain action of the circle then runs as this circle's shadow account through the
+ * member's privacy wallet (Ready / Xverse); the Cartridge passkey flow stays the default
+ * and is unchanged.
  */
 export function PrivateModePanel({
   vault,
   mode,
   details,
   joinName = "",
+  onSuggestName,
   onJoined,
   onDetailsChanged,
 }: PrivateModePanelProps) {
@@ -82,8 +80,8 @@ export function PrivateModePanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [showWarning, setShowWarning] = useState(false);
   const [shadowBalance, setShadowBalance] = useState<bigint | null>(null);
-  const [shieldAmount, setShieldAmount] = useState("100");
-  const [privateBalances, setPrivateBalances] = useState<{ token: bigint; strk: bigint } | null>(null);
+  /** Bumped after an action that changes the shadow balance without changing the details. */
+  const [balanceNonce, setBalanceNonce] = useState(0);
 
   const step = privateStep({
     availability: snap.availability,
@@ -96,6 +94,9 @@ export function PrivateModePanel({
     errorKey: snap.errorKey,
   });
   const shadowAddress = step === "ready" ? snap.shadowAddress : null;
+  // PR1 review O2: re-read the balance only when something that can change it changed,
+  // not on every poll that hands over a new (equal) details object.
+  const balanceKey = shadowBalanceKey(details, shadowAddress);
 
   useEffect(() => {
     if (mode !== "home" || !shadowAddress) return;
@@ -111,7 +112,7 @@ export function PrivateModePanel({
     return () => {
       active = false;
     };
-  }, [mode, shadowAddress, details]);
+  }, [mode, shadowAddress, balanceKey, balanceNonce]);
 
   if (step === "off") return null;
 
@@ -149,6 +150,10 @@ export function PrivateModePanel({
     releasableRounds: releasable,
   });
   const connected = snap.connection === "connected";
+  const privateNameStored = Boolean(
+    shadowAddress &&
+      details?.members.some((m) => sameFelt(m.address, shadowAddress) && m.nameSource === "private")
+  );
 
   return (
     <section
@@ -169,24 +174,10 @@ export function PrivateModePanel({
         {step === "noWallet" && <p className="text-xs text-slate-700">{t("noWallet")}</p>}
 
         {step === "chooseWallet" && (
-          <div className="space-y-2">
-            <p className="text-xs text-slate-700">{t("chooseWallet")}</p>
-            {snap.wallets.map((w) => (
-              <button
-                key={w.name}
-                type="button"
-                onClick={() => void connectPrivateWalletByName(w.name)}
-                className="flex w-full items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-sm font-semibold text-violet-900 hover:bg-violet-100"
-              >
-                {w.icon && (
-                  // Wallet Standard icons are data: URIs supplied by the extension.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={w.icon} alt="" className="h-5 w-5 rounded" />
-                )}
-                <span>{t("connectWith", { wallet: w.name })}</span>
-              </button>
-            ))}
-          </div>
+          <PrivateWalletChooser
+            wallets={snap.wallets}
+            onConnect={(id) => void connectPrivateWalletById(id)}
+          />
         )}
 
         {step === "connecting" && <p role="status" className="text-xs text-slate-700">{t("connecting")}</p>}
@@ -239,6 +230,21 @@ export function PrivateModePanel({
             </div>
 
             {mode === "join" && actions.canJoin && (
+              <div className="space-y-2" data-testid="private-nickname-hint">
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{t("nicknameHint")}</p>
+                {onSuggestName && (
+                  <button
+                    type="button"
+                    onClick={() => onSuggestName(suggestPrivateNickname())}
+                    className="rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-800"
+                  >
+                    {t("suggestNickname")}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {mode === "join" && actions.canJoin && (
               <button
                 type="button"
                 disabled={Boolean(busy) || joinName.trim().length === 0}
@@ -272,6 +278,18 @@ export function PrivateModePanel({
               <p className="text-xs text-slate-700">{t("notMemberNote")}</p>
             )}
 
+            {membership !== "none" && (
+              <PrivateNameClaim
+                vault={vault}
+                shadowAddress={shadowAddress}
+                nameStored={privateNameStored}
+                busy={busy}
+                run={run}
+                onNotice={setNotice}
+                onError={setActionError}
+              />
+            )}
+
             {mode === "home" && membership !== "none" && (
               <div className="space-y-2">
                 <p className="text-xs text-slate-700">
@@ -289,6 +307,7 @@ export function PrivateModePanel({
                           "return",
                           async () => {
                             const updated = await getChainCircleService().returnPotToPrivate(vault);
+                            setBalanceNonce((n) => n + 1);
                             onDetailsChanged?.(updated);
                             setNotice(t("returnDone"));
                           },
@@ -320,91 +339,7 @@ export function PrivateModePanel({
         )}
 
         {connected && (step === "ready" || step === "needsBinding") && (
-          <details className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700">
-            <summary className="cursor-pointer font-semibold text-slate-800">{t("testnetTools")}</summary>
-            <div className="mt-2 space-y-2">
-              <p className="text-slate-500">{t("testnetToolsNote")}</p>
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() =>
-                  void run(
-                    "mint",
-                    async () => {
-                      await mintTestTokenToPrivateWallet();
-                      setNotice(t("mintDone"));
-                    },
-                    t("toolFailed")
-                  )
-                }
-                className="w-full rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 font-semibold text-violet-900 disabled:opacity-60"
-              >
-                {busy === "mint" ? t("working") : t("mintToWallet")}
-              </button>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  aria-label={t("shieldAmountLabel")}
-                  value={shieldAmount}
-                  onChange={(e) => setShieldAmount(e.target.value)}
-                  className="w-24 rounded-lg border border-slate-300 px-2 py-1.5"
-                />
-                <button
-                  type="button"
-                  disabled={Boolean(busy)}
-                  onClick={() => {
-                    let amount: bigint;
-                    try {
-                      amount = BigInt(parseUsdcAmount(shieldAmount));
-                    } catch {
-                      setActionError(t("shieldAmountInvalid"));
-                      return;
-                    }
-                    if (amount <= BigInt(0)) {
-                      setActionError(t("shieldAmountInvalid"));
-                      return;
-                    }
-                    void run(
-                      "shield",
-                      async () => {
-                        await shieldTestToken(amount);
-                        setNotice(t("shieldDone"));
-                      },
-                      t("toolFailed")
-                    );
-                  }}
-                  className="flex-1 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 font-semibold text-violet-900 disabled:opacity-60"
-                >
-                  {busy === "shield" ? t("working") : t("shieldButton")}
-                </button>
-              </div>
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() =>
-                  void run(
-                    "balances",
-                    async () => {
-                      setPrivateBalances(await readPrivateBalances());
-                    },
-                    t("toolFailed")
-                  )
-                }
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-800 disabled:opacity-60"
-              >
-                {busy === "balances" ? t("working") : t("readBalances")}
-              </button>
-              {privateBalances && (
-                <p role="status" className="text-slate-700">
-                  {t("balancesResult", {
-                    token: formatUsdcAmount(privateBalances.token),
-                    strk: formatStrk(privateBalances.strk),
-                  })}
-                </p>
-              )}
-            </div>
-          </details>
+          <PrivateTestnetTools busy={busy} run={run} onNotice={setNotice} onError={setActionError} />
         )}
 
         {step !== "intro" && (

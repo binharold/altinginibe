@@ -16,9 +16,11 @@ import {
   buildReturnToPrivateActions,
   buildShadowInvokeActions,
   buildShieldActions,
+  SHADOW_VAULT_ENTRYPOINTS,
   ShadowCallRejectedError,
   type ShadowBinding,
 } from "../strk20/actions";
+import { VAULT_WRITE_ENTRYPOINTS } from "../contract/names";
 
 const VAULT = "0x7a017";
 const OTHER_VAULT = "0x7a018";
@@ -129,6 +131,60 @@ describe("shadow call guard (a shadow identity only touches its own circle)", ()
     reject([{ contractAddress: TOKEN, entrypoint: "transfer", calldata: [MAIN, "1", "0"] }]);
     reject([buildMockMintCall(TOKEN, SHADOW)]);
     reject([{ contractAddress: "0xfac7", entrypoint: "create_circle", calldata: ["2", "1", "0"] }]);
+  });
+
+  it("allows only the member's own vault writes, never the organizer's (review A4)", () => {
+    expect([...SHADOW_VAULT_ENTRYPOINTS].sort()).toEqual(
+      [
+        "request_join",
+        "confirm_order",
+        "leave",
+        "contribute",
+        "pay_arrears",
+        "release_payout",
+        "settle_round",
+      ].sort()
+    );
+    const organizerOnly = Object.values(VAULT_WRITE_ENTRYPOINTS).filter((e) => !SHADOW_VAULT_ENTRYPOINTS.has(e));
+    expect(organizerOnly).toEqual(
+      expect.arrayContaining(["approve_member", "remove_member", "set_payout_order", "start", "cancel"])
+    );
+    for (const entrypoint of organizerOnly) {
+      reject([{ contractAddress: VAULT, entrypoint, calldata: [] }]);
+    }
+    for (const entrypoint of SHADOW_VAULT_ENTRYPOINTS) {
+      expect(() =>
+        assertShadowCallsAllowed([{ contractAddress: VAULT, entrypoint, calldata: [] }], BINDING)
+      ).not.toThrow();
+    }
+  });
+
+  it("allows one zero-value claim-proof transfer and no other transfer (review A1)", () => {
+    expect(
+      assertShadowCallsAllowed(
+        [buildRequestJoinCall(VAULT), { contractAddress: TOKEN, entrypoint: "transfer", calldata: ["0x77", "0", "0"] }],
+        BINDING
+      ).fundAmount
+    ).toBe(BigInt(0));
+    reject([{ contractAddress: TOKEN, entrypoint: "transfer", calldata: ["0x77", "0", "1"] }]);
+    reject([{ contractAddress: TOKEN, entrypoint: "transfer", calldata: ["0x0", "0", "0"] }]);
+    reject([{ contractAddress: TOKEN, entrypoint: "transfer", calldata: ["0x77", "0"] }]);
+    reject([{ contractAddress: TOKEN, entrypoint: "transfer", calldata: ["0x77", "0", "0", "0"] }]);
+    reject([{ contractAddress: TOKEN, entrypoint: "transfer", calldata: ["0x77", "", "0"] }]);
+    reject([{ contractAddress: TOKEN, entrypoint: "transfer_from", calldata: [SHADOW, "0x77", "0", "0"] }]);
+    reject([
+      { contractAddress: TOKEN, entrypoint: "transfer", calldata: ["0x77", "0", "0"] },
+      { contractAddress: TOKEN, entrypoint: "transfer", calldata: ["0x78", "0", "0"] },
+    ]);
+    // Another token cannot carry the marker either.
+    reject([{ contractAddress: "0x70c4", entrypoint: "transfer", calldata: ["0x77", "0", "0"] }]);
+  });
+
+  it("refuses malformed approve amounts instead of guessing (review S6)", () => {
+    reject([{ contractAddress: TOKEN, entrypoint: "approve", calldata: [VAULT, "1"] }]);
+    reject([{ contractAddress: TOKEN, entrypoint: "approve", calldata: [VAULT, " ", "0"] }]);
+    reject([{ contractAddress: TOKEN, entrypoint: "approve", calldata: [VAULT, "0x1", "0x1"] }]);
+    reject([{ contractAddress: TOKEN, entrypoint: "approve", calldata: [VAULT, "nope", "0"] }]);
   });
 
   it("refuses vault views or unknown entrypoints, empty bundles and double approvals", () => {

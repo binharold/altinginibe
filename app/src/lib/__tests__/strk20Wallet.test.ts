@@ -4,8 +4,10 @@ import {
   isStarknetStandardWallet,
   REQUIRED_STARKNET_FEATURES,
   startWalletDiscovery,
+  walletApiIdentity,
   type StarknetStandardWallet,
 } from "../strk20/discovery";
+import { findWalletById, walletOptions } from "../strk20/walletOptions";
 import {
   connectPrivateWallet,
   isExpectedChain,
@@ -17,14 +19,20 @@ import {
   type WalletApiPort,
 } from "../strk20/privateWallet";
 
-function standardWallet(name: string, features: readonly string[] = REQUIRED_STARKNET_FEATURES) {
+function standardWallet(
+  name: string,
+  features: readonly string[] = REQUIRED_STARKNET_FEATURES,
+  walletApi: Record<string, unknown> = {}
+) {
   return {
     version: "1.0.0",
     name,
     icon: "data:image/svg+xml;base64,AAAA",
     chains: ["starknet:SN_SEPOLIA"],
     accounts: [],
-    features: Object.fromEntries(features.map((f) => [f, { version: "1.0.0" }])),
+    features: Object.fromEntries(
+      features.map((f) => [f, f === "starknet:walletApi" ? { version: "1.0.0", ...walletApi } : { version: "1.0.0" }])
+    ),
   } as unknown as StarknetStandardWallet;
 }
 
@@ -50,14 +58,50 @@ describe("Wallet Standard discovery", () => {
     const discovery = startWalletDiscovery(target);
     const seen = vi.fn();
     discovery.subscribe(seen);
-    target.dispatchEvent(registerEvent(standardWallet("Ready")));
-    target.dispatchEvent(registerEvent(standardWallet("Ready"))); // duplicate name
+    const ready = standardWallet("Ready");
+    target.dispatchEvent(registerEvent(ready));
+    target.dispatchEvent(registerEvent(ready)); // the same wallet object again: ignored
     target.dispatchEvent(registerEvent(standardWallet("EVM", ["standard:connect"])));
     expect(discovery.getWallets().map((w) => w.name)).toEqual(["Xverse", "Ready"]);
     expect(seen).toHaveBeenCalledTimes(1);
     discovery.stop();
     target.dispatchEvent(registerEvent(standardWallet("Late")));
     expect(discovery.getWallets().map((w) => w.name)).toEqual(["Xverse", "Ready"]);
+  });
+
+  it("keeps a second wallet with the same name instead of letting the first one hide it (review A3)", () => {
+    const target = new EventTarget() as unknown as Window;
+    const discovery = startWalletDiscovery(target);
+    const impostor = standardWallet("Ready", REQUIRED_STARKNET_FEATURES, { id: "evil", walletVersion: "9.9" });
+    const real = standardWallet("Ready", REQUIRED_STARKNET_FEATURES, { id: "ready", walletVersion: "5.4.1" });
+    target.dispatchEvent(registerEvent(impostor));
+    target.dispatchEvent(registerEvent(real));
+    const wallets = discovery.getWallets();
+    expect(wallets).toEqual([impostor, real]);
+
+    const options = walletOptions(wallets);
+    expect(options.map((o) => o.duplicateName)).toEqual([true, true]);
+    expect(options.map((o) => [o.walletApiId, o.walletVersion])).toEqual([
+      ["evil", "9.9"],
+      ["ready", "5.4.1"],
+    ]);
+    // Ids are per wallet object, never the (spoofable) name.
+    expect(new Set(options.map((o) => o.id)).size).toBe(2);
+    expect(findWalletById(wallets, options[1].id)).toBe(real);
+    expect(findWalletById(wallets, "Ready")).toBeUndefined();
+    expect(walletOptions([real])[0]).toMatchObject({ id: options[1].id, duplicateName: false });
+    discovery.stop();
+  });
+
+  it("shows only a short, plain Wallet API id and version", () => {
+    expect(walletApiIdentity(standardWallet("A", REQUIRED_STARKNET_FEATURES, { id: "argentX", walletVersion: "5.4.1" }))).toEqual({
+      id: "argentX",
+      version: "5.4.1",
+    });
+    expect(
+      walletApiIdentity(standardWallet("B", REQUIRED_STARKNET_FEATURES, { id: "<img src=x>", walletVersion: "x".repeat(80) }))
+    ).toEqual({ id: null, version: null });
+    expect(walletApiIdentity(standardWallet("C"))).toEqual({ id: null, version: null });
   });
 
   it("lets a wallet unregister itself", () => {

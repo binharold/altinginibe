@@ -3,6 +3,7 @@ import { hash, shortString } from "starknet";
 import { normalizeFelt } from "../chain/config";
 import { STRK20_SEPOLIA } from "../strk20/config";
 import {
+  ADDRESS_FORMULA_PROBE,
   readDeployedShadowAccount,
   SHADOW_NONCE_TAG,
   shadowAddressFromCommitment,
@@ -12,6 +13,7 @@ import {
   verifyStrk20Infrastructure,
 } from "../strk20/shadowIdentity";
 import { FakeChain } from "./fakeChain";
+import { installAnonymizer, LIVE_PROBE_ANSWER } from "./strk20Fixtures";
 
 /**
  * Captured on 2026-11-30 from the live Sepolia ShadowAccountAnonymizer
@@ -100,15 +102,40 @@ describe("per-circle shadow nonce", () => {
 });
 
 describe("on-chain checks", () => {
-  function anonymizerChain() {
+  function anonymizerChain(probeAnswer?: string[]) {
     const chain = new FakeChain();
-    chain.classHashes.set(normalizeFelt(STRK20_SEPOLIA.anonymizer), STRK20_SEPOLIA.anonymizerClassHash);
-    chain.setView(STRK20_SEPOLIA.anonymizer, "get_privacy_contract", [STRK20_SEPOLIA.pool]);
+    installAnonymizer(chain, STRK20_SEPOLIA, probeAnswer);
     return chain;
   }
 
-  it("accepts the pinned anonymizer class and pool binding", async () => {
-    await expect(verifyStrk20Infrastructure(anonymizerChain(), STRK20_SEPOLIA)).resolves.toBeUndefined();
+  it("accepts the pinned anonymizer class, pool binding and address formula", async () => {
+    const chain = anonymizerChain();
+    await expect(verifyStrk20Infrastructure(chain, STRK20_SEPOLIA)).resolves.toBeUndefined();
+    // PR1 review A5: the formula probe is a fixed, meaningless partial commitment.
+    expect(chain.reads.find((r) => r.entrypoint === "get_shadow_accounts")?.calldata).toEqual([
+      ADDRESS_FORMULA_PROBE.partial,
+      ADDRESS_FORMULA_PROBE.nonce,
+      "0x1",
+      "0x0",
+    ]);
+  });
+
+  it("fails closed when the anonymizer derives addresses differently (Primer class or formula changed)", async () => {
+    const changed = [...LIVE_PROBE_ANSWER];
+    changed[2] = "0x123";
+    await expect(verifyStrk20Infrastructure(anonymizerChain(changed), STRK20_SEPOLIA)).rejects.toThrow(
+      /derives shadow addresses differently/
+    );
+    await expect(verifyStrk20Infrastructure(anonymizerChain(["0x0"]), STRK20_SEPOLIA)).rejects.toBeInstanceOf(
+      Strk20InfrastructureError
+    );
+    // The app pins the Primer class: a different pinned value no longer matches the chain.
+    await expect(
+      verifyStrk20Infrastructure(anonymizerChain(), {
+        ...STRK20_SEPOLIA,
+        primerClassHash: STRK20_SEPOLIA.shadowAccountClassHash,
+      })
+    ).rejects.toBeInstanceOf(Strk20InfrastructureError);
   });
 
   it("fails closed when the anonymizer was replaced or rebound", async () => {

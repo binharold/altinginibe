@@ -36,19 +36,21 @@ export class ShadowCannotSignError extends Error {
 
 export type ShadowSigner = CircleSigner & { readonly privateShadow: PrivateShadowInfo };
 
-async function submit(
-  account: Strk20WalletAccount,
-  build: () => STRK20_ACTION[]
-): Promise<{ transactionHash: string }> {
-  let actions: STRK20_ACTION[];
+function buildOrReject(build: () => STRK20_ACTION[]): STRK20_ACTION[] {
   try {
-    actions = build();
+    return build();
   } catch (err) {
     if (err instanceof ShadowCallRejectedError) {
       throw new CircleTxError("PRIVATE_CALL_REJECTED", { cause: err, message: err.message });
     }
     throw err;
   }
+}
+
+async function send(
+  account: Strk20WalletAccount,
+  actions: STRK20_ACTION[]
+): Promise<{ transactionHash: string }> {
   try {
     const result = await account.strk20InvokeTransaction(actions);
     if (!result || typeof result.transaction_hash !== "string" || !result.transaction_hash) {
@@ -64,20 +66,44 @@ export function createShadowSigner(input: {
   account: Strk20WalletAccount;
   binding: ShadowBinding;
   commitment: string;
+  /**
+   * Runs before every action that moves funds (a withdraw to the shadow account, or the
+   * pot collection) and throws to stop it (PR1 review A5/S4): the session re-checks the
+   * STRK20 infrastructure and that the anonymizer registry maps this commitment to this
+   * deployed shadow address. Actions that move no funds (join, confirm) skip it.
+   */
+  beforeFundsMove?: () => Promise<void>;
 }): ShadowSigner {
   const { account, binding, commitment } = input;
+  const guardFunds = async (): Promise<void> => {
+    if (!input.beforeFundsMove) return;
+    try {
+      await input.beforeFundsMove();
+    } catch (err) {
+      throw err instanceof CircleTxError
+        ? err
+        : new CircleTxError("PRIVATE_IDENTITY_MISMATCH", { cause: err });
+    }
+  };
   const privateShadow: PrivateShadowInfo = {
     vault: binding.vault,
     commitment,
-    collectToPrivate: (releaseRounds) =>
-      submit(account, () =>
+    async collectToPrivate(releaseRounds) {
+      const actions = buildOrReject(() =>
         buildReturnToPrivateActions({ binding, recipient: account.address, releaseRounds })
-      ),
+      );
+      await guardFunds();
+      return send(account, actions);
+    },
   };
   return {
     address: binding.shadowAddress,
     privateShadow,
-    execute: (calls: ContractCall[]) => submit(account, () => buildShadowInvokeActions(calls, binding)),
+    async execute(calls: ContractCall[]) {
+      const actions = buildOrReject(() => buildShadowInvokeActions(calls, binding));
+      if (actions.some((a) => a.type === "withdraw")) await guardFunds();
+      return send(account, actions);
+    },
     // A shadow account has no keys: every signature request fails, whatever the message.
     async signTypedData(): Promise<string[]> {
       throw new ShadowCannotSignError();

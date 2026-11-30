@@ -45,6 +45,7 @@ owner's audits in Turkish.
 | [R8-round3-xreview-client.md](R8-round3-xreview-client.md) | R8 round 3 | `eff16823-3-1` (F1, F2, F4, F5) and `-3-2` (F3, F6) | CHANGES REQUESTED for `3-1` (1 must-fix in F4); APPROVE for `3-2`. |
 | [R8-round3-xreview-leave.md](R8-round3-xreview-leave.md) | R8 round 4 | 3-3 leave/start logic (`332fa2f`) | CHANGES REQUESTED. |
 | [R8-round5-clock-scan.md](R8-round5-clock-scan.md) | R8 round 5 | Future-date clock scan and F4 flakiness run (`c838c78`) | 688/688 pass at 2027-01-02, 686/688 at later dates; F4 test failed 6 of 20 runs; time-bomb suspects listed. |
+| [PR1-strk20-review-response.md](PR1-strk20-review-response.md) | PR #1 (STRK20 private mode, beta) | Author response to the owner-shared PR #1 code review (Turkish PDF, 30 Nov 2026) | A1–A6, S1–S6, O1–O5 Fixed (S4, S5, A4, A6 partly agreed, reasons given); manual real-wallet test and different-account review still open. |
 
 Later rounds superseded some findings; the per-finding status files (`*-response.md`) and
 [`docs/STATUS.md`](../STATUS.md) hold the current state.
