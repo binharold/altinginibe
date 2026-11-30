@@ -24,6 +24,7 @@
     "feeValue": "Free during MVP",
     "feeHint": "Flat software fee only — never a percentage of the pot.",
     "organizerCustodyNote": "Your organizer holds the vault. Rules run on-chain with no admin keys.",
+    "retry": "Try again",
     "loading": "Loading circle..."
   },
   "home": {
@@ -241,7 +242,7 @@
     "summaryContribution": "{amount} {token} per {period}",
     "summaryStart": "Start / first deadline {date}",
     "summaryStartPending": "Schedule confirmed before start",
-    "privacyNote": "Member names and payout order are shared only after your organizer approves your request.",
+    "privacyNote": "The organizer approves membership. Payout order and transactions are public on Starknet.",
     "noDirectTransferWarning": "Never send money to an address. You only pay through the app.",
     "emailLabel": "Email address",
     "emailPlaceholder": "you@example.com",
@@ -250,6 +251,7 @@
     "joining": "Submitting request...",
     "requestSubmittedNotice": "Your join request was sent and is waiting for organizer approval.",
     "noSeedNote": "Sign in with email or passkey. No seed phrase and no gas fees.",
+    "lookupUnavailable": "We could not check this invite right now. Try again in a moment.",
     "unverifiedVaultTitle": "Unverified circle vault",
     "unverifiedVaultBody": "This invite link does not match a vault created by the Savings Circle factory. Ask your organizer for a valid link.",
     "invalidCodeTitle": "Invalid invite link",

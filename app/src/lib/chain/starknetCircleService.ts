@@ -913,7 +913,7 @@ export class StarknetCircleService implements CircleService {
     }
     const vault = normalizeFelt(vaultAddress);
     if (!inviteCode) return { verifiedVault: true, validInviteCode: false, details: null };
-    const meta = await this.metadata.view(vault, inviteCode).catch(() => null);
+    const meta = await this.metadata.view(vault, inviteCode);
     if (!meta) return { verifiedVault: true, validInviteCode: false, details: null };
     this.keyring.set(vault, inviteCode);
     const details = await this.readDetails(vault, meta);

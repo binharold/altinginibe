@@ -2,7 +2,7 @@ import { FACTORY_ENTRYPOINTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
 import type { Address } from "../types";
 import { decodeConfig, FeltReader } from "./codec";
 import { normalizeFelt, sameFelt, type ChainConfig } from "./config";
-import type { ChainRpc } from "./rpc";
+import { isContractNotFoundError, type ChainRpc } from "./rpc";
 
 export type VaultCheck =
   | { ok: true }
@@ -54,8 +54,9 @@ export async function verifyVaultPin(
   let classHash: string;
   try {
     classHash = await rpc.getClassHashAt(vault);
-  } catch {
-    return { ok: false, reason: "NOT_DEPLOYED" };
+  } catch (err) {
+    if (isContractNotFoundError(err)) return { ok: false, reason: "NOT_DEPLOYED" };
+    throw err;
   }
   if (!sameFelt(classHash, config.vaultClassHash)) return { ok: false, reason: "CLASS_MISMATCH" };
   if (!(await isRegisteredCircle(rpc, config, vault))) return { ok: false, reason: "NOT_REGISTERED" };

@@ -22,6 +22,11 @@ import { LazyPrivateModePanel } from "@/components/private/LazyPrivateModePanel"
 
 export default function JoinCirclePage() {
   const params = useParams<{ id: string }>();
+  const vault = params?.id ?? "";
+  return <JoinCircle key={vault} vaultParam={vault} />;
+}
+
+function JoinCircle({ vaultParam }: { vaultParam: string }) {
   const router = useRouter();
   const t = useTranslations("join");
   const tCommon = useTranslations("common");
@@ -32,9 +37,8 @@ export default function JoinCirclePage() {
   const [joinName, setJoinName] = useState("");
   const [joinError, setJoinError] = useState<string | null>(null);
 
-  const vaultParam = params?.id ? decodeURIComponent(params.id) : "";
-
-  const [lookup, setLookup] = useState<InviteLookupResult | null>(null);
+  const [lookup, setLookup] = useState<InviteLookupResult | "unavailable" | null>(null);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [email, setEmail] = useState("");
   const [joining, setJoining] = useState(false);
 
@@ -44,11 +48,11 @@ export default function JoinCirclePage() {
       // Off-chain invite token is read from URL fragment (#t=...) so it is never sent to servers (A-05).
       const inviteCode = extractInviteCodeFromHash(window.location.hash);
       // Verify factory.is_circle(vaultAddress) and invite token before rendering circle details.
-      let result: InviteLookupResult;
+      let result: InviteLookupResult | "unavailable";
       try {
         result = await getCircleService().getCircleByInvite(vaultParam, inviteCode);
       } catch {
-        result = { verifiedVault: false, validInviteCode: false, details: null };
+        result = "unavailable";
       }
       if (active) {
         setLookup(result);
@@ -58,13 +62,31 @@ export default function JoinCirclePage() {
     return () => {
       active = false;
     };
-  }, [vaultParam]);
+  }, [vaultParam, lookupAttempt]);
 
   if (!lookup) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
         {tCommon("loading")}
       </div>
+    );
+  }
+
+  if (lookup === "unavailable") {
+    return (
+      <section role="alert" className="rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+        <p className="text-sm text-amber-900">{t("lookupUnavailable")}</p>
+        <button
+          type="button"
+          className="mt-4 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white"
+          onClick={() => {
+            setLookup(null);
+            setLookupAttempt((attempt) => attempt + 1);
+          }}
+        >
+          {tCommon("retry")}
+        </button>
+      </section>
     );
   }
 

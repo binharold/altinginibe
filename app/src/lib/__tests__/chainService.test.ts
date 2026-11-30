@@ -124,6 +124,17 @@ describe("invite pin checks", () => {
     expect(chain.reads).toHaveLength(0);
   });
 
+  it("preserves temporary RPC and metadata errors for the invite retry screen", async () => {
+    const { service, store } = makeService(chain, null);
+    const invite = "a".repeat(32);
+    const getClass = chain.getClassHashAt.bind(chain);
+    chain.getClassHashAt = async () => { throw new Error("RPC timed out"); };
+    await expect(service.getCircleByInvite(VAULT, invite)).rejects.toThrow("RPC timed out");
+    chain.getClassHashAt = getClass;
+    store.get = async () => { throw new Error("Store unavailable"); };
+    await expect(service.getCircleByInvite(VAULT, invite)).rejects.toThrow("Store unavailable");
+  });
+
   it("reports a wrong or missing invite code without details", async () => {
     const { service } = makeService(chain, null);
     expect(await service.getCircleByInvite(VAULT, null)).toMatchObject({
