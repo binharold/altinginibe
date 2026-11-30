@@ -48,6 +48,25 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   Signed invites and date-locked savings need separately reviewed contract work. The existing Sepolia
   vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
 
+## Date-locked savings mode (PR #4, not deployed)
+
+- New contract `SavingsVault` for the RFP's second mode: members save a fixed amount on a fixed
+  schedule and everything stays locked until one unlock date that every member confirmed on-chain;
+  then each member gets back exactly their own total. Late payment is accepted until the unlock date;
+  leaving stops future payments but releases nothing early. No admin, sweep, redirect or yield.
+- Deployed through a second instance of the **unchanged** `CircleFactory`; `CircleVault`,
+  `CircleFactory` and `MockUSDC` compiled classes are byte-identical to `main` (sha256 checked).
+  No new error constants. Spec: [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#date-locked-savings-vault-second-mode-draft).
+- `scripts/verify.sh contracts`: **RESULT: OK**, snforge **106 passed / 0 failed** (30 new in
+  `tests/savings_*.cairo`). Mutation check: 17 of 18 deliberate bugs caught; the 18th (not clearing
+  stale deadlines beyond the new length) is unobservable through any entrypoint.
+- Local starknet-devnet 0.12.0 end to end: `scripts/devnet-smoke-savings.sh` **11/11 PASS** (unchanged
+  factory deploys the savings vault; consent; a late payment; an exit; early release refused with
+  `TOO_EARLY`; at unlock anyone releases and each member gets back exactly their own 2-3 payments;
+  vault empty, no fee). Added to `scripts/verify.sh e2e`; the rotating `devnet-smoke.sh` still 12/12.
+- **Not deployed. Needs an independent review by a different account (AGENTS.md) before any
+  deployment.** App support (create, home, release screens) comes after that review.
+
 ## Paymaster per-account quota (merged into `main`, PR #6)
 
 - Closes owner review R8 A-8, the last code precondition before `PAYMASTER_API_KEY` may be set:
