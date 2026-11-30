@@ -21,6 +21,7 @@ import type { SupportedNetwork } from "./contract/network";
 import { formatUsdcAmount } from "./dates";
 import { runtimeEnv } from "./hostingPlatform";
 import { getPaymasterClientKey } from "./paymasterHandler";
+import { selectMetadataStore } from "./metadata/storeConfig";
 import {
   clientBucketId,
   enforceRateLimit,
@@ -320,6 +321,50 @@ interface CacheEntry {
   expiresAt: number;
 }
 
+type RedisStatsStore = Extract<ReturnType<typeof selectMetadataStore>, { kind: "redis" }>;
+
+async function redisStatsCommand(store: RedisStatsStore, args: string[]): Promise<unknown> {
+  try {
+    const response = await fetch(store.url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${store.token}`, "content-type": "application/json" },
+      body: JSON.stringify(args),
+      cache: "no-store",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!response.ok) return null;
+    const payload: unknown = await response.json();
+    return payload && typeof payload === "object" && "result" in payload ? payload.result : null;
+  } catch {
+    // Stats are still available from the RPC if the optional shared cache fails.
+    return null;
+  }
+}
+
+function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const { value, expiresAt } = JSON.parse(raw) as { value: Record<string, unknown>; expiresAt: number };
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= nowMs || expiresAt > nowMs + STATS_CACHE_TTL_MS) {
+      return null;
+    }
+    if (!value || value.status !== "ok" || value.network !== "sepolia" || typeof value.partial !== "boolean" ||
+        Object.keys(value).length !== ALLOWED_STATS_OK_KEYS.length) return null;
+    for (const key of ALLOWED_STATS_OK_KEYS) {
+      if (key === "status" || key === "network" || key === "partial") continue;
+      const field = value[key];
+      if (key === "totalPaidOutBaseUnits" || key === "totalPaidOutUsdc") {
+        if (typeof field !== "string" || !/^\d+(?:\.\d{1,6})?$/.test(field)) return null;
+      } else if (typeof field !== "number" || !Number.isSafeInteger(field) || field < 0) {
+        return null;
+      }
+    }
+    return { value: value as unknown as OnChainStatsOk, expiresAt };
+  } catch {
+    return null;
+  }
+}
+
 const statsCache = new Map<string, CacheEntry>();
 const statsInFlight = new Map<string, Promise<OnChainStatsOk>>();
 
@@ -332,7 +377,7 @@ export function resetStatsCacheForTests(): void {
 export async function getCachedOnChainStats(
   cacheKey: string,
   loader: () => Promise<OnChainStatsOk>,
-  options: { nowMs?: number; ttlMs?: number } = {}
+  options: { nowMs?: number; ttlMs?: number; sharedStore?: RedisStatsStore } = {}
 ): Promise<OnChainStatsOk> {
   const nowMs = options.nowMs ?? Date.now();
   const ttlMs = options.ttlMs ?? STATS_CACHE_TTL_MS;
@@ -347,17 +392,24 @@ export async function getCachedOnChainStats(
     return existing;
   }
 
-  const promise = loader().then(
-    (value) => {
-      statsCache.set(cacheKey, { value, expiresAt: nowMs + ttlMs });
-      statsInFlight.delete(cacheKey);
-      return value;
-    },
-    (err) => {
-      statsInFlight.delete(cacheKey);
-      throw err;
+  const sharedStore = options.sharedStore;
+  const redisKey = `altinginibe:stats:v1:${cacheKey}`;
+  const promise = (async () => {
+    if (sharedStore) {
+      const shared = parseStatsCacheEntry(await redisStatsCommand(sharedStore, ["GET", redisKey]), nowMs);
+      if (shared) {
+        statsCache.set(cacheKey, shared);
+        return shared.value;
+      }
     }
-  );
+    const value = await loader();
+    const entry = { value, expiresAt: nowMs + ttlMs };
+    statsCache.set(cacheKey, entry);
+    if (sharedStore) {
+      await redisStatsCommand(sharedStore, ["SET", redisKey, JSON.stringify(entry), "PX", String(ttlMs)]);
+    }
+    return value;
+  })().finally(() => statsInFlight.delete(cacheKey));
   statsInFlight.set(cacheKey, promise);
   return promise;
 }
@@ -399,7 +451,8 @@ function defaultProductionReader(config: ChainConfig): {
 /**
  * Handler for GET /api/stats.
  * Enforces per-IP rate limiting, mock/unconfigured handling, 5-minute in-memory caching
- * with single in-flight coalescing, and fail-closed 503 with no numbers on RPC errors.
+ * with single in-flight coalescing, shared Redis caching on Sepolia, and fail-closed 503
+ * with no numbers on RPC errors.
  */
 export async function handleStatsGet(
   request: Request,
@@ -449,7 +502,9 @@ export async function handleStatsGet(
     });
   }
 
-  const cacheKey = `${config.network}:${config.factoryAddress}:${config.deployBlock ?? 0}`;
+  const cacheKey = `${config.network}:${config.factoryAddress}:${config.deployBlock ?? 0}:${options.maxVaults ?? MAX_STATS_VAULTS}`;
+  const selectedStore = selectMetadataStore(env);
+  const sharedStore = config.network === "sepolia" && selectedStore.kind === "redis" ? selectedStore : undefined;
 
   try {
     const stats = await getCachedOnChainStats(
@@ -465,7 +520,7 @@ export async function handleStatsGet(
           maxVaults: options.maxVaults,
         });
       },
-      { nowMs: options.nowMs, ttlMs: options.ttlMs }
+      { nowMs: options.nowMs, ttlMs: options.ttlMs, sharedStore }
     );
     return NextResponse.json(stats, {
       status: 200,

@@ -401,6 +401,37 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     expect(getEventsSpy).not.toHaveBeenCalled();
   });
 
+  it("shares validated stats across instances and ignores malformed cache entries", async () => {
+    const chain = new FakeChain();
+    chain.events = [circleCreatedEvent(FACTORY, ORG_A, VAULT_1)];
+    const env = testnetEnv({ UPSTASH_REDIS_REST_URL: "https://cache.example.invalid", UPSTASH_REDIS_REST_TOKEN: "test-token" });
+    const options = { env, limiter: new MemoryRateLimiter(), rpc: chain, nowMs: 1_000 };
+    let redisValue: string | null = null;
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, request) => {
+      const [command, , value] = JSON.parse(String(request?.body));
+      if (command === "SET") redisValue = value;
+      return new Response(JSON.stringify({ result: command === "GET" ? redisValue : "OK" }));
+    });
+    const getEvents = vi.spyOn(chain, "getEvents");
+    try {
+      expect((await handleStatsGet(makeRequest(), options)).status).toBe(200);
+      expect(getEvents).toHaveBeenCalledTimes(2);
+      resetStatsCacheForTests();
+      expect(await (await handleStatsGet(makeRequest(), options)).json()).toMatchObject({ circlesCreated: 1 });
+      expect(getEvents).toHaveBeenCalledTimes(2);
+
+      resetStatsCacheForTests();
+      const record = JSON.parse(redisValue!);
+      record.value.memberAddresses = ["0x123"];
+      redisValue = JSON.stringify(record);
+      const recovered = await (await handleStatsGet(makeRequest(), options)).json();
+      expect(recovered).not.toHaveProperty("memberAddresses");
+      expect(getEvents).toHaveBeenCalledTimes(4);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("serves 5-minute in-memory cache hits and coalesces concurrent in-flight scans", async () => {
     const chain = new FakeChain();
     chain.events = [circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100)];
