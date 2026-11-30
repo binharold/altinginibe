@@ -315,6 +315,55 @@ describe("private session with a mocked privacy wallet", () => {
     }
   });
 
+  it("stops funding when the session changes during the registry check", async () => {
+    const { priv, session, chain, mock } = await connected(infraChain(true));
+    await priv.bindPrivateCircle(VAULT);
+    const signer = session.getActiveSigner()!;
+    const registry = Promise.withResolvers<string[]>();
+    const read = chain.callContract.bind(chain);
+    const calls = vi.spyOn(chain, "callContract").mockImplementation((call) =>
+      call.entrypoint === "get_shadow_account" ? registry.promise : read(call)
+    );
+    const submission = signer.execute(CONTRIBUTION_CALLS);
+    const stopped = expect(submission).rejects.toMatchObject({ key: "WRONG_ACCOUNT" });
+    await vi.waitFor(() => expect(calls).toHaveBeenCalled());
+    mock.emitChange();
+    registry.resolve([SHADOW]);
+    await stopped;
+    expect(mock.requests.some((r) => r.type === "wallet_strk20InvokeTransaction")).toBe(false);
+  });
+
+  it("rechecks the wallet network before a confirm or join", async () => {
+    const { priv, session, mock } = await connected();
+    await priv.bindPrivateCircle(VAULT);
+    mock.answers.wallet_requestChainId = "SN_MAIN";
+    await expect(session.getActiveSigner()?.execute([
+      { contractAddress: VAULT, entrypoint: "request_join", calldata: [] },
+    ])).rejects.toMatchObject({ key: "PRIVATE_WRONG_NETWORK" });
+    expect(mock.requests.some((r) => r.type === "wallet_strk20InvokeTransaction")).toBe(false);
+  });
+
+  it("discards a wallet commitment returned after disconnect", async () => {
+    const { priv, session, mock } = await connected();
+    const stale = Promise.withResolvers<string>();
+    mock.answers.wallet_strk20ShadowAccountCommitment = stale.promise;
+    const oldBind = priv.bindPrivateCircle(VAULT);
+    await vi.waitFor(() => expect(mock.requests.some(
+      (r) => r.type === "wallet_strk20ShadowAccountCommitment"
+    )).toBe(true));
+    await session.disconnectWallet();
+    const newWallet = mockPrivacyWallet("New wallet");
+    newWallet.answers.wallet_strk20ShadowAccountCommitment = "0x123456";
+    registerWallet(target, newWallet.wallet);
+    await priv.connectPrivateWalletById(walletId(priv, "New wallet"));
+    stale.resolve(COMMITMENT);
+    await oldBind;
+    await priv.bindPrivateCircle(VAULT);
+    expect(session.getActiveSigner()?.address).toBe(
+      shadowAddressFromCommitment("0x123456", STRK20_SEPOLIA)
+    );
+  });
+
   it("lets the join through while the shadow account is not deployed yet (no funds move)", async () => {
     const { priv, session, mock } = await connected(infraChain(false));
     await priv.bindPrivateCircle(VAULT);

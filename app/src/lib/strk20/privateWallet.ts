@@ -45,6 +45,7 @@ export interface PrivateWalletConnection {
    * isIdentityChange). Returns an unsubscribe.
    */
   onChange(onChange: () => void): () => void;
+  assertNetwork(): Promise<void>;
   disconnect(): Promise<void>;
 }
 
@@ -138,10 +139,13 @@ export async function connectPrivateWallet(
       `This wallet does not report Starknet Wallet API ${REQUIRED_WALLET_API}.`
     );
   }
-  const chainId = await port.requestChainId(wallet);
-  if (!isExpectedChain(chainId, options.infra.chainId)) {
-    throw new PrivateWalletError("PRIVATE_WRONG_NETWORK", "Switch the wallet to Starknet Sepolia.");
-  }
+  const assertNetwork = async () => {
+    const chainId = await port.requestChainId(wallet);
+    if (!isExpectedChain(chainId, options.infra.chainId)) {
+      throw new PrivateWalletError("PRIVATE_WRONG_NETWORK", "Switch the wallet to Starknet Sepolia.");
+    }
+  };
+  await assertNetwork();
   const account = await port.connect(options.rpcUrl, wallet);
   if (!account?.address || BigInt(account.address) === BigInt(0)) {
     throw new PrivateWalletError("PRIVATE_NO_ACCOUNT", "The wallet connected without an account.");
@@ -156,6 +160,7 @@ export async function connectPrivateWallet(
       port.subscribe(wallet, (change) => {
         if (isIdentityChange(change, account.address, options.infra.chainId)) onChange();
       }),
+    assertNetwork,
     async disconnect() {
       try {
         await features["standard:disconnect"]?.disconnect?.();
