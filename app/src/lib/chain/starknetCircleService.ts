@@ -1560,9 +1560,11 @@ export class StarknetCircleService implements CircleService {
     if (!send) {
       outcome = { status: "failed", attempts: 0, reason: "unsupported" };
     } else {
+      let retryAfterMs = 0;
       for (let i = 0; i < delaysMs.length; i += 1) {
+        const delay = Math.max(delaysMs[i], retryAfterMs);
         try {
-          if (delaysMs[i] > 0) await this.sleep(delaysMs[i]);
+          if (delay > 0) await this.sleep(delay);
         } catch {
           break;
         }
@@ -1579,6 +1581,9 @@ export class StarknetCircleService implements CircleService {
           };
           const notVisibleYet = err instanceof MetadataError && err.status === 403;
           if (!isRetryableClaimError(err) && !notVisibleYet) break;
+          const wait = err instanceof MetadataError && err.status === 429 ? err.retryAfterSeconds : undefined;
+          if (wait !== undefined && wait > 120) break;
+          retryAfterMs = wait === undefined ? 0 : wait * 1000 + Math.floor(Math.random() * 1000);
         }
       }
     }

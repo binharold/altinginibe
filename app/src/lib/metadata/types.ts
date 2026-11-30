@@ -132,7 +132,8 @@ export class MetadataError extends Error {
     public readonly status: number,
     message: string,
     /** Set when the server's JSON carried a known `code` (e.g. "NAME_TAKEN"). */
-    public readonly code?: MetadataErrorCode
+    public readonly code?: MetadataErrorCode,
+    public readonly retryAfterSeconds?: number
   ) {
     super(message);
     this.name = "MetadataError";

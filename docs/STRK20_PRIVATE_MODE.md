@@ -157,10 +157,10 @@ a secret only the joining device knows (`claimProof.ts`):
    `target = poseidon(short_string("altinginibe:claim-proof:v1"), secret) mod 2^250`. No funds move and
    no name or personal data goes on-chain; the target does not reveal the secret.
 3. Right after the SUCCEEDED receipt (first attempt at once, then 2, 5, 12 and 25 s; review O4) the
-   client posts `{ address, commitment, inviteCode, displayName, joinTx, claimSecret }` to
+   client honors `Retry-After` on rate limits and posts `{ address, commitment, inviteCode, displayName, joinTx, claimSecret }` to
    `POST /api/circles/[vault]/private-claims`. It never fails the join.
 4. The server (`handlePrivateClaim`) accepts it only when: private mode is on (else 404); the invite
-   code matches; its own per-vault bucket `circles:privclaim:vault` (20/min) allows it (review A6); the
+   code matches; its own per-vault bucket `circles:privclaim:vault` (40/min) allows it after basic payload validation (review A6); the
    pinned STRK20 infrastructure still matches the chain; the anonymizer registry maps `commitment` to
    `address`; the receipt of `joinTx` is SUCCEEDED, contains the vault's `JoinRequested(member =
    address)` (only `address` itself can cause that event) and **exactly one** zero-value `Transfer` from

@@ -624,8 +624,6 @@ export async function handlePrivateClaim(
   const body = raw as Partial<PrivateClaimBody>;
   const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
   if (!record) return fail(404, "Not found.");
-  const limited = await vaultLimited(deps, "privateClaim", normalizeFelt(record.vault));
-  if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   if (!isNonZeroFeltHex(body.commitment)) return fail(400, "Invalid commitment.");
   if (!isNonZeroFeltHex(body.joinTx)) return fail(400, "Invalid join transaction.");
@@ -639,6 +637,8 @@ export async function handlePrivateClaim(
 
   const vault = normalizeFelt(record.vault);
   const address = normalizeFelt(body.address);
+  const limited = await vaultLimited(deps, "privateClaim", vault);
+  if (limited) return limited;
   const joinTx = normalizeFelt(body.joinTx);
   const codeHash = await sha256Hex(String(body.inviteCode));
   const nowMs = now * 1000;

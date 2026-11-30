@@ -257,6 +257,22 @@ describe("private mode through the circle service", () => {
       expect(sleeps).toEqual([PRIVATE_CLAIM_DELAYS_MS[1]]);
     });
 
+    it("waits for the Retry-After window before retrying a private claim", async () => {
+      const client = new InProcessMetadataClient(deps);
+      const privateClaim = client.privateClaim.bind(client);
+      let attempts = 0;
+      client.privateClaim = (vault, body) => {
+        if (++attempts === 1) return Promise.reject(new MetadataError(429, "Rate limited", undefined, 45));
+        return privateClaim(vault, body);
+      };
+      const svc = service(VAULT, undefined, client);
+      await svc.requestJoin(VAULT, { address: SHADOW, displayName: "Zeynep" });
+      expect(await svc.pendingPrivateClaimForTests()).toEqual({ status: "stored", attempts: 2 });
+      expect(sleeps).toHaveLength(1);
+      expect(sleeps[0]).toBeGreaterThanOrEqual(45000);
+      expect(sleeps[0]).toBeLessThan(46000);
+    });
+
     it("logs a failed claim without the name, the secret or the invite code, and keeps it for Save my name", async () => {
       wallet.onSubmit = () => undefined; // the anonymizer never shows the account
       const svc = service();
