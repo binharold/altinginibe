@@ -90,6 +90,18 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   smoke 12/12, deploy, demo seed, app devnet integration (3 passed, 1 skipped), Playwright
   Chromium golden path 1/1. This is the first full e2e run since R7 round 5.
 
+## Security review R9 (branch `claude/security-review-r9`, PR, not on `main`)
+
+- Whole-repo review on `main` `a3c359b`: [reviews/R9-security-review.md](reviews/R9-security-review.md).
+  No Critical/High finding in code that holds or moves money.
+- **R9-1 (Medium, before mainnet):** the Cartridge session pre-authorizes `token.approve` by method
+  only (any spender, any amount, no prompt); Cartridge 0.13.16 marks this form deprecated. Fix with
+  bounded approval policies (spender = vault, amount = contribution) in the phone passkey round.
+- **R9-2 (Medium):** `leave` and `confirm_order` are session-signed without a prompt; drop them from
+  the session in the same round (check gas sponsorship for non-session calls on Sepolia).
+- R9-4 fixed here (`poweredByHeader: false`). R9-5: `SavingsVault` is on `main` (PR #4) without a
+  recorded different-account review; it is not deployed. Review it before any savings deployment.
+
 ## Latest verified results (`main`)
 
 - **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. Still open: [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a review by a different account.

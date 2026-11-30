@@ -5,6 +5,8 @@ import { securityHeaders } from "./src/lib/securityHeaders";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
+  // No "X-Powered-By: Next.js" header (R9-4: less fingerprinting).
+  poweredByHeader: false,
   async headers() {
     const values = securityHeaders(process.env.NEXT_PUBLIC_STARKNET_RPC_URL);
     return [{
