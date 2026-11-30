@@ -9,6 +9,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 - R7 ve R8 inceleme bulguları düzeltildi: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
 - **Sepolia'da tam bir çember uçtan uca tamamlandı** (30 Kasım): 2 tur ödendi, kasa bakiyesi 0. 2. tur işlemi: https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65 · Kontratlara (`contracts/`) dokunulmadı (2 dk 14 sn demo videosu: `demo-output/demo-final.mp4`).
 - Eski tur notları: [archive/MORNING-history.md](archive/MORNING-history.md)
+- **STRK20 gizli mod (beta) taslak PR'da (30 Kasım):** `claude/strk20-private-mode` dalı, `main`'e birleştirilmedi. Üye, ana cüzdanını çembere bağlamadan Ready/Xverse ile her çembere özel bir "shadow account" üzerinden katılıp ödeyip potunu alabiliyor. Varsayılan kapalı (`NEXT_PUBLIC_PRIVATE_MODE=1` ile açılır), sadece Sepolia, kontratlara dokunulmadı. Gerçek cüzdanla henüz denenmedi. Ayrıntı: [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md).
 - **Belge temizliği bitti (30 Kasım):** STATUS ~780 satırdan 117 satıra indi, bu dosya da kısaldı. Biten 29 tur notu ve 1 araştırma dosyası `docs/archive/` klasörüne taşındı, hiçbir şey silinmedi. Kalıcı 7 rehber `docs/notes/` içinde kaldı. Güvenlik inceleme raporları kanıt olarak `docs/reviews/` altında duruyor, dizini [reviews/README.md](reviews/README.md). Kırık bağlantı yok. Takılan bir şey yok.
 
 ## Sabah yapılacaklar
@@ -18,6 +19,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 3. **Avukat soruları:** [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölümü gösterin (3. madde).
 4. **Dış insan güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firması kontratları denetlemeli (4. madde).
 5. **Hibe başvurusu:** Sepolia çemberi bitti; [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki `[OWNER: ...]` alanlarını doldurun, repo görünürlüğüne karar verin (5. madde). Başvuruyu siz gönderirsiniz.
+6. **STRK20 gizli mod elle testi (bilgisayar tarayıcısı):** Ready veya Xverse kurun (Sepolia), https://starknet-faucet.vercel.app/ adresinden test STRK alın, cüzdanda biraz STRK'yı **shield** edin ve **viewing key'i dışa aktarıp saklayın**. Sonra [STRK20_PRIVATE_MODE.md → 7. bölüm](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet) adımlarını izleyin (organizatör passkey ile ayrı tarayıcı profilinde). Özellikle bakın: cüzdan test USDC'yi (mUSDC) shield edebiliyor mu? Sonra ajana: "Gizli mod testini <cüzdan adı, sürümü> ile yaptım, sonuç şu: <her adım geçti/kaldı, işlem hash'leri>." Cüzdan mUSDC'yi reddederse token seçeneğine siz karar verirsiniz (aynı dosyada 5. bölüm).
 
 > **Hatırlatma:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
 

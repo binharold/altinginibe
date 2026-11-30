@@ -18,6 +18,15 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 - Last recorded `scripts/verify.sh e2e` **RESULT: OK** (local starknet-devnet) was in R7 round 5 on tree `71bcab6`; see the history.
 - Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
 
+## STRK20 private mode (beta), draft PR, not on `main` (2026-11-30)
+
+- Branch `claude/strk20-private-mode`, opened as a **draft** pull request to `main`; not merged. Needs a review by a different account (AGENTS.md).
+- What: optional private mode behind `NEXT_PUBLIC_PRIVATE_MODE=1` (default off, Sepolia only, member-only). A member joins, confirms, pays and receives the pot through a per-circle STRK20 shadow account from Ready/Xverse (starknet.js 10.8.0 `WalletAccountV6`, Wallet API 0.10.4); payments withdraw exactly one contribution from the shielded balance in the same transaction; "Return to private balance" collects the pot into an open note. Names of shadow accounts are unsigned **Private member** claims (`POST /api/circles/[vault]/private-claims`, chain-checked). Cartridge passkey flow unchanged. Design, limits and manual steps: [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md).
+- `contracts/` unchanged; nothing deployed; no new npm dependency.
+- MockUSDC check: the Sepolia STRK20 pool (v2.1) has no token allowlist and already holds arbitrary test tokens, so mUSDC is expected to shield at protocol level; **wallet support (Ready/Xverse) is unverified**. Fallback options: [STRK20_PRIVATE_MODE.md section 5](STRK20_PRIVATE_MODE.md#5-token-support-check-can-mockusdc-be-shielded).
+- `scripts/verify.sh` on the branch: **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **63 files / 842 tests passed** (140 new in `strk20*.test.ts`), lint, typecheck, build, enable-ci tests **22 PASS**. Extra checks: production build with private mode on and the Sepolia config; the panel driven in Chromium against the live Sepolia anonymizer with a mocked wallet (warning → connect → bind), no console errors.
+- **Not tested:** a real Ready or Xverse wallet (no browser extension here). Owner steps: [STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet).
+
 ## Docs cleanup (2026-11-30)
 
 - Docs only, nothing deleted: 29 finished notes from `docs/notes/` and `docs/research/R4_CHECKS.md` moved with `git mv` to [archive/](archive/README.md); the old STATUS (738 lines) is [archive/STATUS-history.md](archive/STATUS-history.md). Reviews stay in place, indexed in [reviews/README.md](reviews/README.md). App changes are doc-path comments only; `contracts/` untouched.
@@ -135,6 +144,7 @@ real-clock `late` in `MockCircleService.contribute`.
 ## Owner actions
 
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages.
+- STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request).
 - First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`).
 - Before ever enabling `PAYMASTER_API_KEY`: set `PAYMASTER_FORWARDER_ADDRESS` from AVNU and close A-8.

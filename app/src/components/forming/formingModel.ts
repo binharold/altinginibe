@@ -61,6 +61,17 @@ export function getMemberVerificationInfo(
 }
 
 /**
+ * Badge for a member's display name: "private" for a STRK20 shadow account (private
+ * mode, beta; never verified, it cannot sign), else verified / unverified.
+ */
+export function memberBadgeKind(
+  member: Pick<Member, "nameVerified" | "nameSource">
+): "verified" | "unverified" | "private" {
+  if (member.nameSource === "private") return "private";
+  return getMemberVerificationInfo(member).verified ? "verified" : "unverified";
+}
+
+/**
  * Returns true when slot #1 in `order` belongs to a member whose display name
  * is not signature-verified (O-2 / T-2).
  */

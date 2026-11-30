@@ -43,6 +43,7 @@ import {
 import { useWallet } from "@/lib/wallets/useWallet";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 import { PaymentReminderCard } from "./PaymentReminderCard";
+import { PrivateModePanel } from "./private/PrivateModePanel";
 
 const STATUS_CLASS: Record<ContributionStatusKey, string> = {
   statusLeft: "bg-slate-200 text-slate-600",
@@ -620,6 +621,16 @@ function CircleDashboard({ requestedCircleId, wallet }: {
             </div>
           ))}
         </section>
+      )}
+
+      {!isMockMode && (
+        // STRK20 private mode (beta): renders nothing unless NEXT_PUBLIC_PRIVATE_MODE=1.
+        <PrivateModePanel
+          vault={circle.vaultAddress}
+          mode="home"
+          details={details}
+          onDetailsChanged={(next) => applyDetails(next)}
+        />
       )}
 
       {circle.phase === "Forming" && (

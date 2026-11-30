@@ -171,7 +171,9 @@
     "cancelDialogKeep": "Keep circle",
     "tapToRevealAddressAria": "Show or hide full address for {name} ({address})",
     "editorTimezoneHint": "Pick dates and times in the circle's home timezone ({timezone}).",
-    "reproposeSuccessNotice": "Order v{version} proposed. All previous confirmations were cleared — everyone must confirm again before the circle can start."
+    "reproposeSuccessNotice": "Order v{version} proposed. All previous confirmations were cleared — everyone must confirm again before the circle can start.",
+    "privateMemberBadge": "Private member",
+    "privateMemberTitle": "Joined through a STRK20 shadow account (private mode, beta). The account cannot sign, so this name is not verified. Confirm who it is outside the app."
   },
   "create": {
     "title": "Create a savings circle",
@@ -206,7 +208,8 @@
     "sessionApprovalHint": "Your circle is live on-chain. Approve the updated passkey session so you can request and approve your own spot without gas.",
     "approveSessionAndJoin": "Approve session & join circle",
     "approvingSession": "Approving session…",
-    "openInviteInstead": "Go to invite link"
+    "openInviteInstead": "Go to invite link",
+    "privateModeOrganizerNotSupported": "Private mode (beta) is for members only. Sign out of private mode and sign in with your passkey to create a circle."
   },
   "invite": {
     "title": "Invite your group",
@@ -259,7 +262,8 @@
     "alreadyMember": "You are already in this circle.",
     "requestFailed": "Your request could not be sent.",
     "nameTaken": "That name is already used in this circle. Please pick another name (for example, add an initial).",
-    "sessionApprovalRequired": "Please approve your passkey session for this circle and tap the button again."
+    "sessionApprovalRequired": "Please approve your passkey session for this circle and tap the button again.",
+    "privateModeActiveNote": "Private mode (beta) is on. Join with the private panel below, or sign out of private mode to use your passkey."
   },
   "blocked": {
     "title": "Not available in your region",
@@ -290,7 +294,8 @@
     "testUsdcFailed": "Could not mint test USDC. Try again.",
     "refreshSessionButton": "Refresh session",
     "refreshingSession": "Refreshing session…",
-    "sessionRefreshedNotice": "Session refreshed. Tap the action again to continue."
+    "sessionRefreshedNotice": "Session refreshed. Tap the action again to continue.",
+    "privateConnectedAs": "Private mode (beta) · this circle's private identity {address}"
   },
   "tx": {
     "pending": "Transaction pending…",
@@ -323,7 +328,10 @@
       "payArrears": "Late payment",
       "settleRound": "Close round",
       "releasePayout": "Send pot",
-      "mint": "Test tokens"
+      "mint": "Test tokens",
+      "returnToPrivate": "Return to private balance",
+      "privateMint": "Test tokens (private wallet)",
+      "privateShield": "Shield test tokens"
     }
   },
   "txErrors": {
@@ -347,7 +355,14 @@
     "INSUFFICIENT_BALANCE": "Not enough USDC in your account.",
     "NETWORK": "The network is not reachable. Try again.",
     "WRONG_ACCOUNT": "Sign in with the right account first.",
-    "UNKNOWN": "Something went wrong. Try again."
+    "UNKNOWN": "Something went wrong. Try again.",
+    "PRIVATE_NOT_REGISTERED": "Your wallet has no private (STRK20) account yet. Shield some STRK in Ready or Xverse first, then try again.",
+    "PRIVATE_INSUFFICIENT_BALANCE": "Not enough private balance. You need the amount in shielded test USDC and some shielded STRK for the wallet's private-transaction fee.",
+    "PRIVATE_PRIVACY_LEAK": "Your wallet refused this action because it could reveal your main account.",
+    "PRIVATE_WALLET_UNSUPPORTED": "This wallet does not support STRK20 shadow accounts (Starknet Wallet API 0.10.4). Update Ready or Xverse, or use another wallet.",
+    "PRIVATE_IDENTITY_MISMATCH": "Your private identity for this circle could not be confirmed on-chain. Nothing was sent. Reconnect your wallet and try again.",
+    "PRIVATE_INFRA_CHANGED": "The STRK20 private contracts changed. Private mode is paused until the app is updated. Nothing was sent.",
+    "PRIVATE_CALL_REJECTED": "This action is not allowed for a private identity (it may only act on its own circle). Nothing was sent."
   },
   "reminders": {
     "title": "Payment reminders",
@@ -382,5 +397,70 @@
     "usdcValue": "{amount} USDC",
     "howComputedTitle": "How these numbers are computed",
     "howComputedBody": "Totals are read directly from on-chain events emitted by the pinned factory and its registered vaults: CircleCreated counts circles, Contributed plus ArrearsPaid counts payments made, PayoutReleased counts pots paid out (each round of a vault once, even when a later top-up releases it again) and the exact 6-decimal USDC sum released from vaults. Arrears paid directly member-to-member and arrears netted from a later pot are counted as payments; direct arrears transfers are not included in the released total. Includes test circles created by the team and by anyone on testnet; these are activity counts, not user counts. Events from other contracts are ignored, and no per-circle data or addresses are collected or displayed."
+  },
+  "privateMode": {
+    "panelTitle": "Private mode",
+    "betaBadge": "Beta · testnet",
+    "panelIntro": "Join, pay and receive your pot through a private STRK20 identity for this circle, so your main wallet is not linked to the circle on-chain. Needs Ready or Xverse with STRK20 support.",
+    "noWallet": "No STRK20 wallet found. Install Ready or Xverse (browser extension), switch it to Starknet Sepolia, then reload this page.",
+    "chooseWallet": "Choose your privacy wallet:",
+    "connectWith": "Connect {wallet}",
+    "connecting": "Waiting for your wallet…",
+    "bindExplain": "{wallet} is connected. Your wallet derives a separate private identity (shadow account) for this circle only; your other circles get different ones.",
+    "bindButton": "Use my private identity for this circle",
+    "binding": "Asking your wallet for this circle's private identity…",
+    "notRegistered": "Your wallet has no private (STRK20) account yet. Shield some STRK and test USDC in your wallet first (it registers you), then try again.",
+    "retry": "Try again",
+    "shadowLabel": "Private identity in this circle:",
+    "shadowDeployed": "Active on-chain. The vault knows only this address, not your main wallet.",
+    "shadowNotDeployed": "Created by your first private action (the join).",
+    "joinPrivately": "Join privately",
+    "joiningPrivately": "Waiting for your wallet (the proof can take a minute)…",
+    "joinFeeNote": "Your wallet pays a private-transaction fee from your shielded STRK (about 2 STRK on Sepolia today). Your name gets a \"Private member\" badge: it cannot be signature-verified.",
+    "pendingNote": "Your private join request is waiting for the organizer's approval.",
+    "memberNote": "Your private identity is already a member of this circle.",
+    "notMemberNote": "This private identity is not a member of this circle. To join privately, open the invite link.",
+    "shadowBalance": "Public balance of your private identity: {amount} test USDC",
+    "returnToPrivate": "Return to private balance",
+    "returning": "Waiting for your wallet…",
+    "returnNote": "Moves the whole balance (your pot) back into your shielded balance in one step. The amount is public on-chain; who receives it is not. Wait before you unshield to your main wallet.",
+    "returnDone": "Sent back to your private balance.",
+    "returnFailed": "Could not return the balance. Try again.",
+    "payNote": "Payments and order confirmations on this page run privately: the exact contribution moves from your shielded balance to this identity and into the vault in one transaction.",
+    "testnetTools": "Testnet tools",
+    "testnetToolsNote": "Public actions of your main wallet on Sepolia. Shield well before you pay, and not exactly the contribution amount, so the two are harder to link.",
+    "mintToWallet": "Mint 1,000 test USDC to my wallet",
+    "mintDone": "1,000 test USDC minted to your wallet.",
+    "shieldAmountLabel": "Amount of test USDC to shield",
+    "shieldAmountInvalid": "Enter a positive amount with at most 6 decimals.",
+    "shieldButton": "Shield test USDC",
+    "shieldDone": "Shielded. It becomes spendable after about 10 blocks.",
+    "readBalances": "Check my private balance (asks your wallet)",
+    "balancesResult": "Private balance: {token} test USDC · {strk} STRK",
+    "working": "Working…",
+    "toolFailed": "That did not work. Check your wallet and try again.",
+    "showWarning": "What stays public?",
+    "hideWarning": "Hide details",
+    "disconnect": "Disconnect private wallet",
+    "warningTitle": "Before you use private mode (beta)",
+    "warningViewingKeyTitle": "Back up your viewing key first.",
+    "warningViewingKeyBody": "Your wallet keeps it. Export it for this account (Ready: Settings, the account, Export viewing key. Xverse: Settings, Advanced, Export private viewing key) and store it like a seed phrase. Without it you can lose access to your private balance. Never paste it into this app or any website.",
+    "warningPublicTitle": "Circle amounts stay public.",
+    "warningPublicBody": "The vault is a public contract: everyone sees your private identity's address in this circle, every contribution, the pot, the payout order and the dates. Private mode hides only the link between that address and your main wallet.",
+    "warningPatternTitle": "Fixed amounts and dates weaken privacy.",
+    "warningPatternBody": "Every member pays the same amount on the same schedule. Shielding exactly that amount right before paying, or moving the pot straight to your main wallet, can link you by amount and timing. Shield a round amount early and wait before you unshield.",
+    "warningNameTitle": "Your name is not verified.",
+    "warningNameBody": "A shadow account cannot sign, so your display name shows a \"Private member\" badge. The organizer should confirm who you are outside the app.",
+    "warningObserversTitle": "Not hidden from everyone.",
+    "warningObserversBody": "Your wallet, its prover and relayer, the RPC provider and this app's server see requests from your device. This protects against public chain observers, not against them.",
+    "warningBetaTitle": "Testnet beta.",
+    "warningBetaBody": "Starknet Sepolia and test tokens only, no real money. Every private action also needs shielded STRK for the wallet's fee. Contracts, wallets and features can change.",
+    "warningCheckbox": "I understand and want to try private mode on testnet.",
+    "warningContinue": "Continue",
+    "errors": {
+      "PRIVATE_WRONG_NETWORK": "Switch your wallet to Starknet Sepolia and connect again.",
+      "PRIVATE_NO_ACCOUNT": "Your wallet connected without an account. Unlock it and try again.",
+      "PRIVATE_WALLET_CHANGED": "Your wallet switched account or network, so private mode was disconnected. Connect again."
+    }
   }
 }

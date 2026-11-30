@@ -27,6 +27,7 @@ How the MVP enforces or upholds each RFP red line (some rules are enforced on-ch
 - **Sign-in & gasless transactions:**
   - **Local devnet:** Built-in test wallet persona switcher (`WalletBar`) using devnet predeployed accounts.
   - **Sepolia / browser:** Starkzap SDK + Cartridge Controller passkey sign-in (`app/src/lib/wallets/starkzapWallet.ts`). Email sign-in is marked **coming soon** pending non-custodial key-custody sign-off.
+  - **STRK20 private mode (beta, off by default, Sepolia only):** behind `NEXT_PUBLIC_PRIVATE_MODE=1`, a member can join, pay and receive the pot through a per-circle STRK20 shadow account from Ready or Xverse, so the vault never sees their main wallet. No contract change. Not yet tested with a real wallet. See [docs/STRK20_PRIVATE_MODE.md](docs/STRK20_PRIVATE_MODE.md).
   - **Paymaster proxy (`app/src/app/api/paymaster/route.ts`):** Server-only `PAYMASTER_API_KEY` / `PAYMASTER_URL` (never `NEXT_PUBLIC_`), gated by a chain-backed allowlist (`app/src/lib/paymasterPolicy.ts`, `app/src/lib/paymasterHandler.ts`). *Currently passive:* today the only browser wallet is Cartridge Controller, which uses Cartridge's own policy sponsorship (`starkzap`'s `connectCartridge` does not forward `paymaster.nodeUrl`), so no wallet calls `/api/paymaster`. The proxy is kept for mainnet, non-Cartridge wallets, and STRK20. Before `PAYMASTER_API_KEY` is ever set, add a per-account quota, an upstream fetch timeout, and `Cache-Control: no-store` (owner review R8 A-8).
 - **Off-chain metadata API (`app/src/app/api/circles/**`):** Stores circle names, home timezones, invite code hashes, and SNIP-12-verified display name claims without exposing any public list or search endpoint.
 - **Country gate (`app/src/proxy.ts`):** Enforces configurable regional restrictions (`IN`, `GH`, `ZA` by default).
@@ -107,6 +108,7 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 | [docs/reviews/README.md](docs/reviews/README.md) | Review index: every security review, cross-check, author response and owner audit (phase, scope, verdict) |
 | [docs/reviews/F3-fix-crosscheck.md](docs/reviews/F3-fix-crosscheck.md) | Phase 3 contract fix cross-check (`MERGE OK`) |
 | [docs/reviews/F3-docs-crosscheck.md](docs/reviews/F3-docs-crosscheck.md) | Phase 3 docs, demo and E2E fact-check |
+| [docs/STRK20_PRIVATE_MODE.md](docs/STRK20_PRIVATE_MODE.md) | STRK20 private mode (beta): shadow-account design, what stays public, limits, MockUSDC shielding check, manual test steps |
 | [docs/RAMPS.md](docs/RAMPS.md) | On/off-ramp research and USDC issuer-control notes |
 | [docs/LEGAL_QUESTIONS.md](docs/LEGAL_QUESTIONS.md) | Open legal and regulatory questions for counsel |
 | [docs/MORNING.md](docs/MORNING.md) | Owner handoff and manual follow-up steps (Turkish) |

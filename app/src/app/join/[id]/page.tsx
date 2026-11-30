@@ -18,6 +18,7 @@ import {
   SessionRefreshError,
 } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
+import { PrivateModePanel } from "@/components/private/PrivateModePanel";
 
 export default function JoinCirclePage() {
   const params = useParams<{ id: string }>();
@@ -237,32 +238,49 @@ export default function JoinCirclePage() {
               className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
             />
           </div>
-          <button
-            type="button"
-            disabled={joining || joinName.trim().length === 0}
-            onClick={handleChainJoin}
-            className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
-          >
-            {joining
-              ? t("joining")
-              : wallet.kind === "devnet"
-                ? t("continueDevnet")
-                : t("continuePasskey")}
-          </button>
-          <button
-            type="button"
-            disabled
-            title={tWallet("emailComingSoonHint")}
-            className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-400"
-          >
-            {tWallet("emailComingSoon")}
-          </button>
+          {wallet.kind === "private" ? (
+            // Private mode (beta) is active: joining goes through the panel below, as this
+            // circle's shadow account. Sign out of private mode to use the passkey instead.
+            <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs text-violet-900">
+              {t("privateModeActiveNote")}
+            </p>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={joining || joinName.trim().length === 0}
+                onClick={handleChainJoin}
+                className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
+              >
+                {joining
+                  ? t("joining")
+                  : wallet.kind === "devnet"
+                    ? t("continueDevnet")
+                    : t("continuePasskey")}
+              </button>
+              <button
+                type="button"
+                disabled
+                title={tWallet("emailComingSoonHint")}
+                className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-400"
+              >
+                {tWallet("emailComingSoon")}
+              </button>
+            </>
+          )}
           {joinError && (
             <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
               {joinError}
             </p>
           )}
           <p className="text-center text-xs text-slate-500">{t("noSeedNote")}</p>
+          <PrivateModePanel
+            vault={circle.id}
+            mode="join"
+            details={lookup.details}
+            joinName={joinName}
+            onJoined={() => router.push(`/?circle=${encodeURIComponent(circle.id)}`)}
+          />
         </div>
         ) : (
         <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">

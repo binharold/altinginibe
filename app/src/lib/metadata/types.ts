@@ -4,7 +4,13 @@
  * names. Never money, balances or keys.
  */
 
-export type ClaimSource = "signature" | "unverifiable" | "seed";
+/**
+ * "private": a STRK20 shadow account (private mode, beta). It has no keys and cannot sign,
+ * so the name is never verified; the server only checked that the address is the
+ * canonical anonymizer's shadow account for the given commitment and that it is pending
+ * or a member of the vault on-chain.
+ */
+export type ClaimSource = "signature" | "unverifiable" | "seed" | "private";
 
 export interface MemberClaim {
   address: string;
@@ -77,12 +83,26 @@ export interface ClaimBody extends SignedEnvelope {
   displayName: string;
 }
 
+/**
+ * Private mode (beta): unsigned name claim for a STRK20 shadow account. The commitment is
+ * the one the anonymizer stores for the address (public once deployed); it lets the
+ * server check the address without any signature. No main-wallet data is sent.
+ */
+export interface PrivateClaimBody {
+  address: string;
+  commitment: string;
+  inviteCode: string;
+  displayName: string;
+}
+
 export interface CircleMetadataClient {
   register(body: RegisterCircleBody): Promise<void>;
   /** Returns null when the vault is unknown or the code is wrong (indistinguishable). */
   view(vault: string, inviteCode: string): Promise<CircleMetadataView | null>;
   claim(vault: string, body: ClaimBody): Promise<{ verified: boolean }>;
   addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void>;
+  /** Private mode (beta) only; absent on clients that do not support it. */
+  privateClaim?(vault: string, body: PrivateClaimBody): Promise<void>;
   /**
    * Optional clock hint (R8 round 3 F4): server clock minus device clock in whole
    * seconds, learned from the X-Server-Time response header, or null while unknown.

@@ -1,0 +1,167 @@
+/**
+ * Connects a privacy wallet (Ready / Xverse) through starknet.js WalletAccountV6 for
+ * private mode (beta). Used only when NEXT_PUBLIC_PRIVATE_MODE=1; the Cartridge passkey
+ * flow is untouched.
+ *
+ * Capability detection uses wallet_supportedWalletApi only. It never probes
+ * strk20Balances, which asks the user to reveal private balances.
+ */
+import { WalletAccountV6, walletV6 } from "starknet";
+import { sameFelt } from "../chain/config";
+import { REQUIRED_WALLET_API, type Strk20Infrastructure } from "./config";
+import type { StarknetStandardWallet } from "./discovery";
+import type { Strk20WalletAccount } from "./shadowSigner";
+
+export type PrivateWalletErrorKey =
+  | "PRIVATE_WALLET_UNSUPPORTED"
+  | "PRIVATE_WRONG_NETWORK"
+  | "PRIVATE_NO_ACCOUNT";
+
+export class PrivateWalletError extends Error {
+  constructor(
+    public readonly key: PrivateWalletErrorKey,
+    message: string
+  ) {
+    super(message);
+    this.name = "PrivateWalletError";
+  }
+}
+
+/**
+ * Account handle: the STRK20 methods, the consent-gated balance read and a plain execute
+ * for the public testnet helpers (mint to the member's own account).
+ */
+export type PrivateWalletAccount = Strk20WalletAccount &
+  Pick<WalletAccountV6, "execute" | "strk20Balances">;
+
+export interface PrivateWalletConnection {
+  account: PrivateWalletAccount;
+  walletName: string;
+  walletIcon: string | null;
+  /** Wallet API versions the wallet reported. */
+  walletApiVersions: string[];
+  /**
+   * Calls `onChange` when the wallet switches to another account or off Sepolia (see
+   * isIdentityChange). Returns an unsubscribe.
+   */
+  onChange(onChange: () => void): () => void;
+  disconnect(): Promise<void>;
+}
+
+/** Injected for tests; defaults to starknet.js. */
+export interface WalletApiPort {
+  supportedWalletApi(wallet: StarknetStandardWallet): Promise<string[]>;
+  requestChainId(wallet: StarknetStandardWallet): Promise<string>;
+  connect(rpcUrl: string, wallet: StarknetStandardWallet): Promise<PrivateWalletAccount>;
+  /** Wallet Standard "change" events; the callback receives the change properties. */
+  subscribe(wallet: StarknetStandardWallet, callback: (change: unknown) => void): () => void;
+}
+
+export const STARKNET_JS_WALLET_PORT: WalletApiPort = {
+  supportedWalletApi: (wallet) => walletV6.supportedWalletApi(wallet) as Promise<string[]>,
+  requestChainId: (wallet) => walletV6.requestChainId(wallet) as Promise<string>,
+  connect: (rpcUrl, wallet) => WalletAccountV6.connect({ nodeUrl: rpcUrl }, wallet),
+  subscribe: (wallet, callback) => walletV6.subscribeWalletEvent(wallet, (change) => callback(change)),
+};
+
+interface WalletChange {
+  accounts?: ReadonlyArray<{ address?: unknown; chains?: readonly unknown[] }>;
+  chains?: readonly unknown[];
+}
+
+function onExpectedChain(chains: readonly unknown[], expectedHex: string): boolean {
+  return chains.some(
+    (c) => typeof c === "string" && c.startsWith("starknet:") && isExpectedChain(c.slice(9), expectedHex)
+  );
+}
+
+/**
+ * True only when a Wallet Standard "change" event moves the member to another account or
+ * off Sepolia. A change that repeats the same account (some wallets emit one right after
+ * connecting) or only touches features keeps the private session.
+ */
+export function isIdentityChange(change: unknown, connectedAddress: string, expectedChainHex: string): boolean {
+  if (!change || typeof change !== "object") return false;
+  const c = change as WalletChange;
+  if (c.accounts !== undefined) {
+    const first = Array.isArray(c.accounts) ? c.accounts[0] : undefined;
+    if (!first || typeof first.address !== "string" || !sameFelt(first.address, connectedAddress)) return true;
+    if (Array.isArray(first.chains) && first.chains.length > 0 && !onExpectedChain(first.chains, expectedChainHex)) {
+      return true;
+    }
+  }
+  if (Array.isArray(c.chains) && c.chains.length > 0 && !onExpectedChain(c.chains, expectedChainHex)) return true;
+  return false;
+}
+
+/** Wallet Standard icons are data URIs; anything else is not rendered. */
+export function safeWalletIcon(icon: unknown): string | null {
+  return typeof icon === "string" && /^data:image\/(svg\+xml|png|webp|gif|jpeg)[;,]/i.test(icon) ? icon : null;
+}
+
+function parseVersion(value: string): [number, number, number] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(value.trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** True when any reported version is >= `required` (semver, numeric parts only). */
+export function supportsWalletApi(versions: readonly string[], required = REQUIRED_WALLET_API): boolean {
+  const want = parseVersion(required);
+  if (!want) return false;
+  return versions.some((v) => {
+    const have = parseVersion(String(v));
+    if (!have) return false;
+    for (let i = 0; i < 3; i += 1) {
+      if (have[i] !== want[i]) return have[i] > want[i];
+    }
+    return true;
+  });
+}
+
+/** Accepts the hex chain ID or its short-string name ("SN_SEPOLIA"). */
+export function isExpectedChain(chainId: string, expectedHex: string): boolean {
+  const trimmed = String(chainId ?? "").trim();
+  if (sameFelt(trimmed, expectedHex)) return true;
+  const hex = `0x${Array.from(trimmed, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")}`;
+  return /^SN_[A-Z]+$/.test(trimmed) && sameFelt(hex, expectedHex);
+}
+
+export async function connectPrivateWallet(
+  wallet: StarknetStandardWallet,
+  options: { rpcUrl: string; infra: Strk20Infrastructure; port?: WalletApiPort }
+): Promise<PrivateWalletConnection> {
+  const port = options.port ?? STARKNET_JS_WALLET_PORT;
+  const versions = (await port.supportedWalletApi(wallet)).map(String);
+  if (!supportsWalletApi(versions)) {
+    throw new PrivateWalletError(
+      "PRIVATE_WALLET_UNSUPPORTED",
+      `This wallet does not report Starknet Wallet API ${REQUIRED_WALLET_API}.`
+    );
+  }
+  const chainId = await port.requestChainId(wallet);
+  if (!isExpectedChain(chainId, options.infra.chainId)) {
+    throw new PrivateWalletError("PRIVATE_WRONG_NETWORK", "Switch the wallet to Starknet Sepolia.");
+  }
+  const account = await port.connect(options.rpcUrl, wallet);
+  if (!account?.address || BigInt(account.address) === BigInt(0)) {
+    throw new PrivateWalletError("PRIVATE_NO_ACCOUNT", "The wallet connected without an account.");
+  }
+  const features = wallet.features as unknown as Record<string, { disconnect?: () => Promise<void> }>;
+  return {
+    account,
+    walletName: wallet.name,
+    walletIcon: safeWalletIcon(wallet.icon),
+    walletApiVersions: versions,
+    onChange: (onChange) =>
+      port.subscribe(wallet, (change) => {
+        if (isIdentityChange(change, account.address, options.infra.chainId)) onChange();
+      }),
+    async disconnect() {
+      try {
+        await features["standard:disconnect"]?.disconnect?.();
+      } catch {
+        // Disconnecting is best effort; local state is cleared by the caller anyway.
+      }
+    },
+  };
+}

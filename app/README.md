@@ -29,6 +29,8 @@ Open [http://localhost:3000](http://localhost:3000). In local development (`NODE
 
 Email sign-in is shown as "coming soon": no provider was confirmed where neither we nor our backend could sign (see `docs/archive/notes/f2-app.md`).
 
+**STRK20 private mode (beta, off by default):** with `NEXT_PUBLIC_PRIVATE_MODE=1` in `starkzap` mode on Sepolia, a member can connect Ready or Xverse (starknet.js `WalletAccountV6`, Wallet API 0.10.4) and join, pay and receive the pot through a per-circle STRK20 shadow account; the circle's vault never sees the main wallet. Organizers keep the passkey flow. Code: `src/lib/strk20/`, `src/components/private/`. Design, what stays public, limits and manual test steps: `docs/STRK20_PRIVATE_MODE.md`.
+
 ## Off-chain metadata (`/api/circles`)
 
 Circle name, home timezone, deadline time, a SHA-256 of the invite code and member display names. Never money or keys. No list or search endpoint. Every read needs the invite code (sent in the POST body; the link keeps it in the `#t=` fragment). Organizer writes and member join claims are SNIP-12 typed-data signatures checked server-side with the account's `is_valid_signature`; organizer writes must come from `vault.organizer()`. Store: Upstash Redis REST when a complete URL + token pair is set; otherwise the JSON file `app/.data/circles.json` (gitignored) or memory. On Vercel and Netlify (ephemeral filesystems) Redis is **required**: without it writes return 503 "metadata store not configured".
@@ -47,6 +49,7 @@ Copy `.env.example` to `.env.local` for local configuration. Never commit `.env*
 - `NEXT_PUBLIC_VAULT_CLASS_HASH` — Pinned `CircleVault` class hash. Invites are refused unless the vault has this class, `factory.is_circle(vault)` is true and the vault's `factory()`/`token()` match the configuration.
 - No Starkzap app ID is needed: Starkzap's Cartridge strategy has no app ID or API key.
 - `NEXT_PUBLIC_APP_URL` — Base URL used when building invite links (off-chain invite tokens are placed in the URL `#t=` fragment).
+- `NEXT_PUBLIC_PRIVATE_MODE` — STRK20 private mode (beta). Exactly `1` turns it on (also needs `NEXT_PUBLIC_WALLET_MODE=starkzap` and `NEXT_PUBLIC_STARKNET_NETWORK=sepolia`); anything else keeps it off and the `/api/circles/[vault]/private-claims` route answers 404. See `docs/STRK20_PRIVATE_MODE.md`.
 
 ### Server-only variables (never expose to the browser)
 

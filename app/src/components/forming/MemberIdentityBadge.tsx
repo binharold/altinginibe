@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import type { Member } from "@/lib/types";
-import { formatShortAddress, getMemberVerificationInfo } from "./formingModel";
+import { formatShortAddress, getMemberVerificationInfo, memberBadgeKind } from "./formingModel";
 
 interface MemberIdentityBadgeProps {
   member: Pick<Member, "address" | "displayName" | "nameVerified" | "nameSource">;
@@ -17,14 +17,30 @@ export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps
 
   const shortAddr = formatShortAddress(member.address);
   const { verified, source } = getMemberVerificationInfo(member);
+  const badge = memberBadgeKind(member);
 
-  const badgeTitle = verified
-    ? t("verifiedTitle")
-    : source === "unverifiable"
-      ? t("unverifiedUnverifiableTitle")
-      : source === "seed"
-        ? t("unverifiedSeedTitle")
-        : t("unverifiedUnknownTitle");
+  const badgeTitle =
+    badge === "private"
+      ? t("privateMemberTitle")
+      : verified
+        ? t("verifiedTitle")
+        : source === "unverifiable"
+          ? t("unverifiedUnverifiableTitle")
+          : source === "seed"
+            ? t("unverifiedSeedTitle")
+            : t("unverifiedUnknownTitle");
+  const badgeLabel =
+    badge === "private"
+      ? t("privateMemberBadge")
+      : verified
+        ? t("verifiedBadge")
+        : t("unverifiedBadge");
+  const badgeClass =
+    badge === "private"
+      ? "bg-violet-100 text-violet-800"
+      : verified
+        ? "bg-emerald-100 text-emerald-800"
+        : "bg-amber-100 text-amber-900";
 
   return (
     <div className="min-w-0">
@@ -34,14 +50,10 @@ export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps
         </span>
         <span
           title={badgeTitle}
-          data-testid={verified ? "member-badge-verified" : "member-badge-unverified"}
-          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-            verified
-              ? "bg-emerald-100 text-emerald-800"
-              : "bg-amber-100 text-amber-900"
-          }`}
+          data-testid={`member-badge-${badge}`}
+          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${badgeClass}`}
         >
-          {verified ? t("verifiedBadge") : t("unverifiedBadge")}
+          {badgeLabel}
         </span>
       </div>
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">

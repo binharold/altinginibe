@@ -9,7 +9,31 @@ export type TxErrorKey =
   | "INSUFFICIENT_BALANCE"
   | "NETWORK"
   | "WRONG_ACCOUNT"
-  | "UNKNOWN";
+  | "UNKNOWN"
+  | PrivateTxErrorKey;
+
+/**
+ * STRK20 private mode (beta) failures. Wallet API 0.10.4 codes map to the first three;
+ * the others are the app's own fail-closed stops (nothing is sent to the wallet).
+ */
+export type PrivateTxErrorKey =
+  | "PRIVATE_NOT_REGISTERED"
+  | "PRIVATE_INSUFFICIENT_BALANCE"
+  | "PRIVATE_PRIVACY_LEAK"
+  | "PRIVATE_WALLET_UNSUPPORTED"
+  | "PRIVATE_IDENTITY_MISMATCH"
+  | "PRIVATE_INFRA_CHANGED"
+  | "PRIVATE_CALL_REJECTED";
+
+export const PRIVATE_TX_ERROR_KEYS: readonly PrivateTxErrorKey[] = [
+  "PRIVATE_NOT_REGISTERED",
+  "PRIVATE_INSUFFICIENT_BALANCE",
+  "PRIVATE_PRIVACY_LEAK",
+  "PRIVATE_WALLET_UNSUPPORTED",
+  "PRIVATE_IDENTITY_MISMATCH",
+  "PRIVATE_INFRA_CHANGED",
+  "PRIVATE_CALL_REJECTED",
+];
 
 function shortStringHex(name: string): string {
   return `0x${Array.from(name, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")}`;

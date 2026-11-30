@@ -6,6 +6,7 @@ import {
   type CircleMetadataClient,
   type CircleMetadataView,
   type ClaimBody,
+  type PrivateClaimBody,
   type RegisterCircleBody,
 } from "./types";
 
@@ -135,6 +136,17 @@ export class HttpMetadataClient implements CircleMetadataClient {
     );
     if (status !== 200) {
       throw toError(status, json, "Adding the invite code failed");
+    }
+  }
+
+  /** Private mode (beta): unsigned name claim for a STRK20 shadow account. */
+  async privateClaim(vault: string, body: PrivateClaimBody): Promise<void> {
+    const { status, json } = await this.post<{ error?: string }>(
+      `/api/circles/${encodeURIComponent(vault)}/private-claims`,
+      body
+    );
+    if (status !== 200) {
+      throw toError(status, json, "Private claim failed");
     }
   }
 }

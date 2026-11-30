@@ -87,8 +87,11 @@ export interface Member {
   exitEffectiveRound: number;
   /** Chain mode: display name came from a signature-verified claim. */
   nameVerified?: boolean;
-  /** Chain mode: where the display name came from. */
-  nameSource?: "signature" | "unverifiable" | "seed";
+  /**
+   * Chain mode: where the display name came from. "private" = STRK20 shadow account
+   * (private mode, beta): keyless, so never verified by a signature.
+   */
+  nameSource?: "signature" | "unverifiable" | "seed" | "private";
   /** Chain mode: an invite claim exists for this address. */
   claimMatched?: boolean;
 }

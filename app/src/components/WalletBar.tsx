@@ -13,6 +13,7 @@ import {
 } from "@/lib/wallets/session";
 import { canMintTestUsdc } from "@/lib/wallets/starkzapWallet";
 import { useWallet } from "@/lib/wallets/useWallet";
+import { disconnectPrivateWallet } from "@/lib/strk20/privateSession";
 
 export function shouldShowTestUsdcButton(
   wallet: Pick<WalletSnapshot, "mode" | "status" | "kind" | "address">,
@@ -101,6 +102,20 @@ export function WalletBar() {
             </select>
           </label>
           <p className="text-slate-500">{t("devnetHint")}</p>
+        </div>
+      ) : wallet.kind === "private" && wallet.address ? (
+        // STRK20 private mode (beta): the address is this circle's shadow account.
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-violet-900">
+            {t("privateConnectedAs", { address: short(wallet.address) })}
+          </span>
+          <button
+            type="button"
+            onClick={() => void disconnectPrivateWallet()}
+            className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold"
+          >
+            {t("signOut")}
+          </button>
         </div>
       ) : wallet.kind === "cartridge" && wallet.address ? (
         <div className="flex items-center justify-between gap-2">

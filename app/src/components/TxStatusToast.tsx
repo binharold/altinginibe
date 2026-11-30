@@ -20,6 +20,10 @@ const KNOWN_LABELS = new Set([
   "settleRound",
   "releasePayout",
   "mint",
+  // STRK20 private mode (beta)
+  "returnToPrivate",
+  "privateMint",
+  "privateShield",
 ]);
 
 /** Shows pending / confirmed / failed for every on-chain write, with mapped errors. */

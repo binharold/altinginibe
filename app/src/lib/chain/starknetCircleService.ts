@@ -22,7 +22,7 @@ import {
   TEST_USDC_MINT_AMOUNT,
   type ContractCall,
 } from "../contract/callBuilder";
-import { CONTRACT_EVENTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
+import { CONTRACT_EVENTS, ERC20_ENTRYPOINTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
 import { canMintTestUsdc } from "../wallets/starkzapWallet";
 import { MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, parseUsdcAmount } from "../dates";
 import { generateInviteCode, validateCircleName } from "../circleRules";
@@ -36,8 +36,10 @@ import { displayNameKey } from "../metadata/displayNameKey";
 import {
   MetadataError,
   MetadataTransportError,
+  NAME_TAKEN_ERROR,
   type CircleMetadataClient,
   type CircleMetadataView,
+  type PrivateClaimBody,
 } from "../metadata/types";
 import type {
   Address,
@@ -59,7 +61,7 @@ import {
   type VaultConfig,
 } from "./codec";
 import { normalizeFelt, sameFelt, type ChainConfig } from "./config";
-import { CircleTxError, toCircleTxError } from "./errors";
+import { CircleTxError, PRIVATE_TX_ERROR_KEYS, toCircleTxError } from "./errors";
 import { keyringNamespace, type InviteKeyring } from "./keyring";
 import { selectorOf, type ChainEvent, type ChainReceipt, type ChainRpc } from "./rpc";
 import { txStatusBus, type CircleSigner } from "./signer";
@@ -186,6 +188,16 @@ export type VerifiedReclaimOutcome =
       /** "unverified": the server still saw an undeployed account; otherwise the last error. */
       reason: "unverified" | "network" | "http" | "other";
       /** HTTP status of the last metadata error, if any. */
+      httpStatus?: number;
+    };
+
+/** Result of a private-mode name claim (beta). Never carries the name or invite code. */
+export type PrivateClaimOutcome =
+  | { status: "stored"; attempts: number }
+  | {
+      status: "failed";
+      attempts: number;
+      reason: "network" | "http" | "other" | "unsupported";
       httpStatus?: number;
     };
 
@@ -349,6 +361,9 @@ const CONTRIBUTION_FATAL_ERRORS: ReadonlySet<string> = new Set([
   "WRONG_PHASE",
   "BAD_MEMBER",
   "BAD_AMOUNT",
+  // STRK20 private mode (beta): the wallet or the app's guard would refuse the
+  // release-free retry for the same reason, so no second wallet prompt.
+  ...PRIVATE_TX_ERROR_KEYS,
 ]);
 
 /** The user (or account guard) stopped the submission; never reinterpreted as success. */
@@ -411,6 +426,7 @@ export class StarknetCircleService implements CircleService {
   private readonly warn: (message: string) => void;
   /** Detached post-join name re-claim (XCF-6); never rejects. Exposed for tests only. */
   private backgroundReclaim: Promise<VerifiedReclaimOutcome | null> | null = null;
+  private backgroundPrivateClaim: Promise<PrivateClaimOutcome | null> | null = null;
   private chainIdCache: string | null = null;
   /** Last issued_at per server replay slot (organizer per vault, claim per vault+member). */
   private readonly lastIssuedAt = new Map<string, number>();
@@ -837,10 +853,19 @@ export class StarknetCircleService implements CircleService {
     expected?: Address
   ): Promise<ChainReceipt> {
     const signer = this.requireSigner(expected);
+    return this.trackSubmission(id, label, () => signer.execute(calls));
+  }
+
+  /** Emits pending/confirmed/failed around one submission and returns its successful receipt. */
+  private async trackSubmission(
+    id: number,
+    label: string,
+    submit: () => Promise<{ transactionHash: string }>
+  ): Promise<ChainReceipt> {
     txStatusBus.emit({ id, label, status: "pending" });
     let transactionHash: string | undefined;
     try {
-      ({ transactionHash } = await signer.execute(calls));
+      ({ transactionHash } = await submit());
       txStatusBus.emit({ id, label, status: "pending", transactionHash });
       const receipt = await this.rpc.waitForTransaction(transactionHash);
       if (receipt.executionStatus !== "SUCCEEDED") {
@@ -1134,7 +1159,11 @@ export class StarknetCircleService implements CircleService {
     member: { address: Address; displayName: string }
   ): Promise<CircleDetails> {
     // XCF-4: the account that starts the join is the only one that may claim the name.
-    const expectedAccount = normalizeFelt(this.requireSigner(member.address).address);
+    const joiningSigner = this.requireSigner(member.address);
+    if (joiningSigner.privateShadow) {
+      return this.requestJoinPrivately(normalizeFelt(circleId), member.displayName, joiningSigner);
+    }
+    const expectedAccount = normalizeFelt(joiningSigner.address);
     const vault = normalizeFelt(circleId);
     await this.ensureSessionCovers?.(vault);
     let first: { verified: boolean };
@@ -1162,6 +1191,180 @@ export class StarknetCircleService implements CircleService {
       // (R7 X-7). XCF-2: there is no load-time retry; an unverified name keeps its badge.
       this.startBackgroundReclaim(vault, member.displayName, expectedAccount);
     }
+    return this.readDetails(vault);
+  }
+
+  /**
+   * Private mode (beta): request_join from this circle's STRK20 shadow account. The shadow
+   * account has no keys, so there is no SNIP-12 claim: after the join is on-chain the name
+   * goes to the private-claim route (server checks the anonymizer registry and
+   * is_pending). Nothing about the member's main wallet is sent anywhere.
+   */
+  private async requestJoinPrivately(
+    vault: Address,
+    displayName: string,
+    signer: CircleSigner
+  ): Promise<CircleDetails> {
+    const shadow = signer.privateShadow;
+    if (!shadow || !sameFelt(shadow.vault, vault)) {
+      throw new CircleTxError("WRONG_ACCOUNT", {
+        message: "The private identity belongs to another circle",
+      });
+    }
+    const code = this.keyring.get(vault);
+    if (!code) throw new Error("Invite code missing for this circle");
+    const clean = validateDisplayName(displayName);
+    await this.assertNameFreeForPrivateClaim(vault, code, clean, signer.address);
+    await this.send("requestJoin", [buildRequestJoinCall(vault)], signer.address);
+    this.keyring.setLastUsed(vault);
+    this.displayNames.set(vault, signer.address, clean);
+    this.startPrivateClaim(vault, {
+      address: normalizeFelt(signer.address),
+      commitment: normalizeFelt(shadow.commitment),
+      inviteCode: code,
+      displayName: clean,
+    });
+    return this.readDetails(vault);
+  }
+
+  /**
+   * Before a private join: refuse a name another member already holds (verified, seed or
+   * private), since the private claim could not take it after the join. An unverified
+   * squatter does not block: the chain-linked private claim displaces it. If the list
+   * cannot be read, the join goes ahead and the server decides.
+   */
+  private async assertNameFreeForPrivateClaim(
+    vault: Address,
+    code: string,
+    displayName: string,
+    account: Address
+  ): Promise<void> {
+    let view: CircleMetadataView | null;
+    try {
+      view = await this.metadata.view(normalizeFelt(vault), code);
+    } catch {
+      return;
+    }
+    if (!view || !Array.isArray(view.claims)) return;
+    const key = displayNameKey(displayName);
+    const blocking = view.claims.some(
+      (c) =>
+        typeof c?.address === "string" &&
+        typeof c.displayName === "string" &&
+        !sameFelt(c.address, account) &&
+        displayNameKey(c.displayName) === key &&
+        !(c.verified === false && c.source === "unverifiable")
+    );
+    if (blocking) throw new MetadataError(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+  }
+
+  /** XCF-6 style: the private claim runs detached after the join and never throws. */
+  private startPrivateClaim(vault: Address, body: PrivateClaimBody): void {
+    try {
+      this.backgroundPrivateClaim = Promise.resolve()
+        .then(() => this.submitPrivateClaim(vault, body))
+        .catch(() => null);
+    } catch {
+      this.backgroundPrivateClaim = null;
+    }
+  }
+
+  /** Test hook: the last detached private claim, or null. The promise never rejects. */
+  pendingPrivateClaimForTests(): Promise<PrivateClaimOutcome | null> | null {
+    return this.backgroundPrivateClaim;
+  }
+
+  /**
+   * Sends the private claim until it is stored. Retries network errors, 429, 5xx and 403
+   * (the metadata server's RPC node may not see the join yet); stops on anything else.
+   * Logs only the vault, counts and HTTP status: never the name or the invite code.
+   */
+  async submitPrivateClaim(
+    vault: Address,
+    body: PrivateClaimBody,
+    delaysMs: readonly number[] = VERIFIED_RECLAIM_DELAYS_MS
+  ): Promise<PrivateClaimOutcome> {
+    const send = this.metadata.privateClaim?.bind(this.metadata);
+    let outcome: PrivateClaimOutcome = { status: "failed", attempts: 0, reason: "other" };
+    if (!send) {
+      outcome = { status: "failed", attempts: 0, reason: "unsupported" };
+    } else {
+      for (let i = 0; i < delaysMs.length; i += 1) {
+        try {
+          await this.sleep(delaysMs[i]);
+        } catch {
+          break;
+        }
+        const attempts = i + 1;
+        try {
+          await send(normalizeFelt(vault), body);
+          return { status: "stored", attempts };
+        } catch (err) {
+          outcome = {
+            status: "failed",
+            attempts,
+            reason: claimFailureReason(err),
+            httpStatus: err instanceof MetadataError ? err.status : undefined,
+          };
+          const notLinkedYet = err instanceof MetadataError && err.status === 403;
+          if (!isRetryableClaimError(err) && !notLinkedYet) break;
+        }
+      }
+    }
+    try {
+      const status = outcome.httpStatus ? ` (HTTP ${outcome.httpStatus})` : "";
+      this.warn(
+        `[circle] private name claim for ${shortAddress(normalizeFelt(vault))} failed after ${outcome.attempts} attempt(s): ${outcome.reason}${status}`
+      );
+    } catch {
+      // A throwing logger must not turn a finished join into a failure.
+    }
+    return outcome;
+  }
+
+  /** Public balance of the circle token at `owner` (u256). */
+  async readTokenBalance(owner: Address): Promise<bigint> {
+    const felts = await this.view(this.config.tokenAddress, ERC20_ENTRYPOINTS.balanceOf, [
+      normalizeFelt(owner),
+    ]);
+    return new FeltReader(felts).u256("balance");
+  }
+
+  /**
+   * Private mode (beta): "Return to private balance". Releases every payout still owed to
+   * this circle's shadow account and moves the shadow account's whole token balance back
+   * into the member's shielded balance in one STRK20 transaction (one open note).
+   */
+  async returnPotToPrivate(circleId: string): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    const signer = this.requireSigner();
+    const shadow = signer.privateShadow;
+    if (!shadow || !sameFelt(shadow.vault, vault)) {
+      throw new CircleTxError("WRONG_ACCOUNT", {
+        message: "Return to private balance needs this circle's private identity",
+      });
+    }
+    const size = await this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size);
+    const infos = await Promise.all(
+      Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1))
+    );
+    const releaseRounds = infos
+      .map((info, i) => ({ info, round: i + 1 }))
+      .filter(
+        ({ info }) =>
+          info.settled &&
+          !info.forfeited &&
+          info.payoutOwed > BigInt(0) &&
+          sameFelt(info.recipient, signer.address)
+      )
+      .map(({ round }) => round);
+    const balance = await this.readTokenBalance(signer.address);
+    if (balance === BigInt(0) && releaseRounds.length === 0) {
+      throw new CircleTxError("NOTHING_OWED");
+    }
+    await this.trackSubmission(txStatusBus.newId(), "returnToPrivate", () =>
+      shadow.collectToPrivate(releaseRounds)
+    );
     return this.readDetails(vault);
   }
 

@@ -21,6 +21,7 @@ import {
   type RateLimiter,
 } from "../rateLimit";
 import type { VaultLimitKind } from "./handlers";
+import { isPrivateModeEnabled, strk20InfrastructureFor } from "../strk20/config";
 
 export const METADATA_MAX_BODY_BYTES = 4_096;
 
@@ -46,6 +47,8 @@ export async function getMetadataDeps(): Promise<MetadataDeps | null> {
       config,
       rpc: createGuardedChainRpc(config),
       store: createMetadataStore(runtimeEnv()),
+      // STRK20 private mode (beta): the private-claim route stays 404 unless it is on.
+      strk20: isPrivateModeEnabled(process.env) ? strk20InfrastructureFor(config.network) : null,
       limitVault: (kind, vault) => limitVault(kind, vault),
     };
     cached = { deps, seeded: seed(deps) };
