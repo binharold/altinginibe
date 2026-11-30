@@ -527,6 +527,30 @@ describe("private mode through the circle service", () => {
       expect(invokeCalls(wallet.submitted[0])).toEqual(["transfer"]);
     });
 
+    it("refreshes an already released payout and waits for another user action to collect it", async () => {
+      const circle = service();
+      wallet.onSubmit = (_actions, hash) => {
+        chain.setView(VAULT, "round_info", () =>
+          roundInfoFelts({ recipient: SHADOW, requiredPayers: 1, payers: 1, total: C, settled: true, payoutOwed: BigInt(0) })
+        );
+        chain.setView(TOKEN, "balance_of", [felt(C), "0x0"]);
+        chain.receipts.set(hash, {
+          transactionHash: hash,
+          executionStatus: "REVERTED",
+          revertReason: "NOTHING_OWED",
+          events: [],
+        });
+      };
+      const result = await circle.returnPotToPrivate(VAULT);
+      expect(result.status).toBe("releasedElsewhere");
+      expect(result.details.rounds[0].payoutOwed).toBe("0");
+      expect(wallet.submitted).toHaveLength(1);
+
+      wallet.onSubmit = () => undefined;
+      await expect(circle.returnPotToPrivate(VAULT)).resolves.toMatchObject({ status: "collected" });
+      expect(invokeCalls(wallet.submitted[1])).toEqual(["transfer"]);
+    });
+
     it("refuses when there is nothing to collect, before asking the wallet", async () => {
       chain.setView(VAULT, "round_info", () =>
         roundInfoFelts({ recipient: ORG, requiredPayers: 1, payers: 0, total: BigInt(0) })

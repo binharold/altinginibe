@@ -439,6 +439,7 @@
     "returnToPrivate": "Return to private balance",
     "returning": "Waiting for your wallet…",
     "returnNote": "Moves the whole balance (your pot) back into your shielded balance in one step. The amount is public on-chain; who receives it is not. Wait before you unshield to your main wallet.",
+    "returnReleasedElsewhere": "The payout was released while your request was pending. If the shadow account still holds funds, tap Return to private balance again to collect them.",
     "returnDone": "Sent back to your private balance.",
     "returnFailed": "Could not return the balance. Try again.",
     "payNote": "Payments and order confirmations on this page run privately: the exact contribution moves from your shielded balance to this identity and into the vault in one transaction.",

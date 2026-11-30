@@ -1611,7 +1611,10 @@ export class StarknetCircleService implements CircleService {
    * this circle's shadow account and moves the shadow account's whole token balance back
    * into the member's shielded balance in one STRK20 transaction (one open note).
    */
-  async returnPotToPrivate(circleId: string): Promise<CircleDetails> {
+  async returnPotToPrivate(circleId: string): Promise<{
+    details: CircleDetails;
+    status: "collected" | "releasedElsewhere";
+  }> {
     const vault = normalizeFelt(circleId);
     const signer = this.requireSigner();
     const shadow = signer.privateShadow;
@@ -1643,10 +1646,24 @@ export class StarknetCircleService implements CircleService {
     if (balance === BigInt(0) && releaseRounds.length === 0) {
       throw new CircleTxError("NOTHING_OWED");
     }
-    await this.trackSubmission(txStatusBus.newId(), "returnToPrivate", () =>
-      shadow.collectToPrivate(releaseRounds)
-    );
-    return this.readDetails(vault);
+    try {
+      await this.trackSubmission(txStatusBus.newId(), "returnToPrivate", () =>
+        shadow.collectToPrivate(releaseRounds)
+      );
+    } catch (err) {
+      if (!releaseRounds.length || !(err instanceof CircleTxError) || err.key !== "NOTHING_OWED") {
+        throw err;
+      }
+      const details = await this.readDetails(vault);
+      const released = details.rounds.some(
+        (round) => releaseRounds.includes(round.round) && round.settled && !round.forfeited &&
+          sameFelt(round.recipient, signer.address) && round.payoutOwed === "0"
+      );
+      if (!released) throw err;
+      // The next attempt will build from fresh state and requires another user action.
+      return { details, status: "releasedElsewhere" };
+    }
+    return { details: await this.readDetails(vault), status: "collected" };
   }
 
   /**
