@@ -16,12 +16,15 @@ import {
   type PrivateClaimBody,
   type RegisterCircleBody,
 } from "./types";
-import { metadataErrorCode } from "./client";
+import { metadataErrorCode, metadataRetryAfter } from "./client";
 
 function unwrap<T>(result: HandlerResult<T>): T {
   if (result.status !== 200) {
     const err = result.body as { error?: string };
-    throw new MetadataError(result.status, err.error ?? "Request failed", metadataErrorCode(result.body));
+    throw new MetadataError(
+      result.status, err.error ?? "Request failed", metadataErrorCode(result.body),
+      metadataRetryAfter(result.headers?.["retry-after"])
+    );
   }
   return result.body as T;
 }

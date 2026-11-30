@@ -59,6 +59,7 @@ export interface ChainRpc {
     address: Address;
     keys: string[][];
     fromBlock?: number;
+    toBlock?: number;
   }): Promise<EventScan>;
   getChainId(): Promise<string>;
 }
@@ -182,7 +183,7 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
       const block = await provider.getBlock("latest");
       return Number(block.timestamp);
     },
-    async getEvents({ address, keys, fromBlock }) {
+    async getEvents({ address, keys, fromBlock, toBlock }) {
       const events: ChainEvent[] = [];
       let continuationToken: string | undefined;
       // Bounded pagination (D-6): stop after EVENT_SCAN_MAX_PAGES and report, never hide,
@@ -192,7 +193,7 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
           address,
           keys,
           from_block: { block_number: fromBlock ?? 0 },
-          to_block: "latest",
+          to_block: toBlock === undefined ? "latest" : { block_number: toBlock },
           chunk_size: EVENT_SCAN_CHUNK_SIZE,
           continuation_token: continuationToken,
         });

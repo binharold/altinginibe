@@ -22,6 +22,7 @@ import {
   type RateLimiter,
 } from "../rateLimit";
 import type { VaultLimitKind } from "./handlers";
+import { readBoundedBody } from "../requestBody";
 import { isPrivateModeEnabled, strk20InfrastructureFor } from "../strk20/config";
 
 export const METADATA_MAX_BODY_BYTES = 4_096;
@@ -68,18 +69,16 @@ export function serverTimeHeader(nowMs: number = Date.now()): Record<string, str
 }
 
 export async function readJsonBody(request: Request): Promise<unknown | Response> {
-  const headers = serverTimeHeader();
-  const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
-  if (Number.isFinite(declared) && declared > METADATA_MAX_BODY_BYTES) {
+  const headers = { ...serverTimeHeader(), "cache-control": "no-store" };
+  const body = await readBoundedBody(request, METADATA_MAX_BODY_BYTES);
+  if (body.kind === "tooLarge") {
     return NextResponse.json({ error: "Body too large." }, { status: 413, headers });
   }
-  const text = await request.text().catch(() => null);
-  if (text === null) return NextResponse.json({ error: "Unreadable body." }, { status: 400, headers });
-  if (Buffer.byteLength(text, "utf8") > METADATA_MAX_BODY_BYTES) {
-    return NextResponse.json({ error: "Body too large." }, { status: 413, headers });
+  if (body.kind === "unreadable") {
+    return NextResponse.json({ error: "Unreadable body." }, { status: 400, headers });
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(body.text);
   } catch {
     return NextResponse.json({ error: "Malformed JSON." }, { status: 400, headers });
   }

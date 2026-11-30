@@ -26,11 +26,13 @@ export interface Strk20Infrastructure {
   chainId: string;
   /** STRK20 privacy pool. */
   pool: string;
+  /** Deployed privacy pool class pinned on Sepolia. */
+  poolClassHash: string;
   /** Canonical ShadowAccountAnonymizer bound to `pool`. */
   anonymizer: string;
   /** Class of the anonymizer implementation whose address formula this app uses. */
   anonymizerClassHash: string;
-  /** Class every shadow account gets after deployment (informational). */
+  /** Class every shadow account must have before private funds may move. */
   shadowAccountClassHash: string;
   /** Cemented Primer class: the deployment class used for shadow address derivation. */
   primerClassHash: string;
@@ -42,6 +44,7 @@ export interface Strk20Infrastructure {
 export const STRK20_SEPOLIA: Strk20Infrastructure = {
   chainId: "0x534e5f5345504f4c4941",
   pool: "0x0254a6b2997ef52e9f830ce1f543f6b29768295e8d17e2267d672c552cfe0d91",
+  poolClassHash: "0x6d163f2b27df0f53c5b0d019366261ba8034af1bef949dee920a60fe58bcf83",
   anonymizer: "0x010a2285310c107c731d997afc147afb7495daff6397c2d242133d9fe8d9b147",
   anonymizerClassHash: "0x0b61dee4f9f6b243f5310fbfab4224128db5c4815077b6329c232f8fc9af409",
   shadowAccountClassHash: "0x070e76435b6ddb74b11665d3bc3264aaf354f59329976f3ffcb03b2ab992b78f",

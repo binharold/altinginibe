@@ -257,6 +257,22 @@ describe("private mode through the circle service", () => {
       expect(sleeps).toEqual([PRIVATE_CLAIM_DELAYS_MS[1]]);
     });
 
+    it("waits for the Retry-After window before retrying a private claim", async () => {
+      const client = new InProcessMetadataClient(deps);
+      const privateClaim = client.privateClaim.bind(client);
+      let attempts = 0;
+      client.privateClaim = (vault, body) => {
+        if (++attempts === 1) return Promise.reject(new MetadataError(429, "Rate limited", undefined, 45));
+        return privateClaim(vault, body);
+      };
+      const svc = service(VAULT, undefined, client);
+      await svc.requestJoin(VAULT, { address: SHADOW, displayName: "Zeynep" });
+      expect(await svc.pendingPrivateClaimForTests()).toEqual({ status: "stored", attempts: 2 });
+      expect(sleeps).toHaveLength(1);
+      expect(sleeps[0]).toBeGreaterThanOrEqual(45000);
+      expect(sleeps[0]).toBeLessThan(46000);
+    });
+
     it("logs a failed claim without the name, the secret or the invite code, and keeps it for Save my name", async () => {
       wallet.onSubmit = () => undefined; // the anonymizer never shows the account
       const svc = service();
@@ -525,6 +541,30 @@ describe("private mode through the circle service", () => {
       chain.setView(TOKEN, "balance_of", [felt(C), "0x0"]);
       await service().returnPotToPrivate(VAULT);
       expect(invokeCalls(wallet.submitted[0])).toEqual(["transfer"]);
+    });
+
+    it("refreshes an already released payout and waits for another user action to collect it", async () => {
+      const circle = service();
+      wallet.onSubmit = (_actions, hash) => {
+        chain.setView(VAULT, "round_info", () =>
+          roundInfoFelts({ recipient: SHADOW, requiredPayers: 1, payers: 1, total: C, settled: true, payoutOwed: BigInt(0) })
+        );
+        chain.setView(TOKEN, "balance_of", [felt(C), "0x0"]);
+        chain.receipts.set(hash, {
+          transactionHash: hash,
+          executionStatus: "REVERTED",
+          revertReason: "NOTHING_OWED",
+          events: [],
+        });
+      };
+      const result = await circle.returnPotToPrivate(VAULT);
+      expect(result.status).toBe("releasedElsewhere");
+      expect(result.details.rounds[0].payoutOwed).toBe("0");
+      expect(wallet.submitted).toHaveLength(1);
+
+      wallet.onSubmit = () => undefined;
+      await expect(circle.returnPotToPrivate(VAULT)).resolves.toMatchObject({ status: "collected" });
+      expect(invokeCalls(wallet.submitted[1])).toEqual(["transfer"]);
     });
 
     it("refuses when there is nothing to collect, before asking the wallet", async () => {

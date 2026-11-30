@@ -21,7 +21,7 @@ import {
   TOKEN,
   VAULT_CLASS,
 } from "./fakeChain";
-import type { ChainEvent } from "../chain/rpc";
+import type { ChainEvent, ChainRpc } from "../chain/rpc";
 
 const ORG_A = "0x0111111111111111111111111111111111111111111111111111111111111111";
 const ORG_B = "0x0222222222222222222222222222222222222222222222222222222222222222";
@@ -135,6 +135,7 @@ function testnetEnv(overrides: Record<string, string | undefined> = {}) {
     NEXT_PUBLIC_STARKNET_NETWORK: "sepolia",
     NEXT_PUBLIC_STARKNET_RPC_URL: "https://rpc.example.invalid",
     NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS: FACTORY,
+    NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK: "1",
     NEXT_PUBLIC_USDC_TOKEN_ADDRESS: TOKEN,
     NEXT_PUBLIC_VAULT_CLASS_HASH: VAULT_CLASS,
     ...overrides,
@@ -292,6 +293,34 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     expect(truncated.circlesCreated).toBe(2);
   });
 
+  it("uses one block ceiling across the factory and vault scans", async () => {
+    const chain = new FakeChain();
+    chain.events = [circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 120)];
+    const rpc: ChainRpc = chain;
+    const getEvents = vi.spyOn(rpc, "getEvents");
+    await computeOnChainStats({
+      rpc: chain,
+      config: { ...TEST_CONFIG, network: "sepolia", deployBlock: 100 },
+      getLatestBlock: async () => ({ blockNumber: 125, timestamp: chain.timestamp }),
+    });
+    expect(getEvents.mock.calls.map(([filter]) => [filter.fromBlock, filter.toBlock])).toEqual([
+      [100, 125], [120, 125],
+    ]);
+  });
+
+  it("returns 503 without scanning from genesis for an unbound Sepolia factory", async () => {
+    const chain = new FakeChain();
+    const rpc: ChainRpc = chain;
+    const getEvents = vi.spyOn(rpc, "getEvents");
+    const response = await handleStatsGet(makeRequest(), {
+      env: testnetEnv({ NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK: undefined }),
+      limiter: new MemoryRateLimiter(),
+      rpc: chain,
+    });
+    expect(response.status).toBe(503);
+    expect(getEvents).not.toHaveBeenCalled();
+  });
+
   it("rejects SN_MAIN via chain guard and returns 503 with no numbers", async () => {
     const chain = new FakeChain();
     chain.getChainId = async () => SN_MAIN_CHAIN_ID;
@@ -370,6 +399,37 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     const unconfiguredJson = await unconfiguredRes.json();
     expect(unconfiguredJson).toEqual({ status: "unavailable", reason: "testnet_only" });
     expect(getEventsSpy).not.toHaveBeenCalled();
+  });
+
+  it("shares validated stats across instances and ignores malformed cache entries", async () => {
+    const chain = new FakeChain();
+    chain.events = [circleCreatedEvent(FACTORY, ORG_A, VAULT_1)];
+    const env = testnetEnv({ UPSTASH_REDIS_REST_URL: "https://cache.example.invalid", UPSTASH_REDIS_REST_TOKEN: "test-token" });
+    const options = { env, limiter: new MemoryRateLimiter(), rpc: chain, nowMs: 1_000 };
+    let redisValue: string | null = null;
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, request) => {
+      const [command, , value] = JSON.parse(String(request?.body));
+      if (command === "SET") redisValue = value;
+      return new Response(JSON.stringify({ result: command === "GET" ? redisValue : "OK" }));
+    });
+    const getEvents = vi.spyOn(chain, "getEvents");
+    try {
+      expect((await handleStatsGet(makeRequest(), options)).status).toBe(200);
+      expect(getEvents).toHaveBeenCalledTimes(2);
+      resetStatsCacheForTests();
+      expect(await (await handleStatsGet(makeRequest(), options)).json()).toMatchObject({ circlesCreated: 1 });
+      expect(getEvents).toHaveBeenCalledTimes(2);
+
+      resetStatsCacheForTests();
+      const record = JSON.parse(redisValue!);
+      record.value.memberAddresses = ["0x123"];
+      redisValue = JSON.stringify(record);
+      const recovered = await (await handleStatsGet(makeRequest(), options)).json();
+      expect(recovered).not.toHaveProperty("memberAddresses");
+      expect(getEvents).toHaveBeenCalledTimes(4);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it("serves 5-minute in-memory cache hits and coalesces concurrent in-flight scans", async () => {

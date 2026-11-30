@@ -225,13 +225,13 @@ describe("Save my name (review A1)", () => {
     expect(html).toContain('value="Calm Otter 42"');
   });
 
-  it("shows nothing while the claim is being sent, once the name is stored, or without a pending claim", () => {
+  it("shows recovery only when the name is unstored and no claim is pending", () => {
     fakeService.pending = { displayName: "Calm Otter 42", inFlight: true };
     expect(render(createElement(PrivateNameClaim, props))).toBe("");
     fakeService.pending = { displayName: "Calm Otter 42", inFlight: false };
     expect(render(createElement(PrivateNameClaim, { ...props, nameStored: true }))).toBe("");
     fakeService.pending = null;
-    expect(render(createElement(PrivateNameClaim, props))).toBe("");
+    expect(render(createElement(PrivateNameClaim, props))).toContain("name proof is unavailable");
   });
 
   it("explains every outcome in plain words", () => {

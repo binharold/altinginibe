@@ -151,6 +151,14 @@ describe("on-chain checks", () => {
     );
   });
 
+  it("rejects a pool with a changed class even when the anonymizer still points at it", async () => {
+    const chain = anonymizerChain();
+    chain.classHashes.set(normalizeFelt(STRK20_SEPOLIA.pool), "0xdead");
+    await expect(verifyStrk20Infrastructure(chain, STRK20_SEPOLIA)).rejects.toThrow(
+      "The STRK20 privacy pool class changed."
+    );
+  });
+
   it("reads the anonymizer registry for a full commitment (zero = not deployed)", async () => {
     const chain = anonymizerChain();
     chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", (cd) =>

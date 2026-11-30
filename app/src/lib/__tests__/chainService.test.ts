@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeFelt, readChainConfig } from "../chain/config";
 import { CircleTxError, mapTxError, type TxErrorKey } from "../chain/errors";
 import { MemoryInviteKeyring } from "../chain/keyring";
@@ -124,6 +124,17 @@ describe("invite pin checks", () => {
     expect(chain.reads).toHaveLength(0);
   });
 
+  it("preserves temporary RPC and metadata errors for the invite retry screen", async () => {
+    const { service, store } = makeService(chain, null);
+    const invite = "a".repeat(32);
+    const getClass = chain.getClassHashAt.bind(chain);
+    chain.getClassHashAt = async () => { throw new Error("RPC timed out"); };
+    await expect(service.getCircleByInvite(VAULT, invite)).rejects.toThrow("RPC timed out");
+    chain.getClassHashAt = getClass;
+    store.get = async () => { throw new Error("Store unavailable"); };
+    await expect(service.getCircleByInvite(VAULT, invite)).rejects.toThrow("Store unavailable");
+  });
+
   it("reports a wrong or missing invite code without details", async () => {
     const { service } = makeService(chain, null);
     expect(await service.getCircleByInvite(VAULT, null)).toMatchObject({
@@ -139,6 +150,24 @@ describe("invite pin checks", () => {
 });
 
 describe("phase-aware reads (F1-03)", () => {
+  it("starts chain reads while off-chain metadata is still loading", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    const { service, store, keyring } = makeService(chain, null);
+    keyring.set(VAULT, "a".repeat(32));
+    const pendingMetadata = Promise.withResolvers<null>();
+    store.get = () => pendingMetadata.promise;
+    const loading = service.readDetails(VAULT);
+    try {
+      await vi.waitFor(() => {
+        expect(chain.reads.some((call) => call.entrypoint === "config")).toBe(true);
+      });
+    } finally {
+      pendingMetadata.resolve(null);
+      await loading;
+    }
+  });
+
   it("surfaces pending requests only while Forming", async () => {
     const chain = new FakeChain();
     installVault(chain, { organizer: ORG, roster: [ORG] });
@@ -184,8 +213,20 @@ describe("phase-aware reads (F1-03)", () => {
     expect(d.circle.orderVersion).toBe(3);
     expect(d.rounds[0]).toMatchObject({ settled: true, payoutReleased: true, expectedPayers: 1 });
     expect(d.contributions.find((c) => c.round === 1)).toMatchObject({ paid: true, late: true });
-    // Round 2 opens in the future: no has_paid reads for it.
+    // The complete round needs no per-member reads and the next round is still closed.
+    expect(chain.reads.filter((r) => r.entrypoint === "has_paid")).toEqual([]);
     expect(d.contributions.some((c) => c.round === 2)).toBe(false);
+
+    // Arrears can mark a member paid even when the round was only partially funded.
+    chain.setView(VAULT, "round_info", (cd) =>
+      Number(cd[0]) === 1
+        ? roundInfoFelts({ opensAt: 1, recipient: ORG, requiredPayers: 1, payers: 0, total: BigInt(0), settled: true })
+        : roundInfoFelts({ opensAt: 1_900_100_000, recipient: BOB, requiredPayers: 1, payers: 0, total: BigInt(0) })
+    );
+    chain.events = [];
+    const partial = await service.readDetails(VAULT, null);
+    expect(partial.contributions.find((c) => c.round === 1)).toMatchObject({ paid: true });
+    expect(chain.reads.filter((r) => r.entrypoint === "has_paid")).toHaveLength(1);
   });
 });
 

@@ -73,6 +73,8 @@ export function createShadowSigner(input: {
    * deployed shadow address. Actions that move no funds (join, confirm) skip it.
    */
   beforeFundsMove?: () => Promise<void>;
+  assertNetwork?: () => Promise<void>;
+  assertActive?: () => void;
 }): ShadowSigner {
   const { account, binding, commitment } = input;
   const guardFunds = async (): Promise<void> => {
@@ -85,6 +87,12 @@ export function createShadowSigner(input: {
         : new CircleTxError("PRIVATE_IDENTITY_MISMATCH", { cause: err });
     }
   };
+  const submit = async (actions: STRK20_ACTION[]) => {
+    input.assertActive?.();
+    await input.assertNetwork?.();
+    input.assertActive?.();
+    return send(account, actions);
+  };
   const privateShadow: PrivateShadowInfo = {
     vault: binding.vault,
     commitment,
@@ -93,7 +101,7 @@ export function createShadowSigner(input: {
         buildReturnToPrivateActions({ binding, recipient: account.address, releaseRounds })
       );
       await guardFunds();
-      return send(account, actions);
+      return submit(actions);
     },
   };
   return {
@@ -102,7 +110,7 @@ export function createShadowSigner(input: {
     async execute(calls: ContractCall[]) {
       const actions = buildOrReject(() => buildShadowInvokeActions(calls, binding));
       if (actions.some((a) => a.type === "withdraw")) await guardFunds();
-      return send(account, actions);
+      return submit(actions);
     },
     // A shadow account has no keys: every signature request fails, whatever the message.
     async signTypedData(): Promise<string[]> {

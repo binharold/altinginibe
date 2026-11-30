@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import vm from "node:vm";
+import { describe, expect, it, vi } from "vitest";
 import enMessages from "../../../messages/en.json";
 import {
   buildSmsShareUrl,
@@ -97,6 +98,46 @@ describe("static security, privacy, red-line, and PWA guards (Tests 8, 13, 17, 2
     expect(swSource).toContain('url.pathname.startsWith("/api/")');
     expect(swSource).toContain("url.origin !== self.location.origin");
     expect(swSource.toLowerCase()).toContain("never cache api");
+  });
+
+  it("uses a generic offline response for navigation and cleans only its own legacy caches", async () => {
+    const swPath = path.resolve(__dirname, "../../../public/sw.js");
+    type WorkerEvent = Record<string, unknown>;
+    const handlers = new Map<string, (event: WorkerEvent) => void>();
+    const unreachable = vi.fn().mockRejectedValue(new Error("offline"));
+    const removeCache = vi.fn().mockResolvedValue(true);
+    vm.runInNewContext(fs.readFileSync(swPath, "utf8"), {
+      self: {
+        location: { origin: "https://circle.example.com" },
+        clients: { claim: vi.fn().mockResolvedValue(undefined) },
+        addEventListener: (event: string, fn: (input: WorkerEvent) => void) => handlers.set(event, fn),
+      },
+      caches: { keys: async () => ["savings-circle-shell-v2", "another-app-v1"], delete: removeCache },
+      fetch: unreachable,
+      URL,
+      Response,
+    });
+
+    const waitUntil = vi.fn<(promise: Promise<void>) => void>();
+    handlers.get("activate")?.({ waitUntil });
+    await waitUntil.mock.calls[0][0];
+    expect(removeCache.mock.calls).toEqual([["savings-circle-shell-v2"]]);
+
+    const respondWith = vi.fn<(promise: Promise<Response>) => void>();
+    const navigate = (url: string, mode = "navigate") =>
+      handlers.get("fetch")?.({ request: { method: "GET", mode, url }, respondWith });
+    navigate("https://circle.example.com/api/circles");
+    navigate("https://circle.example.com/_next/static/entry.js", "same-origin");
+    navigate("https://elsewhere.example/path");
+    expect(respondWith).not.toHaveBeenCalled();
+
+    navigate("https://circle.example.com/join/0x123");
+    const response = await respondWith.mock.calls[0][0];
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const page = await response.text();
+    expect(page).toContain("You are offline");
+    expect(page).not.toContain("0x123");
   });
 
   it("Test 13: share URL builders round-trip &, #, ?, +, newlines, emoji, and RTL text", () => {

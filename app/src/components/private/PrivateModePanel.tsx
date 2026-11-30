@@ -306,10 +306,10 @@ export function PrivateModePanel({
                         void run(
                           "return",
                           async () => {
-                            const updated = await getChainCircleService().returnPotToPrivate(vault);
+                            const result = await getChainCircleService().returnPotToPrivate(vault);
                             setBalanceNonce((n) => n + 1);
-                            onDetailsChanged?.(updated);
-                            setNotice(t("returnDone"));
+                            onDetailsChanged?.(result.details);
+                            setNotice(t(result.status === "collected" ? "returnDone" : "returnReleasedElsewhere"));
                           },
                           t("returnFailed")
                         )

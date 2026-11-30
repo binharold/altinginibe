@@ -27,6 +27,7 @@ export function installAnonymizer(
   probeAnswer: string[] = LIVE_PROBE_ANSWER
 ): void {
   chain.classHashes.set(normalizeFelt(infra.anonymizer), infra.anonymizerClassHash);
+  chain.classHashes.set(normalizeFelt(infra.pool), infra.poolClassHash);
   chain.setView(infra.anonymizer, "get_privacy_contract", [infra.pool]);
   chain.setView(infra.anonymizer, "get_shadow_accounts", (cd) => {
     const probe = [ADDRESS_FORMULA_PROBE.partial, ADDRESS_FORMULA_PROBE.nonce, "0x1", "0x0"];

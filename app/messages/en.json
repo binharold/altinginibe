@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Savings Circle",
-    "description": "Invite-only savings circle vaults held by your organizer on Starknet."
+    "description": "Invite-only savings circles with on-chain vault rules on Starknet."
   },
   "nav": {
     "brand": "Savings Circle",
@@ -23,7 +23,8 @@
     "feeLabel": "Software fee",
     "feeValue": "Free during MVP",
     "feeHint": "Flat software fee only — never a percentage of the pot.",
-    "organizerCustodyNote": "Your organizer holds the vault. Rules run on-chain with no admin keys.",
+    "organizerCustodyNote": "Your organizer manages the circle. The smart contract controls payouts under the agreed rules.",
+    "retry": "Try again",
     "loading": "Loading circle..."
   },
   "home": {
@@ -96,7 +97,10 @@
     "circleTimeLabel": "Circle time: {date}",
     "netPotHint": "Net amount after earlier debts are settled",
     "configError": "The app is misconfigured for this network.",
-    "loadError": "Could not reach the Starknet network. Please reload the page in a moment.",
+    "loadError": "Could not reach the Starknet network. Try again in a moment.",
+    "refreshCircle": "Refresh circle",
+    "refreshing": "Refreshing…",
+    "refreshFailed": "Could not refresh this circle. Showing the last loaded details.",
     "historyUnavailableTitle": "Some history is unavailable",
     "historyUnavailableBody": "This app could not read the circle's event history, so late flags and some payout releases are unknown. Paid status and amounts owed are read from the contract and are exact.",
     "historyTruncatedTitle": "Some activity could not be loaded",
@@ -241,7 +245,7 @@
     "summaryContribution": "{amount} {token} per {period}",
     "summaryStart": "Start / first deadline {date}",
     "summaryStartPending": "Schedule confirmed before start",
-    "privacyNote": "Member names and payout order are shared only after your organizer approves your request.",
+    "privacyNote": "The organizer approves membership. Payout order and transactions are public on Starknet.",
     "noDirectTransferWarning": "Never send money to an address. You only pay through the app.",
     "emailLabel": "Email address",
     "emailPlaceholder": "you@example.com",
@@ -249,7 +253,9 @@
     "continuePasskey": "Request to join with passkey",
     "joining": "Submitting request...",
     "requestSubmittedNotice": "Your join request was sent and is waiting for organizer approval.",
-    "noSeedNote": "Sign in with email or passkey. No seed phrase and no gas fees.",
+    "passkeyNote": "Join with a passkey. Transaction fees depend on your wallet.",
+    "noSeedNote": "Email and passkey sign-in are simulated in this demo.",
+    "lookupUnavailable": "We could not check this invite right now. Try again in a moment.",
     "unverifiedVaultTitle": "Unverified circle vault",
     "unverifiedVaultBody": "This invite link does not match a vault created by the Savings Circle factory. Ask your organizer for a valid link.",
     "invalidCodeTitle": "Invalid invite link",
@@ -361,6 +367,7 @@
     "PRIVATE_PRIVACY_LEAK": "Your wallet refused this action because it could reveal your main account.",
     "PRIVATE_WALLET_UNSUPPORTED": "This wallet does not support STRK20 shadow accounts (Starknet Wallet API 0.10.4). Update Ready or Xverse, or use another wallet.",
     "PRIVATE_IDENTITY_MISMATCH": "Your private identity for this circle could not be confirmed on-chain. Nothing was sent. Reconnect your wallet and try again.",
+    "PRIVATE_WRONG_NETWORK": "Switch your wallet to Starknet Sepolia and connect again. Nothing was sent.",
     "PRIVATE_INFRA_CHANGED": "The STRK20 private contracts changed. Private mode is paused until the app is updated. Nothing was sent.",
     "PRIVATE_CALL_REJECTED": "This action is not allowed for a private identity (it may only act on its own circle). Nothing was sent."
   },
@@ -424,6 +431,7 @@
     "suggestNickname": "Suggest a nickname",
     "pendingNote": "Your private join request is waiting for the organizer's approval.",
     "memberNote": "Your private identity is already a member of this circle.",
+    "nameClaimUnavailable": "The name proof is unavailable on this device. If your organizer needs to identify you, share this circle address with them privately: {address}",
     "nameClaimPending": "Your name is not saved for this circle yet. Your join already proved it is yours, so you can save it now.",
     "nameClaimLabel": "Name to save",
     "nameClaimRetry": "Save my name",
@@ -438,6 +446,7 @@
     "returnToPrivate": "Return to private balance",
     "returning": "Waiting for your wallet…",
     "returnNote": "Moves the whole balance (your pot) back into your shielded balance in one step. The amount is public on-chain; who receives it is not. Wait before you unshield to your main wallet.",
+    "returnReleasedElsewhere": "The payout was released while your request was pending. If the shadow account still holds funds, tap Return to private balance again to collect them.",
     "returnDone": "Sent back to your private balance.",
     "returnFailed": "Could not return the balance. Try again.",
     "payNote": "Payments and order confirmations on this page run privately: the exact contribution moves from your shielded balance to this identity and into the vault in one transaction.",

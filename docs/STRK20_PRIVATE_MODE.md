@@ -157,10 +157,10 @@ a secret only the joining device knows (`claimProof.ts`):
    `target = poseidon(short_string("altinginibe:claim-proof:v1"), secret) mod 2^250`. No funds move and
    no name or personal data goes on-chain; the target does not reveal the secret.
 3. Right after the SUCCEEDED receipt (first attempt at once, then 2, 5, 12 and 25 s; review O4) the
-   client posts `{ address, commitment, inviteCode, displayName, joinTx, claimSecret }` to
+   client honors `Retry-After` on rate limits and posts `{ address, commitment, inviteCode, displayName, joinTx, claimSecret }` to
    `POST /api/circles/[vault]/private-claims`. It never fails the join.
 4. The server (`handlePrivateClaim`) accepts it only when: private mode is on (else 404); the invite
-   code matches; its own per-vault bucket `circles:privclaim:vault` (20/min) allows it (review A6); the
+   code matches; its own per-vault bucket `circles:privclaim:vault` (40/min) allows it after basic payload validation (review A6); the
    pinned STRK20 infrastructure still matches the chain; the anonymizer registry maps `commitment` to
    `address`; the receipt of `joinTx` is SUCCEEDED, contains the vault's `JoinRequested(member =
    address)` (only `address` itself can cause that event) and **exactly one** zero-value `Transfer` from
@@ -183,7 +183,9 @@ a secret only the joining device knows (`claimProof.ts`):
    **Join privately** again after a closed page does not join twice: it only sends the claim. A failed or
    refused join keeps the same secret for the next attempt, so whichever join lands can be proven. If the
    pending claim is lost before the name is stored (storage cleared, another device), the member stays a
-   Private member without a name.
+   Private member without a name. The panel shows the member's circle address so they can identify
+   themselves to the organizer through a trusted channel. The browser removes pending claims older than
+   30 days when the store opens.
 
 **Names and privacy (review A2):** the name is shown next to the shadow address to everyone with the
 invite link and to this app's server, so a real name, or one the member uses elsewhere, can undo the
@@ -322,11 +324,15 @@ Read on 2026-11-30:
   `PRIMER_CLASS_HASH`, `get_shadow_account`, `ZERO_BALANCE` / `NEGATIVE_DIFF` rules, delegated screening).
 - Types: starknet.js 10.8.0 (`WalletAccountV6.strk20*`), `@starknet-io/types-js` 0.10.4 wallet API
   (errors 113 `USER_REFUSED_OP`, 118 `NOT_REGISTERED`, 119 `INSUFFICIENT_PRIVATE_BALANCE`, 120 `PRIVACY_LEAK`).
-- Live Sepolia reads (ZAN RPC): pool class `0x6d163f2b…cf83`, `get_version` "2.1", not paused,
+- Live Sepolia reads (ZAN RPC): pinned pool class `0x6d163f2b…cf83`, `get_version` "2.1", not paused,
   `proof_validity_blocks` 450, `get_fee_amount` 2·10^18; anonymizer class as pinned,
   `get_privacy_contract` = pool, `get_shadow_account_class_hash` as pinned, pool screening policy for the
   anonymizer = 2 (`Delegated`); the three address fixtures in
   `app/src/lib/__tests__/strk20ShadowIdentity.test.ts`; pool event tallies of section 5.
+
+The client checks the deployed shadow account's class immediately before withdrawals or
+pot collection. The cached infrastructure check also verifies the privacy pool class.
+A class change pauses the affected private operation until the new implementation is reviewed.
 
 ## 7. Manual test steps (Sepolia, real wallet)
 

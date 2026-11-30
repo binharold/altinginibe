@@ -79,7 +79,7 @@ export class Strk20InfrastructureError extends Error {
 export const ADDRESS_FORMULA_PROBE = { partial: "0x1234", nonce: "0x0" } as const;
 
 /**
- * Checks the anonymizer's class, its pool binding and its address formula against the
+ * Checks the pool and anonymizer classes, the pool binding and the address formula against the
  * pinned values. Reads only public, user-independent data, so it reveals nothing about the
  * member.
  */
@@ -87,8 +87,9 @@ export async function verifyStrk20Infrastructure(
   rpc: Pick<ChainRpc, "getClassHashAt" | "callContract">,
   infra: Strk20Infrastructure
 ): Promise<void> {
-  const [classHash, boundPool, probe] = await Promise.all([
+  const [classHash, poolClassHash, boundPool, probe] = await Promise.all([
     rpc.getClassHashAt(infra.anonymizer),
+    rpc.getClassHashAt(infra.pool),
     rpc.callContract({ contractAddress: infra.anonymizer, entrypoint: "get_privacy_contract" }),
     rpc.callContract({
       contractAddress: infra.anonymizer,
@@ -98,6 +99,9 @@ export async function verifyStrk20Infrastructure(
   ]);
   if (!sameFelt(classHash, infra.anonymizerClassHash)) {
     throw new Strk20InfrastructureError("The STRK20 shadow-account anonymizer class changed.");
+  }
+  if (!sameFelt(poolClassHash, infra.poolClassHash)) {
+    throw new Strk20InfrastructureError("The STRK20 privacy pool class changed.");
   }
   if (!sameFelt(boundPool[0], infra.pool)) {
     throw new Strk20InfrastructureError("The STRK20 anonymizer is bound to another pool.");

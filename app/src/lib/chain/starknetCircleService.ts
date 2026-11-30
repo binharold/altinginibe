@@ -660,10 +660,9 @@ export class StarknetCircleService implements CircleService {
     meta?: CircleMetadataView | null
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(vaultAddress);
-    const metadata = meta === undefined ? await this.loadMetadata(vault) : meta;
-
-    const [cfg, phase, size, approvedCount, currentRound, startedAt, grace, roster, orderVersion, schedule, now] =
+    const [metadata, cfg, phase, size, approvedCount, currentRound, startedAt, grace, roster, orderVersion, schedule, now] =
       await Promise.all([
+        meta === undefined ? this.loadMetadata(vault) : meta,
         this.readVaultConfig(vault),
         this.readPhase(vault),
         this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size),
@@ -683,13 +682,18 @@ export class StarknetCircleService implements CircleService {
     // Without a bound (R5-C-01) event-derived state is reported as unknown, not empty.
     const { canScan, fromBlock } = this.resolveEventFromBlock(metadata?.fromBlock);
     const historyAvailable = canScan;
-    const scan = canScan
-      ? await this.rpc.getEvents({
-          address: vault,
-          keys: [[SEL.joinRequested, SEL.contributed, SEL.payoutReleased]],
-          fromBlock,
-        })
-      : { events: [], truncated: false };
+    const [scan, confirmed, exitRounds, infos] = await Promise.all([
+      canScan
+        ? this.rpc.getEvents({
+            address: vault,
+            keys: [[SEL.joinRequested, SEL.contributed, SEL.payoutReleased]],
+            fromBlock,
+          })
+        : { events: [], truncated: false },
+      Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m]))),
+      Promise.all(roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m]))),
+      Promise.all(Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1))),
+    ]);
     const events = scan.events;
     // D-6: a truncated scan is never complete history. Absent events mean "unknown".
     const historyTruncated = canScan && scan.truncated;
@@ -708,17 +712,6 @@ export class StarknetCircleService implements CircleService {
     );
     const nameOf = (addr: Address) =>
       claims.get(normalizeFelt(addr))?.displayName ?? shortAddress(addr);
-
-    const [confirmed, exitRounds] = await Promise.all([
-      Promise.all(
-        roster.map((m) =>
-          this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m])
-        )
-      ),
-      Promise.all(
-        roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m]))
-      ),
-    ]);
 
     const members: Member[] = roster.map((address, i) => {
       const claim = claims.get(address);
@@ -784,9 +777,6 @@ export class StarknetCircleService implements CircleService {
     const rounds: RoundState[] = [];
     const contributions: Contribution[] = [];
     if (size > 0) {
-      const infos = await Promise.all(
-        Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1))
-      );
       for (let i = 0; i < infos.length; i += 1) {
         const r = i + 1;
         const info = infos[i];
@@ -805,16 +795,29 @@ export class StarknetCircleService implements CircleService {
         });
       }
       const pairs: Array<{ r: number; m: Address }> = [];
-      // Paid bits come from has_paid (definitive); only the late flag needs events.
+      const paid: boolean[] = [];
+      const unresolved: Array<{ index: number; round: number; member: Address }> = [];
       for (const round of rounds) {
         if (round.forfeited || (round.opensAt ?? 0) > now) continue;
-        roster.forEach((m, idx) => {
-          if (sameFelt(m, round.recipient)) return;
-          if (exitRounds[idx] > 0 && round.round >= exitRounds[idx]) return;
-          pairs.push({ r: round.round, m });
-        });
+        const eligible = roster.filter((member, i) =>
+          !sameFelt(member, round.recipient) && (exitRounds[i] === 0 || round.round < exitRounds[i])
+        );
+        // The vault counts each eligible payer only once. A fully funded round with
+        // a matching roster proves every eligible member paid. Partial rounds still
+        // need has_paid because arrears do not increment the contribution count.
+        const allPaid = round.paidCount === round.expectedPayers && eligible.length === round.expectedPayers;
+        for (const member of eligible) {
+          if (!allPaid) unresolved.push({ index: pairs.length, round: round.round, member });
+          pairs.push({ r: round.round, m: member });
+          paid.push(allPaid);
+        }
       }
-      const paid = await Promise.all(pairs.map((p) => this.hasPaid(vault, p.r, p.m)));
+      const batchSize = 20;
+      for (let i = 0; i < unresolved.length; i += batchSize) {
+        const batch = unresolved.slice(i, i + batchSize);
+        const values = await Promise.all(batch.map(({ round, member }) => this.hasPaid(vault, round, member)));
+        batch.forEach(({ index }, j) => { paid[index] = values[j]; });
+      }
       pairs.forEach((p, i) => {
         contributions.push({
           round: p.r,
@@ -900,7 +903,7 @@ export class StarknetCircleService implements CircleService {
     }
     const vault = normalizeFelt(vaultAddress);
     if (!inviteCode) return { verifiedVault: true, validInviteCode: false, details: null };
-    const meta = await this.metadata.view(vault, inviteCode).catch(() => null);
+    const meta = await this.metadata.view(vault, inviteCode);
     if (!meta) return { verifiedVault: true, validInviteCode: false, details: null };
     this.keyring.set(vault, inviteCode);
     const details = await this.readDetails(vault, meta);
@@ -1560,9 +1563,11 @@ export class StarknetCircleService implements CircleService {
     if (!send) {
       outcome = { status: "failed", attempts: 0, reason: "unsupported" };
     } else {
+      let retryAfterMs = 0;
       for (let i = 0; i < delaysMs.length; i += 1) {
+        const delay = Math.max(delaysMs[i], retryAfterMs);
         try {
-          if (delaysMs[i] > 0) await this.sleep(delaysMs[i]);
+          if (delay > 0) await this.sleep(delay);
         } catch {
           break;
         }
@@ -1579,6 +1584,9 @@ export class StarknetCircleService implements CircleService {
           };
           const notVisibleYet = err instanceof MetadataError && err.status === 403;
           if (!isRetryableClaimError(err) && !notVisibleYet) break;
+          const wait = err instanceof MetadataError && err.status === 429 ? err.retryAfterSeconds : undefined;
+          if (wait !== undefined && wait > 120) break;
+          retryAfterMs = wait === undefined ? 0 : wait * 1000 + Math.floor(Math.random() * 1000);
         }
       }
     }
@@ -1611,7 +1619,10 @@ export class StarknetCircleService implements CircleService {
    * this circle's shadow account and moves the shadow account's whole token balance back
    * into the member's shielded balance in one STRK20 transaction (one open note).
    */
-  async returnPotToPrivate(circleId: string): Promise<CircleDetails> {
+  async returnPotToPrivate(circleId: string): Promise<{
+    details: CircleDetails;
+    status: "collected" | "releasedElsewhere";
+  }> {
     const vault = normalizeFelt(circleId);
     const signer = this.requireSigner();
     const shadow = signer.privateShadow;
@@ -1643,10 +1654,24 @@ export class StarknetCircleService implements CircleService {
     if (balance === BigInt(0) && releaseRounds.length === 0) {
       throw new CircleTxError("NOTHING_OWED");
     }
-    await this.trackSubmission(txStatusBus.newId(), "returnToPrivate", () =>
-      shadow.collectToPrivate(releaseRounds)
-    );
-    return this.readDetails(vault);
+    try {
+      await this.trackSubmission(txStatusBus.newId(), "returnToPrivate", () =>
+        shadow.collectToPrivate(releaseRounds)
+      );
+    } catch (err) {
+      if (!releaseRounds.length || !(err instanceof CircleTxError) || err.key !== "NOTHING_OWED") {
+        throw err;
+      }
+      const details = await this.readDetails(vault);
+      const released = details.rounds.some(
+        (round) => releaseRounds.includes(round.round) && round.settled && !round.forfeited &&
+          sameFelt(round.recipient, signer.address) && round.payoutOwed === "0"
+      );
+      if (!released) throw err;
+      // The next attempt will build from fresh state and requires another user action.
+      return { details, status: "releasedElsewhere" };
+    }
+    return { details: await this.readDetails(vault), status: "collected" };
   }
 
   /**
