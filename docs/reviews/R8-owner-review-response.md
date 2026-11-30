@@ -31,7 +31,7 @@ Response to the owner's second review `docs/reviews/R8-owner-review.tr.md` (Turk
 |---|---|---|
 | A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | **Deferred** | The phone passkey test must pass first, so that an enforced CSP does not break Cartridge sign-in. |
 | A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | **Deferred** | Not in this round's scope. Move the cache to Redis and fix the scan range later; define the counts in the grant text. |
-| A-8 paymaster: no per-account quota, no upstream timeout, no `no-store` | **Deferred** | The proxy is passive (F-1). The README lists these three as preconditions before `PAYMASTER_API_KEY` is ever set. |
+| A-8 paymaster: no per-account quota, no upstream timeout, no `no-store` | **Fixed** | Timeout and `no-store`: PR #2 (Codex). Per-account quota: branch `claude/paymaster-account-quota` — `paymaster_executeTransaction` counts against `PAYMASTER_EXECUTE_PER_ACCOUNT` (100 per account per UTC day, shared Redis limiter) only after the account confirms the signature with `is_valid_signature`; invalid or unverifiable signatures get 401, an RPC outage 503, and neither counts. Quotes stay under the per-IP and overall limits. Test: `paymasterAccountQuota.test.ts`. |
 | A-9 N-2 Netlify header spoof (two live tries) | **Owner action** | Needs the live Netlify site. |
 | A-9 R8-BUG-02a Forming "retry" re-sends a join request | **Owner action** | Not reproduced in code by the owner; check on the live site / phone. |
 | A-9 Cartridge gasless on Sepolia (create, join, pay, test USDC) | **Owner action** | Phone test on Sepolia. |

@@ -2,32 +2,33 @@
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
-## Şu anki durum
+## Şu anki durum (30 Kasım akşamı)
 
-- Her şey `main` dalında ve GitHub'da. Sepolia 2. tur belgeleri (`ai-panel/6991b122-1-1`) 30 Kasım'da `main`'e birleştirildi; çakışma yok. Otomatik testlerin (CI) son durumu: https://github.com/binharold/altinginibe/actions
-- Testler (`scripts/verify.sh`, birleştirilmiş `main`): **RESULT: OK** — 76 kontrat testi, 53 dosyada 702 uygulama testi, lint, tip kontrolü, build ve 22 CI betiği testi geçti.
-- R7 ve R8 inceleme bulguları düzeltildi: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
-- **Sepolia'da tam bir çember uçtan uca tamamlandı** (30 Kasım): 2 tur ödendi, kasa bakiyesi 0. 2. tur işlemi: https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65 · Kontratlara (`contracts/`) dokunulmadı (2 dk 14 sn demo videosu: `demo-output/demo-final.mp4`).
-- Eski tur notları: [archive/MORNING-history.md](archive/MORNING-history.md)
-- **STRK20 gizli mod (beta) taslak PR'da (30 Kasım):** `claude/strk20-private-mode` dalı, `main`'e birleştirilmedi. Üye, ana cüzdanını çembere bağlamadan Ready/Xverse ile her çembere özel bir "shadow account" üzerinden katılıp ödeyip potunu alabiliyor. Varsayılan kapalı (`NEXT_PUBLIC_PRIVATE_MODE=1` ile açılır), sadece Sepolia, kontratlara dokunulmadı. Gerçek cüzdanla henüz denenmedi. Türkçe özet ve adım adım deneme: [YAPTIKLARIM.md](YAPTIKLARIM.md) · İngilizce ayrıntı: [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md).
-- **Gizli mod inceleme raporu düzeltildi (30 Kasım):** Paylaştığınız rapordaki tüm maddeler (A1–A6, S1–S6, O1–O5) aynı dalda düzeltildi. En önemlisi A1: artık davet linkini bilen biri üyenin adına isim yazamıyor. `scripts/verify.sh` **RESULT: OK** (76 kontrat, 902 uygulama testi). Madde madde durum: [reviews/PR1-strk20-review-response.md](reviews/PR1-strk20-review-response.md) · Türkçe özet: [YAPTIKLARIM.md](YAPTIKLARIM.md).
-- **Belge temizliği bitti (30 Kasım):** STATUS ~780 satırdan 117 satıra indi, bu dosya da kısaldı. Biten 29 tur notu ve 1 araştırma dosyası `docs/archive/` klasörüne taşındı, hiçbir şey silinmedi. Kalıcı 7 rehber `docs/notes/` içinde kaldı. Güvenlik inceleme raporları kanıt olarak `docs/reviews/` altında duruyor, dizini [reviews/README.md](reviews/README.md). Kırık bağlantı yok. Takılan bir şey yok.
+- **`main`'de olanlar:** Sepolia'da baştan sona biten çember (2 tur, kasa bakiyesi 0), STRK20 gizli mod (beta, varsayılan kapalı, gerçek cüzdanla henüz denenmedi), Codex düzeltmeleri (PR #2), **Urduca + Tagalogca + dil seçme kutusu** (PR #3) ve **şirketler için marka adı/renk ayarı** (PR #5, rehber: [WHITE_LABEL.md](WHITE_LABEL.md)).
+- **Testler (`main`):** `scripts/verify.sh` **RESULT: OK**: 76 kontrat testi, 67 dosyada 942 uygulama testi, lint, tip kontrolü, build, 22 CI betiği testi. GitHub CI yeşil: https://github.com/binharold/altinginibe/actions
+- **Birleştirilmeyi bekleyen PR'lar:**
+  - [#4](https://github.com/binharold/altinginibe/pull/4) **Tarihe kilitli birikim kontratı** (RFP'nin ikinci modu): 30 yeni test, yerel test ağında baştan sona 11/11 geçti; eski kontratlar birebir aynı. **Başka bir hesap incelemeden birleştirilmez** (AGENTS.md kuralı), Sepolia'ya kurulmadı.
+  - [#6](https://github.com/binharold/altinginibe/pull/6) **Sponsor kotası:** hesap başına günde 100 ücretsiz işlem; sayaç ancak hesabın kendi imzası zincirde doğrulanınca artar (R8 A-8).
+  - [#7](https://github.com/binharold/altinginibe/pull/7) **Uçtan uca test düzeltmeleri:** Linux'ta takılan test ağı başlatma ve eskimiş bir test; tam kontrol (tarayıcı testi dahil) geçti. Uygulama kodu değişmedi.
+- Eski durum notları: [archive/MORNING-history.md](archive/MORNING-history.md)
 
 ## Sabah yapılacaklar
 
-1. **Netlify + başlık taklidi testi:** Netlify'ı kurun (1. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
-2. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** Siteyi açın → **Sign in with passkey** → çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** → ödeme yapın; gas istenmediğini, gerekirse **Refresh session** düğmesini ve ilk tarihe 24 saatten az kalınca **Start** düğmesinin kapalı olduğunu kontrol edin (aşağıda 2. madde). Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
-3. **Avukat soruları:** [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölümü gösterin (3. madde).
-4. **Dış insan güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firması kontratları denetlemeli (4. madde).
-5. **Hibe başvurusu:** Sepolia çemberi bitti; [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki `[OWNER: ...]` alanlarını doldurun, repo görünürlüğüne karar verin (5. madde). Başvuruyu siz gönderirsiniz.
-6. **STRK20 gizli mod elle testi (bilgisayar tarayıcısı):** Ready veya Xverse kurun (Sepolia), https://starknet-faucet.vercel.app/ adresinden test STRK alın, cüzdanda biraz STRK'yı **shield** edin ve **viewing key'i dışa aktarıp saklayın**. Sonra [STRK20_PRIVATE_MODE.md → 7. bölüm](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet) adımlarını izleyin (organizatör passkey ile ayrı tarayıcı profilinde). Özellikle bakın: cüzdan test USDC'yi (mUSDC) shield edebiliyor mu? Sonra ajana: "Gizli mod testini <cüzdan adı, sürümü> ile yaptım, sonuç şu: <her adım geçti/kaldı, işlem hash'leri>." Cüzdan mUSDC'yi reddederse token seçeneğine siz karar verirsiniz (aynı dosyada 5. bölüm).
+1. **#6 ve #7:** ajana "6 ve 7'yi birleştir" deyin.
+2. **#4 incelemesi:** Baton'a "PR #4'ü incele: tarihe kilitli birikim kontratı; yazan Claude, sen farklı bir hesapsın" deyin. İnceleme olumluysa ajana "#4'ü birleştir" deyin.
+3. **Netlify:** kurun (aşağıda 1. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
+4. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** aşağıda 2. madde. Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
+5. **STRK20 gizli mod elle testi (bilgisayar tarayıcısı):** Ready veya Xverse kurun (Sepolia), https://starknet-faucet.vercel.app/ adresinden test STRK alın, cüzdanda biraz STRK'yı **shield** edin ve **viewing key'i dışa aktarıp saklayın**. Sonra [STRK20_PRIVATE_MODE.md → 7. bölüm](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet) adımlarını izleyin. Sonra ajana: "Gizli mod testini <cüzdan adı, sürümü> ile yaptım, sonuç şu: <her adım geçti/kaldı, işlem hash'leri>."
+6. **Çeviriler:** siteyi herkese açmadan önce Urduca ve Tagalogca bilen birine okutun (çeviriler yapay zekâ taslağı).
+7. **Avukat ve dış denetim:** aşağıda 3. ve 4. madde.
+8. **Hibe başvurusu:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki `[OWNER: ...]` alanlarını doldurun (aşağıda 5. madde). Başvuruyu siz gönderirsiniz.
 
 > **Hatırlatma:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
 
 ## Sizin yapmanız gerekenler
 
 ### 1. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika
-Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın**; kredi kartı isteyen ekran çıkarsa durun. **`PAYMASTER_API_KEY` girmeyin** (Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif; anahtar ancak R8 A-8 kota/zaman aşımı/`no-store` sonrası ve önce `PAYMASTER_FORWARDER_ADDRESS` girilerek açılır).
+Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın**; kredi kartı isteyen ekran çıkarsa durun. **`PAYMASTER_API_KEY` girmeyin** (Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif; ileride açılacaksa önce PR #6 birleşmiş olmalı ve `PAYMASTER_FORWARDER_ADDRESS` girilmeli).
 1. **Netlify:** https://app.netlify.com/signup → GitHub ile **Free** plan. **Add new site** → **Import from Git** → **GitHub** → `binharold/altinginibe` ve **`main`**. (Listede yoksa **Configure Netlify on GitHub** → **Only select repositories** → `binharold/altinginibe` → **Save**; izin yönetimi: https://github.com/settings/installations.)
 2. **Build ayarlarına dokunmayın:** `netlify.toml` klasörü (`app`), komutu (`npm run build`), yayını (`.next`), Node 22'yi ve ülke engelini (`country-gate`) otomatik ayarlar.
 3. **Upstash Redis (Free):** https://console.upstash.com → **Redis** → **+ Create Database** (örn. `altinginibe`, **Free**) → **Connect** → **REST** → `UPSTASH_REDIS_REST_URL` ve normal (Read Only olmayan) `UPSTASH_REDIS_REST_TOKEN` değerlerini kopyalayın.
@@ -40,7 +41,7 @@ Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-u
    - `NEXT_PUBLIC_VAULT_CLASS_HASH` = `0x0168e23a400cdb271fd4f48d61ac29d0e313cce851c9385bc1c5dd712f41a75f` ([STATUS.md](STATUS.md) / [DEPLOY.md](DEPLOY.md#3-environment-variables))
    - `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK` = `18866511` ([DEPLOY.md](DEPLOY.md#3-environment-variables))
    - `NEXT_PUBLIC_APP_URL` = `https://<ad>.netlify.app` (sonunda `/` yok; sonradan eklerseniz 5. adımdaki önbellekli yayını yapın)
-   - *Yalnızca sunucu (gizli, asla `NEXT_PUBLIC_` eklemeyin):* `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`; isteğe bağlı: `PAYMASTER_FORWARDER_ADDRESS` (sadece AVNU'nun resmi kaynağından; yokken imzalı sponsorlu işlemler bilerek reddedilir), `PAYMASTER_API_KEY` (**şimdilik boş bırakın** — R8 A-8), `PAYMASTER_URL` (boş bırakın).
+   - *Yalnızca sunucu (gizli, asla `NEXT_PUBLIC_` eklemeyin):* `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`; isteğe bağlı: `PAYMASTER_FORWARDER_ADDRESS` (sadece AVNU'nun resmi kaynağından; yokken imzalı sponsorlu işlemler bilerek reddedilir), `PAYMASTER_API_KEY` (**şimdilik boş bırakın**), `PAYMASTER_URL` (boş bırakın).
    - *Not:* `BLOCKED_COUNTRIES` boşken Hindistan (`IN`), Gana (`GH`), Güney Afrika (`ZA`) engellenir. `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV`, `ALLOW_MOCK_IN_PRODUCTION` ve `GEO_MISSING_POLICY` eklemeyin.
 5. **Deploy:** **Deploy**'a basın. `NEXT_PUBLIC_*` değiştirirseniz **Deploys** → **Trigger deploy** → **Clear cache and deploy**.
 6. **Yayın sonrası kontrol:**
@@ -105,7 +106,7 @@ Yerel test ağını açar, örnek çemberleri kurar ve http://127.0.0.1:3000 adr
 
 ## Açık kalan işler
 Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
-- **"Verify my name" düğmesi** ve R8'de istenmeyenler (A-5 tam CSP "rapor" modunda, A-6 istatistik önbelleği, A-8 paymaster kota/zaman aşımı, F-2..F-4) sonraya kaldı; doğrulanmamış kişide **Unverified** rozeti ve uyarı çıkar.
+- **"Verify my name" düğmesi** ve R8'de istenmeyenler (A-5 tam CSP "rapor" modunda, A-6 artımlı istatistik taraması, F-2..F-4) sonraya kaldı; doğrulanmamış kişide **Unverified** rozeti ve uyarı çıkar. A-8 paymaster kotası PR #6'da.
 - **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme kontrat değişikliği ister.
 - **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 1. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
 - **E-posta ile giriş** kapalı kalıyor (mevcut seçenekler imzayı sunucumuzdan atar, "para bizde durmaz" kuralına aykırı; passkey kuralı karşılar).

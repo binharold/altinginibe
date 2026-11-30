@@ -1,8 +1,10 @@
 import { isIP } from "node:net";
 import { NextResponse } from "next/server";
+import type { TypedData } from "starknet";
 import { readChainConfig, type ChainConfig } from "./chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "./chain/rpc";
 import { readVaultContribution, verifyVaultPin } from "./chain/vaultPin";
+import { verifyAccountSignature, type SignatureVerdict } from "./metadata/verify";
 import {
   resolveFactoryAddress,
   resolveTestnetUsdcAddress,
@@ -23,7 +25,14 @@ import {
   validatePaymasterRequest,
   type PaymasterPolicyDeps,
 } from "./paymasterPolicy";
-import { clientBucketId } from "./rateLimit";
+import {
+  clientBucketId,
+  enforceRateLimit,
+  getRateLimiter,
+  PAYMASTER_EXECUTE_PER_ACCOUNT,
+  setRateLimiterForTests,
+  type RateLimiter,
+} from "./rateLimit";
 import { readBoundedBody } from "./requestBody";
 
 /**
@@ -230,9 +239,80 @@ export function getDefaultPolicyDeps(
   };
 }
 
+/** Test-only: clears the per-instance limits and the shared limiter (per-account quota). */
 export function resetPaymasterRateLimiter(): void {
   defaultRateLimiter.reset();
   defaultOverallRateLimiter.reset();
+  setRateLimiterForTests(null);
+}
+
+/** Asks the account contract whether it signed this typed data (SRC-6 is_valid_signature). */
+export type AccountSignatureCheck = (
+  address: string,
+  typedData: TypedData,
+  signature: readonly string[]
+) => Promise<SignatureVerdict>;
+
+/**
+ * Signature check for sponsored executions. Chain modes ask the account on-chain. Simulated
+ * (mock) mode has no chain and accepts outside production only. A chain mode without
+ * configuration, or mock mode in production, verifies nothing (fail closed).
+ */
+export function getDefaultSignatureCheck(
+  env: Record<string, string | undefined> = process.env
+): AccountSignatureCheck {
+  const mode = env.NEXT_PUBLIC_WALLET_MODE?.trim().toLowerCase() || "mock";
+  if (mode === "mock") {
+    const simulated: SignatureVerdict = env.NODE_ENV === "production" ? "unverifiable" : "valid";
+    return async () => simulated;
+  }
+  let config = null;
+  try {
+    config = readChainConfig(env);
+  } catch {
+    config = null;
+  }
+  if (!config) return async () => "unverifiable";
+  const rpc = createGuardedChainRpc(config);
+  return (address, typedData, signature) => verifyAccountSignature(rpc, address, typedData, signature);
+}
+
+export interface PaymasterQuotaOptions {
+  /** Limiter for the per-account quota. Defaults to the shared (Redis-backed) limiter. */
+  accountLimiter?: RateLimiter;
+  /** Signature check for executions. Defaults to getDefaultSignatureCheck(). */
+  verifySignature?: AccountSignatureCheck;
+}
+
+type ExecuteInvoke = { user_address: string; typed_data: unknown; signature: string[] };
+
+/**
+ * Authenticated per-account quota for sponsored executions (R8 A-8). The account must
+ * confirm the signature first; only then does the request count against that account's
+ * daily budget. Quotes (buildTransaction) cost the sponsor nothing and stay under the
+ * per-IP and overall limits only.
+ */
+async function enforceAccountQuota(
+  invoke: ExecuteInvoke,
+  options: PaymasterQuotaOptions
+): Promise<Response | null> {
+  const check = options.verifySignature ?? getDefaultSignatureCheck();
+  let verdict: SignatureVerdict;
+  try {
+    verdict = await check(invoke.user_address, invoke.typed_data as TypedData, invoke.signature);
+  } catch {
+    return paymasterJson({ error: "Account signature check is temporarily unavailable." }, 503);
+  }
+  if (verdict !== "valid") {
+    return paymasterJson({ error: "The account did not confirm this signature." }, 401);
+  }
+  return enforceRateLimit(
+    [{ rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: invoke.user_address.toLowerCase() }],
+    {
+      limiter: options.accountLimiter ?? getRateLimiter(),
+      error: "This account has reached today's limit of sponsored transactions. Try again tomorrow.",
+    }
+  );
 }
 
 const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -255,7 +335,8 @@ export async function handlePaymasterPost(
   deps: PaymasterPolicyDeps = getDefaultPolicyDeps(),
   limiter: InMemoryRateLimiter = defaultRateLimiter,
   env: Env = runtimeEnv(),
-  overallLimiter: InMemoryRateLimiter = defaultOverallRateLimiter
+  overallLimiter: InMemoryRateLimiter = defaultOverallRateLimiter,
+  quota: PaymasterQuotaOptions = {}
 ) {
   const body = await readBoundedBody(request, PAYMASTER_MAX_BODY_BYTES);
   if (body.kind === "tooLarge") {
@@ -294,6 +375,11 @@ export async function handlePaymasterPost(
   const paymasterUrl = getPaymasterUrl(env);
   if (!apiKey || !paymasterUrl) {
     return paymasterJson({ error: "Paymaster sponsorship is not configured." }, 501);
+  }
+
+  if (validation.upstreamBody.method === "paymaster_executeTransaction") {
+    const refused = await enforceAccountQuota(validation.upstreamBody.params.transaction.invoke, quota);
+    if (refused) return refused;
   }
 
   const deadline = AbortSignal.timeout(PAYMASTER_UPSTREAM_TIMEOUT_MS);
