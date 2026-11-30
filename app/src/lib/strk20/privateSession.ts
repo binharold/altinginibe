@@ -218,21 +218,25 @@ async function assertFundsSafe(
   shadowAddress: string
 ): Promise<void> {
   assertActive();
-  let deployed: string | null;
   try {
     const { rpc, infra } = chainContext();
     await ensureInfra(rpc, infra);
-    deployed = await readDeployedShadowAccount(rpc, infra, commitment);
+    const deployed = await readDeployedShadowAccount(rpc, infra, commitment);
+    if (!deployed || !sameFelt(deployed, shadowAddress)) {
+      throw new CircleTxError("PRIVATE_IDENTITY_MISMATCH");
+    }
+    const classHash = await rpc.getClassHashAt(deployed);
+    if (!sameFelt(classHash, infra.shadowAccountClassHash)) {
+      throw new CircleTxError("PRIVATE_IDENTITY_MISMATCH");
+    }
   } catch (err) {
+    if (err instanceof CircleTxError) throw err;
     if (err instanceof Strk20InfrastructureError) {
       throw new CircleTxError("PRIVATE_INFRA_CHANGED", { cause: err });
     }
     throw new CircleTxError("NETWORK", { cause: err });
   }
   assertActive();
-  if (!deployed || !sameFelt(deployed, shadowAddress)) {
-    throw new CircleTxError("PRIVATE_IDENTITY_MISMATCH");
-  }
   if (snapshot.shadowDeployed !== true) set({ shadowDeployed: true });
 }
 

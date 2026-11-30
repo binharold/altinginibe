@@ -324,11 +324,15 @@ Read on 2026-11-30:
   `PRIMER_CLASS_HASH`, `get_shadow_account`, `ZERO_BALANCE` / `NEGATIVE_DIFF` rules, delegated screening).
 - Types: starknet.js 10.8.0 (`WalletAccountV6.strk20*`), `@starknet-io/types-js` 0.10.4 wallet API
   (errors 113 `USER_REFUSED_OP`, 118 `NOT_REGISTERED`, 119 `INSUFFICIENT_PRIVATE_BALANCE`, 120 `PRIVACY_LEAK`).
-- Live Sepolia reads (ZAN RPC): pool class `0x6d163f2b…cf83`, `get_version` "2.1", not paused,
+- Live Sepolia reads (ZAN RPC): pinned pool class `0x6d163f2b…cf83`, `get_version` "2.1", not paused,
   `proof_validity_blocks` 450, `get_fee_amount` 2·10^18; anonymizer class as pinned,
   `get_privacy_contract` = pool, `get_shadow_account_class_hash` as pinned, pool screening policy for the
   anonymizer = 2 (`Delegated`); the three address fixtures in
   `app/src/lib/__tests__/strk20ShadowIdentity.test.ts`; pool event tallies of section 5.
+
+The client checks the deployed shadow account's class immediately before withdrawals or
+pot collection. The cached infrastructure check also verifies the privacy pool class.
+A class change pauses the affected private operation until the new implementation is reviewed.
 
 ## 7. Manual test steps (Sepolia, real wallet)
 

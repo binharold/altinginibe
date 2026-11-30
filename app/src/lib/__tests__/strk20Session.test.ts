@@ -87,6 +87,7 @@ function mockPrivacyWallet(name = "Mock Ready", walletApiId = "mock") {
 function infraChain(deployed = false) {
   const chain = new FakeChain();
   installAnonymizer(chain);
+  if (deployed) chain.classHashes.set(normalizeFelt(SHADOW), STRK20_SEPOLIA.shadowAccountClassHash);
   chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", (cd) =>
     deployed && BigInt(cd[0]) === BigInt(COMMITMENT) ? [SHADOW] : ["0x0"]
   );
@@ -283,6 +284,16 @@ describe("private session with a mocked privacy wallet", () => {
     const { priv, session, mock } = await connected(infraChain(false));
     await priv.bindPrivateCircle(VAULT);
     expect(priv.getPrivateSessionSnapshot()).toMatchObject({ shadowAddress: SHADOW, shadowDeployed: false });
+    await expect(session.getActiveSigner()?.execute(CONTRIBUTION_CALLS)).rejects.toMatchObject({
+      key: "PRIVATE_IDENTITY_MISMATCH",
+    });
+    expect(mock.requests.some((r) => r.type === "wallet_strk20InvokeTransaction")).toBe(false);
+  });
+
+  it("stops funding when a deployed shadow address changes class", async () => {
+    const { priv, session, chain, mock } = await connected(infraChain(true));
+    await priv.bindPrivateCircle(VAULT);
+    chain.classHashes.set(normalizeFelt(SHADOW), "0xdead");
     await expect(session.getActiveSigner()?.execute(CONTRIBUTION_CALLS)).rejects.toMatchObject({
       key: "PRIVATE_IDENTITY_MISMATCH",
     });
