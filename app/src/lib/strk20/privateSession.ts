@@ -240,6 +240,17 @@ async function assertFundsSafe(
   if (snapshot.shadowDeployed !== true) set({ shadowDeployed: true });
 }
 
+async function assertPrivateWalletNetwork(conn: PrivateWalletConnection): Promise<void> {
+  try {
+    await conn.assertNetwork();
+  } catch (err) {
+    if (err instanceof PrivateWalletError) {
+      throw new CircleTxError("PRIVATE_WRONG_NETWORK", { cause: err });
+    }
+    throw toPrivateTxError(err);
+  }
+}
+
 async function teardown(errorKey: string | null, nextStatus: "none" | "connecting" = "none"): Promise<void> {
   connectionAttempt = null;
   queuedBindVault = null;
@@ -362,14 +373,7 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
       commitment,
       beforeFundsMove: () => assertFundsSafe(assertActive, boundCommitment, shadowAddress),
       assertActive,
-      assertNetwork: async () => {
-        try {
-          await conn.assertNetwork();
-        } catch (err) {
-          if (err instanceof PrivateWalletError) throw new CircleTxError("PRIVATE_WRONG_NETWORK", { cause: err });
-          throw toPrivateTxError(err);
-        }
-      },
+      assertNetwork: () => assertPrivateWalletNetwork(conn),
     });
     setPrivateIdentity(shadowSigner, vault);
     set({
@@ -423,6 +427,31 @@ export function clearPrivateError(): void {
  */
 export function currentPrivateAccount(): PrivateWalletAccount | null {
   return connection?.account ?? null;
+}
+
+/** Submits a testnet tool action against the wallet identity captured by its UI action. */
+export async function submitPrivateWalletTool<T>(
+  account: PrivateWalletAccount,
+  submit: () => Promise<T>,
+  verifyPool = false
+): Promise<T> {
+  const conn = connection;
+  if (!conn || conn.account !== account) throw new CircleTxError("WRONG_ACCOUNT");
+  if (verifyPool) {
+    const { rpc, infra } = chainContext();
+    try {
+      await ensureInfra(rpc, infra);
+    } catch (err) {
+      if (err instanceof Strk20InfrastructureError) {
+        throw new CircleTxError("PRIVATE_INFRA_CHANGED", { cause: err });
+      }
+      throw toPrivateTxError(err);
+    }
+  }
+  if (connection !== conn) throw new CircleTxError("WRONG_ACCOUNT");
+  await assertPrivateWalletNetwork(conn);
+  if (connection !== conn) throw new CircleTxError("WRONG_ACCOUNT");
+  return submit();
 }
 
 /** Chain config, RPC and pinned STRK20 infrastructure. Throws Strk20InfrastructureError. */

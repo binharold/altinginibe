@@ -13,7 +13,7 @@ import { txStatusBus } from "../chain/signer";
 import { buildMockMintCall, TEST_USDC_MINT_AMOUNT } from "../contract/callBuilder";
 import { canMintTestUsdc } from "../wallets/starkzapWallet";
 import { buildShieldActions } from "./actions";
-import { currentPrivateAccount, privateChainContext } from "./privateSession";
+import { currentPrivateAccount, privateChainContext, submitPrivateWalletTool } from "./privateSession";
 import { Strk20InfrastructureError } from "./shadowIdentity";
 import { toPrivateTxError } from "./walletErrors";
 
@@ -32,9 +32,8 @@ export async function mintTestTokenToPrivateWallet(): Promise<void> {
     throw new Error("Test minting is only available on Sepolia with the configured mock token.");
   }
   await trackWalletTx("privateMint", rpc, async () => {
-    const tx = await account.execute([
-      buildMockMintCall(config.tokenAddress, account.address, TEST_USDC_MINT_AMOUNT),
-    ]);
+    const calls = [buildMockMintCall(config.tokenAddress, account.address, TEST_USDC_MINT_AMOUNT)];
+    const tx = await submitPrivateWalletTool(account, () => account.execute(calls));
     return tx.transaction_hash;
   });
 }
@@ -45,7 +44,8 @@ export async function shieldTestToken(amount: bigint): Promise<void> {
   if (!account) return;
   const { config, rpc } = privateChainContext();
   await trackWalletTx("privateShield", rpc, async () => {
-    const result = await account.strk20InvokeTransaction(buildShieldActions(config.tokenAddress, amount));
+    const actions = buildShieldActions(config.tokenAddress, amount);
+    const result = await submitPrivateWalletTool(account, () => account.strk20InvokeTransaction(actions), true);
     return result.transaction_hash;
   });
 }

@@ -457,6 +457,16 @@ describe("private session with a mocked privacy wallet", () => {
     expect(session.getActiveSigner()).toBeNull();
   });
 
+  it("rejects shielding from a wallet that moved off Sepolia", async () => {
+    const { mock } = await connected();
+    const tools = await import("../strk20/privateTools");
+    mock.answers.wallet_requestChainId = "SN_MAIN";
+    await expect(tools.shieldTestToken(BigInt(1_000_000))).rejects.toMatchObject({
+      key: "PRIVATE_WRONG_NETWORK",
+    });
+    expect(mock.requests.some((r) => r.type === "wallet_strk20InvokeTransaction")).toBe(false);
+  });
+
   it("reads private balances on request and says 'could not read' instead of 0 (review S5)", async () => {
     const { priv, mock } = await connected();
     const tools = await import("../strk20/privateTools");
