@@ -30,6 +30,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
   const router = useRouter();
   const t = useTranslations("join");
   const tCommon = useTranslations("common");
+  const tNav = useTranslations("nav");
   const tWallet = useTranslations("wallet");
   const tErr = useTranslations("txErrors");
   const wallet = useWallet();
@@ -97,7 +98,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
           {t("unverifiedVaultTitle")}
         </h1>
         <p className="mt-2 text-sm text-slate-600">
-          {t("unverifiedVaultBody")}
+          {t("unverifiedVaultBody", { brand: tNav("brand") })}
         </p>
         <Link
           href="/"
