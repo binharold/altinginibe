@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { getWalletConfig } from "@/lib/wallet";
 import { NavInvite } from "./navInvite";
 import { TxStatusToast } from "./TxStatusToast";
+import { LanguageSwitcher } from "./LanguageSwitcher";
 import { WalletBar } from "./WalletBar";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -42,11 +43,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
             <span>{t("brand")}</span>
           </Link>
-          {walletConfig.isMockMode && (
-            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
-              {t("mockWalletBadge")}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {walletConfig.isMockMode && (
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
+                {t("mockWalletBadge")}
+              </span>
+            )}
+            <LanguageSwitcher />
+          </div>
         </div>
         {walletConfig.isMockMode && (
           <div

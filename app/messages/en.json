@@ -257,7 +257,7 @@
     "noSeedNote": "Email and passkey sign-in are simulated in this demo.",
     "lookupUnavailable": "We could not check this invite right now. Try again in a moment.",
     "unverifiedVaultTitle": "Unverified circle vault",
-    "unverifiedVaultBody": "This invite link does not match a vault created by the Savings Circle factory. Ask your organizer for a valid link.",
+    "unverifiedVaultBody": "This invite link does not match a vault created by the {brand} factory. Ask your organizer for a valid link.",
     "invalidCodeTitle": "Invalid invite link",
     "invalidCodeBody": "The invite code in this link is missing or does not match this circle.",
     "backHome": "Return to home",
@@ -273,7 +273,7 @@
   },
   "blocked": {
     "title": "Not available in your region",
-    "body": "Savings Circle is currently unavailable in your country due to regional restrictions.",
+    "body": "{brand} is currently unavailable in your country due to regional restrictions.",
     "hint": "If you believe this is a mistake, check your network or contact your circle organizer."
   },
   "wallet": {
@@ -486,5 +486,8 @@
       "PRIVATE_NO_ACCOUNT": "Your wallet connected without an account. Unlock it and try again.",
       "PRIVATE_WALLET_CHANGED": "Your wallet switched account or network, so private mode was disconnected. Connect again."
     }
+  },
+  "language": {
+    "label": "Language"
   }
 }

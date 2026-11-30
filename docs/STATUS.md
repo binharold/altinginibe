@@ -4,6 +4,33 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
+## Corridor languages (merged into `main`, PR #3)
+
+- PR #1 (STRK20 private mode) and PR #2 (audit follow-up) are merged into `main` (`28e1b95`); the
+  two sections below describe them as they were before the merge.
+- UI now offers **English, Urdu (RTL) and Tagalog** (UK-Pakistan and Gulf-Philippines corridors).
+  Choice order: saved cookie `NEXT_LOCALE`, then the browser's `Accept-Language` (`fil` maps to
+  Tagalog), then English. A header switcher saves the choice; missing keys fall back to English.
+- Translations are **machine-drafted**; a native speaker must review them before a public launch.
+- CSP (report-only) no longer lists the local devnet RPC `http://127.0.0.1:5050` (app and `netlify.toml`).
+- New test `i18nLocales.test.ts`: resolver, RTL, fallback, identical keys and ICU placeholders
+  in every locale, no red-line wording. `scripts/verify.sh app`: **RESULT: OK**. Checked in
+  Chromium at phone width: no horizontal scroll in any locale, switcher sets the cookie and the
+  page re-renders in Urdu with `dir="rtl"`. `contracts/` unchanged.
+
+## White-label settings (merged into `main`, PR #5)
+
+- A partner deployment can set `NEXT_PUBLIC_BRAND_NAME` and `NEXT_PUBLIC_BRAND_COLOR` (build time) to
+  show its own product name and colour: header, tab title, home-screen manifest, blocked page, invite
+  warning and calendar reminders; the teal accent palette is remixed from the one colour. Invalid
+  values fall back to the defaults; contracts, red lines and country blocking do not change.
+  Guide: [WHITE_LABEL.md](WHITE_LABEL.md).
+- `public/manifest.webmanifest` became `app/src/app/manifest.ts` (same default content, still served
+  at `/manifest.webmanifest`, outside the country gate). The offline page title is now generic.
+- New test `brand.test.ts`. `scripts/verify.sh app`: **RESULT: OK**. Checked in Chromium with a
+  partner name and colour (English, Urdu, blocked page): name, colour and theme colour applied, no
+  console errors. Default build: manifest identical to before, no extra CSS.
+
 ## Audit follow-up (draft PR #2)
 
 - [PR #2](https://github.com/binharold/altinginibe/pull/2) targets the STRK20 draft. The follow-up guards
@@ -38,6 +65,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 
 ## Latest verified results (`main`)
 
+- **PRs #3 and #5 merged into `main` (2026-11-30):** [#3](https://github.com/binharold/altinginibe/pull/3) (Urdu, Tagalog, language switcher) as `104daef`, then [#5](https://github.com/binharold/altinginibe/pull/5) (white-label settings) as `8e53738`, both with the owner's approval. `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 67 files / 942 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI on `8e53738`: **success** (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46489290654. `contracts/` unchanged.
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
 - **Sepolia E2E circle completed (2026-11-30):** a full 2-member circle ran end to end on Starknet Sepolia: **2 rounds paid out, phase Completed, vault MockUSDC balance 0**. Owner's run of `scripts/sepolia-e2e.sh --resume` printed `PASS sepolia-e2e --resume: phase Completed, vault balance 0`. Round-2 tx: [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65). Details: [Sepolia round 2](#sepolia-round-2-done-2026-11-30). Docs-only update; `scripts/verify.sh` on this tree: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build); `contracts/` unchanged.
 - **Docs cleanup finish step (2026-11-30):** `main` = `origin/main` = `21245eb` already contained all three branches (`ai-panel/080729e8-1-1`, `-1-2`, `-2-1`); nothing left to merge. `scripts/verify.sh` re-run on `21245eb`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI checked with `gh run list`: runs `46313025624` (`7535011`) and `46313206078` (`21245eb`) both **success**.

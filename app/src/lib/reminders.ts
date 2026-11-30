@@ -4,9 +4,13 @@ import {
   getExplicitRoundDeadline,
   GRACE_SECONDS,
 } from "./dates";
+import { BRAND } from "./brand";
 import { sameAddress } from "./homeActions";
 import { buildWhatsAppShareUrl } from "./share";
 import type { Address, Circle, CircleDetails } from "./types";
+
+/** Product name in calendar text: the white-label partner name, else the default. */
+const PRODUCT_NAME = BRAND.name ?? "Savings Circle";
 
 /** Duration of the calendar event block in seconds (30 minutes). */
 export const REMINDER_EVENT_DURATION_SECONDS = 30 * 60;
@@ -269,7 +273,7 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
     `Amount due: ${amount} ${tokenSymbol}`,
     `Deadline (${homeTimezone}): ${homeFormatted}`,
     `Grace period: ${graceLabel} grace period after the deadline (closes ${graceEndFormatted} ${homeTimezone}).`,
-    `Pay only through the Savings Circle app — never send tokens directly to a contract address.`,
+    `Pay only through the ${PRODUCT_NAME} app — never send tokens directly to a contract address.`,
   ];
   if (safeUrl) {
     descriptionLines.push(`Open circle: ${safeUrl}`);
@@ -280,7 +284,7 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
   const rawLines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Savings Circle//Payment Reminder//EN",
+    `PRODID:-//${PRODUCT_NAME}//Payment Reminder//EN`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
