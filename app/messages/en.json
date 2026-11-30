@@ -486,5 +486,8 @@
       "PRIVATE_NO_ACCOUNT": "Your wallet connected without an account. Unlock it and try again.",
       "PRIVATE_WALLET_CHANGED": "Your wallet switched account or network, so private mode was disconnected. Connect again."
     }
+  },
+  "language": {
+    "label": "Language"
   }
 }

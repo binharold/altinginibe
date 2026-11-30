@@ -9,7 +9,7 @@ const webauthn = `(self "${keychain}")`;
 
 export function securityHeaders(rpcUrl?: string) {
   const connectSources = new Set([
-    "'self'", api, staticAssets, "https://api.zan.top", "http://127.0.0.1:5050",
+    "'self'", api, staticAssets, "https://api.zan.top",
   ]);
   if (rpcUrl?.trim()) {
     const rpc = new URL(rpcUrl);
