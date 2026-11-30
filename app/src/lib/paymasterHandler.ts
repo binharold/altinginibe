@@ -24,6 +24,7 @@ import {
   type PaymasterPolicyDeps,
 } from "./paymasterPolicy";
 import { clientBucketId } from "./rateLimit";
+import { readBoundedBody } from "./requestBody";
 
 /**
  * Mock-mode policy reads use the simulated store. It is loaded only when a mock-mode
@@ -256,26 +257,12 @@ export async function handlePaymasterPost(
   env: Env = runtimeEnv(),
   overallLimiter: InMemoryRateLimiter = defaultOverallRateLimiter
 ) {
-  const contentLengthHeader = request.headers.get("content-length");
-  if (contentLengthHeader) {
-    const declaredLength = Number.parseInt(contentLengthHeader, 10);
-    if (
-      Number.isFinite(declaredLength) &&
-      declaredLength > PAYMASTER_MAX_BODY_BYTES
-    ) {
-      return paymasterJson({ error: "Request body exceeds maximum allowed size." }, 413);
-    }
-  }
-
-  let rawBody: string;
-  try {
-    rawBody = await request.text();
-  } catch {
-    return paymasterJson({ error: "Unable to read request body." }, 400);
-  }
-
-  if (Buffer.byteLength(rawBody, "utf8") > PAYMASTER_MAX_BODY_BYTES) {
+  const body = await readBoundedBody(request, PAYMASTER_MAX_BODY_BYTES);
+  if (body.kind === "tooLarge") {
     return paymasterJson({ error: "Request body exceeds maximum allowed size." }, 413);
+  }
+  if (body.kind === "unreadable") {
+    return paymasterJson({ error: "Unable to read request body." }, 400);
   }
 
   // R7 X-3: same bucket id as the shared limiter (IPv6 per /64, ::ffff:a.b.c.d as IPv4).
@@ -289,7 +276,7 @@ export async function handlePaymasterPost(
 
   let parsedBody: unknown;
   try {
-    parsedBody = rawBody.length > 0 ? JSON.parse(rawBody) : null;
+    parsedBody = body.text.length > 0 ? JSON.parse(body.text) : null;
   } catch {
     return paymasterJson({ error: "Malformed JSON request body." }, 400);
   }
