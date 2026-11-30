@@ -48,7 +48,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   Signed invites and date-locked savings need separately reviewed contract work. The existing Sepolia
   vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
 
-## Paymaster per-account quota (branch `claude/paymaster-account-quota`, PR, not on `main`)
+## Paymaster per-account quota (merged into `main`, PR #6)
 
 - Closes owner review R8 A-8, the last code precondition before `PAYMASTER_API_KEY` may be set:
   a sponsored execution counts against its account's budget (100 per UTC day, shared Redis
@@ -56,9 +56,9 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
   so nobody can use up another account's budget by naming it. Unconfirmed signatures get 401, an
   RPC outage 503; neither counts or reaches the upstream. Quotes keep the per-IP and overall limits.
 - The proxy stays passive (Cartridge sponsors its own transactions); keep `PAYMASTER_API_KEY` empty.
-- New test `paymasterAccountQuota.test.ts` (8). `scripts/verify.sh app`: see the PR.
+- New test `paymasterAccountQuota.test.ts` (8); included in the `main` results below.
 
-## E2E maintenance (branch `claude/e2e-fixes`, PR, not on `main`)
+## E2E maintenance (merged into `main`, PR #7)
 
 - `scripts/verify.sh e2e` failed outside macOS: Debian's `mawk` buffers its input, so the
   `awk` filter never wrote the devnet port ("devnet did not become alive"). `verify.sh` and
@@ -73,6 +73,7 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 
 ## Latest verified results (`main`)
 
+- **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. Still open: [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a review by a different account.
 - **PRs #3 and #5 merged into `main` (2026-11-30):** [#3](https://github.com/binharold/altinginibe/pull/3) (Urdu, Tagalog, language switcher) as `104daef`, then [#5](https://github.com/binharold/altinginibe/pull/5) (white-label settings) as `8e53738`, both with the owner's approval. `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 67 files / 942 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI on `8e53738`: **success** (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46489290654. `contracts/` unchanged.
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
 - **Sepolia E2E circle completed (2026-11-30):** a full 2-member circle ran end to end on Starknet Sepolia: **2 rounds paid out, phase Completed, vault MockUSDC balance 0**. Owner's run of `scripts/sepolia-e2e.sh --resume` printed `PASS sepolia-e2e --resume: phase Completed, vault balance 0`. Round-2 tx: [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65). Details: [Sepolia round 2](#sepolia-round-2-done-2026-11-30). Docs-only update; `scripts/verify.sh` on this tree: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build); `contracts/` unchanged.
