@@ -14,7 +14,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 1. **#4 incelemesi:** Baton'a "PR #4'ü incele: tarihe kilitli birikim kontratı; yazan Claude, sen farklı bir hesapsın" deyin. İnceleme olumluysa ajana "#4'ü birleştir" deyin.
 2. **Netlify:** kurun (aşağıda 1. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
-3. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** aşağıda 2. madde. Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
+3. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** aşağıda 2. madde. Güvenlik düzeltmesi (R9) yüzünden ayrıca bakın: giriş ekranındaki oturum listesinde her çember için "Approve one contribution" (sınırlı izin) görünüyor mu, ödeme yaparken fazladan onay istenmeden ve gas ödemeden geçiyor mu, "Çemberden ayrıl" artık passkey onayı istiyor mu (ücret istiyorsa not edin). Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
 4. **STRK20 gizli mod elle testi (bilgisayar tarayıcısı):** Ready veya Xverse kurun (Sepolia), https://starknet-faucet.vercel.app/ adresinden test STRK alın, cüzdanda biraz STRK'yı **shield** edin ve **viewing key'i dışa aktarıp saklayın**. Sonra [STRK20_PRIVATE_MODE.md → 7. bölüm](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet) adımlarını izleyin. Sonra ajana: "Gizli mod testini <cüzdan adı, sürümü> ile yaptım, sonuç şu: <her adım geçti/kaldı, işlem hash'leri>."
 5. **Çeviriler:** siteyi herkese açmadan önce Urduca ve Tagalogca bilen birine okutun (çeviriler yapay zekâ taslağı).
 6. **Avukat ve dış denetim:** aşağıda 3. ve 4. madde.

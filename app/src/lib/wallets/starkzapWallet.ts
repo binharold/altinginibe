@@ -7,7 +7,9 @@
  */
 import { stark, type TypedData } from "starknet";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
+import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
 import type { CircleSigner } from "../chain/signer";
+import { readVaultContribution, verifyVaultPin } from "../chain/vaultPin";
 import {
   ERC20_ENTRYPOINTS,
   FACTORY_ENTRYPOINTS,
@@ -30,10 +32,10 @@ export interface SessionPolicy {
  * Maximum number of circle vaults included in a single Cartridge Controller
  * session policy set. @cartridge/controller 0.13.x serializes initial policies
  * into the KeychainIFrame URL query string (`?policies=...`, double-encoded).
- * At 13 write methods per vault, 4 vaults + 3 base policies (55 policies) yield
- * a ~7.1 KB URL (safely under common 8 KB proxy/browser URL limits), whereas 5
- * vaults exceed 8 KB (~8.4 KB). Callers pass the active/target vault first so
- * it is always covered.
+ * With 12 session write methods per vault, one bounded approval per vault and 2 base
+ * policies, 4 vaults with full-length addresses yield a ~7.4 KB URL (under common 8 KB
+ * proxy/browser URL limits); 5 vaults would exceed it. Callers pass the active/target vault
+ * first so it is always covered.
  */
 export const MAX_SESSION_VAULTS = 4;
 
@@ -110,12 +112,22 @@ export function normalizeSessionVaults(
 }
 
 /**
- * Session policies requested at connect time: factory.create_circle, exact
- * token approve, MockUSDC mint on Sepolia only, and every vault write
- * entrypoint for up to MAX_SESSION_VAULTS known vaults. A brand-new vault's
- * address is unknown until create_circle confirms, so the app updates the
- * session with that vault added instead of asking for a wildcard policy.
- * See docs/DECISIONS.md (F2-A) and docs/notes/r7-passkey-session.md.
+ * Vault writes the passkey session may sign without a prompt. `leave` is left out on purpose
+ * (security review R9-2): in an active circle it forfeits the member's payout slot and keeps what
+ * they paid, so Cartridge must always ask for the passkey. Everything else either moves no money
+ * or moves exactly what the vault's rules allow.
+ */
+export const SESSION_VAULT_METHODS: readonly string[] = Object.values(VAULT_WRITE_ENTRYPOINTS).filter(
+  (method) => method !== VAULT_WRITE_ENTRYPOINTS.leave
+);
+
+/**
+ * Method-level session policies: factory.create_circle, MockUSDC mint on Sepolia only, and the
+ * SESSION_VAULT_METHODS of up to MAX_SESSION_VAULTS known vaults. There is no method-level token
+ * `approve` (security review R9-1): approvals are added per vault with a spender and an amount
+ * limit by toControllerSessionPolicies. A brand-new vault's address is unknown until create_circle
+ * confirms, so the app updates the session with that vault added instead of asking for a
+ * wildcard policy. See docs/DECISIONS.md (F2-A, R9) and docs/reviews/R9-security-review.md.
  */
 export function buildSessionPolicies(
   config: Pick<ChainConfig, "factoryAddress" | "tokenAddress"> & {
@@ -125,18 +137,159 @@ export function buildSessionPolicies(
 ): SessionPolicy[] {
   const policies: SessionPolicy[] = [
     { target: config.factoryAddress, method: FACTORY_ENTRYPOINTS.createCircle },
-    { target: config.tokenAddress, method: ERC20_ENTRYPOINTS.approve },
   ];
   if (config.network === "sepolia" && canMintTestUsdc(config)) {
     policies.push({ target: config.tokenAddress, method: MOCK_TOKEN_ENTRYPOINTS.mint });
   }
   const unique = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
   for (const vault of unique) {
-    for (const method of Object.values(VAULT_WRITE_ENTRYPOINTS)) {
+    for (const method of SESSION_VAULT_METHODS) {
       policies.push({ target: vault, method });
     }
   }
   return policies;
+}
+
+/** A bounded token approval the session may sign: only to `spender`, at most `amount`. */
+export interface SessionApproval {
+  spender: string;
+  amount: bigint;
+}
+
+/** Reads the approvals a session may hold for `vaults` (injectable for tests). */
+export type SessionApprovalReader = (
+  config: ChainConfig,
+  vaults: readonly string[]
+) => Promise<SessionApproval[]>;
+
+/** Upper bound on the on-chain reads before the Cartridge window opens. */
+export const SESSION_APPROVAL_READ_TIMEOUT_MS = 4_000;
+
+/**
+ * One approval per vault that passes the full pin check (pinned class hash, factory registry,
+ * factory() and token()): spender = the vault, amount = its on-chain contribution (never from
+ * metadata). A vault that fails the check or cannot be read gets no approval, so paying into it
+ * asks for the passkey instead. Never throws.
+ */
+export async function readSessionApprovals(
+  config: ChainConfig,
+  vaults: readonly string[],
+  rpc: ChainRpc = createGuardedChainRpc(config)
+): Promise<SessionApproval[]> {
+  const results = await Promise.all(
+    normalizeSessionVaults(vaults, MAX_SESSION_VAULTS).map(async (vault) => {
+      try {
+        const pin = await verifyVaultPin(rpc, config, vault);
+        if (!pin.ok) return null;
+        const amount = await readVaultContribution(rpc, vault);
+        return amount > BigInt(0) ? { spender: vault, amount } : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  return results.filter((a): a is SessionApproval => a !== null);
+}
+
+let approvalReader: SessionApprovalReader = readSessionApprovals;
+
+/** Test-only: replaces (or resets with null) the approval reader. */
+export function setSessionApprovalReaderForTests(reader: SessionApprovalReader | null): void {
+  approvalReader = reader ?? readSessionApprovals;
+}
+
+async function readApprovalsWithTimeout(
+  config: ChainConfig,
+  vaults: readonly string[]
+): Promise<SessionApproval[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<SessionApproval[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), SESSION_APPROVAL_READ_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([approvalReader(config, vaults).catch(() => []), timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+interface ControllerMethod {
+  name: string;
+  entrypoint: string;
+  spender?: string;
+  amount?: string;
+}
+
+/** Cartridge's object form of session policies (`SessionPolicies`), with approval limits. */
+export interface ControllerSessionPolicies {
+  contracts: Record<string, { methods: ControllerMethod[] }>;
+  messages: never[];
+  /** Non-enumerable; see toControllerSessionPolicies. */
+  readonly length: number;
+}
+
+function methodLabel(entrypoint: string): string {
+  return entrypoint
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * Builds Cartridge's object form of the session policies. Each approval becomes
+ * `{ entrypoint: "approve", spender, amount }` on the token, which Cartridge turns into an
+ * ApprovalPolicy limited to that spender and amount (the deprecated method-only `approve`
+ * allowed any spender and any amount without a prompt).
+ *
+ * Starkzap 4.0.1 types `policies` as an array: it forwards them only when `policies.length > 0`
+ * and passes them to Cartridge's toSessionPolicies, which converts an array (dropping spender and
+ * amount) but returns any other value unchanged. The object therefore carries a non-enumerable
+ * `length`, so it passes Starkzap's check, reaches the Controller as is, and is never serialized.
+ * Pinned by r9SecurityReview.test.ts against the installed Starkzap and Cartridge code.
+ */
+export function toControllerSessionPolicies(
+  methods: readonly SessionPolicy[],
+  tokenAddress: string,
+  approvals: readonly SessionApproval[]
+): ControllerSessionPolicies {
+  const contracts: Record<string, { methods: ControllerMethod[] }> = {};
+  let count = 0;
+  const add = (target: string, method: ControllerMethod) => {
+    const key = normalizeFelt(target);
+    (contracts[key] ??= { methods: [] }).methods.push(method);
+    count += 1;
+  };
+  for (const policy of methods) {
+    add(policy.target, { name: methodLabel(policy.method), entrypoint: policy.method });
+  }
+  const seen = new Set<string>();
+  for (const approval of approvals) {
+    const spender = normalizeFelt(approval.spender);
+    if (seen.has(spender) || approval.amount <= BigInt(0)) continue;
+    seen.add(spender);
+    add(tokenAddress, {
+      name: "Approve one contribution",
+      entrypoint: ERC20_ENTRYPOINTS.approve,
+      spender,
+      amount: `0x${approval.amount.toString(16)}`,
+    });
+  }
+  const policies = { contracts, messages: [] as never[] };
+  Object.defineProperty(policies, "length", { value: count, enumerable: false });
+  return policies as ControllerSessionPolicies;
+}
+
+/** Method policies plus bounded approvals for `vaults`, in Cartridge's object form. */
+export async function buildControllerSessionPolicies(
+  config: ChainConfig,
+  vaults: readonly string[]
+): Promise<ControllerSessionPolicies> {
+  const covered = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
+  return toControllerSessionPolicies(
+    buildSessionPolicies(config, covered),
+    config.tokenAddress,
+    await readApprovalsWithTimeout(config, covered)
+  );
 }
 
 /**
@@ -203,6 +356,9 @@ export async function connectStarkzapCartridge(
     throw new Error("Cartridge Controller is not available on this network.");
   }
   const rpcUrl = controllerRpcUrl(config);
+  let coveredVaults = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
+  // The on-chain reads for the bounded approvals run while the SDK loads (never throws).
+  const policiesReady = buildControllerSessionPolicies(config, coveredVaults);
   const { StarkZap } = await import("starkzap");
   const sdk = new StarkZap({
     network: "sepolia",
@@ -213,10 +369,10 @@ export async function connectStarkzapCartridge(
     // Cartridge strategy below uses Cartridge's own policy sponsorship instead.
     paymaster: { nodeUrl: `${window.location.origin}/api/paymaster` },
   });
-  let coveredVaults = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
-  const policies = buildSessionPolicies(config, coveredVaults);
+  const policies = await policiesReady;
   const wallet = await sdk.connectCartridge({
-    policies,
+    // Object form with approval limits (security review R9-1); see toControllerSessionPolicies.
+    policies: policies as unknown as Array<{ target: string; method: string }>,
     feeMode: { type: "paymaster" },
   });
 
@@ -249,10 +405,8 @@ export async function connectStarkzapCartridge(
         return "unsupported";
       }
       const normalized = normalizeSessionVaults(nextVaults, MAX_SESSION_VAULTS);
-      const nextPolicies = buildSessionPolicies(config, normalized);
-      const { toSessionPolicies } = await import("@cartridge/controller");
       const reply = await controller.updateSession({
-        policies: toSessionPolicies(nextPolicies),
+        policies: await buildControllerSessionPolicies(config, normalized),
       });
       // @cartridge/controller 0.13.x catches errors inside updateSession and returns undefined.
       if (!reply || reply.code !== "SUCCESS") {

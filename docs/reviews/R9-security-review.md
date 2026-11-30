@@ -23,8 +23,8 @@ The review covered:
 
 | ID | Severity | Area | Finding | Status |
 |---|---|---|---|---|
-| R9-1 | **Medium** (testnet); must be fixed before mainnet | Passkey session policy | The Cartridge session pre-authorizes `token.approve` by method name only, so the session key can sign *any* spender and *any* amount without a passkey prompt. Cartridge 0.13.16 marks this policy form deprecated. | **Open**: needs the phone passkey test |
-| R9-2 | **Medium** (testnet) | Passkey session policy | The session also pre-authorizes `leave` (irreversible: the rotating vault forfeits the slot and keeps what was paid) and `confirm_order` (consent) without a passkey prompt. | **Open**: needs the phone passkey test |
+| R9-1 | **Medium** (testnet); must be fixed before mainnet | Passkey session policy | The Cartridge session pre-authorizes `token.approve` by method name only, so the session key can sign *any* spender and *any* amount without a passkey prompt. Cartridge 0.13.16 marks this policy form deprecated. | **Fixed in code** (see "Fix"); confirm on a phone |
+| R9-2 | **Medium** (testnet) | Passkey session policy | The session also pre-authorizes `leave` (irreversible: the rotating vault forfeits the slot and keeps what was paid) and `confirm_order` (consent) without a passkey prompt. | **Fixed in code** for `leave`; `confirm_order` kept on purpose (see "Fix") |
 | R9-3 | Low (known as A-5) | Headers | The script CSP is report-only and allows `'unsafe-inline'`. There is no nonce. It gives no defence in depth if an injection ever appears, and an injection is the precondition for R9-1 and R9-2. | Open (deferred until the phone test, as before) |
 | R9-4 | Info | Headers | `X-Powered-By: Next.js` was sent. | **Fixed** (`poweredByHeader: false`) |
 | R9-5 | Info (process) | Contracts | PR #4 (`SavingsVault`) was merged into `main` on 2026-11-30 without a recorded different-account review on GitHub. The class is **not deployed** anywhere, so no funds are at risk. | **Open**: independent review before any deployment |
@@ -124,9 +124,35 @@ This does not replace the independent review. Do not deploy a savings factory be
 - Scripts use `umask 077` and keep keys under `~/.altinginibe-secrets/`.
 - No secrets, `.env` files or personal paths are committed; only `app/.env.example`, with empty secret values.
 
+## Fix (2026-11-30, on the owner's request)
+
+The owner asked for R9-1 and R9-2 to be fixed in code now, before the phone test.
+
+**R9-1: bounded approvals.** `buildSessionPolicies` no longer contains a method-level `approve`. In its place, `toControllerSessionPolicies` (in `app/src/lib/wallets/starkzapWallet.ts`) adds one `{ entrypoint: "approve", spender: <vault>, amount: <contribution> }` per covered vault, using Cartridge's object form of the session policies. Cartridge turns each entry into an `ApprovalPolicy` limited to that vault and that amount.
+- The amount is the vault's on-chain `config().contribution`.
+- An approval is added only after the vault passes the full pin check: class hash, factory registry, `factory()` and `token()`.
+- A vault that fails the check, or cannot be read within 4 s, gets no approval. Paying into it then asks for the passkey.
+- Starkzap 4.0.1 only forwards policies when `policies.length > 0`, and Cartridge's converter returns any non-array value unchanged. The object therefore carries a non-enumerable `length`: it passes Starkzap, reaches the Controller as is, and is never serialized.
+- `Controller.updateSession` gets the same object.
+- `r9SecurityReview.test.ts` pins this against the installed Starkzap 4.0.1 and Cartridge 0.13.16. It runs the real `toSessionPolicies`, `parsePolicies` and `toWasmPolicies` and checks three things: bounded ApprovalPolicies come out, there is no method-level `approve`, and there is no `leave`.
+
+**R9-2: `leave` always asks.** `leave` is removed from the session (`SESSION_VAULT_METHODS`, 12 of the 13 vault writes), so Cartridge shows its confirmation for every exit.
+
+`confirm_order` stays in the session on purpose:
+- It is on every member's path to start, so removing it could cost gasless onboarding for everyone.
+- It moves no money.
+- The order it confirms comes from the circle's organizer, and the app shows that order before confirming.
+
+**Keychain URL size.** Four vaults now give about 7.4 KB (it was about 6.8 KB), still under the 8 KB limit noted for `MAX_SESSION_VAULTS`.
+
+**Still to confirm on a real phone** (Sepolia):
+1. Sign-in works and the Cartridge session sheet lists the bounded approvals.
+2. A contribution still runs gaslessly with no extra prompt.
+3. `leave` now shows the Cartridge confirmation. If Cartridge does not sponsor a call outside the session, leaving needs a little test STRK; note the result.
+
 ## Next steps
 
-1. Phone passkey test on Sepolia, then fix R9-1 and R9-2 in the same round (R9-1 is required before mainnet).
+1. Phone passkey test on Sepolia, including the three checks under "Fix" for R9-1 and R9-2.
 2. Independent review of `SavingsVault` by a different account before any savings deployment (R9-5).
 3. A-5 nonce CSP after the phone test (R9-3).
 4. External human audit before mainnet (unchanged).

@@ -48,7 +48,7 @@ const SEPOLIA_CONFIG: ChainConfig = {
 };
 
 const mockCartridge = vi.hoisted(() => ({
-  connectCalls: [] as Array<{ policies: Array<{ target: string; method: string }> }>,
+  connectCalls: [] as Array<{ policies: ControllerPolicies }>,
   updateSessionCalls: [] as Array<{ policies: unknown }>,
   disconnectCalls: 0,
   connectFailNext: false,
@@ -58,7 +58,7 @@ const mockCartridge = vi.hoisted(() => ({
 
 vi.mock("starkzap", () => ({
   StarkZap: class {
-    async connectCartridge(options: { policies: Array<{ target: string; method: string }> }) {
+    async connectCartridge(options: { policies: ControllerPolicies }) {
       mockCartridge.connectCalls.push({ policies: options.policies });
       if (mockCartridge.connectFailNext) {
         mockCartridge.connectFailNext = false;
@@ -85,20 +85,17 @@ vi.mock("starkzap", () => ({
   },
 }));
 
-vi.mock("@cartridge/controller", () => ({
-  toSessionPolicies: (policies: Array<{ target: string; method: string }>) => ({
-    contracts: policies.reduce<Record<string, { methods: Array<{ entrypoint: string }> }>>(
-      (acc, p) => {
-        const entry = acc[p.target] ?? { methods: [] };
-        entry.methods.push({ entrypoint: p.method });
-        acc[p.target] = entry;
-        return acc;
-      },
-      {}
-    ),
-    messages: [],
-  }),
-}));
+/** Cartridge's object form, as the app now passes it (security review R9-1). */
+type ControllerPolicies = {
+  contracts: Record<string, { methods: Array<{ entrypoint: string; spender?: string; amount?: string }> }>;
+};
+
+/** Contract keys of a session that hold `method`, in insertion order. */
+function targetsWith(policies: ControllerPolicies, method: string): string[] {
+  return Object.entries(policies.contracts)
+    .filter(([, c]) => c.methods.some((m) => m.entrypoint === method))
+    .map(([target]) => target);
+}
 
 import {
   connectCartridge,
@@ -113,6 +110,8 @@ import {
   buildSessionPolicies,
   canMintTestUsdc,
   MAX_SESSION_VAULTS,
+  SESSION_VAULT_METHODS,
+  setSessionApprovalReaderForTests,
 } from "../wallets/starkzapWallet";
 
 function installMemoryLocalStorage() {
@@ -156,10 +155,15 @@ describe("R7 U-1: InviteKeyring.listVaults and session policy merging", () => {
     installMemoryLocalStorage();
     setSepoliaEnv();
     resetWalletSessionForTests();
+    // No RPC in unit tests: every covered vault gets a 100 USDC approval limit.
+    setSessionApprovalReaderForTests(async (_config, vaults) =>
+      vaults.map((spender) => ({ spender, amount: BigInt(100_000_000) }))
+    );
   });
 
   afterEach(() => {
     resetWalletSessionForTests();
+    setSessionApprovalReaderForTests(null);
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -187,11 +191,20 @@ describe("R7 U-1: InviteKeyring.listVaults and session policy merging", () => {
     await connectCartridge(["0x000c"]);
 
     expect(mockCartridge.connectCalls).toHaveLength(1);
-    const targets = new Set(mockCartridge.connectCalls[0].policies.map((p) => p.target));
+    const policies = mockCartridge.connectCalls[0].policies;
+    const targets = new Set(Object.keys(policies.contracts));
     expect(targets.has("0xc")).toBe(true);
     expect(targets.has("0xb")).toBe(true);
     expect(targets.has("0xa")).toBe(true);
     expect(targets.has("0xf")).toBe(false);
+    // R9-1: one bounded approval per covered vault, never a method-only approve.
+    const approvals = policies.contracts[SEPOLIA_CONFIG.tokenAddress].methods.filter(
+      (m) => m.entrypoint === "approve"
+    );
+    expect(approvals.map((a) => a.spender).sort()).toEqual(["0xa", "0xb", "0xc"]);
+    expect(approvals.every((a) => a.amount === "0x5f5e100")).toBe(true);
+    // R9-2: leave always needs the passkey.
+    expect(targetsWith(policies, VAULT_WRITE_ENTRYPOINTS.leave)).toEqual([]);
     expect(isVaultCoveredBySession("0x000c")).toBe(true);
     expect(isVaultCoveredBySession("0x000a")).toBe(true);
   });
@@ -204,13 +217,7 @@ describe("R7 U-1: InviteKeyring.listVaults and session policy merging", () => {
 
     await connectCartridge(["0xdead"]);
     const policies = mockCartridge.connectCalls[0].policies;
-    const vaultTargets = Array.from(
-      new Set(
-        policies
-          .filter((p) => p.method === VAULT_WRITE_ENTRYPOINTS.requestJoin)
-          .map((p) => p.target)
-      )
-    );
+    const vaultTargets = targetsWith(policies, VAULT_WRITE_ENTRYPOINTS.requestJoin);
     expect(vaultTargets).toHaveLength(MAX_SESSION_VAULTS);
     expect(vaultTargets[0]).toBe("0xdead");
   });
@@ -566,20 +573,20 @@ describe("R7 join page: NAME_TAKEN message and existing-signer refresh wiring", 
 });
 
 describe("R7 cross-review: policy allowlist, full vault-write session coverage, test-USDC gates, and counterfactual re-claim", () => {
-  it("buildSessionPolicies contains ONLY factory.create_circle, token.approve, Sepolia MockUSDC mint, and the 13 vault writes", () => {
+  it("buildSessionPolicies contains ONLY factory.create_circle, Sepolia MockUSDC mint, and 12 vault writes (R9: no method-only approve, no leave)", () => {
     const policies = buildSessionPolicies(SEPOLIA_CONFIG, ["0xabc"]);
-    const expectedVaultMethods = Object.values(VAULT_WRITE_ENTRYPOINTS);
-    expect(expectedVaultMethods).toHaveLength(13);
+    const expectedVaultMethods = SESSION_VAULT_METHODS;
+    expect(Object.values(VAULT_WRITE_ENTRYPOINTS)).toHaveLength(13);
+    expect(expectedVaultMethods).toHaveLength(12);
+    expect(expectedVaultMethods).not.toContain(VAULT_WRITE_ENTRYPOINTS.leave);
 
-    expect(policies).toHaveLength(3 + expectedVaultMethods.length);
+    expect(policies).toHaveLength(2 + expectedVaultMethods.length);
     expect(policies).toContainEqual({
       target: SEPOLIA_CONFIG.factoryAddress,
       method: FACTORY_ENTRYPOINTS.createCircle,
     });
-    expect(policies).toContainEqual({
-      target: SEPOLIA_CONFIG.tokenAddress,
-      method: ERC20_ENTRYPOINTS.approve,
-    });
+    expect(policies.some((p) => p.method === ERC20_ENTRYPOINTS.approve)).toBe(false);
+    expect(policies.some((p) => p.method === VAULT_WRITE_ENTRYPOINTS.leave)).toBe(false);
     expect(policies).toContainEqual({
       target: SEPOLIA_CONFIG.tokenAddress,
       method: MOCK_TOKEN_ENTRYPOINTS.mint,
