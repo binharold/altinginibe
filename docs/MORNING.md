@@ -7,36 +7,22 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 - Her şey `main` dalında ve GitHub'da; otomatik testler (CI) üç bölümde de **yeşil**: https://github.com/binharold/altinginibe/actions/runs/46313206078
 - Testler (`scripts/verify.sh`): **RESULT: OK** — 76 kontrat testi, 53 dosyada 702 uygulama testi, lint, tip kontrolü, build ve 22 CI betiği testi geçti.
 - R7 ve R8 inceleme bulguları düzeltildi: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
-- Kontratlara (`contracts/`) dokunulmadı; Sepolia kontratları ve 1. tur testi aynen duruyor (2 dk 14 sn demo videosu: `demo-output/demo-final.mp4`).
+- **Sepolia'da tam bir çember uçtan uca tamamlandı** (30 Kasım): 2 tur ödendi, kasa bakiyesi 0. 2. tur işlemi: https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65 · Kontratlara (`contracts/`) dokunulmadı (2 dk 14 sn demo videosu: `demo-output/demo-final.mp4`).
 - Eski tur notları: [archive/MORNING-history.md](archive/MORNING-history.md)
 - **Belge temizliği bitti (30 Kasım):** STATUS ~780 satırdan 117 satıra indi, bu dosya da kısaldı. Biten 29 tur notu ve 1 araştırma dosyası `docs/archive/` klasörüne taşındı, hiçbir şey silinmedi. Kalıcı 7 rehber `docs/notes/` içinde kaldı. Güvenlik inceleme raporları kanıt olarak `docs/reviews/` altında duruyor, dizini [reviews/README.md](reviews/README.md). Kırık bağlantı yok. Takılan bir şey yok.
 
 ## Sabah yapılacaklar
 
-1. **Netlify + başlık taklidi testi:** Netlify'ı kurun (3. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
+1. **Netlify + başlık taklidi testi:** Netlify'ı kurun (1. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
 2. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** Siteyi açın → **Sign in with passkey** → çember kurun → ikinci telefonla davet linkinden katılın → **Get test USDC** → ödeme yapın; gas istenmediğini, gerekirse **Refresh session** düğmesini ve ilk tarihe 24 saatten az kalınca **Start** düğmesinin kapalı olduğunu kontrol edin (aşağıda 2. madde). Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
-3. **Avukat soruları:** [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölümü gösterin (4. madde).
-4. **Dış insan güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firması kontratları denetlemeli (5. madde).
-5. **Sepolia 2. tur:** 30 Kasım 08:42 – 8 Aralık 08:42 (İstanbul) arasında `cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume` çalıştırın veya ajana "Sepolia 2. turu bitir" deyin (1. madde).
+3. **Avukat soruları:** [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 5. bölümü gösterin (3. madde).
+4. **Dış insan güvenlik denetimi:** Mainnet'ten önce insan bir güvenlik firması kontratları denetlemeli (4. madde).
 
 > **Hatırlatma:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
 
 ## Sizin yapmanız gerekenler
 
-### 1. Sepolia 2. turu bitirin · **hibe için gerekli** · ~2 dakika
-- **Pencere:** 30 Kasım 2026, 08:42 – 8 Aralık 2026, 08:42'den önce (İstanbul). Kaçarsa test baştan yapılır.
-- Ajana **"Sepolia 2. turu bitir"** deyin veya Terminal'de çalıştırın:
-```bash
-cd ~/Desktop/altinginibe && scripts/sepolia-e2e.sh --resume
-```
-- **Başarı:** `PASS sepolia-e2e --resume: phase Completed, vault balance 0` (erken çalıştırırsanız "Round 2 is not open yet" yazar, zararı yok). **Sonra ajana:** "Sepolia 2. tur bitti, sonucu STATUS'a ve hibe taslağına yaz."
-
-### 2. Telefonda passkey testi · ~20 dakika · Netlify'dan (3. madde) sonra
-- **iPhone (Safari)** ve **Android (Chrome)** ile deneyin. Kontrol listesi: [reviews/R7-xreview-passkey.md → Owner Checklist](reviews/R7-xreview-passkey.md#needs-a-real-phone-test-owner-checklist).
-- `https://<ad>.netlify.app` → **Sign in with passkey** → Cartridge kullanıcı adı seçin → çember kur, ikinci telefonla davet linkinden katıl, "Get test USDC", ödeme yap, 5. çember.
-- **Başarı:** gas istenmez; katılanın isminin yanında **Verified** rozeti çıkar. **Sonra ajana:** "Passkey testini yaptım, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz. Konsolda CSP uyarısı var mı bak."
-
-### 3. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika
+### 1. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika
 Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın**; kredi kartı isteyen ekran çıkarsa durun. **`PAYMASTER_API_KEY` girmeyin** (Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif; anahtar ancak R8 A-8 kota/zaman aşımı/`no-store` sonrası ve önce `PAYMASTER_FORWARDER_ADDRESS` girilerek açılır).
 1. **Netlify:** https://app.netlify.com/signup → GitHub ile **Free** plan. **Add new site** → **Import from Git** → **GitHub** → `binharold/altinginibe` ve **`main`**. (Listede yoksa **Configure Netlify on GitHub** → **Only select repositories** → `binharold/altinginibe` → **Save**; izin yönetimi: https://github.com/settings/installations.)
 2. **Build ayarlarına dokunmayın:** `netlify.toml` klasörü (`app`), komutu (`npm run build`), yayını (`.next`), Node 22'yi ve ülke engelini (`country-gate`) otomatik ayarlar.
@@ -65,13 +51,18 @@ Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-u
      ```
 - **Sonra ajana:** "Netlify adresi şu: <adres>. Kontrol et ve STATUS'a yaz."
 
-### 4. Avukat · hibeden önce önerilir
+### 2. Telefonda passkey testi · ~20 dakika · Netlify'dan (1. madde) sonra
+- **iPhone (Safari)** ve **Android (Chrome)** ile deneyin. Kontrol listesi: [reviews/R7-xreview-passkey.md → Owner Checklist](reviews/R7-xreview-passkey.md#needs-a-real-phone-test-owner-checklist).
+- `https://<ad>.netlify.app` → **Sign in with passkey** → Cartridge kullanıcı adı seçin → çember kur, ikinci telefonla davet linkinden katıl, "Get test USDC", ödeme yap, 5. çember.
+- **Başarı:** gas istenmez; katılanın isminin yanında **Verified** rozeti çıkar. **Sonra ajana:** "Passkey testini yaptım, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz. Konsolda CSP uyarısı var mı bak."
+
+### 3. Avukat · hibeden önce önerilir
 [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) **5. bölümünü** gösterin: **T-1** (çıkan/ödemeyi kesen kişinin kaybı kimde kalır?), **ülke engeli** (IN/GH/ZA yeterli mi?) ve **kurallarla yönetilen kasa** (RFP "organizatörün tuttuğu kasa" diyor; bizde kasa kurallarla yönetiliyor, fark doğurur mu?).
 
-### 5. Dış güvenlik denetimi · **mainnet'ten önce şart**
+### 4. Dış güvenlik denetimi · **mainnet'ten önce şart**
 Bugüne kadar sadece farklı yapay zeka hesapları çapraz inceleme yaptı; **insan dış denetim yok**. Admin anahtarı olmadığı için kontrat hataları geri alınamaz. Mainnet'ten önce bağımsız bir güvenlik firmasına denetletin; teklif almadan hibe bütçesine rakam yazmayın.
 
-### 6. Hibe alanları, repo görünürlüğü, eski commit bilgileri · ~1 saat
+### 5. Hibe alanları, repo görünürlüğü, eski commit bilgileri · ~1 saat
 - **[GRANT_DRAFT.md](GRANT_DRAFT.md):** `[OWNER: ...]` alanlarını doldurun (aşağıdaki tablo); başvuruyu **siz** gönderirsiniz.
 - **Repo görünürlüğü:** Şu an gizli; **MIT LICENSE** kök dizinde, kişisel yollar temizlendi. Açmadan önce ajana "gizli bilgi taraması yap" deyin.
 - **Eski commit bilgileri (D-7):** Eski commit'lerde yazar adı/e-posta duruyor; silmek geçmişi yeniden yazma ve force-push gerektirir (ajanlar yapamaz). Açmadan önce karar verin.
@@ -112,6 +103,6 @@ Yerel test ağını açar, örnek çemberleri kurar ve http://127.0.0.1:3000 adr
 Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
 - **"Verify my name" düğmesi** ve R8'de istenmeyenler (A-5 tam CSP "rapor" modunda, A-6 istatistik önbelleği, A-8 paymaster kota/zaman aşımı, F-2..F-4) sonraya kaldı; doğrulanmamış kişide **Unverified** rozeti ve uyarı çıkar.
 - **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme kontrat değişikliği ister.
-- **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 3. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
+- **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 1. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
 - **E-posta ile giriş** kapalı kalıyor (mevcut seçenekler imzayı sunucumuzdan atar, "para bizde durmaz" kuralına aykırı; passkey kuralı karşılar).
 - CI'daki 4 `npm warn deprecated` uyarısı (Cartridge/ESLint) testleri etkilemez; Starkzap Cartridge 0.14'ü destekleyince ajana "Cartridge 0.14'e geç ve passkey girişini test et" deyin.
