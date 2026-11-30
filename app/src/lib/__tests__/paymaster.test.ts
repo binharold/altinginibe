@@ -86,9 +86,27 @@ describe("paymaster proxy policy & security boundary (A-01, A-02, A-03, A-16)", 
 
     const res = await GET();
     expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     const json = await res.json();
     expect(json).toEqual({ sponsored: false });
     expect(JSON.stringify(json)).not.toContain("PAYMASTER_API_KEY");
+  });
+
+  it("times out the upstream call and never caches the response", async () => {
+    vi.stubEnv("PAYMASTER_API_KEY", "test-key");
+    vi.stubEnv("PAYMASTER_URL", "https://paymaster.example.invalid/rpc");
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      expect(init?.cache).toBe("no-store");
+      deadline.abort();
+      throw init?.signal?.reason;
+    });
+    const res = await handlePaymasterPost(makeRpcRequest(executeBody(CREATE_CIRCLE())), deps);
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(res.status).toBe(504);
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
   it("Test 1: returns 501 when PAYMASTER_API_KEY is unset and leaks no key or upstream URL", async () => {
