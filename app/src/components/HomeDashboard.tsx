@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { VerifyMemberName } from "./VerifyMemberName";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -662,6 +663,18 @@ function CircleDashboard({ requestedCircleId, wallet }: {
           ))}
         </section>
       )}
+
+      {!isMockMode && wallet.kind === "cartridge" && currentUserMember &&
+        !currentUserMember.nameVerified && currentUserMember.nameSource !== "private" &&
+        (currentUserMember.status === "pending" || currentUserMember.status === "approved") && (
+          <VerifyMemberName
+            key={circle.vaultAddress}
+            vault={circle.vaultAddress}
+            address={user.address}
+            initialName={currentUserMember.claimMatched ? currentUserMember.displayName : ""}
+            onVerified={refreshCircle}
+          />
+        )}
 
       {!isMockMode && (
         // STRK20 private mode (beta): renders nothing unless NEXT_PUBLIC_PRIVATE_MODE=1.

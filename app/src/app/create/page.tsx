@@ -9,9 +9,9 @@ import {
   MIN_MEMBER_COUNT,
   parseUsdcAmount,
 } from "@/lib/dates";
-import { CircleTxError } from "@/lib/chain/errors";
+import { CircleTxError, OrganizerEnrollmentError } from "@/lib/chain/errors";
 import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/circleRules";
-import { getCircleService } from "@/lib/services";
+import { getChainCircleService, getCircleService } from "@/lib/services";
 import {
   COMMON_TIMEZONES,
   generateDeadlines,
@@ -19,7 +19,7 @@ import {
 } from "@/lib/schedule";
 import type { PeriodKind } from "@/lib/types";
 import { getCurrentUser } from "@/lib/wallet";
-import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
+import { SessionRefreshError } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 
 function defaultFirstDeadlineIso(): string {
@@ -200,9 +200,9 @@ export default function CreateCirclePage() {
       );
       router.push(`/invite/${encodeURIComponent(created.circle.id)}`);
     } catch (err) {
-      if (err instanceof SessionRefreshError) {
+      if (err instanceof SessionRefreshError || err instanceof OrganizerEnrollmentError) {
         setPendingSessionVault(err.vault);
-        setError(t("sessionApprovalRequired"));
+        setError(err instanceof SessionRefreshError ? t("sessionApprovalRequired") : t("organizerEnrollmentPending"));
       } else {
         setError(
           err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("validationError")
@@ -217,13 +217,7 @@ export default function CreateCirclePage() {
     setApprovingSession(true);
     setError(null);
     try {
-      await ensureSessionCovers(pendingSessionVault);
-      const service = getCircleService();
-      await service.requestJoin(pendingSessionVault, {
-        address: user.address,
-        displayName: organizerName.trim() || "Organizer",
-      });
-      await service.approveMember(pendingSessionVault, user.address);
+      await getChainCircleService().resumeOrganizerMembership(pendingSessionVault, user.address);
       router.push(`/invite/${encodeURIComponent(pendingSessionVault)}`);
     } catch (err) {
       if (err instanceof SessionRefreshError) {

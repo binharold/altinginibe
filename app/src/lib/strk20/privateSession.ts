@@ -24,7 +24,6 @@ import {
   clearPrivateIdentity,
   disconnectWallet,
   getActiveSigner,
-  getWalletSnapshot,
   registerPrivateTeardown,
   setPrivateIdentity,
 } from "../wallets/session";
@@ -285,11 +284,9 @@ export async function connectPrivateWalletById(id: string): Promise<void> {
     set({ errorKey: "PRIVATE_WALLET_UNSUPPORTED" });
     return;
   }
-  const previous = connection
-    ? teardown(null, "connecting")
-    : getWalletSnapshot().kind !== null
-      ? disconnectWallet()
-      : undefined;
+  // Sign out immediately even if Cartridge is still connecting and has no kind yet.
+  // Register the new private teardown after disconnectWallet captures the old one.
+  const previous = connection ? teardown(null, "connecting") : disconnectWallet();
   const attempt = Symbol("private wallet connection");
   connectionAttempt = attempt;
   registerPrivateTeardown(() => teardown(null));

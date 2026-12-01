@@ -243,6 +243,25 @@ describe("private mode through the circle service", () => {
       expect(claims.get(VAULT, SHADOW)).toBeNull();
     });
 
+    it("lets a private member take a name released by a rejected applicant", async () => {
+      const displayName = "Bob";
+      const td = buildCircleActionTypedData({
+        chainId: CHAIN_ID,
+        action: "claim",
+        vault: normalizeFelt(VAULT),
+        fields: { displayName, inviteCodeHash: await sha256Hex(CODE) },
+        issuedAt: NOW,
+      });
+      expect((await handleClaim(VAULT, {
+        inviteCode: CODE, address: BOB, displayName, issuedAt: NOW, signature: signTyped(td, BOB, BOB_KEY),
+      }, deps)).status).toBe(200);
+      pending.delete(BigInt(BOB));
+      const svc = service();
+      await svc.requestJoin(VAULT, { address: SHADOW, displayName });
+      expect(await svc.pendingPrivateClaimForTests()).toMatchObject({ status: "stored" });
+      expect(wallet.submitted).toHaveLength(1);
+    });
+
     it("retries the claim while the server does not see the join yet, without failing the join", async () => {
       // The metadata server's node finds the join receipt only from the second attempt on.
       let receiptReads = 0;

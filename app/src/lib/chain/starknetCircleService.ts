@@ -61,7 +61,7 @@ import {
   type VaultConfig,
 } from "./codec";
 import { normalizeFelt, sameFelt, type ChainConfig } from "./config";
-import { CircleTxError, PRIVATE_TX_ERROR_KEYS, toCircleTxError } from "./errors";
+import { CircleTxError, OrganizerEnrollmentError, PRIVATE_TX_ERROR_KEYS, toCircleTxError } from "./errors";
 import { keyringNamespace, type InviteKeyring } from "./keyring";
 import {
   buildClaimProofCall,
@@ -1140,13 +1140,37 @@ export class StarknetCircleService implements CircleService {
       // brand-new vault are covered (U-1). No-op on devnet or when already covered.
       await this.ensureSessionCovers?.(vault);
       // The organizer joins through the same on-chain request/approval as everyone else.
-      await this.send("requestJoin", [buildRequestJoinCall(vault)], organizerAddress);
-      await this.send(
-        "approveMember",
-        [buildApproveMemberCall(vault, normalizeFelt(signer.address))],
-        organizerAddress
-      );
+      try {
+        await this.send("requestJoin", [buildRequestJoinCall(vault)], organizerAddress);
+        await this.send(
+          "approveMember",
+          [buildApproveMemberCall(vault, normalizeFelt(signer.address))],
+          organizerAddress
+        );
+      } catch (err) {
+        throw new OrganizerEnrollmentError(vault, err);
+      }
     }
+    return this.readDetails(vault);
+  }
+
+  /** Resumes enrollment for an existing vault without signing metadata again. */
+  async resumeOrganizerMembership(vaultAddress: Address, organizer: Address): Promise<CircleDetails> {
+    const expected = normalizeFelt(organizer);
+    this.requireSigner(expected);
+    const check = await this.verifyVault(vaultAddress);
+    if (!check.ok) throw new Error(`Vault failed the pin check: ${check.reason}`);
+    const vault = normalizeFelt(vaultAddress);
+    const config = await this.readVaultConfig(vault);
+    if (!sameFelt(config.organizer, expected)) throw new CircleTxError("WRONG_ACCOUNT");
+    if (await this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isMember, [expected])) {
+      return this.readDetails(vault);
+    }
+    await this.ensureSessionCovers?.(vault);
+    if (!(await this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [expected]))) {
+      await this.send("requestJoin", [buildRequestJoinCall(vault)], expected);
+    }
+    await this.send("approveMember", [buildApproveMemberCall(vault, expected)], expected);
     return this.readDetails(vault);
   }
 
@@ -1373,15 +1397,25 @@ export class StarknetCircleService implements CircleService {
     }
     if (!view || !Array.isArray(view.claims)) return;
     const key = displayNameKey(displayName);
-    const blocking = view.claims.some(
-      (c) =>
-        typeof c?.address === "string" &&
-        typeof c.displayName === "string" &&
-        !sameFelt(c.address, account) &&
-        displayNameKey(c.displayName) === key &&
-        !(c.verified === false && c.source === "unverifiable")
-    );
-    if (blocking) throw new MetadataError(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+    for (const claim of view.claims) {
+      if (
+        !claim ||
+        typeof claim.address !== "string" ||
+        typeof claim.displayName !== "string" ||
+        sameFelt(claim.address, account) ||
+        displayNameKey(claim.displayName) !== key ||
+        (!claim.verified && claim.source === "unverifiable")
+      ) continue;
+      // Metadata can outlive a rejected request. Mirror the server's cleanup rule
+      // for competing names before asking a private wallet to submit a transaction.
+      if (
+        claim.source === "seed" ||
+        sameFelt(claim.address, view.organizer) ||
+        await this.isLinkedForClaim(vault, claim.address)
+      ) {
+        throw new MetadataError(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+      }
+    }
   }
 
   /** XCF-6 style: the private claim runs detached after the join and never throws. */

@@ -1,5 +1,13 @@
 import { CONTRACT_ERRORS } from "../contract/names";
 
+/** Circle creation succeeded, but the organizer still needs to finish enrollment. */
+export class OrganizerEnrollmentError extends Error {
+  constructor(readonly vault: string, cause: unknown) {
+    super("Organizer enrollment could not be completed.", { cause });
+    this.name = "OrganizerEnrollmentError";
+  }
+}
+
 export type ContractErrorName = keyof typeof CONTRACT_ERRORS;
 
 /** i18n keys under the `txErrors` namespace in messages/en.json. */

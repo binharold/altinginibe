@@ -343,6 +343,21 @@ describe("transaction errors and states", () => {
 });
 
 describe("createCircle", () => {
+  it("resumes organizer approval without repeating an existing join", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG });
+    let approved = false;
+    chain.setView(VAULT, "is_member", () => [approved ? "0x1" : "0x0"]);
+    chain.setView(VAULT, "is_pending", () => [approved ? "0x0" : "0x1"]);
+    const signer = new FakeSigner(ORG, chain, "0x5eed", (calls) => {
+      if (calls[0].entrypoint === "approve_member") approved = true;
+    });
+    const { service } = makeService(chain, signer);
+    await service.resumeOrganizerMembership(VAULT, ORG);
+    await service.resumeOrganizerMembership(VAULT, ORG);
+    expect(signer.executed.map((calls) => calls[0].entrypoint)).toEqual(["approve_member"]);
+  });
+
   it("sends create_circle, reads the vault from the receipt and registers signed metadata", async () => {
     const chain = new FakeChain();
     const orgKey = "0x5eed";
