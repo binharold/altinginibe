@@ -185,6 +185,7 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
     async getEvents({ address, keys, fromBlock, toBlock }) {
       const events: ChainEvent[] = [];
       let continuationToken: string | undefined;
+      const seenTokens = new Set<string>();
       // Bounded pagination (D-6): stop after EVENT_SCAN_MAX_PAGES and report, never hide,
       // a still-pending continuation token as `truncated`.
       for (let page = 0; page < EVENT_SCAN_MAX_PAGES; page += 1) {
@@ -196,13 +197,15 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
           chunk_size: EVENT_SCAN_CHUNK_SIZE,
           continuation_token: continuationToken,
         });
-        // XR4-2: a node that hands back the token it was just given would replay the same
-        // page; stop without appending it again and report the scan as truncated.
-        if (continuationToken && res.continuation_token === continuationToken) {
+        const nextToken = res.continuation_token || undefined;
+        // XR4-2 + cycle guard: a node that hands back any previously seen token (self-loop
+        // or multi-page cycle A -> B -> A) would replay pages into callers/stats.
+        if (nextToken && (nextToken === continuationToken || seenTokens.has(nextToken))) {
           return { events, truncated: true };
         }
         for (const e of res.events as RawEvent[]) events.push(toChainEvent(e));
-        continuationToken = res.continuation_token || undefined;
+        if (continuationToken) seenTokens.add(continuationToken);
+        continuationToken = nextToken;
         if (!continuationToken) return { events, truncated: false };
       }
       return { events, truncated: true };

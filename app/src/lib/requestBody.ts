@@ -8,13 +8,13 @@ type BodyRead =
 
 const BODY_READ_TIMEOUT_MS = 5_000;
 
-/** Bound the entire read by bytes and elapsed time, including chunked bodies. */
+/** Bound the read of a Request or Response by bytes and elapsed time, including chunked bodies. */
 export async function readBoundedBody(
   message: HttpBody,
   maxBytes: number,
   timeoutMs = BODY_READ_TIMEOUT_MS
 ): Promise<BodyRead> {
-  const declared = message.headers.get("content-length");
+  const declared = message.headers.get("content-length")?.trim();
   if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
     return { kind: "tooLarge" };
   }

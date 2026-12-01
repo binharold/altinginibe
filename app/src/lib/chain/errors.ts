@@ -37,21 +37,26 @@ export const PRIVATE_TX_ERROR_KEYS: readonly PrivateTxErrorKey[] = [
   "PRIVATE_CALL_REJECTED",
 ];
 
-function shortStringHex(name: string): string {
-  return `0x${Array.from(name, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")}`;
+function shortStringHexBody(name: string): string {
+  return Array.from(name, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
 }
 
 // Longest names first so e.g. "BAD_ORDER" never shadows a longer name sharing a prefix.
-const ERROR_PATTERNS: Array<{ name: ContractErrorName; hex: string }> = (
+// Precompiled once; hex regex allows zero-padded 64-char Starknet felts (0x000...5752...).
+const ERROR_PATTERNS: Array<{ name: ContractErrorName; nameRe: RegExp; hexRe: RegExp }> = (
   Object.keys(CONTRACT_ERRORS) as ContractErrorName[]
 )
   .sort((a, b) => b.length - a.length)
-  .map((name) => ({ name, hex: shortStringHex(name) }));
+  .map((name) => ({
+    name,
+    nameRe: new RegExp(`\\b${name}\\b`),
+    hexRe: new RegExp(`0x0*${shortStringHexBody(name)}(?![0-9a-f])`),
+  }));
 
 /**
  * Maps a wallet / RPC failure to a stable error key. Contract reverts are Cairo
  * short strings that RPC nodes report either as text ('WRONG_PHASE') or as the
- * hex felt (0x57524f4e475f5048415345); both forms are recognised.
+ * hex felt (0x57524f4e475f5048415345, optionally zero-padded); both forms are recognised.
  */
 export function mapTxError(error: unknown): TxErrorKey {
   const message =
@@ -60,9 +65,9 @@ export function mapTxError(error: unknown): TxErrorKey {
       : String(error ?? "");
   const lower = message.toLowerCase();
 
-  for (const { name, hex } of ERROR_PATTERNS) {
-    if (new RegExp(`\\b${name}\\b`).test(message)) return name;
-    if (new RegExp(`${hex}(?![0-9a-f])`).test(lower)) return name;
+  for (const { name, nameRe, hexRe } of ERROR_PATTERNS) {
+    if (nameRe.test(message)) return name;
+    if (hexRe.test(lower)) return name;
   }
   if (/user (rejected|aborted|cancel)|rejected by user|user denied/i.test(message)) {
     return "USER_REJECTED";

@@ -20,7 +20,8 @@ export const REGISTRY_CACHE_TTL_MS = 60 * 1000;
 export const REGISTRY_CACHE_MAX = 512;
 
 /** The felt prime P = 2^251 + 17 * 2^192 + 1: client-supplied felts must be below it. */
-const FELT_PRIME = (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+export const FELT_PRIME =
+  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
 
 /** A nonzero felt in 0x-hex form (commitment, transaction hash, claim secret). */
 export function isNonZeroFeltHex(value: unknown): value is string {
@@ -29,9 +30,13 @@ export function isNonZeroFeltHex(value: unknown): value is string {
   return big !== BigInt(0) && big < FELT_PRIME;
 }
 
+interface InfraState {
+  verifiedAt: number | null;
+  check: Promise<void> | null;
+}
+
 interface RpcCaches {
-  infraVerifiedAt: number | null;
-  infraCheck: Promise<void> | null;
+  infra: Map<string, InfraState>;
   registry: Map<string, { address: string; at: number }>;
 }
 
@@ -40,10 +45,14 @@ const caches = new WeakMap<object, RpcCaches>();
 function cachesFor(rpc: object): RpcCaches {
   let entry = caches.get(rpc);
   if (!entry) {
-    entry = { infraVerifiedAt: null, infraCheck: null, registry: new Map() };
+    entry = { infra: new Map(), registry: new Map() };
     caches.set(rpc, entry);
   }
   return entry;
+}
+
+function infraKey(infra: Pick<Strk20Infrastructure, "anonymizer" | "pool">): string {
+  return `${normalizeFelt(infra.anonymizer)}:${normalizeFelt(infra.pool)}`;
 }
 
 /** Throws Strk20InfrastructureError when the chain does not match the pinned values. */
@@ -53,18 +62,31 @@ export async function ensureServerInfra(
   nowMs: number = Date.now()
 ): Promise<void> {
   const cache = cachesFor(rpc);
-  if (cache.infraVerifiedAt !== null && nowMs - cache.infraVerifiedAt < SERVER_INFRA_TTL_MS) return;
-  if (!cache.infraCheck) {
-    cache.infraVerifiedAt = null;
-    cache.infraCheck = verifyStrk20Infrastructure(rpc, infra)
+  const key = infraKey(infra);
+  let state = cache.infra.get(key);
+  if (!state) {
+    state = { verifiedAt: null, check: null };
+    cache.infra.set(key, state);
+  }
+  if (
+    state.verifiedAt !== null &&
+    nowMs >= state.verifiedAt &&
+    nowMs - state.verifiedAt < SERVER_INFRA_TTL_MS
+  ) {
+    return;
+  }
+  if (!state.check) {
+    const target = state;
+    target.verifiedAt = null;
+    target.check = verifyStrk20Infrastructure(rpc, infra)
       .then(() => {
-        cache.infraVerifiedAt = nowMs;
+        target.verifiedAt = nowMs;
       })
       .finally(() => {
-        cache.infraCheck = null;
+        target.check = null;
       });
   }
-  await cache.infraCheck;
+  await state.check;
 }
 
 /** readDeployedShadowAccount with a short positive cache (see the module comment). */
@@ -75,11 +97,11 @@ export async function cachedShadowAccount(
   nowMs: number = Date.now()
 ): Promise<string | null> {
   const cache = cachesFor(rpc);
-  const key = normalizeFelt(commitment);
+  const key = `${normalizeFelt(infra.anonymizer)}:${normalizeFelt(commitment)}`;
   const hit = cache.registry.get(key);
-  if (hit && nowMs - hit.at < REGISTRY_CACHE_TTL_MS) return hit.address;
+  if (hit && nowMs >= hit.at && nowMs - hit.at < REGISTRY_CACHE_TTL_MS) return hit.address;
   if (hit) cache.registry.delete(key);
-  const address = await readDeployedShadowAccount(rpc, infra, key);
+  const address = await readDeployedShadowAccount(rpc, infra, normalizeFelt(commitment));
   if (address) {
     if (cache.registry.size >= REGISTRY_CACHE_MAX) {
       const oldest = cache.registry.keys().next().value;

@@ -95,9 +95,15 @@ export function isIdentityChange(change: unknown, connectedAddress: string, expe
   return false;
 }
 
-/** Wallet Standard icons are data URIs; anything else is not rendered. */
+const MAX_WALLET_ICON_CHARS = 65_536;
+
+/** Wallet Standard icons are data URIs; anything else (or oversized payloads) is not rendered. */
 export function safeWalletIcon(icon: unknown): string | null {
-  return typeof icon === "string" && /^data:image\/(svg\+xml|png|webp|gif|jpeg)[;,]/i.test(icon) ? icon : null;
+  return typeof icon === "string" &&
+    icon.length <= MAX_WALLET_ICON_CHARS &&
+    /^data:image\/(svg\+xml|png|webp|gif|jpeg)[;,]/i.test(icon)
+    ? icon
+    : null;
 }
 
 function parseVersion(value: string): [number, number, number] | null {
@@ -147,7 +153,15 @@ export async function connectPrivateWallet(
   };
   await assertNetwork();
   const account = await port.connect(options.rpcUrl, wallet);
-  if (!account?.address || BigInt(account.address) === BigInt(0)) {
+  let parsedAddress = BigInt(0);
+  if (typeof account?.address === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(account.address.trim())) {
+    try {
+      parsedAddress = BigInt(account.address.trim());
+    } catch {
+      parsedAddress = BigInt(0);
+    }
+  }
+  if (parsedAddress === BigInt(0)) {
     throw new PrivateWalletError("PRIVATE_NO_ACCOUNT", "The wallet connected without an account.");
   }
   const features = wallet.features as unknown as Record<string, { disconnect?: () => Promise<void> }>;

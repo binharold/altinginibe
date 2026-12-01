@@ -41,19 +41,41 @@ class SerialQueue {
   }
 }
 
+/** Per-key in-process mutex: serialises updates on the same vault without blocking other vaults. */
+class KeyedSerialQueue {
+  private readonly tails = new Map<string, Promise<unknown>>();
+
+  run<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.tails.get(key) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    const settled = next.catch(() => undefined);
+    this.tails.set(key, settled);
+    void settled.then(() => {
+      if (this.tails.get(key) === settled) this.tails.delete(key);
+    });
+    return next;
+  }
+
+  idle(key: string): Promise<unknown> {
+    return this.tails.get(key) ?? Promise.resolve();
+  }
+}
+
 export class MemoryMetadataStore implements MetadataStore {
   private readonly records = new Map<string, CircleMetadataRecord>();
-  private readonly queue = new SerialQueue();
+  private readonly queues = new KeyedSerialQueue();
 
   async get(vault: string): Promise<CircleMetadataRecord | null> {
-    await this.queue.idle();
-    const found = this.records.get(normalizeFelt(vault));
+    const key = normalizeFelt(vault);
+    await this.queues.idle(key);
+    const found = this.records.get(key);
     return found ? structuredClone(found) : null;
   }
 
   async put(record: CircleMetadataRecord): Promise<void> {
-    await this.queue.run(async () => {
-      this.records.set(normalizeFelt(record.vault), structuredClone(record));
+    const key = normalizeFelt(record.vault);
+    await this.queues.run(key, async () => {
+      this.records.set(key, structuredClone(record));
     });
   }
 
@@ -62,7 +84,7 @@ export class MemoryMetadataStore implements MetadataStore {
     mutate: (current: CircleMetadataRecord | null) => Promise<StoreUpdate<T>> | StoreUpdate<T>
   ): Promise<T> {
     const key = normalizeFelt(vault);
-    return this.queue.run(async () => {
+    return this.queues.run(key, async () => {
       const found = this.records.get(key);
       const { record, result } = await mutate(found ? structuredClone(found) : null);
       if (record) this.records.set(key, structuredClone(record));

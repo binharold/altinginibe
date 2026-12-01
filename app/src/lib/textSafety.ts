@@ -10,7 +10,7 @@
  * (U+FE00-U+FE0F, U+E0100-U+E01EF) and the emoji tag characters (U+E0020-U+E007F, flags such
  * as England's).
  */
-const KEPT_IGNORABLE = /[‌‍︀-️\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]/u;
+const KEPT_IGNORABLE = /[\u200C\u200D\uFE00-\uFE0F\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]/u;
 const HIDDEN_FORMAT = /\p{Bidi_Control}|\p{Default_Ignorable_Code_Point}/gu;
 
 /** True when `text` holds a direction control or a refused invisible format character. */

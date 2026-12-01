@@ -4,7 +4,19 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
-## Follow-up security review
+## Red Team security hardening & optimizations (PR #15)
+
+- Line-by-line Red Team security audit and optimization pass over the whole repo (`contracts/`, `app/`, `scripts/`, CI). `contracts/src/` verified clean and left unchanged.
+- **Security & reliability fixes:**
+  - **Event scan DoS (closes XR4-1):** `readDetails` scopes vault `getEvents` selectors by phase (`JoinRequested` in Forming, `Contributed` + `PayoutReleased` in Active/Completed, skipped in Cancelled) and skips `exit_round` RPCs in Forming/Cancelled; `ChainRpc.getEvents` detects multi-page token cycles (`A -> B -> A`).
+  - **Account-binding & wallet-session races:** `organizerAction` binds the starting account across `ensureSessionCovers`; `signedWrite` re-checks `assertStillAccount` after `signTypedData` and binds `createCircle` / `addDeviceInviteCode`; `payContribution` treats `NETWORK` as fatal (no blind duplicate retry); `connectCartridge` / `connectDevnet` / `ensureSessionCovers` drop active signers before async teardown; late private wallet connections are disconnected.
+  - **Paymaster hardening:** `PAYMASTER_MAX_BODY_BYTES` fits maximal 128-felt WebAuthn signatures (`8_192 + MAX_SIGNATURE_JSON_BYTES`); pure multicall and `set_payout_order` (min 2 unique addresses) checks run before vault RPCs; `PAYMASTER_DAILY_EXECUTION_BUDGET=0` short-circuits before signature RPC and account quota; upstream HTTP 200 replies are bounded (64 KB) and recursively secret-redacted; `redactSecrets` covers trimmed and URL-encoded forms; guarded `ChainRpc` cached per `(network, rpcUrl)`.
+  - **Rate limiter & country gate:** `clientBucketId` canonicalizes IPv6 via `URL` (fixes hex IPv4-mapped and embedded-IPv4 `/64` bucketing); `MemoryRateLimiter` & `InMemoryRateLimiter` refresh LRU order and protect `OVERALL_ID` buckets during key floods; country-gate 451/307 responses set `cache-control: no-store`.
+  - **Metadata hardening & scaling:** per-vault serialization queues in `RedisRestMetadataStore` and `MemoryMetadataStore`; upfront `< FELT_PRIME` validation in handlers and `verifyAccountSignature`; full-field TOCTOU check in `releaseUnlinked`; bounded burst eviction in `linkCache`; non-string name rejection; single `sha256Hex` per invite-gated call; backward-clock and infra-key guards in `privateClaimChecks`.
+  - **STRK20, codec, stats & UI:** unsigned u128/felt bounds in `combineU256`, `FeltReader`, and STRK20 shadow-call guard; `displayNameKey`-based duplicate wallet spoofing detection and hidden-char stripping in `walletOptions`; 64 KB icon cap and safe address parsing in `privateWallet`; precompiled zero-padded hex felt matching in `mapTxError`; per-vault `Started`/`Completed` deduplication and integer base-unit cache validation in `stats.ts`; `Intl.DateTimeFormat` caching in `schedule.ts`; RFC 5545 C0 control stripping in `escapeIcsText`; `InviteView` error handling + bidi stripping and `join/[id]` safe active-member check.
+- **Tests:** added `redteamHardening.test.ts` (28) and `redteamSessionHardening.test.ts` (3). Verified with `scripts/verify.sh`: **RESULT: OK** (106 snforge, 82 files / 1048 vitest, enable-ci tests, lint, typecheck, build). After merging `main` (with PR #13): `scripts/verify.sh` **RESULT: OK** (106 snforge, 82 files / 1057 vitest) and `scripts/verify.sh e2e` **RESULT: OK**.
+
+## Follow-up security review (merged into `main`, PR #13)
 
 - HTTP body reads now have a byte and elapsed-time budget. The paymaster rejects upstream redirects, bounds response reads, and excludes upstream payloads from logs.
 - RPC receipts need an explicit success status. Cartridge session methods and approvals are scoped to verified vaults.
@@ -280,7 +292,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | "Verify my name" button | Done (PR #12) | One tap on the forming screen (2026-12-01 audit, Bulgu 1); the background re-claim after `request_join` stays. Check it on the phone. |
 | G4 revocable / expiring invites | Deferred | Product decision first: the invite code also lets existing members read names (DECISIONS 2026-12-01). |
 
-Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9, XR4-1,
+Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9,
 XR4-3..6, organizer-signed invites (needs a contract change), live AVNU test (needs
 `PAYMASTER_API_KEY`), npm audit `zod`, the RFP gaps from the owner review section 4 (response doc section 3).
 

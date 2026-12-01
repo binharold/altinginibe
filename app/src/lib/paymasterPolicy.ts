@@ -9,9 +9,10 @@ import {
 } from "./contract/names";
 import { SN_MAIN_CHAIN_ID, SN_SEPOLIA_CHAIN_ID } from "./contract/network";
 import type { Address } from "./types";
-import { MAX_ACCOUNT_SIGNATURE_FELTS } from "./signatureLimits";
+import { MAX_ACCOUNT_SIGNATURE_FELTS, MAX_SIGNATURE_JSON_BYTES } from "./signatureLimits";
 
-export const PAYMASTER_MAX_BODY_BYTES = 8_192; // 8 KB
+/** 8 KB for SNIP-29 envelope/calls plus room for a maximal 128-felt signature (e.g. WebAuthn). */
+export const PAYMASTER_MAX_BODY_BYTES = 8_192 + MAX_SIGNATURE_JSON_BYTES;
 export const PAYMASTER_MAX_CALLS_PER_TX = 3; // [approve, contribute|pay_arrears(, release_payout)] or single call
 export const PAYMASTER_RATE_LIMIT_MAX_REQUESTS = 30;
 export const PAYMASTER_RATE_LIMIT_WINDOW_MS = 60_000;
@@ -738,7 +739,10 @@ export function checkCallArguments(call: ContractCall): string | null {
         : "confirm_order takes one order version.";
     case call.entrypoint === VAULT_WRITE_ENTRYPOINTS.setPayoutOrder: {
       // set_payout_order(order: Span<ContractAddress>, deadlines: Span<u64>)
-      if (args.length < 2 || !inRange(args[0], BigInt(1), maxMembers + BigInt(1))) {
+      if (
+        args.length < 2 ||
+        !inRange(args[0], BigInt(CONTRACT_CONSTANTS.MIN_MEMBERS), maxMembers + BigInt(1))
+      ) {
         return "set_payout_order order length is out of bounds.";
       }
       const n = Number(BigInt(args[0]));
@@ -747,8 +751,16 @@ export function checkCallArguments(call: ContractCall): string | null {
       }
       const order = args.slice(1, 1 + n);
       const deadlines = args.slice(2 + n);
-      if (!order.every((a) => inRange(a, BigInt(1), ADDRESS_BOUND))) {
-        return "set_payout_order order holds an invalid address.";
+      const seen = new Set<bigint>();
+      for (const a of order) {
+        if (!inRange(a, BigInt(1), ADDRESS_BOUND)) {
+          return "set_payout_order order holds an invalid address.";
+        }
+        const value = BigInt(a);
+        if (seen.has(value)) {
+          return "set_payout_order order contains duplicate addresses.";
+        }
+        seen.add(value);
       }
       if (!deadlines.every((d) => inRange(d, BigInt(1), U64_BOUND))) {
         return "set_payout_order deadlines must be u64 timestamps.";
@@ -855,20 +867,13 @@ export async function validateSponsoredCalls(
       };
     }
 
-    const vaultAddress = second.contractAddress;
-    const verified = await isVerifiedVault(deps, vaultAddress);
-    if (!verified) {
-      return {
-        allowed: false,
-        status: 403,
-        reason: "Target vault is not registered by the circle factory.",
-      };
-    }
-
+    // Run every pure local shape/range check before any RPC read (isVerifiedVault / contribution)
+    // so malformed multicalls cannot amplify RPC load against the node.
     if (first.calldata.length !== 3) {
       return { allowed: false, status: 400, reason: "Malformed approve calldata." };
     }
 
+    const vaultAddress = second.contractAddress;
     const [spender, low, high] = first.calldata;
     if (!sameAddress(spender, vaultAddress)) {
       return {
@@ -894,6 +899,20 @@ export async function validateSponsoredCalls(
       };
     }
 
+    for (const call of calls.slice(1)) {
+      const argumentError = checkCallArguments(call);
+      if (argumentError) return { allowed: false, status: 403, reason: argumentError };
+    }
+
+    const verified = await isVerifiedVault(deps, vaultAddress);
+    if (!verified) {
+      return {
+        allowed: false,
+        status: 403,
+        reason: "Target vault is not registered by the circle factory.",
+      };
+    }
+
     // Default deny: without a contribution source no approve is sponsored.
     const expected =
       typeof deps.getVaultContribution === "function"
@@ -905,11 +924,6 @@ export async function validateSponsoredCalls(
         status: 403,
         reason: "Approve amount must equal the vault contribution exactly.",
       };
-    }
-
-    for (const call of calls.slice(1)) {
-      const argumentError = checkCallArguments(call);
-      if (argumentError) return { allowed: false, status: 403, reason: argumentError };
     }
 
     return { allowed: true };
@@ -975,9 +989,36 @@ export async function validatePaymasterRequest(
 }
 
 /**
+ * Redacts secret strings (API keys, upstream URLs) from text the proxy returns or logs,
+ * including their URL-encoded forms.
+ */
+export function redactSecrets(
+  text: string,
+  secrets: readonly (string | null | undefined)[]
+): string {
+  let output = text;
+  for (const secret of secrets) {
+    if (!secret) continue;
+    const trimmed = secret.trim();
+    if (trimmed.length === 0) continue;
+    const candidates = new Set<string>([secret, trimmed]);
+    try {
+      const encoded = encodeURIComponent(trimmed);
+      if (encoded !== trimmed) candidates.add(encoded);
+    } catch {
+      // ignore malformed surrogates
+    }
+    for (const candidate of candidates) {
+      output = output.split(candidate).join("[REDACTED]");
+    }
+  }
+  return output;
+}
+
+/**
  * Simple in-memory fixed-window rate limiter keyed by IP or account.
  * Expired buckets are pruned once per window, and the number of tracked keys is
- * capped (oldest evicted first), so the map stays bounded (R7 D-1).
+ * capped (least recently used evicted first), so the map stays bounded (R7 D-1).
  */
 export class InMemoryRateLimiter {
   private readonly buckets = new Map<string, { count: number; resetAt: number }>();
@@ -993,7 +1034,7 @@ export class InMemoryRateLimiter {
     this.prune(nowMs);
     const existing = this.buckets.get(key);
     if (!existing || nowMs >= existing.resetAt) {
-      // Re-insert so Map order tracks bucket age for eviction.
+      // Re-insert so Map order tracks bucket recency for eviction.
       this.buckets.delete(key);
       while (this.buckets.size >= this.maxKeys) {
         const oldest = this.buckets.keys().next().value;
@@ -1003,6 +1044,10 @@ export class InMemoryRateLimiter {
       this.buckets.set(key, { count: 1, resetAt: nowMs + this.windowMs });
       return true;
     }
+    // Refresh LRU order on every hit (including refused hits) so an attacker flooding
+    // unique keys cannot evict and reset an already-limited bucket.
+    this.buckets.delete(key);
+    this.buckets.set(key, existing);
     if (existing.count >= this.maxRequests) {
       return false;
     }

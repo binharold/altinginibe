@@ -28,7 +28,7 @@ import { NAME_TAKEN_ERROR } from "./types";
 import { SignatureCheckUnavailableError, verifyAccountSignature, type SignatureVerdict } from "./verify";
 import type { Strk20Infrastructure } from "../strk20/config";
 import { checkClaimProof } from "../strk20/claimProof";
-import { cachedShadowAccount, ensureServerInfra, isNonZeroFeltHex } from "./privateClaimChecks";
+import { cachedShadowAccount, ensureServerInfra, FELT_PRIME, isNonZeroFeltHex } from "./privateClaimChecks";
 import { MAX_ACCOUNT_SIGNATURE_FELTS } from "../signatureLimits";
 
 export interface MetadataDeps {
@@ -177,7 +177,12 @@ function isSignatureArray(value: unknown): value is string[] {
     Array.isArray(value) &&
     value.length > 0 &&
     value.length <= MAX_ACCOUNT_SIGNATURE_FELTS &&
-    value.every((v) => typeof v === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(v))
+    value.every(
+      (v) =>
+        typeof v === "string" &&
+        /^0x[0-9a-fA-F]{1,64}$/.test(v) &&
+        BigInt(v) < FELT_PRIME
+    )
   );
 }
 
@@ -254,6 +259,8 @@ export const MAX_REVALIDATIONS_PER_WRITE = 16;
  * therefore take up to this long.
  */
 export const LINK_CACHE_TTL_SECONDS = 30;
+const LINK_CACHE_MAX_ENTRIES = 10_000;
+const LINK_CACHE_EVICT_TARGET = 9_000;
 const linkCaches = new WeakMap<ChainRpc, Map<string, number>>();
 
 /** Written as chain-linked (signature-verified or private): such a claim can go stale later. */
@@ -301,11 +308,17 @@ function linkCacheFor(rpc: ChainRpc): Map<string, number> {
   return cache;
 }
 
-/** Remembers a holder confirmed as linked; drops expired entries once the cache grows. */
+/** Remembers a holder confirmed as linked; keeps cache bounded even during a burst. */
 function rememberLinked(cache: Map<string, number>, vault: string, address: string, now: number): void {
-  cache.set(linkKey(vault, address), now + LINK_CACHE_TTL_SECONDS);
-  if (cache.size > 10_000) {
+  const k = linkKey(vault, address);
+  cache.delete(k);
+  cache.set(k, now + LINK_CACHE_TTL_SECONDS);
+  if (cache.size > LINK_CACHE_MAX_ENTRIES) {
     for (const [key, expiresAt] of cache) if (expiresAt <= now) cache.delete(key);
+    for (const key of cache.keys()) {
+      if (cache.size <= LINK_CACHE_EVICT_TARGET) break;
+      cache.delete(key);
+    }
   }
 }
 
@@ -377,7 +390,7 @@ async function findUnlinkedBlockers(
   return unlinked;
 }
 
-/** Deletes the released holders, but only if their claim is still the one that was checked. */
+/** Deletes the released holders, but only if their claim is still the exact one that was checked. */
 function releaseUnlinked(claims: Record<string, MemberClaim>, released: Map<string, MemberClaim>): void {
   for (const [slot, checked] of released) {
     const current = claims[slot];
@@ -385,7 +398,10 @@ function releaseUnlinked(claims: Record<string, MemberClaim>, released: Map<stri
       current &&
       current.claimedAt === checked.claimedAt &&
       current.displayName === checked.displayName &&
-      current.source === checked.source
+      current.source === checked.source &&
+      current.verified === checked.verified &&
+      current.issuedAt === checked.issuedAt &&
+      current.proofTx === checked.proofTx
     ) {
       delete claims[slot];
     }
@@ -415,11 +431,14 @@ export async function handleRegister(
   if (typeof body.inviteCodeHash !== "string" || !SHA256_PATTERN.test(body.inviteCodeHash)) {
     return fail(400, "Invalid invite code hash.");
   }
+  if (typeof body.name !== "string" || typeof body.organizerName !== "string") {
+    return fail(400, "Invalid name.");
+  }
   let name: string;
   let organizerName: string;
   try {
-    name = validateCircleName(String(body.name ?? ""));
-    organizerName = validateDisplayName(String(body.organizerName ?? ""));
+    name = validateCircleName(body.name);
+    organizerName = validateDisplayName(body.organizerName);
   } catch {
     return fail(400, "Invalid name.");
   }
@@ -592,13 +611,14 @@ async function loadWithCode(
   vaultRaw: unknown,
   code: unknown,
   deps: MetadataDeps
-): Promise<CircleMetadataRecord | null> {
+): Promise<{ record: CircleMetadataRecord; codeHash: string } | null> {
   if (!isHexAddress(vaultRaw) || typeof code !== "string" || !INVITE_CODE_PATTERN.test(code)) {
     return null;
   }
   const record = await deps.store.get(normalizeFelt(vaultRaw));
   if (!record) return null;
-  return matchingCodeHash(record, await sha256Hex(code)) ? record : null;
+  const codeHash = await sha256Hex(code);
+  return matchingCodeHash(record, codeHash) ? { record, codeHash } : null;
 }
 
 /** Constant-time match against every accepted code hash; returns the matching hash. */
@@ -622,8 +642,9 @@ export async function handleView(
 ): Promise<HandlerResult<CircleMetadataView>> {
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   const code = raw && typeof raw === "object" ? (raw as { inviteCode?: unknown }).inviteCode : undefined;
-  const record = await loadWithCode(vault, code, deps);
-  if (!record) return fail(404, "Not found.");
+  const loaded = await loadWithCode(vault, code, deps);
+  if (!loaded) return fail(404, "Not found.");
+  const { record } = loaded;
   const limited = await vaultLimited(deps, "view", normalizeFelt(record.vault));
   if (limited) return limited;
   return { status: 200, body: toView(record, now) };
@@ -650,29 +671,30 @@ export async function handleClaim(
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
   const body = raw as Partial<ClaimBody>;
-  const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
-  if (!record) return fail(404, "Not found.");
+  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  if (!loaded) return fail(404, "Not found.");
+  const { record, codeHash } = loaded;
   const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
   if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
   if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
+  if (typeof body.displayName !== "string") return fail(400, "Invalid name.");
   let displayName: string;
   try {
-    displayName = validateDisplayName(String(body.displayName ?? ""));
+    displayName = validateDisplayName(body.displayName);
   } catch {
     return fail(400, "Invalid name.");
   }
 
   const vault = normalizeFelt(record.vault);
   const address = normalizeFelt(body.address);
-  const codeHash = await sha256Hex(String(body.inviteCode));
   const typedData = buildCircleActionTypedData({
     chainId: await deps.rpc.getChainId(),
     action: "claim",
     vault,
     fields: {
-      displayName: String(body.displayName),
+      displayName: body.displayName,
       inviteCodeHash: codeHash,
     },
     issuedAt: body.issuedAt as number,
@@ -780,8 +802,9 @@ export async function handleReleaseClaim(
 ): Promise<HandlerResult<{ released: boolean }>> {
   if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
   const body = raw as Partial<ReleaseClaimBody>;
-  const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
-  if (!record) return fail(404, "Not found.");
+  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  if (!loaded) return fail(404, "Not found.");
+  const { record, codeHash } = loaded;
   const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
   if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
@@ -797,7 +820,6 @@ export async function handleReleaseClaim(
   } catch {
     return fail(503, LINK_CHECK_UNAVAILABLE);
   }
-  const codeHash = await sha256Hex(String(body.inviteCode));
   return deps.store.update<HandlerResult<{ released: boolean }>>(vault, (current) => {
     if (!current || !matchingCodeHash(current, codeHash)) {
       return { record: null, result: fail(404, "Not found.") };
@@ -850,15 +872,17 @@ export async function handlePrivateClaim(
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
   const body = raw as Partial<PrivateClaimBody>;
-  const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
-  if (!record) return fail(404, "Not found.");
+  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  if (!loaded) return fail(404, "Not found.");
+  const { record, codeHash } = loaded;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   if (!isNonZeroFeltHex(body.commitment)) return fail(400, "Invalid commitment.");
   if (!isNonZeroFeltHex(body.joinTx)) return fail(400, "Invalid join transaction.");
   if (!isNonZeroFeltHex(body.claimSecret)) return fail(400, "Invalid claim proof.");
+  if (typeof body.displayName !== "string") return fail(400, "Invalid name.");
   let displayName: string;
   try {
-    displayName = validateDisplayName(String(body.displayName ?? ""));
+    displayName = validateDisplayName(body.displayName);
   } catch {
     return fail(400, "Invalid name.");
   }
@@ -868,7 +892,6 @@ export async function handlePrivateClaim(
   const limited = await vaultLimited(deps, "privateClaim", vault);
   if (limited) return limited;
   const joinTx = normalizeFelt(body.joinTx);
-  const codeHash = await sha256Hex(String(body.inviteCode));
   const nowMs = now * 1000;
   let linked: boolean;
   try {

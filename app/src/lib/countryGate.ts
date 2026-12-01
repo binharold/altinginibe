@@ -45,13 +45,18 @@ export function handleCountryGate(
 
   if (shouldBlockRequest(pathname, trustedCountry, env)) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: BLOCKED_API_ERROR }, { status: 451 });
+      return NextResponse.json(
+        { error: BLOCKED_API_ERROR },
+        { status: 451, headers: { "cache-control": "no-store" } }
+      );
     }
 
     const blockedUrl = request.nextUrl.clone();
     blockedUrl.pathname = "/blocked";
     blockedUrl.search = "";
-    return NextResponse.redirect(blockedUrl);
+    const redirect = NextResponse.redirect(blockedUrl);
+    redirect.headers.set("cache-control", "no-store");
+    return redirect;
   }
 
   return NextResponse.next();

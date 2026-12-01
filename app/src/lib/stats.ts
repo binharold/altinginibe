@@ -249,9 +249,11 @@ export async function computeOnChainStats(
       partial = true;
     }
     // XST-1: the C-01 top-up can emit a second PayoutReleased for an already-settled round,
-    // so pots are counted as unique rounds per vault. This set is local to one vault scan in
-    // one refresh; only its size leaves this closure (never stored, cached or returned).
+    // so pots are counted as unique rounds per vault. Similarly, each vault can start and
+    // complete at most once even if an RPC replays duplicate events.
     const releasedRounds = new Set<string>();
+    let vaultStarted = false;
+    let vaultCompleted = false;
     const events = scan.events;
     for (const event of events) {
       // Strictly ignore events from any contract other than this factory-registered vault.
@@ -266,11 +268,13 @@ export async function computeOnChainStats(
       }
       const selector = normalizeFelt(event.keys[0]);
       if (selector === SEL.started) {
-        if (event.keys.length === 1 && event.data.length === 1) {
+        if (event.keys.length === 1 && event.data.length === 1 && !vaultStarted) {
+          vaultStarted = true;
           circlesStarted += 1;
         }
       } else if (selector === SEL.completed) {
-        if (event.keys.length === 1) {
+        if (event.keys.length === 1 && !vaultCompleted) {
+          vaultCompleted = true;
           circlesCompleted += 1;
         }
       } else if (selector === SEL.contributed) {
@@ -325,7 +329,7 @@ type RedisStatsStore = Extract<ReturnType<typeof selectMetadataStore>, { kind: "
 
 async function redisStatsCommand(store: RedisStatsStore, args: string[]): Promise<unknown> {
   try {
-    const response = await fetch(store.url, {
+    const response = await fetch(store.url.replace(/\/+$/, ""), {
       method: "POST",
       headers: { authorization: `Bearer ${store.token}`, "content-type": "application/json" },
       body: JSON.stringify(args),
@@ -353,7 +357,9 @@ function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
     for (const key of ALLOWED_STATS_OK_KEYS) {
       if (key === "status" || key === "network" || key === "partial") continue;
       const field = value[key];
-      if (key === "totalPaidOutBaseUnits" || key === "totalPaidOutUsdc") {
+      if (key === "totalPaidOutBaseUnits") {
+        if (typeof field !== "string" || !/^\d+$/.test(field)) return null;
+      } else if (key === "totalPaidOutUsdc") {
         if (typeof field !== "string" || !/^\d+(?:\.\d{1,6})?$/.test(field)) return null;
       } else if (typeof field !== "number" || !Number.isSafeInteger(field) || field < 0) {
         return null;
