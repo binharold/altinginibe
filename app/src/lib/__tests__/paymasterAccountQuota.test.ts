@@ -9,7 +9,7 @@ import {
   type PaymasterQuotaOptions,
 } from "../paymasterHandler";
 import { InMemoryRateLimiter, type PaymasterPolicyDeps } from "../paymasterPolicy";
-import { MemoryRateLimiter, PAYMASTER_EXECUTE_PER_ACCOUNT, RedisRateLimiter } from "../rateLimit";
+import { MemoryRateLimiter, PAYMASTER_EXECUTE_OVERALL, PAYMASTER_EXECUTE_PER_ACCOUNT, RedisRateLimiter } from "../rateLimit";
 import {
   buildBody,
   CONTRIBUTE_BUNDLE,
@@ -225,8 +225,7 @@ describe("Codex finding 3: the sponsorship quota never falls back to per-instanc
   }
 
   /** A Redis REST double: INCR per key, or failing on every call. */
-  function redis(mode: "ok" | "down") {
-    const counts = new Map<string, number>();
+  function redis(mode: "ok" | "down", counts = new Map<string, number>()) {
     const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
       if (mode === "down") throw new Error("connect ECONNREFUSED");
       const [, , , key] = JSON.parse(String(init?.body)) as string[];
@@ -272,6 +271,25 @@ describe("Codex finding 3: the sponsorship quota never falls back to per-instanc
     }
     expect((await sendOn(NETLIFY_ENV, executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(429);
     expect(fetchSpy).toHaveBeenCalledTimes(LIMIT);
+  });
+
+  it("enforces a shared overall execution limit across accounts and instances", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    const fetchSpy = okUpstream();
+    const counts = new Map<string, number>();
+    const quotas = [redis("ok", counts), redis("ok", counts)].map((accountLimiter) => ({
+      accountLimiter,
+      verifySignature: valid(),
+    }));
+    for (let i = 0; i < PAYMASTER_EXECUTE_OVERALL.limit; i += 1) {
+      const user = i % 2 === 0 ? USER : OTHER_USER;
+      expect((await sendOn(
+        NETLIFY_ENV, executeBody(CONTRIBUTE_BUNDLE(), { user }), quotas[i % 2]
+      )).status).toBe(200);
+    }
+    const refused = await sendOn(NETLIFY_ENV, executeBody(CONTRIBUTE_BUNDLE()), quotas[1]);
+    expect(refused.status).toBe(429);
+    expect(fetchSpy).toHaveBeenCalledTimes(PAYMASTER_EXECUTE_OVERALL.limit);
   });
 
   it("only an explicitly self-hosted single process may count in memory", async () => {

@@ -108,6 +108,12 @@ export const PAYMASTER_EXECUTE_PER_ACCOUNT: RateLimitRule = {
   limit: 100,
   windowSeconds: 86_400,
 };
+/** Sponsored executions per minute across all accounts and app instances. */
+export const PAYMASTER_EXECUTE_OVERALL: RateLimitRule = {
+  scope: "paymaster:execute:overall",
+  limit: PAYMASTER_OVERALL.limit,
+  windowSeconds: PAYMASTER_OVERALL.windowSeconds,
+};
 export const OVERALL_ID = "__overall__";
 
 export interface RateLimitHit {

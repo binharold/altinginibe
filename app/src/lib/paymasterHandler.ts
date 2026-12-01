@@ -29,6 +29,8 @@ import {
   clientBucketId,
   getRateLimiter,
   isSharedRateLimiter,
+  OVERALL_ID,
+  PAYMASTER_EXECUTE_OVERALL,
   PAYMASTER_EXECUTE_PER_ACCOUNT,
   setRateLimiterForTests,
   type RateLimiter,
@@ -299,7 +301,7 @@ export const QUOTA_STORE_UNAVAILABLE =
  * for an explicitly self-hosted single process (PAYMASTER_ALLOW_SELF_HOSTED=1, not on Netlify or
  * Vercel). Any limiter error also means "unavailable" (fail closed).
  */
-async function consumeAccountQuota(
+async function consumeSponsoredQuota(
   limiter: RateLimiter,
   hit: RateLimitHit,
   env: Env
@@ -336,20 +338,28 @@ async function enforceAccountQuota(
   if (verdict !== "valid") {
     return paymasterJson({ error: "The account did not confirm this signature." }, 401);
   }
-  const result = await consumeAccountQuota(
-    options.accountLimiter ?? getRateLimiter(),
-    { rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: invoke.user_address.toLowerCase() },
-    env
-  );
-  if (result === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
-  if (result.allowed) return null;
-  return NextResponse.json(
-    { error: "This account has reached today's limit of sponsored transactions. Try again tomorrow." },
+  const limiter = options.accountLimiter ?? getRateLimiter();
+  const checks = [
     {
-      status: 429,
-      headers: { "retry-after": String(result.retryAfterSeconds), "cache-control": "no-store" },
+      hit: { rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: invoke.user_address.toLowerCase() },
+      error: "This account has reached today's limit of sponsored transactions. Try again tomorrow.",
+    },
+    {
+      hit: { rule: PAYMASTER_EXECUTE_OVERALL, id: OVERALL_ID },
+      error: "The shared limit for sponsored transactions has been reached. Try again shortly.",
+    },
+  ];
+  for (const { hit, error } of checks) {
+    const result = await consumeSponsoredQuota(limiter, hit, env);
+    if (result === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
+    if (!result.allowed) {
+      return NextResponse.json({ error }, {
+        status: 429,
+        headers: { "retry-after": String(result.retryAfterSeconds), "cache-control": "no-store" },
+      });
     }
-  );
+  }
+  return null;
 }
 
 const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
