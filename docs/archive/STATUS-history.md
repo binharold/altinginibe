@@ -736,3 +736,33 @@ snforge: 12 passed, 0 failed. Vitest: 8 files, 36 tests passed.
 - The deployer's private key value was checked against the full history without printing it: not present.
 - No `.env*`, account, keystore, `.pem` or `.key` file was ever committed; `git ls-files` shows only `app/.env.example` (no values).
 - `~/.altinginibe-secrets` is `drwx------` (700); `sepolia-accounts.json` is `-rw-------` (600).
+
+---
+
+## Appendix: text removed from `docs/STATUS.md` after 2026-11-30
+
+Added after the verbatim copy above. Each block is the removed text as it stood, with only relative
+links adjusted for this folder.
+
+### Date-locked savings mode details (removed 2026-12-01, R10 finish step; was on `main` at `8d298b6`)
+
+Replaced in STATUS by a pointer to [R10](../reviews/R10-savings-vault-review.md). The author's own
+evidence for `SavingsVault` (PR #4), before the independent review:
+
+- `scripts/verify.sh contracts`: **RESULT: OK**, snforge **106 passed / 0 failed** (30 new in
+  `tests/savings_*.cairo`). Mutation check: 17 of 18 deliberate bugs caught; the 18th (not clearing
+  stale deadlines beyond the new length) is unobservable through any entrypoint.
+- Local starknet-devnet 0.12.0 end to end: `scripts/devnet-smoke-savings.sh` **11/11 PASS** (unchanged
+  factory deploys the savings vault; consent; a late payment; an exit; early release refused with
+  `TOO_EARLY`; at unlock anyone releases and each member gets back exactly their own 2-3 payments;
+  vault empty, no fee). Added to `scripts/verify.sh e2e`; the rotating `devnet-smoke.sh` still 12/12.
+- **Not deployed. Needs an independent review by a different account (AGENTS.md) before any
+  deployment.** App support (create, home, release screens) comes after that review.
+- Open items line: "Signed invites and date-locked savings need separately reviewed contract work."
+- R9 section: "R9-5: `SavingsVault` is on `main` (PR #4) without a recorded different-account review;
+  it is not deployed. Review it before any savings deployment."
+- Latest results, 2026-12-01 sync line ended: "`SavingsVault` (PR #4) still has no different-account
+  review (R9-5); not deployed." The PR #9 line ended: "it is not deployed and still needs a
+  different-account review before any deployment (R9-5)." The PRs #8/#6/#7 line ended: "Still open:
+  [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a
+  review by a different account."
