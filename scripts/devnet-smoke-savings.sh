@@ -88,7 +88,7 @@ fails_with() {
     local who=$1 error=$2
     shift 2
     as=$who cast "$@" >"$tmp/revert.json" 2>&1 || :
-    jq -e --arg e "$error" '.error | contains($e)' "$tmp/revert.json" >/dev/null
+    jq -se --arg e "$error" 'any(.[] | objects | .error | strings; contains($e))' "$tmp/revert.json" >/dev/null
 }
 pass
 

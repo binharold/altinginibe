@@ -1,35 +1,58 @@
+type HttpBody = Pick<Request, "headers" | "body" | "bodyUsed"> & { signal?: AbortSignal };
+
 type BodyRead =
   | { kind: "ok"; text: string }
   | { kind: "tooLarge" }
+  | { kind: "timedOut" }
   | { kind: "unreadable" };
 
-/** Enforce the byte budget while reading, including requests without Content-Length. */
-export async function readBoundedBody(request: Request, maxBytes: number): Promise<BodyRead> {
-  const declared = request.headers.get("content-length");
+const BODY_READ_TIMEOUT_MS = 5_000;
+
+/** Bound the entire read by bytes and elapsed time, including chunked bodies. */
+export async function readBoundedBody(
+  message: HttpBody,
+  maxBytes: number,
+  timeoutMs = BODY_READ_TIMEOUT_MS
+): Promise<BodyRead> {
+  const declared = message.headers.get("content-length");
   if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
     return { kind: "tooLarge" };
   }
-  if (request.bodyUsed || request.body?.locked) return { kind: "unreadable" };
-  if (!request.body) return { kind: "ok", text: "" };
+  if (message.bodyUsed || message.body?.locked || message.signal?.aborted) {
+    return { kind: "unreadable" };
+  }
+  if (!message.body) return { kind: "ok", text: "" };
 
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
+  const reader = message.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    cancel();
+  }, timeoutMs);
+  message.signal?.addEventListener("abort", cancel, { once: true });
   let bytes = 0;
   let text = "";
   try {
     for (;;) {
       const { value, done } = await reader.read();
+      if (timedOut) return { kind: "timedOut" };
+      if (message.signal?.aborted) return { kind: "unreadable" };
       if (done) return { kind: "ok", text: text + decoder.decode() };
       bytes += value.byteLength;
       if (bytes > maxBytes) {
-        void reader.cancel().catch(() => undefined);
+        cancel();
         return { kind: "tooLarge" };
       }
       text += decoder.decode(value, { stream: true });
     }
   } catch {
-    return { kind: "unreadable" };
+    cancel();
+    return { kind: timedOut ? "timedOut" : "unreadable" };
   } finally {
+    clearTimeout(timer);
+    message.signal?.removeEventListener("abort", cancel);
     reader.releaseLock();
   }
 }

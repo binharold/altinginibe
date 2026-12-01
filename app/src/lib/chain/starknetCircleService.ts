@@ -1034,9 +1034,11 @@ export class StarknetCircleService implements CircleService {
         fields,
         issuedAt,
       });
-      // XCF-4: the account may have switched while this write waited in its slot.
-      if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
+      const account = expectedAccount ?? signer.address;
+      // The active account can change in the queue or while a wallet prompt is open.
+      this.assertStillAccount(signer, account);
       const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
+      this.assertStillAccount(signer, account);
       return submit({ issuedAt, signature });
     });
     const tail = run.catch(() => undefined);
@@ -1835,8 +1837,9 @@ export class StarknetCircleService implements CircleService {
     call: (vault: Address) => ContractCall
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    const expected = this.requireSigner().address;
     await this.ensureSessionCovers?.(vault);
-    await this.send(label, [call(vault)]);
+    await this.send(label, [call(vault)], expected);
     return this.readDetails(vault);
   }
 

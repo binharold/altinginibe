@@ -259,9 +259,9 @@ export function getServerWalletSnapshot(): WalletSnapshot {
   return SERVER_SNAPSHOT;
 }
 
-/** The account that signs writes, or null when read-only / disconnected. */
+/** The account that signs writes, or null while a wallet transition is in progress. */
 export function getActiveSigner(): CircleSigner | null {
-  return signer;
+  return snapshot.status === "connected" ? signer : null;
 }
 
 export function getChainConfigOrNull(): ChainConfig | null {
@@ -288,12 +288,15 @@ export async function connectDevnet(index?: number): Promise<void> {
     set({ status: "readOnly", messageKey: "notConfigured" });
     return;
   }
-  await endPrivateMode();
+  const teardown = endPrivateMode();
   const generation = beginIdentityChange("devnet");
   set({ status: "connecting", messageKey: null });
   try {
+    await teardown;
+    if (!isCurrentGeneration(generation)) return;
     if (!devnet) {
       const mod = await loadDevnetModule();
+      if (!isCurrentGeneration(generation)) return;
       if (!mod) throw new Error("Local test wallet is devnet-only.");
       const wallet = await mod.connectDevnetWallet(config);
       devnet ??= wallet;
@@ -339,12 +342,15 @@ export async function connectCartridge(extra: readonly string[] = []): Promise<v
     await connectDevnet();
     return;
   }
-  await endPrivateMode();
+  const teardown = endPrivateMode();
   const generation = beginIdentityChange("cartridge");
   set({ status: "connecting", messageKey: null });
   try {
+    await teardown;
+    if (!isCurrentGeneration(generation)) return;
     const mergedVaults = mergeSessionVaults(config, extra);
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
+    if (!isCurrentGeneration(generation)) return;
     const conn = await connectStarkzapCartridge(config, mergedVaults);
     if (!isCurrentGeneration(generation)) {
       // A newer choice (another sign-in, private identity, sign-out) won while this one waited.
@@ -378,7 +384,8 @@ export async function connectCartridge(extra: readonly string[] = []): Promise<v
  * updateSession is unavailable). Throws SessionRefreshError if cancelled/blocked.
  */
 export async function ensureSessionCovers(vault: string): Promise<void> {
-  if (snapshot.mode === "mock" || snapshot.kind !== "cartridge" || !cartridgeConn) {
+  if (snapshot.mode === "mock" || snapshot.status !== "connected" ||
+      snapshot.kind !== "cartridge" || !cartridgeConn) {
     return;
   }
   const config = getChainConfigOrNull();
@@ -407,6 +414,7 @@ export async function ensureSessionCovers(vault: string): Promise<void> {
     signer = null;
     set({ status: "idle", kind: null, address: null, personaIndex: null, messageKey: null });
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
+    if (!isCurrentGeneration(generation)) throw new WalletChangedError();
     const nextConn = await connectStarkzapCartridge(config, mergedVaults);
     if (!isCurrentGeneration(generation)) {
       await discardLateConnection(nextConn);

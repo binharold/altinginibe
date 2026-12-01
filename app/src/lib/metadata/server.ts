@@ -79,6 +79,9 @@ export async function readJsonBody(request: Request): Promise<unknown | Response
   if (body.kind === "tooLarge") {
     return NextResponse.json({ error: "Body too large." }, { status: 413, headers });
   }
+  if (body.kind === "timedOut") {
+    return NextResponse.json({ error: "Request body timed out." }, { status: 408, headers });
+  }
   if (body.kind === "unreadable") {
     return NextResponse.json({ error: "Unreadable body." }, { status: 400, headers });
   }

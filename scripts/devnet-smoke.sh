@@ -179,7 +179,7 @@ step='Round 2: bob does not pay, partial settlement after close'
 set_time $((d1 + 3600))
 pay a0 2
 cast invoke --contract-address "$vault" --function settle_round --calldata 2 >"$tmp/early.json" 2>&1 || :
-jq -e '.error | contains("TOO_EARLY")' "$tmp/early.json" >/dev/null
+jq -se 'any(.[] | objects | .error | strings; contains("TOO_EARLY"))' "$tmp/early.json" >/dev/null
 set_time $((d2 + 86400 + 60))
 run a0 invoke --contract-address "$vault" --function settle_round --calldata 2
 assert_call "$vault" payout_owed "$c 0" --calldata 2
@@ -196,7 +196,7 @@ assert_call "$vault" payout_owed "$((2 * c)) 0" --calldata 2
 assert_call "$vault" owes 0 --calldata 2 "$bob"
 assert_call "$token" balance_of "$((3 * c)) 0" --calldata "$vault" # = payout_owed(2) + payout_owed(3)
 cast invoke --contract-address "$vault" --function pay_arrears --calldata 2 >"$tmp/dup.json" 2>&1 || :
-jq -e '.error | contains("BAD_MEMBER") or contains("ALREADY_PAID")' "$tmp/dup.json" >/dev/null
+jq -se 'any(.[] | objects | .error | strings; contains("BAD_MEMBER") or contains("ALREADY_PAID"))' "$tmp/dup.json" >/dev/null
 for r in 2 3; do run a0 invoke --contract-address "$vault" --function release_payout --calldata "$r"; done
 pass
 
