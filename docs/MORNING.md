@@ -6,6 +6,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 - **Yeni PR'lar incelendi:**
   - #13 (cüzdan ve API sınırları) ve #15 (Red Team sertleştirmesi) doğru bulundu, tam testten geçti ve `main`'e birleştirildi.
+  - #17 (yeni mobil arayüz) incelendi: önceki güvenlik düzeltmeleri korunuyor, tarayıcı testi de geçiyor (bir test seçicisi düzeltildi); `main`'e birleştirildi (`c99b109`).
   - #11 ve #14 aynı işleri ikinci kez yapıyordu ve `main` ile çakışıyordu; olduğu gibi birleştirilmedi.
   - Bu iki PR GitHub'da hâlâ açık. Ajan kapatma izni almadı; içlerindeki düzeltmeler zaten `main`'de olduğu için GitHub'da "Close pull request" ile kapatabilirsiniz.
   - #14'te başka yerde olmayan düzeltmeler (RPC kesintisinde 500 yerine 503, adres ve tarih sınırları, cüzdan listesi sınırı, istek zaman aşımı vb.) PR #16 ile `main`'e alındı (`9177443`).

@@ -4,7 +4,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
-## Modern mobile UI/UX redesign (PR #17)
+## Modern mobile UI/UX redesign (merged into `main`, PR #17)
 
 - Reviewed before merge. With `main` (PRs #13, #15, #16) merged in, the earlier fixes all survive:
   `<bdi>`/`dir="ltr"`, dates in the active locale, "Verify my name" on both screens, the idempotent
@@ -216,6 +216,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **PR #17 merged into `main` (2026-12-01, owner's instruction):** the mobile UI redesign, as `c99b109`. On the branch with `main` merged in: `scripts/verify.sh` **RESULT: OK** (106 snforge, 84 files / 1074 vitest) and `scripts/verify.sh e2e` **RESULT: OK** after one selector fix; hosted CI success.
 - **PR #16 merged into `main` (2026-12-01, owner's instruction):** the R12 fixes ported from PR #14, as `9177443`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 83 files / 1067 vitest) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success.
 - **PRs #13 and #15 merged into `main` (2026-12-01, owner's instruction):** as `4b467a1` and `0b9ee73`. Before each merge: `scripts/verify.sh` **RESULT: OK** (PR #13: 106 snforge, 80 files / 1026 vitest; PR #15 with #13: 82 files / 1057 vitest) and `scripts/verify.sh e2e` **RESULT: OK**. Hosted CI success on both heads.
 - **PR #12 merged into `main` (2026-12-01, owner's instruction):** the 2026-12-01 audit fixes, as `3500a83`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI on the branch head: **success**: https://github.com/binharold/altinginibe/actions/runs/46672518962.
