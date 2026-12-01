@@ -108,4 +108,15 @@ describe("Bulgu 1: Verify my name", () => {
     expect(panel).toContain('wallet.kind !== "private" && needsNameVerification(ownEntry)');
     expect(panel).toContain("<VerifyMyName");
   });
+
+  it("the dashboard shows it after start too (Active and Completed), never in mock or private mode", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const home = fs.readFileSync(path.resolve(__dirname, "../../components/HomeDashboard.tsx"), "utf8");
+    const rule = home.slice(home.indexOf("const ownNameToVerify ="), home.indexOf(": null;", home.indexOf("const ownNameToVerify =")));
+    for (const part of ["!isMockMode", 'wallet.kind !== "private"', 'circle.phase === "Active"', 'circle.phase === "Completed"', "needsNameVerification(currentUserMember)"]) {
+      expect(rule).toContain(part);
+    }
+    expect(home).toContain("<VerifyMyName");
+  });
 });

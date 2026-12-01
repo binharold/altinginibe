@@ -13,7 +13,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   - G1: re-application after a rejection, and release of stale names (new route `claims/release`).
   - G2: a private wallet choice counts from the first click.
   - G3: a shared daily sponsor budget, `PAYMASTER_DAILY_EXECUTION_BUDGET`; memory counting is a local trial only.
-  - Bulgu 1: "Verify my name" button.
+  - Bulgu 1: "Verify my name" button (forming screen and, after start, the dashboard).
   - Bulgu 2: one signature limit (128 felts).
   - Bulgu 3: the private pre-check ignores stale names.
   - Bulgu 4: no direction controls in names; `<bdi>` and `dir="ltr"`.
@@ -130,7 +130,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 
 ## Latest verified results (`main`)
 
-- **2026-12-01 audit fixes (branch `claude/audit-2026-12-01-fixes` on `0db8ebf`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1016 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI: see [PR #12](https://github.com/binharold/altinginibe/pull/12).
+- **2026-12-01 audit fixes (branch `claude/audit-2026-12-01-fixes` on `0db8ebf`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI: see [PR #12](https://github.com/binharold/altinginibe/pull/12).
 - **PR #10 merged into `main` (2026-12-01, owner's approval):** the three Codex review fixes, as `dc55cfd`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); before the merge `scripts/verify.sh e2e` on the branch (devnet and savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium): **RESULT: OK**. Hosted CI on `dc55cfd`: **success**: https://github.com/binharold/altinginibe/actions/runs/46599038778. No pull request is open.
 - **PR #9 merged into `main` (2026-11-30, owner's approval):** security review R9 plus the R9-1/R9-2 session fix and R9-4, as `ec0c923`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge incl. the 30 `SavingsVault` tests from PR #4, 69 files / 957 vitest, enable-ci tests, lint, typecheck, build). Hosted CI on `ec0c923`: **success**: https://github.com/binharold/altinginibe/actions/runs/46535688446. No pull request is open. PR #4 (`SavingsVault`) was merged by the owner on GitHub earlier the same evening; it is not deployed and still needs a different-account review before any deployment (R9-5).
 - Older merge and verification notes (PRs #1 to #8, Sepolia round 2, docs cleanup, R8): [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).

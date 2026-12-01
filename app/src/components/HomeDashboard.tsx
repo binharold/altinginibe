@@ -42,6 +42,7 @@ import {
 } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
+import { needsNameVerification, VerifyMyName } from "./forming/VerifyMyName";
 import { PaymentReminderCard } from "./PaymentReminderCard";
 import { LazyPrivateModePanel } from "./private/LazyPrivateModePanel";
 
@@ -303,6 +304,15 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const currentUserMember = walletConnected
     ? members.find((m) => sameAddress(m.address, user.address))
     : undefined;
+  // Bulgu 1: after start the forming panel is gone, so a member whose name is still missing or
+  // unverified gets the same one-tap "Verify my name" here (private identities have their own).
+  const ownNameToVerify =
+    !isMockMode &&
+    wallet.kind !== "private" &&
+    (circle.phase === "Active" || circle.phase === "Completed") &&
+    needsNameVerification(currentUserMember)
+      ? currentUserMember
+      : null;
   const userHasLeft = actions.hasLeft;
 
   const allArrears = getAllMembersArrears(details);
@@ -698,6 +708,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
             onUpdated={applyDetails}
           />
         </>
+      )}
+
+      {ownNameToVerify && (
+        <VerifyMyName vault={circle.vaultAddress} member={ownNameToVerify} onUpdated={(next) => applyDetails(next)} />
       )}
 
       {circle.phase === "Active" && nextDueRound && (
