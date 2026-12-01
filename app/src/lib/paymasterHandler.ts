@@ -31,6 +31,7 @@ import {
   isSharedRateLimiter,
   OVERALL_ID,
   PAYMASTER_EXECUTE_PER_ACCOUNT,
+  PAYMASTER_EXECUTE_PER_NONCE,
   setRateLimiterForTests,
   windowEndsInSeconds,
   type RateLimiter,
@@ -319,6 +320,22 @@ export const QUOTA_STORE_UNAVAILABLE =
 export const DAILY_BUDGET_REACHED =
   "Today's budget for sponsored transactions is used up. Try again tomorrow.";
 
+export const EXECUTION_ALREADY_SUBMITTED =
+  "This signed transaction was already sent. Start the action again to sign a new one.";
+
+/**
+ * The SNIP-9 nonce of a validated outside execution: canonical hex, rebuilt by the policy from
+ * `Nonce` (typed data revision 1) or `nonce` (revision 0). Null when there is none.
+ */
+export function outsideExecutionNonce(typedData: unknown): string | null {
+  const message =
+    typedData && typeof typedData === "object" ? (typedData as { message?: unknown }).message : null;
+  if (!message || typeof message !== "object") return null;
+  const { Nonce, nonce } = message as { Nonce?: unknown; nonce?: unknown };
+  const value = Nonce ?? nonce;
+  return typeof value === "string" && /^0x[0-9a-f]+$/.test(value) ? value : null;
+}
+
 /** Sponsored executions per UTC day for the whole deployment when nothing is configured (G3). */
 export const DEFAULT_PAYMASTER_DAILY_EXECUTIONS = 500;
 /** Highest accepted PAYMASTER_DAILY_EXECUTION_BUDGET. */
@@ -386,9 +403,10 @@ function budgetRefused(error: string, retryAfterSeconds: number): Response {
 
 /**
  * Authenticated per-account quota for sponsored executions (R8 A-8), then the deployment-wide
- * daily budget (G3). The account must confirm the signature first; only then does the request
- * count against that account's daily budget and the shared one. Quotes (buildTransaction) cost
- * the sponsor nothing and stay under the per-IP and overall request limits only.
+ * daily budget (G3). The account must confirm the signature first; then each signed execution
+ * (account + nonce) is counted once (R13-1), and only a first submission counts against that
+ * account's daily budget and the shared one. Quotes (buildTransaction) cost the sponsor nothing
+ * and stay under the per-IP and overall request limits only.
  */
 async function enforceAccountQuota(
   invoke: ExecuteInvoke,
@@ -412,6 +430,17 @@ async function enforceAccountQuota(
     return paymasterJson({ error: "The account did not confirm this signature." }, 401);
   }
   const limiter = options.accountLimiter ?? getRateLimiter();
+  // R13-1: a replayed signed execution (public on-chain once it ran) stops here, before it can
+  // use up the account's quota or the shared budget.
+  const nonce = outsideExecutionNonce(invoke.typed_data);
+  if (!nonce) return paymasterJson({ error: "Malformed outside execution." }, 400);
+  const firstSubmission = await consumeExecutionBudget(
+    limiter,
+    { rule: PAYMASTER_EXECUTE_PER_NONCE, id: `${invoke.user_address.toLowerCase()}:${nonce}` },
+    env
+  );
+  if (firstSubmission === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
+  if (!firstSubmission.allowed) return paymasterJson({ error: EXECUTION_ALREADY_SUBMITTED }, 409);
   const account = await consumeExecutionBudget(
     limiter,
     { rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: invoke.user_address.toLowerCase() },

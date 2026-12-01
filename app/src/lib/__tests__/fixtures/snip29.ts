@@ -108,6 +108,14 @@ export interface TypedDataOptions {
   nonce?: string;
 }
 
+let fixtureNonce = 0x5eed;
+
+/** A fresh nonce per signed execution, as a wallet picks one (the proxy counts each nonce once). */
+export function nextNonce(): string {
+  fixtureNonce += 1;
+  return `0x${fixtureNonce.toString(16)}`;
+}
+
 export function outsideExecutionTypedData(calls: Call[], opts: TypedDataOptions = {}) {
   const now = Math.floor(Date.now() / 1000);
   return outsideExecution.getTypedData(
@@ -117,7 +125,7 @@ export function outsideExecutionTypedData(calls: Call[], opts: TypedDataOptions 
       execute_after: opts.executeAfter ?? 1,
       execute_before: opts.executeBefore ?? now + 3600,
     },
-    opts.nonce ?? "0x5eed",
+    opts.nonce ?? nextNonce(),
     calls,
     opts.version ?? "2"
   );

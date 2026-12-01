@@ -158,8 +158,10 @@ describe("G3: one shared daily budget for sponsored executions", () => {
     const res = await send(executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: redis, verifySignature: valid });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: QUOTA_STORE_UNAVAILABLE });
-    expect(keys.map((k) => k.split(":")[3])).toEqual(["paymaster", "paymaster"]);
-    expect(keys[1]).toContain("paymaster:execute:overall");
+    expect(keys.map((k) => k.split(":")[3])).toEqual(["paymaster", "paymaster", "paymaster"]);
+    expect(keys[0]).toContain("paymaster:execute:nonce");
+    expect(keys[1]).toContain("paymaster:execute:account");
+    expect(keys[2]).toContain("paymaster:execute:overall");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
