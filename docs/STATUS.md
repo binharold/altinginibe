@@ -20,8 +20,9 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   counted once).
 - **Merged on 2026-12-01:** [PR #12](https://github.com/binharold/altinginibe/pull/12) (owner audit fixes), [#13](https://github.com/binharold/altinginibe/pull/13) (wallet and API
   boundaries), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team hardening), [#16](https://github.com/binharold/altinginibe/pull/16) (R12 fixes ported from #14),
-  [#17](https://github.com/binharold/altinginibe/pull/17) (mobile UI redesign), [#18](https://github.com/binharold/altinginibe/pull/18) (R13 review fix and docs trim) and
-  [#19](https://github.com/binharold/altinginibe/pull/19) (the Crewturn name). Their
+  [#17](https://github.com/binharold/altinginibe/pull/17) (mobile UI redesign), [#18](https://github.com/binharold/altinginibe/pull/18) (R13 review fix and docs trim),
+  [#19](https://github.com/binharold/altinginibe/pull/19) (the Crewturn name) and [#20](https://github.com/binharold/altinginibe/pull/20) (full-codebase audit fixes: paymaster typed data,
+  STRK20 recovery, event checks, exited-member status, fail-closed config). Their
   per-PR notes are in
   [archive/STATUS-history.md](archive/STATUS-history.md#status-trim-after-r13-removed-2026-12-01-was-on-main-at-8ac338f).
 - **Closed without merging:** [PR #11](https://github.com/binharold/altinginibe/pull/11) and [PR #14](https://github.com/binharold/altinginibe/pull/14). Both are superseded: every
@@ -88,7 +89,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
-- **Branch `audit/code-review-fixes` (full-repo audit & hardening fixes), 2026-12-01:** `scripts/verify.sh app` **RESULT: OK** (87 files / 1100 vitest, lint, typecheck, build) and `scripts/tests/enable-ci.test.sh` PASS. `contracts/` unchanged (audited read-only; no issues found).
+- **PR #20 (full-codebase audit fixes), merged 2026-12-01 as `035b46c`:** reviewed line by line, and its 14 new tests all fail on the code before the fix. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 87 files / 1100 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success. `contracts/` unchanged.
 - **PR #19 (Crewturn name), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 86 files / 1086 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
 - **PR #18 (R13-1 replay guard, docs trim), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 85 files / 1082 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
 - Older merge and verification notes: PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).

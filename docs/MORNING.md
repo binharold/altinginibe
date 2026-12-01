@@ -4,12 +4,21 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Şu anki durum (1 Aralık akşam)
 
+- **[PR #20](https://github.com/binharold/altinginibe/pull/20) birleşti (tüm kod taraması, 14 düzeltme):**
+  - Her düzeltmeyi tek tek kontrol ettim. Yeni testlerin hepsi düzeltmeden önceki kodda kırılıyor, yani hatalar gerçekti.
+  - Para kaybettiren bir açık yoktu; kontratlara dokunulmadı.
+  - Düzeltilenler:
+    - bazı cüzdanların ücretsiz işlem isteği yanlışlıkla reddediliyordu;
+    - gizli modda, sıra önerilmiş ama başlamamış çemberde para geri alma adımı takılıyordu;
+    - kötü niyetli bir zincir sunucusunun sahte kayıtları "geç ödedi" işaretini değiştirebiliyordu;
+    - çemberden ayrılan ama o turu hâlâ borçlu olan üye erkenden "Ayrıldı" görünüyordu;
+    - bozuk ayar veya bozuk kayıtlı veri uygulamayı çökertebiliyordu.
 - **Yeni ad: Crewturn** ([PR #19](https://github.com/binharold/altinginibe/pull/19)).
   - Kullanıcının gördüğü her yerde ad artık Crewturn: uygulamanın üç dili, ana ekran simgesi, takvim hatırlatmaları, README'ler, `SECURITY.md`, lisans, hibe taslağı ve demo metinleri.
   - Depo adı (`altinginibe`), bilgisayarınızdaki klasör ve gizli anahtar klasörü aynı kaldı.
   - Kayıtlı veri anahtarları ve gizli mod sabitleri de bilerek değişmedi; değişseydi eski veriler ve gizli mod kimlikleri bozulurdu.
   - Alan adı ve marka kontrolü için aşağıda **Marka** bölümüne bakın.
-- **`main` güncel.** 1 Aralık'ta birleşenler: [PR #12](https://github.com/binharold/altinginibe/pull/12) (denetim düzeltmeleri), [#13](https://github.com/binharold/altinginibe/pull/13) (cüzdan ve API sınırları), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team sertleştirmesi), [#16](https://github.com/binharold/altinginibe/pull/16) (#14'ten alınan düzeltmeler), [#17](https://github.com/binharold/altinginibe/pull/17) (yeni mobil arayüz), [#18](https://github.com/binharold/altinginibe/pull/18) (yeni güvenlik incelemesi R13 ve belge temizliği) ve [#19](https://github.com/binharold/altinginibe/pull/19) (yeni ad: Crewturn).
+- **`main` güncel.** 1 Aralık'ta birleşenler: [PR #12](https://github.com/binharold/altinginibe/pull/12) (denetim düzeltmeleri), [#13](https://github.com/binharold/altinginibe/pull/13) (cüzdan ve API sınırları), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team sertleştirmesi), [#16](https://github.com/binharold/altinginibe/pull/16) (#14'ten alınan düzeltmeler), [#17](https://github.com/binharold/altinginibe/pull/17) (yeni mobil arayüz), [#18](https://github.com/binharold/altinginibe/pull/18) (yeni güvenlik incelemesi R13 ve belge temizliği), [#19](https://github.com/binharold/altinginibe/pull/19) (yeni ad: Crewturn) ve [#20](https://github.com/binharold/altinginibe/pull/20) (başka bir ajanın tüm kod taraması).
 - **#11 ve #14 kapatıldı.** İkisi de aynı işleri ikinci kez yapıyordu; içlerindeki düzeltmelerin hepsi zaten `main`'de. Her birine nedenini anlatan bir yorum yazıldı; dallar silinmedi.
 - **Yeni güvenlik incelemesi (R13) bir açık buldu ve kapattı:**
   - Açık: zincirde herkesin görebildiği eski bir imzalı işlem sunucumuza tekrar tekrar gönderilebiliyordu.

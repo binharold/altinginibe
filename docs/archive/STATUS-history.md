@@ -1106,3 +1106,11 @@ R13-1 and the R13 `zod` re-check added).
 | A-8 paymaster quota, upstream timeout, and `no-store` | Fixed | Timeout and no-store (PR #2); per-account quota (PR #6); shared daily budget and early exit when passive (PR #12). The proxy stays passive. |
 `PAYMASTER_API_KEY`), npm audit `zod`, the RFP gaps from the owner review section 4 (response doc section 3).
 ```
+
+#### Line replaced in STATUS.md after the PR #20 merge (verbatim)
+
+The branch result line that PR #20 added was replaced by the merged-into-`main` line.
+
+```text
+- **Branch `audit/code-review-fixes` (full-repo audit & hardening fixes), 2026-12-01:** `scripts/verify.sh app` **RESULT: OK** (87 files / 1100 vitest, lint, typecheck, build) and `scripts/tests/enable-ci.test.sh` PASS. `contracts/` unchanged (audited read-only; no issues found).
+```
