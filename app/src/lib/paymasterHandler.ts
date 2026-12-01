@@ -27,11 +27,13 @@ import {
 } from "./paymasterPolicy";
 import {
   clientBucketId,
-  enforceRateLimit,
   getRateLimiter,
+  isSharedRateLimiter,
   PAYMASTER_EXECUTE_PER_ACCOUNT,
   setRateLimiterForTests,
   type RateLimiter,
+  type RateLimitHit,
+  type RateLimitResult,
 } from "./rateLimit";
 import { readBoundedBody } from "./requestBody";
 
@@ -286,6 +288,33 @@ export interface PaymasterQuotaOptions {
 
 type ExecuteInvoke = { user_address: string; typed_data: unknown; signature: string[] };
 
+export const QUOTA_STORE_UNAVAILABLE =
+  "Sponsored transactions are paused: the shared quota store is unavailable. Try again later.";
+
+/**
+ * Counts one sponsored execution against the account's budget (Codex review, finding 3). The
+ * budget only holds if every server instance shares the counter, so it is counted in Redis
+ * without the per-instance memory fallback the other limits use: no Redis, or a Redis error,
+ * means "unavailable" and the execution is refused. Per-instance memory counts are accepted only
+ * for an explicitly self-hosted single process (PAYMASTER_ALLOW_SELF_HOSTED=1, not on Netlify or
+ * Vercel). Any limiter error also means "unavailable" (fail closed).
+ */
+async function consumeAccountQuota(
+  limiter: RateLimiter,
+  hit: RateLimitHit,
+  env: Env
+): Promise<RateLimitResult | "unavailable"> {
+  try {
+    if (isSharedRateLimiter(limiter)) return await limiter.consumeShared([hit]);
+    const singleProcess =
+      env.PAYMASTER_ALLOW_SELF_HOSTED === "1" && !isRunningOnNetlify(env) && !isRunningOnVercel(env);
+    if (!singleProcess) return "unavailable";
+    return await limiter.consume([hit]);
+  } catch {
+    return "unavailable";
+  }
+}
+
 /**
  * Authenticated per-account quota for sponsored executions (R8 A-8). The account must
  * confirm the signature first; only then does the request count against that account's
@@ -294,7 +323,8 @@ type ExecuteInvoke = { user_address: string; typed_data: unknown; signature: str
  */
 async function enforceAccountQuota(
   invoke: ExecuteInvoke,
-  options: PaymasterQuotaOptions
+  options: PaymasterQuotaOptions,
+  env: Env
 ): Promise<Response | null> {
   const check = options.verifySignature ?? getDefaultSignatureCheck();
   let verdict: SignatureVerdict;
@@ -306,11 +336,18 @@ async function enforceAccountQuota(
   if (verdict !== "valid") {
     return paymasterJson({ error: "The account did not confirm this signature." }, 401);
   }
-  return enforceRateLimit(
-    [{ rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: invoke.user_address.toLowerCase() }],
+  const result = await consumeAccountQuota(
+    options.accountLimiter ?? getRateLimiter(),
+    { rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: invoke.user_address.toLowerCase() },
+    env
+  );
+  if (result === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
+  if (result.allowed) return null;
+  return NextResponse.json(
+    { error: "This account has reached today's limit of sponsored transactions. Try again tomorrow." },
     {
-      limiter: options.accountLimiter ?? getRateLimiter(),
-      error: "This account has reached today's limit of sponsored transactions. Try again tomorrow.",
+      status: 429,
+      headers: { "retry-after": String(result.retryAfterSeconds), "cache-control": "no-store" },
     }
   );
 }
@@ -378,7 +415,7 @@ export async function handlePaymasterPost(
   }
 
   if (validation.upstreamBody.method === "paymaster_executeTransaction") {
-    const refused = await enforceAccountQuota(validation.upstreamBody.params.transaction.invoke, quota);
+    const refused = await enforceAccountQuota(validation.upstreamBody.params.transaction.invoke, quota, env);
     if (refused) return refused;
   }
 

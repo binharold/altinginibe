@@ -3,12 +3,13 @@ import { SN_SEPOLIA_CHAIN_ID } from "../contract/network";
 import {
   getDefaultSignatureCheck,
   handlePaymasterPost,
+  QUOTA_STORE_UNAVAILABLE,
   resetPaymasterRateLimiter,
   type AccountSignatureCheck,
   type PaymasterQuotaOptions,
 } from "../paymasterHandler";
 import { InMemoryRateLimiter, type PaymasterPolicyDeps } from "../paymasterPolicy";
-import { MemoryRateLimiter, PAYMASTER_EXECUTE_PER_ACCOUNT } from "../rateLimit";
+import { MemoryRateLimiter, PAYMASTER_EXECUTE_PER_ACCOUNT, RedisRateLimiter } from "../rateLimit";
 import {
   buildBody,
   CONTRIBUTE_BUNDLE,
@@ -198,5 +199,88 @@ describe("default signature check", () => {
       NEXT_PUBLIC_STARKNET_NETWORK: "sepolia",
     });
     expect(await check(USER, {} as never, ["0x1"])).toBe("unverifiable");
+  });
+});
+
+// Codex review, finding 3: the per-account budget must be counted in the shared store; without
+// it (no Redis, or a Redis error) sponsored executions pause instead of counting per instance.
+describe("Codex finding 3: the sponsorship quota never falls back to per-instance counts", () => {
+  const NETLIFY_ENV = {
+    PAYMASTER_API_KEY: "test-secret-key",
+    PAYMASTER_URL: "https://paymaster.example.invalid/rpc",
+    HOSTING_PLATFORM_BUILD_MARKER: "netlify",
+  };
+
+  function sendOn(env: Record<string, string | undefined>, body: unknown, quota: PaymasterQuotaOptions) {
+    return handlePaymasterPost(
+      post(body),
+      deps,
+      new InMemoryRateLimiter(10_000, 60_000),
+      env,
+      new InMemoryRateLimiter(10_000, 60_000),
+      quota
+    );
+  }
+
+  /** A Redis REST double: INCR per key, or failing on every call. */
+  function redis(mode: "ok" | "down") {
+    const counts = new Map<string, number>();
+    const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
+      if (mode === "down") throw new Error("connect ECONNREFUSED");
+      const [, , , key] = JSON.parse(String(init?.body)) as string[];
+      const next = (counts.get(key) ?? 0) + 1;
+      counts.set(key, next);
+      return new Response(JSON.stringify({ result: next }), { status: 200 });
+    }) as typeof fetch;
+    return new RedisRateLimiter({ url: "https://redis.example.invalid", token: "t", fetch: fetchImpl, log: () => {} });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("on Netlify without Redis, sponsored executions answer 503 and never reach the upstream", async () => {
+    const fetchSpy = okUpstream();
+    const res = await sendOn(NETLIFY_ENV, executeBody(CONTRIBUTE_BUNDLE()), {
+      accountLimiter: new MemoryRateLimiter(),
+      verifySignature: valid(),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: QUOTA_STORE_UNAVAILABLE });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // Quotes cost nothing and are not affected.
+    expect((await sendOn(NETLIFY_ENV, buildBody(CONTRIBUTE_BUNDLE()), { verifySignature: valid() })).status).toBe(200);
+  });
+
+  it("a Redis failure pauses sponsored executions instead of counting in memory", async () => {
+    const fetchSpy = okUpstream();
+    const res = await sendOn(NETLIFY_ENV, executeBody(CONTRIBUTE_BUNDLE()), {
+      accountLimiter: redis("down"),
+      verifySignature: valid(),
+    });
+    expect(res.status).toBe(503);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("with Redis up, the shared count enforces the daily budget", async () => {
+    const fetchSpy = okUpstream();
+    const quota = { accountLimiter: redis("ok"), verifySignature: valid() };
+    for (let i = 0; i < LIMIT; i += 1) {
+      expect((await sendOn(NETLIFY_ENV, executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(200);
+    }
+    expect((await sendOn(NETLIFY_ENV, executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(429);
+    expect(fetchSpy).toHaveBeenCalledTimes(LIMIT);
+  });
+
+  it("only an explicitly self-hosted single process may count in memory", async () => {
+    okUpstream();
+    const local = { ...NETLIFY_ENV, HOSTING_PLATFORM_BUILD_MARKER: "", PAYMASTER_ALLOW_SELF_HOSTED: "1" };
+    expect(
+      (await sendOn(local, executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: new MemoryRateLimiter(), verifySignature: valid() })).status
+    ).toBe(200);
+    const vercel = { ...local, VERCEL: "1" };
+    expect(
+      (await sendOn(vercel, executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: new MemoryRateLimiter(), verifySignature: valid() })).status
+    ).toBe(503);
   });
 });
