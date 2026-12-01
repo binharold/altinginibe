@@ -4,7 +4,23 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
-## Red Team security hardening & optimizations (PR #15)
+## Owner's new PRs reviewed (2026-12-01)
+
+- **Merged after review and full verification:**
+  - PR #13 (Codex, wallet and API boundaries) as `4b467a1`.
+  - PR #15 (Red Team hardening) as `0b9ee73`. Its conflicts with #13 were resolved by keeping both
+    hardenings.
+- **Not merged as-is:**
+  - PR #11 (Codex, the same audit as PR #12) is superseded by PR #12 plus its own follow-up, PR #13.
+  - PR #14 (R12 deep audit) duplicates PRs #12, #13 and #15 and conflicts with them.
+- **Ported from PR #14** (the fixes nothing else covered): 503 instead of 500 on metadata RPC
+  outages, address bounds, the vault's `MAX_DEADLINE`, bounded wallet discovery and names, a
+  15 s metadata timeout with Retry-After, stats cache checks, and C1 controls in names. Mapping:
+  [reviews/R12-deep-audit-response.md](reviews/R12-deep-audit-response.md).
+- Three test files held literal invisible and text-direction characters (one from PR #12). They
+  are now escapes, and a test keeps `app/src` free of them.
+
+## Red Team security hardening & optimizations (merged into `main`, PR #15)
 
 - Line-by-line Red Team security audit and optimization pass over the whole repo (`contracts/`, `app/`, `scripts/`, CI). `contracts/src/` verified clean and left unchanged.
 - **Security & reliability fixes:**
@@ -185,6 +201,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **PRs #13 and #15 merged into `main` (2026-12-01, owner's instruction):** as `4b467a1` and `0b9ee73`. Before each merge: `scripts/verify.sh` **RESULT: OK** (PR #13: 106 snforge, 80 files / 1026 vitest; PR #15 with #13: 82 files / 1057 vitest) and `scripts/verify.sh e2e` **RESULT: OK**. Hosted CI success on both heads.
 - **PR #12 merged into `main` (2026-12-01, owner's instruction):** the 2026-12-01 audit fixes, as `3500a83`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI on the branch head: **success**: https://github.com/binharold/altinginibe/actions/runs/46672518962.
 - **R10 spec fix, savings Sepolia phase 1 and R11 merged into `main` (2026-12-01 finish step):** `ai-panel/f82eaa43-2-1` (`7b1ad16`, which already merges `-1-1` `d7f8cfb` and `-1-2` `306b350`) merged with `--no-ff` as `7f8670e`, no conflicts; `contracts/` and `app/` unchanged since `b23124e`. Rechecked read-only on Sepolia before merging: chain ID `SN_SEPOLIA`, all [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) `SUCCEEDED` and matching the gitignored manifest, vault class = `SavingsVault` class hash, `total_saved` and vault MockUSDC balance `20000000`, `unlock_at` `1796302416`. The 14 STATUS lines the branch removed are verbatim in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30). [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected `--resume` after unlock. `scripts/verify.sh` on merged `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); ShellCheck and `bash -n` clean for `scripts/sepolia-savings-e2e.sh`. `scripts/verify.sh e2e` not re-run. Pushed to `origin/main`.
 - **R10 review merged into `main` (2026-12-01 finish step):** `ai-panel/43c930be-1-1` (`c164208`, Codex's independent `SavingsVault` review; a different account from the author, Claude) merged with `--no-ff` as `7c83a78`, no conflicts. Docs only: `git diff --stat 8d298b6 HEAD -- contracts app scripts` is empty. Spot-checked against the source: `savings_vault.cairo` blob `cd6abb2` matches the review, and R10-1..3 match the code and spec lines cited. `scripts/verify.sh` on the merged tree: **RESULT: OK** (106 snforge, 71 files / 971 vitest, 22 enable-ci, lint, typecheck, build). `scripts/verify.sh e2e` not re-run in this step (the reviewer's run on `8d298b6`: OK, savings smoke 11/11, rotating 12/12, Chromium 1/1). The STATUS lines the branch dropped are kept in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).

@@ -345,11 +345,21 @@ async function redisStatsCommand(store: RedisStatsStore, args: string[]): Promis
   }
 }
 
+/**
+ * Clock-skew allowance for shared cache entries: a serverless instance slightly behind the writer
+ * still accepts a fresh entry (R12 F-07, from PR #14).
+ */
+export const STATS_CACHE_CLOCK_SKEW_MS = 60_000;
+
 function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
   if (typeof raw !== "string") return null;
   try {
     const { value, expiresAt } = JSON.parse(raw) as { value: Record<string, unknown>; expiresAt: number };
-    if (!Number.isSafeInteger(expiresAt) || expiresAt <= nowMs || expiresAt > nowMs + STATS_CACHE_TTL_MS) {
+    if (
+      !Number.isSafeInteger(expiresAt) ||
+      expiresAt <= nowMs ||
+      expiresAt > nowMs + STATS_CACHE_TTL_MS + STATS_CACHE_CLOCK_SKEW_MS
+    ) {
       return null;
     }
     if (!value || value.status !== "ok" || value.network !== "sepolia" || typeof value.partial !== "boolean" ||
@@ -365,7 +375,16 @@ function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
         return null;
       }
     }
-    return { value: value as unknown as OnChainStatsOk, expiresAt };
+    const typed = value as unknown as OnChainStatsOk;
+    // An entry whose totals contradict each other is not served (R12 F-07).
+    if (
+      typed.circlesCompleted > typed.circlesStarted ||
+      typed.circlesStarted > typed.circlesCreated ||
+      typed.contributionsCount + typed.arrearsPaymentsCount !== typed.paymentsMade
+    ) {
+      return null;
+    }
+    return { value: typed, expiresAt };
   } catch {
     return null;
   }

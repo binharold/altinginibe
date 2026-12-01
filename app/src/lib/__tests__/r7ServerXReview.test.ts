@@ -119,7 +119,7 @@ describe("X-1: per-vault limits are counted only after cheap checks, in separate
 
 describe("X-5: invisible characters cannot make a look-alike duplicate name", () => {
   it("drops zero-width and other default-ignorable characters from the comparison key", () => {
-    for (const variant of ["Ada​", "A­da", "⁠Ada", "Ada﻿", "A‍da", "Ada️"]) {
+    for (const variant of ["Ada\u200B", "A\u00ADda", "\u2060Ada", "Ada\uFEFF", "A\u200Dda", "Ada\uFE0F"]) {
       expect(displayNameKey(variant)).toBe(displayNameKey("Ada"));
     }
     expect(displayNameKey("Ada　Lovelace")).toBe(displayNameKey("ada lovelace"));
@@ -132,7 +132,7 @@ describe("X-5: invisible characters cannot make a look-alike duplicate name", ()
     chain.addAccount(BOB, BOB_KEY);
     const deps: MetadataDeps = { config: TEST_CONFIG, rpc: chain, store: new MemoryMetadataStore(), now: () => NOW };
     expect((await handleRegister(await registerBody(), deps)).status).toBe(200);
-    const res = await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Ad​a"), deps);
+    const res = await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Ad\u200Ba"), deps);
     expect(res).toEqual({ status: 400, body: { error: "Invalid name." } });
     expect((await deps.store.get(VAULT))!.claims[BOB]).toBeUndefined();
   });

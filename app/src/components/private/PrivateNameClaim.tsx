@@ -58,7 +58,11 @@ export function PrivateNameClaim({
 }) {
   const t = useTranslations("privateMode");
   const [name, setName] = useState<string | null>(null);
-  if (nameStored) return null;
+  // R12 F-06 (from PR #14): once this identity's name is stored, hide the box at once instead of
+  // briefly showing "unavailable" until the circle details catch up.
+  const [storedFor, setStoredFor] = useState<string | null>(null);
+  const identityKey = `${vault}:${shadowAddress}`;
+  if (nameStored || storedFor === identityKey) return null;
   // In-memory read of the device store: cheap enough for every render.
   let pending: { displayName: string; inFlight: boolean } | null = null;
   try {
@@ -101,6 +105,7 @@ export function PrivateNameClaim({
               const message = t(nameClaimMessageKey(outcome));
               if (outcome.status === "stored") {
                 onNotice(message);
+                setStoredFor(identityKey);
                 onStored?.();
               } else {
                 onError(message);

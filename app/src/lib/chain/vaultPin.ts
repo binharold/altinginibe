@@ -17,8 +17,16 @@ export type VaultCheck =
         | "TOKEN_MISMATCH";
     };
 
+/** Starknet contract addresses are below 2^251 (R12 F-02, ported from PR #14). */
+export const STARKNET_CONTRACT_ADDRESS_BOUND = BigInt(1) << BigInt(251);
+
+/** A non-zero 0x-hex contract address below 2^251; anything else would only make the RPC fail. */
 export function isHexAddress(value: unknown): value is string {
-  return typeof value === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(value.trim());
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!/^0x[0-9a-fA-F]{1,64}$/.test(trimmed)) return false;
+  const parsed = BigInt(trimmed);
+  return parsed > BigInt(0) && parsed < STARKNET_CONTRACT_ADDRESS_BOUND;
 }
 
 async function readBool(rpc: ChainRpc, contractAddress: Address, entrypoint: string, calldata: string[] = []) {

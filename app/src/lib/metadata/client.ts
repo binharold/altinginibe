@@ -48,8 +48,17 @@ export function metadataRetryAfter(value: string | null | undefined): number | u
   return Number.isSafeInteger(seconds) ? seconds : undefined;
 }
 
-function toError(status: number, json: unknown, fallback: string): MetadataError {
-  return new MetadataError(status, metadataErrorMessage(status, json, fallback), metadataErrorCode(json));
+/** Upper bound on one metadata request, so a stalled server cannot hang a join (R12 F-07). */
+export const METADATA_HTTP_TIMEOUT_MS = 15_000;
+
+/** Every error keeps the server's Retry-After, so callers can wait it out (R12 F-07). */
+function toError(status: number, json: unknown, fallback: string, retryAfterSeconds?: number): MetadataError {
+  return new MetadataError(
+    status,
+    metadataErrorMessage(status, json, fallback),
+    metadataErrorCode(json),
+    retryAfterSeconds
+  );
 }
 
 /** Response header with the metadata server's clock in UNIX seconds (R8 round 3 F4). */
@@ -94,6 +103,7 @@ export class HttpMetadataClient implements CircleMetadataClient {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
         cache: "no-store",
+        signal: AbortSignal.timeout(METADATA_HTTP_TIMEOUT_MS),
       });
     } catch (err) {
       // XCF-5: tag transport failures here so only these count as retryable network errors.
@@ -109,53 +119,53 @@ export class HttpMetadataClient implements CircleMetadataClient {
   }
 
   async register(body: RegisterCircleBody): Promise<void> {
-    const { status, json } = await this.post<{ error?: string }>("/api/circles", body);
+    const { status, json, retryAfterSeconds } = await this.post<{ error?: string }>("/api/circles", body);
     if (status !== 200) {
-      throw toError(status, json, "Register failed");
+      throw toError(status, json, "Register failed", retryAfterSeconds);
     }
   }
 
   async view(vault: string, inviteCode: string): Promise<CircleMetadataView | null> {
-    const { status, json } = await this.post<CircleMetadataView & { error?: string }>(
+    const { status, json, retryAfterSeconds } = await this.post<CircleMetadataView & { error?: string }>(
       `/api/circles/${encodeURIComponent(vault)}/view`,
       { inviteCode }
     );
     if (status === 404) return null;
     if (status !== 200) {
-      throw toError(status, json, "View failed");
+      throw toError(status, json, "View failed", retryAfterSeconds);
     }
     return json;
   }
 
   async claim(vault: string, body: ClaimBody): Promise<{ verified: boolean }> {
-    const { status, json } = await this.post<{ verified?: boolean; error?: string }>(
+    const { status, json, retryAfterSeconds } = await this.post<{ verified?: boolean; error?: string }>(
       `/api/circles/${encodeURIComponent(vault)}/claims`,
       body
     );
     if (status !== 200) {
-      throw toError(status, json, "Claim failed");
+      throw toError(status, json, "Claim failed", retryAfterSeconds);
     }
     return { verified: Boolean(json.verified) };
   }
 
   async addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void> {
-    const { status, json } = await this.post<{ error?: string }>(
+    const { status, json, retryAfterSeconds } = await this.post<{ error?: string }>(
       `/api/circles/${encodeURIComponent(vault)}/codes`,
       body
     );
     if (status !== 200) {
-      throw toError(status, json, "Adding the invite code failed");
+      throw toError(status, json, "Adding the invite code failed", retryAfterSeconds);
     }
   }
 
   /** Drops a name the chain shows as stale (G1). The server checks the chain itself. */
   async releaseClaim(vault: string, body: ReleaseClaimBody): Promise<{ released: boolean }> {
-    const { status, json } = await this.post<{ released?: boolean; error?: string }>(
+    const { status, json, retryAfterSeconds } = await this.post<{ released?: boolean; error?: string }>(
       `/api/circles/${encodeURIComponent(vault)}/claims/release`,
       body
     );
     if (status !== 200) {
-      throw toError(status, json, "Releasing the name failed");
+      throw toError(status, json, "Releasing the name failed", retryAfterSeconds);
     }
     return { released: json.released === true };
   }
@@ -167,9 +177,7 @@ export class HttpMetadataClient implements CircleMetadataClient {
       body
     );
     if (status !== 200) {
-      throw new MetadataError(
-        status, metadataErrorMessage(status, json, "Private claim failed"), metadataErrorCode(json), retryAfterSeconds
-      );
+      throw toError(status, json, "Private claim failed", retryAfterSeconds);
     }
   }
 }
