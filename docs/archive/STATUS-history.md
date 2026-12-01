@@ -845,3 +845,11 @@ R11 integration: original STATUS lines preserved with their exact indentation.
   The Sepolia deployment of the reviewed class with MockUSDC is done: phase 1 passed (below).
 - **Savings vault on Sepolia, phase 1 (2026-12-01, branch `ai-panel/f82eaa43-1-2`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** (rotating smoke 12/12, savings smoke 11/11, deploy, demo seed, app devnet integration, Playwright Chromium) before any Sepolia write. `scripts/sepolia-savings-e2e.sh` phase 1: **PASS**, 13 transactions, all `SUCCEEDED` ([details](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending)). `contracts/` and `app/` unchanged. Older bullets: [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
 ```
+
+### Integration-branch result line (replaced 2026-12-01 finish step; was on branch `ai-panel/f82eaa43-2-1` at `7b1ad16`)
+
+Replaced in STATUS by the merged-into-`main` result line.
+
+```text
+- **R10 spec and Sepolia phase 1 merged on the integration branch** (`2247b7f`). All [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) succeeded. [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected release script after unlock. Merged-tree `scripts/verify.sh` **RESULT: OK** (106 contract tests, 971 app tests).
+```
