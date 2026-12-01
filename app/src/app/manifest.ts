@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { BRAND } from "@/lib/brand";
 
-const DEFAULT_NAME = "Savings Circle";
+const DEFAULT_NAME = "Crewturn";
 
 /** Short home-screen label: the whole name when it fits, else its first word. */
 function shortName(name: string): string {
@@ -11,12 +11,12 @@ function shortName(name: string): string {
 }
 
 // Served at /manifest.webmanifest (Next adds the <link rel="manifest">). Name and theme colour
-// follow the white-label settings in lib/brand.ts; the defaults match the original manifest.
+// follow the white-label settings in lib/brand.ts; without them the product name is Crewturn.
 export default function manifest(): MetadataRoute.Manifest {
   const name = BRAND.name ?? DEFAULT_NAME;
   return {
     name,
-    short_name: BRAND.name ? shortName(name) : "Circle",
+    short_name: shortName(name),
     description: "Invite-only savings circle vaults held by your organizer on Starknet.",
     start_url: "/",
     display: "standalone",

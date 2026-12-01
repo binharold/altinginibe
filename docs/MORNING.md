@@ -4,6 +4,11 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Şu anki durum (1 Aralık akşam)
 
+- **Yeni ad: Crewturn.**
+  - Kullanıcının gördüğü her yerde ad artık Crewturn: uygulamanın üç dili, ana ekran simgesi, takvim hatırlatmaları, README'ler, `SECURITY.md`, lisans, hibe taslağı ve demo metinleri.
+  - Depo adı (`altinginibe`), bilgisayarınızdaki klasör ve gizli anahtar klasörü aynı kaldı.
+  - Kayıtlı veri anahtarları ve gizli mod sabitleri de bilerek değişmedi; değişseydi eski veriler ve gizli mod kimlikleri bozulurdu.
+  - Alan adı ve marka kontrolü için aşağıda **Marka** bölümüne bakın.
 - **`main` güncel.** 1 Aralık'ta birleşenler: [PR #12](https://github.com/binharold/altinginibe/pull/12) (denetim düzeltmeleri), [#13](https://github.com/binharold/altinginibe/pull/13) (cüzdan ve API sınırları), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team sertleştirmesi), [#16](https://github.com/binharold/altinginibe/pull/16) (#14'ten alınan düzeltmeler), [#17](https://github.com/binharold/altinginibe/pull/17) (yeni mobil arayüz) ve [#18](https://github.com/binharold/altinginibe/pull/18) (yeni güvenlik incelemesi R13 ve belge temizliği).
 - **#11 ve #14 kapatıldı.** İkisi de aynı işleri ikinci kez yapıyordu; içlerindeki düzeltmelerin hepsi zaten `main`'de. Her birine nedenini anlatan bir yorum yazıldı; dallar silinmedi.
 - **Yeni güvenlik incelemesi (R13) bir açık buldu ve kapattı:**
@@ -33,6 +38,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 5. **Çeviriler:** siteyi herkese açmadan önce Urduca ve Tagalogca bilen birine okutun (çeviriler yapay zekâ taslağı).
 6. **Avukat ve dış denetim:** aşağıda 3. ve 4. madde.
 7. **Hibe başvurusu:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki `[OWNER: ...]` alanlarını doldurun (aşağıda 5. madde). Başvuruyu siz gönderirsiniz.
+8. **Alan adları:** `crewturn.com`, `crewturn.app` ve `crewturn.net` alın, sonra marka araştırmasını yapın (aşağıda **Marka**).
 
 > **Hatırlatma:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
 
@@ -42,7 +48,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın**; kredi kartı isteyen ekran çıkarsa durun. **`PAYMASTER_API_KEY` girmeyin** (Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif; ileride açılacaksa önce `PAYMASTER_FORWARDER_ADDRESS` girilmeli ve sağlayıcının kendi panelinde harcama tavanı konmalı; hesap başı kota ve site geneli günlük sınır hazır).
 1. **Netlify:** https://app.netlify.com/signup → GitHub ile **Free** plan. **Add new site** → **Import from Git** → **GitHub** → `binharold/altinginibe` ve **`main`**. (Listede yoksa **Configure Netlify on GitHub** → **Only select repositories** → `binharold/altinginibe` → **Save**; izin yönetimi: https://github.com/settings/installations.)
 2. **Build ayarlarına dokunmayın:** `netlify.toml` klasörü (`app`), komutu (`npm run build`), yayını (`.next`), Node 22'yi ve ülke engelini (`country-gate`) otomatik ayarlar.
-3. **Upstash Redis (Free):** https://console.upstash.com → **Redis** → **+ Create Database** (örn. `altinginibe`, **Free**) → **Connect** → **REST** → `UPSTASH_REDIS_REST_URL` ve normal (Read Only olmayan) `UPSTASH_REDIS_REST_TOKEN` değerlerini kopyalayın.
+3. **Upstash Redis (Free):** https://console.upstash.com → **Redis** → **+ Create Database** (örn. `crewturn`, **Free**) → **Connect** → **REST** → `UPSTASH_REDIS_REST_URL` ve normal (Read Only olmayan) `UPSTASH_REDIS_REST_TOKEN` değerlerini kopyalayın.
 4. **Ortam değişkenleri (Environment variables → Add a variable; asla `netlify.toml`'a yazmayın):**
    - `NEXT_PUBLIC_WALLET_MODE` = `starkzap`
    - `NEXT_PUBLIC_STARKNET_NETWORK` = `sepolia`
@@ -107,7 +113,11 @@ Resmî sayfa: https://www.starknet.io/grants/seed-grants/ (29 Kasım 2026) — e
 | §11 iletişim | E-posta veya Telegram | **Doldurulmalı.** |
 
 ## Marka
-Aday adlar [PLAN.md §9](PLAN.md)'da: Rondo, Orbita, Kinloop, Turnwise, Sava (marka/alan adı kontrolü yapılmadı). **Öneri:** başvuruyu `altinginibe` ile yapın, markayı sonra seçin.
+**Ad: Crewturn** ("Your crew, your turn": ekip sırayla parayı alır). 1 Aralık'ta seçildi; elenen adaylar ve nedenleri [PLAN.md §9](PLAN.md#9-brand-name-proposals)'da. 1 Aralık'ta `crewturn.com`, `crewturn.app` ve `crewturn.net` kayıt sunucularında boştu.
+
+- **Alan adlarını siz alın:** ödeme gerektiği için ajan alamaz. Herhangi bir alan adı firmasından üçünü de alın; ne kadar erken o kadar iyi.
+- **Marka araştırması:** genel internet aramasında aynı adla bir şirket, uygulama veya marka çıkmadı, ama bu kesin kontrol değil. Herkese açmadan önce WIPO Global Brand Database (https://branddb.wipo.int), USPTO ve EUIPO'da "Crewturn" aratın; mümkünse avukata da sorun (aşağıda 3. madde).
+- **GitHub deposunun adı (isteğe bağlı):** depo hâlâ `altinginibe`. İsterseniz GitHub'da Settings → General → Repository name ile değiştirin; GitHub eski adresi yeni adrese yönlendirir. Bu bir GitHub ayarı olduğu için ajan değiştiremez.
 
 ## Uygulamayı tek komutla deneyin
 ```bash

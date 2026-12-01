@@ -1,4 +1,4 @@
-# Savings Circle PWA (`/app`)
+# Crewturn PWA (`/app`)
 
 Mobile-first Next.js 16 + Tailwind + `next-intl` (EN) Progressive Web App for invite-only Starknet savings circle vaults.
 

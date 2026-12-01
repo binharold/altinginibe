@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record a silent mobile-viewport (390x844) demo video of Savings Circle on a fresh local starknet-devnet.
+# Record a silent mobile-viewport (390x844) demo video of Crewturn on a fresh local starknet-devnet.
 #
 # Usage: scripts/record-demo.sh
 # Output: demo-output/demo-<YYYYMMDD-HHMMSS>.webm (git-ignored)

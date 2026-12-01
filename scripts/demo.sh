@@ -191,7 +191,7 @@ fi
 # ---------------------------------------------------------------- summary
 echo ""
 echo "================================================================"
-echo "Savings Circle local demo is ready (devnet only, test tokens)"
+echo "Crewturn local demo is ready (devnet only, test tokens)"
 echo "================================================================"
 echo "  App URL:        $app_url"
 echo "  Demo manifest:  contracts/target/deployments/demo-devnet.json"

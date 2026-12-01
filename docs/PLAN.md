@@ -1,6 +1,6 @@
 # PLAN: Global savings circles on Starknet
 
-Working name: `altinginibe` (repo name). Final brand name: see [Brand name proposals](#9-brand-name-proposals).
+Product name: **Crewturn** (chosen 2026-12-01). The repository keeps the working name `altinginibe`. See [Brand name proposals](#9-brand-name-proposals).
 
 ## 1. What we are building
 
@@ -224,5 +224,22 @@ Criteria: short, easy to say in many languages, and not a ROSCA term owned by on
 | **Turnwise** | Everyone gets their turn |
 | **Sava** | Short, close to "save"; two open syllables |
 
-**Status: trademark and domain checks are still pending for all five.** None of them is cleared for use.
-These checks must be done before any public use (see `docs/MORNING.md`).
+**Decision (2026-12-01, owner): Crewturn.** "Your crew, your turn": the group takes turns receiving
+the pot. Short and easy to say in English, Spanish, Tagalog, Urdu and Turkish (where *tur* is a round).
+
+Domain check on 2026-12-01 at the registries' RDAP services (Verisign for `.com`/`.net`, Google
+Registry for `.app`); 166 `.com` names were tried:
+
+- `crewturn.com`, `crewturn.app` and `crewturn.net` were **unregistered**. The owner registers them;
+  agents cannot pay for services.
+- All five names above were **taken** as `.com` (`rondo.com`, `orbita.com`, `kinloop.com`,
+  `turnwise.com`, `sava.com`), as were `turnpool.com`, `kinpool.com`, `turnpot.com` and `ourturn.com`.
+- Other unregistered names, not chosen:
+  - `circleturn.com`: "Circle" is the brand of the USDC issuer, a trademark risk for a USDC app.
+  - `kinturn.com`: *kin* means "grudge" in Turkish.
+  - `palturn.com`: PayPal is known to oppose financial brands built on "pal".
+  - `rondapool.com`: less global.
+
+A web search found no company, app or trademark named Crewturn. **Still to do before public use:** a
+trademark search (WIPO Global Brand Database, USPTO, EUIPO; ideally with counsel, see
+`docs/LEGAL_QUESTIONS.md`).

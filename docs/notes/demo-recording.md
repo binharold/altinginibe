@@ -1,6 +1,6 @@
 # Local Devnet Demo Recording & Captioned Video Pipeline
 
-This workflow produces an upload-ready, mobile-viewport (`390×844`) demo video of the Savings Circle MVP on a fresh local `starknet-devnet` using **free local tools only** (Playwright Chromium, macOS `say`, and `ffmpeg`). No paid services, online TTS, or accounts are required.
+This workflow produces an upload-ready, mobile-viewport (`390×844`) demo video of the Crewturn MVP on a fresh local `starknet-devnet` using **free local tools only** (Playwright Chromium, macOS `say`, and `ffmpeg`). No paid services, online TTS, or accounts are required.
 
 ## Quick start
 

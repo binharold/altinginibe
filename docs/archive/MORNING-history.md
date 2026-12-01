@@ -304,3 +304,9 @@ R13 sonrası `docs/MORNING.md` sadeleştirilirken buraya kelimesi kelimesine ta�
 - **Kilitli birikim kontratı bağımsız incelemeden geçti (1 Aralık, R10):** Kontratı Claude yazdı, Codex (farklı hesap) inceledi. Sonuç: **test ağı (devnet/Sepolia, test USDC ile) için onaylandı.** Kritik, yüksek veya orta düzey bulgu yok; 1 düşük, 2 bilgi notu var (ikisi belge metni, biri uygulama ekranı; para güvenliğini etkilemiyor). Yerel testte her üye kilit tarihinde kendi birikimini eksiksiz geri aldı. Rapor `main`'e eklendi, testler yeniden geçti (**RESULT: OK**: 106 kontrat, 971 uygulama testi). Kod değişmedi. Rapor: [reviews/R10-savings-vault-review.md](../reviews/R10-savings-vault-review.md)
 - **Açık PR yok.** Kilitli birikim kontratı Sepolia'ya kuruldu (1. aşama bitti, kilit 3 Aralık'ta açılıyor); uygulamada ekranı henüz yok.
 - Eski durum notları: [archive/MORNING-history.md](MORNING-history.md)
+
+# Sabah notu · 1 Aralık 2026, eski Marka satırı (arşiv)
+
+Ad Crewturn olarak seçilince `docs/MORNING.md` içindeki **Marka** bölümünde yerini yeni metne bıraktı; kelimesi kelimesine, bağlantı bu klasöre göre düzeltildi.
+
+Aday adlar [PLAN.md §9](../PLAN.md)'da: Rondo, Orbita, Kinloop, Turnwise, Sava (marka/alan adı kontrolü yapılmadı). **Öneri:** başvuruyu `altinginibe` ile yapın, markayı sonra seçin.

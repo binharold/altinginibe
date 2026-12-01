@@ -1,6 +1,8 @@
-# Savings Circle (ROSCA Vaults on Starknet)
+# Crewturn (ROSCA vaults on Starknet)
 
 An invite-only savings circle (ROSCA — *tanda, susu, pardner, stokvel, kameti*) application on Starknet, built to match the StarkWare RFP [Savings circle vaults the organizer holds, not you](https://strk20.starknet.io/rfp/savings-circle-vaults).
+
+The product name is **Crewturn** ("Your crew, your turn"). The repository keeps its working name, `altinginibe`.
 
 An organizer creates a circle with fixed rules (member capacity, USDC per round, weekly or monthly schedule), shares a private invite link, and proposes the payout order and dates. Every approved member confirms the order on-chain before the circle starts. In each round, eligible members contribute exact USDC amounts; the app can release the pot to the round’s fixed recipient in the last contribution bundle. Partial rounds require a separate settlement call after the grace period.
 

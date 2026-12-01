@@ -4,6 +4,9 @@ Project: a **global savings circle (ROSCA) app on Starknet** — tanda, susu, pa
 stokvel, kameti, etc. It must match the StarkWare RFP
 ["Savings circle vaults the organizer holds, not you"](https://strk20.starknet.io/rfp/savings-circle-vaults).
 Goal: a working MVP and a Starknet Foundation Seed Grant application.
+Product name: **Crewturn** (chosen 2026-12-01). The repository, the local folder and the secrets folder
+keep the working name `altinginibe`. Never rename internal identifiers (storage keys, Redis prefixes,
+the edge header, calendar UIDs, STRK20 dapp name and tags): renaming them orphans data or identities.
 
 ## Layout
 
