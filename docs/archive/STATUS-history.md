@@ -1095,3 +1095,14 @@ are adjusted for this folder; nothing else changed.
 #### Owner action done (moved)
 
 - Close PRs #11 and #14 on GitHub: both are superseded and their fixes are on `main` (PRs #12, #13, #15 and #16). Closing them was not part of the review request, so the agent left them open. (Done on 2026-12-01: both PRs closed with a comment on the owner's instruction.)
+
+#### Lines replaced in STATUS.md by the R13 update (verbatim)
+
+Each line below was replaced in `docs/STATUS.md` by a longer version of itself (new pointer targets,
+R13-1 and the R13 `zod` re-check added).
+
+```text
+- Older merge and verification notes (PRs #1 to #8, Sepolia round 2, docs cleanup, R8): [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
+| A-8 paymaster quota, upstream timeout, and `no-store` | Fixed | Timeout and no-store (PR #2); per-account quota (PR #6); shared daily budget and early exit when passive (PR #12). The proxy stays passive. |
+`PAYMASTER_API_KEY`), npm audit `zod`, the RFP gaps from the owner review section 4 (response doc section 3).
+```
