@@ -962,16 +962,6 @@ export class StarknetCircleService implements CircleService {
     return this.sendTracked(txStatusBus.newId(), label, calls, expected);
   }
 
-  /** XCF-4: throws WRONG_ACCOUNT unless both the captured and the current signer are `expected`. */
-  private assertStillAccount(signer: CircleSigner, expected: Address): void {
-    const current = this.getSigner();
-    if (!sameFelt(signer.address, expected) || !current || !sameFelt(current.address, expected)) {
-      throw new CircleTxError("WRONG_ACCOUNT", {
-        message: "Connected account changed; name claim aborted",
-      });
-    }
-  }
-
   private async chainId(): Promise<string> {
     if (!this.chainIdCache) this.chainIdCache = await this.rpc.getChainId();
     return this.chainIdCache;
@@ -989,8 +979,7 @@ export class StarknetCircleService implements CircleService {
     action: "register" | "claim" | "add_code",
     vault: Address,
     fields: Record<string, string>,
-    submit: (signed: { issuedAt: number; signature: string[] }) => Promise<T>,
-    expectedAccount?: Address
+    submit: (signed: { issuedAt: number; signature: string[] }) => Promise<T>
   ): Promise<T> {
     const v = normalizeFelt(vault);
     // Mirrors the server: organizer writes share organizerIssuedAt per vault,
@@ -1025,9 +1014,10 @@ export class StarknetCircleService implements CircleService {
         fields,
         issuedAt,
       });
-      // XCF-4: the account may have switched while this write waited in its slot.
-      if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
+      // The active account can change in the queue or while the wallet prompt is open.
+      this.requireSigner(signer.address);
       const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
+      this.requireSigner(signer.address);
       return submit({ issuedAt, signature });
     });
     const tail = run.catch(() => undefined);
@@ -1211,7 +1201,6 @@ export class StarknetCircleService implements CircleService {
     if (!code) throw new Error("Invite code missing for this circle");
     const clean = validateDisplayName(displayName);
     // Remembered on this device (name only, no invite code) for a later re-claim (R7 X-7).
-    if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
     this.displayNames.set(vault, signer.address, clean);
     const fields = { displayName: clean, inviteCodeHash: await sha256Hex(code) };
     return this.signedWrite(
@@ -1225,8 +1214,7 @@ export class StarknetCircleService implements CircleService {
           inviteCode: code,
           displayName: clean,
           ...signed,
-        }),
-      expectedAccount
+        })
     );
   }
 
@@ -1821,8 +1809,9 @@ export class StarknetCircleService implements CircleService {
     call: (vault: Address) => ContractCall
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    const expected = this.requireSigner().address;
     await this.ensureSessionCovers?.(vault);
-    await this.send(label, [call(vault)]);
+    await this.send(label, [call(vault)], expected);
     return this.readDetails(vault);
   }
 

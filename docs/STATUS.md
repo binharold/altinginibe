@@ -157,6 +157,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 - Aligned metadata and paymaster account-signature limits, and made sponsored execution limits shared when Redis is configured. Disabled sponsorship returns before chain policy reads.
 - Repaired organizer enrollment recovery, reapplication after rejection, private name preflight, and wallet selection ordering. Cartridge members can retry name verification directly on their dashboard.
 - Protected displayed names from directional controls, localized displayed dates, and corrected timing assumptions in local verification.
+- Circle writes retain their initiating account across session refresh. A pending metadata signature is discarded after an account change or sign-out, and the previous signer is unavailable during wallet replacement.
 - Contract classes and authorization rules are unchanged. Savings UI, live phone/hosting verification, invite revocation and enforced script CSP remain open.
 
 ## Latest verified results (`main`)

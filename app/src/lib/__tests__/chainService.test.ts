@@ -342,6 +342,29 @@ describe("transaction errors and states", () => {
   });
 });
 
+describe("circle actions after a session refresh", () => {
+  it("does not submit an organizer operation with a newly selected account", async () => {
+    const chain = new FakeChain();
+    const original = new FakeSigner(ORG, chain);
+    const replacement = new FakeSigner(BOB, chain);
+    let current = original;
+    const service = new StarknetCircleService({
+      config: TEST_CONFIG,
+      rpc: chain,
+      metadata: new InProcessMetadataClient({
+        config: TEST_CONFIG, rpc: chain, store: new MemoryMetadataStore(),
+      }),
+      keyring: new MemoryInviteKeyring(),
+      getSigner: () => current,
+      ensureSessionCovers: async () => { current = replacement; },
+    });
+
+    await expect(service.startCircle(VAULT)).rejects.toMatchObject({ key: "WRONG_ACCOUNT" });
+    expect(original.executed).toHaveLength(0);
+    expect(replacement.executed).toHaveLength(0);
+  });
+});
+
 describe("createCircle", () => {
   it("resumes organizer approval without repeating an existing join", async () => {
     const chain = new FakeChain();
