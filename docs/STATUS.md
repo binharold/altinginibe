@@ -4,11 +4,11 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
-## 2026-12-01 audit fixes (PR #12, open, not merged)
+## 2026-12-01 audit fixes (merged into `main`, PR #12)
 
 - The owner's three audit PDFs (aq1 = aq3: G1-G6; aq2: Bulgu 1-12) were checked against `main` at
-  `0db8ebf`. The fixes are on branch `claude/audit-2026-12-01-fixes`, in [PR #12](https://github.com/binharold/altinginibe/pull/12) to `main`, which waits
-  for the owner's merge approval. `contracts/` unchanged. Per finding: [reviews/audit-2026-12-01-response.md](reviews/audit-2026-12-01-response.md).
+  `0db8ebf`. The fixes were merged into `main` as `3500a83` ([PR #12](https://github.com/binharold/altinginibe/pull/12)) on the owner's
+  instruction. `contracts/` unchanged. Per finding: [reviews/audit-2026-12-01-response.md](reviews/audit-2026-12-01-response.md).
 - **Fixed:**
   - G1: re-application after a rejection, and release of stale names (new route `claims/release`).
   - G2: a private wallet choice counts from the first click.
@@ -166,7 +166,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
-- **2026-12-01 audit fixes (branch `claude/audit-2026-12-01-fixes` on `0db8ebf`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI: see [PR #12](https://github.com/binharold/altinginibe/pull/12).
+- **PR #12 merged into `main` (2026-12-01, owner's instruction):** the 2026-12-01 audit fixes, as `3500a83`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI on the branch head: **success**: https://github.com/binharold/altinginibe/actions/runs/46672518962.
 - **R10 spec fix, savings Sepolia phase 1 and R11 merged into `main` (2026-12-01 finish step):** `ai-panel/f82eaa43-2-1` (`7b1ad16`, which already merges `-1-1` `d7f8cfb` and `-1-2` `306b350`) merged with `--no-ff` as `7f8670e`, no conflicts; `contracts/` and `app/` unchanged since `b23124e`. Rechecked read-only on Sepolia before merging: chain ID `SN_SEPOLIA`, all [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) `SUCCEEDED` and matching the gitignored manifest, vault class = `SavingsVault` class hash, `total_saved` and vault MockUSDC balance `20000000`, `unlock_at` `1796302416`. The 14 STATUS lines the branch removed are verbatim in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30). [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected `--resume` after unlock. `scripts/verify.sh` on merged `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); ShellCheck and `bash -n` clean for `scripts/sepolia-savings-e2e.sh`. `scripts/verify.sh e2e` not re-run. Pushed to `origin/main`.
 - **R10 review merged into `main` (2026-12-01 finish step):** `ai-panel/43c930be-1-1` (`c164208`, Codex's independent `SavingsVault` review; a different account from the author, Claude) merged with `--no-ff` as `7c83a78`, no conflicts. Docs only: `git diff --stat 8d298b6 HEAD -- contracts app scripts` is empty. Spot-checked against the source: `savings_vault.cairo` blob `cd6abb2` matches the review, and R10-1..3 match the code and spec lines cited. `scripts/verify.sh` on the merged tree: **RESULT: OK** (106 snforge, 71 files / 971 vitest, 22 enable-ci, lint, typecheck, build). `scripts/verify.sh e2e` not re-run in this step (the reviewer's run on `8d298b6`: OK, savings smoke 11/11, rotating 12/12, Chromium 1/1). The STATUS lines the branch dropped are kept in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
 - **Local `main` synced with GitHub (2026-12-01 finish step):** worker branch `ai-panel/17d912c8-1-1` (read-only review of the owner's 52 commits, PRs #1–#10) fast-forwarded local `main` from `efa8f6c` to `origin/main` `0db8ebf`; no conflicts, no code change by the agent. After `npm ci` (new dependency `geist`), `scripts/verify.sh` on `0db8ebf`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build). `scripts/verify.sh e2e` not re-run.
@@ -266,11 +266,11 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 |---|---|---|
 | A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | Deferred | The phone passkey test must pass first, so an enforced CSP does not break Cartridge sign-in. |
 | A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Partly addressed in draft PR #2 | Shared Redis cache and bounded scan range implemented. Incremental indexing remains open. The API exposes contributions and arrears counts separately. |
-| A-8 paymaster quota, upstream timeout, and `no-store` | Fixed | Timeout and no-store (PR #2); per-account quota (PR #6); shared daily budget and early exit when passive (2026-12-01 audit branch). The proxy stays passive. |
+| A-8 paymaster quota, upstream timeout, and `no-store` | Fixed | Timeout and no-store (PR #2); per-account quota (PR #6); shared daily budget and early exit when passive (PR #12). The proxy stays passive. |
 | F-2 Vercel and Netlify both supported | Deferred | Not in scope yet. |
-| F-3 docs pile, `SECURITY.md`, `docs/archive/` | Done (audit branch) | `docs/archive/` created in the 2026-11-30 docs cleanup; root `SECURITY.md` added 2026-12-01. |
+| F-3 docs pile, `SECURITY.md`, `docs/archive/` | Done (PR #12) | `docs/archive/` created in the 2026-11-30 docs cleanup; root `SECURITY.md` added 2026-12-01. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
-| "Verify my name" button | Done (audit branch) | One tap on the forming screen (2026-12-01 audit, Bulgu 1); the background re-claim after `request_join` stays. Check it on the phone. |
+| "Verify my name" button | Done (PR #12) | One tap on the forming screen (2026-12-01 audit, Bulgu 1); the background re-claim after `request_join` stays. Check it on the phone. |
 | G4 revocable / expiring invites | Deferred | Product decision first: the invite code also lets existing members read names (DECISIONS 2026-12-01). |
 
 Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9, XR4-1,
@@ -286,10 +286,9 @@ real-clock `late` in `MockCircleService.contribute`.
 
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages.
 - STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
-- A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed on the audit branch, Bulgu 5).
+- A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed by PR #12, Bulgu 5).
 - First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`).
 - Before ever enabling `PAYMASTER_API_KEY`: set `PAYMASTER_FORWARDER_ADDRESS` from AVNU and a spending cap in the provider's dashboard (the per-account quota and the shared daily budget are in place).
-- Review [PR #12](https://github.com/binharold/altinginibe/pull/12) (2026-12-01 audit fixes); merging needs the owner's "birleştir".
 - If the repository is made public: enable GitHub private vulnerability reporting (`SECURITY.md` points to it; agents may not change GitHub settings).
 - Revoke the GitHub PAT at https://github.com/settings/tokens if it was ever pasted into a chat.
 - Commit e-mail with local host name (low; fixing it needs a history rewrite, which agents may not do).

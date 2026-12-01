@@ -116,7 +116,7 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 
 ## Current status
 
-Facts from [docs/STATUS.md](docs/STATUS.md) (`main` at `0db8ebf` plus the 2026-12-01 audit fixes on branch `claude/audit-2026-12-01-fixes`):
+Facts from [docs/STATUS.md](docs/STATUS.md) (`main` at `3500a83`, 2026-12-01 audit fixes merged):
 
 - **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**106 passed / 0 failed**: 76 for the rotating circle, 30 for the date-locked `SavingsVault`), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds. `CircleFactory` and `CircleVault` are unchanged since the Sepolia deploy; `SavingsVault` passed an independent review (R10) and runs on Sepolia with mock USDC (phase 1; the release step runs after the unlock date).
 - **Web app:** lint, typecheck, `npm test` (**1017 tests across 80 files passed**), and build pass. Offline CI script tests pass. `scripts/verify.sh`: **RESULT: OK**.

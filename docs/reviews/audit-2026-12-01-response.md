@@ -7,8 +7,8 @@ The owner passed on three PDF reports on 2026-12-01:
 - **aq2**: a full security audit of `main` at `e0f3917` plus PR #10, with findings Bulgu 1 to 12, an
   RFP table and product suggestions.
 
-Each finding was checked against the code on `main` at `0db8ebf`. The fixes are on branch
-`claude/audit-2026-12-01-fixes`, in a pull request to `main` (not merged). `contracts/` is unchanged.
+Each finding was checked against the code on `main` at `0db8ebf`. The fixes were merged into
+`main` as `3500a83` ([PR #12](https://github.com/binharold/altinginibe/pull/12)). `contracts/` is unchanged.
 
 Status words: **Fixed** (code and tests), **Partly** (what is left is stated), **Deferred** (reason
 given), **Owner** (needs the owner, a device or a legal answer).
