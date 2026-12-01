@@ -2,9 +2,9 @@
 
 Finished round notes and the old status history, kept for reference only.
 
-- [STATUS-history.md](STATUS-history.md): the full `docs/STATUS.md` as it stood on 2026-11-30 (every phase and round, all Sepolia transaction tables), copied verbatim; only relative links were adjusted for this folder. A dated appendix at its end keeps text later removed from `docs/STATUS.md`: every later removal or replacement is copied there verbatim in its own dated subsection (latest: the 2026-12-01 trim after R13, with the per-PR sections for PRs #3 to #17, Sepolia round 2 and the older result lines).
-- [MORNING-history.md](MORNING-history.md): the old full `docs/MORNING.md` as of 2026-11-30, then later status sections in their own dated parts (latest: the 2026-12-01 in-day status, moved after R13), copied verbatim; only relative links were adjusted.
-- [notes/](notes/): per-round worker notes from finished phases and rounds (F2, F3, R3, R5, R6, R7), plus the owner's Turkish STRK20 private-mode report [notes/YAPTIKLARIM.md](notes/YAPTIKLARIM.md) (moved from `docs/` on 2026-12-01).
+- [STATUS-history.md](STATUS-history.md): the full `docs/STATUS.md` as it stood on 2026-11-30 (every phase and round, all Sepolia transaction tables), copied verbatim; only relative links were adjusted for this folder. A dated appendix at its end keeps text later removed from `docs/STATUS.md`: every later removal or replacement is copied there verbatim in its own dated subsection (latest: the 2026-12-01 general cleanup after PR #20, with the long "Current state" bullets and the PR #18 and #19 result lines).
+- [MORNING-history.md](MORNING-history.md): the old full `docs/MORNING.md` as of 2026-11-30, then later status sections in their own dated parts (latest: the 2026-12-01 evening status, moved in the general cleanup), copied verbatim; only relative links were adjusted.
+- [notes/](notes/): per-round worker notes from finished phases and rounds (F2, F3, R3, R5, R6, R7), plus the owner's Turkish STRK20 private-mode report [notes/YAPTIKLARIM.md](notes/YAPTIKLARIM.md), the F3 grant source and number audit [notes/f3-grant.md](notes/f3-grant.md) and the 2026-11-29 Sepolia read check [notes/sepolia-passkey-and-ui.md](notes/sepolia-passkey-and-ui.md) (all moved from `docs/` on 2026-12-01).
 - [research/R4_CHECKS.md](research/R4_CHECKS.md): round-4 check list, finished.
 
 Rules:

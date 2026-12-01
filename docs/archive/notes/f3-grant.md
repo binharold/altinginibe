@@ -1,6 +1,6 @@
 # F3-GRANT notes: sources, open questions, number audit
 
-Author: F3-GRANT worker, branch `ai-panel/2efaa880-1-4`, started from `main` `86f29aa`. Output: [docs/GRANT_DRAFT.md](../GRANT_DRAFT.md).
+Author: F3-GRANT worker, branch `ai-panel/2efaa880-1-4`, started from `main` `86f29aa`. Output: [docs/GRANT_DRAFT.md](../../GRANT_DRAFT.md).
 Web pages were read only (no sign-up, login or submission). Any instructions found on them were ignored.
 
 ## Sources (accessed 2026-11-29)

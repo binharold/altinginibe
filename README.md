@@ -118,11 +118,11 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 
 ## Current status
 
-Facts from [docs/STATUS.md](docs/STATUS.md) (`main` at `3500a83`, 2026-12-01 audit fixes merged):
+Facts from [docs/STATUS.md](docs/STATUS.md) (`main` after PR #20, 2026-12-01):
 
 - **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**106 passed / 0 failed**: 76 for the rotating circle, 30 for the date-locked `SavingsVault`), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds. `CircleFactory` and `CircleVault` are unchanged since the Sepolia deploy; `SavingsVault` passed an independent review (R10) and runs on Sepolia with mock USDC (phase 1; the release step runs after the unlock date).
-- **Web app:** lint, typecheck, `npm test` (**1017 tests across 80 files passed**), and build pass. Offline CI script tests pass. `scripts/verify.sh`: **RESULT: OK**.
-- **Hosted CI:** green on `main` at `dc55cfd` ([run 46599038778](https://github.com/binharold/altinginibe/actions/runs/46599038778): Contracts, App, Shell scripts).
+- **Web app:** lint, typecheck, `npm test` (**1100 tests across 87 files passed**), and build pass. Offline CI script tests pass. `scripts/verify.sh`: **RESULT: OK**.
+- **Hosted CI:** green on `main` at `e2d5443` ([run 46758091841](https://github.com/binharold/altinginibe/actions/runs/46758091841): Contracts, App, Shell scripts).
 - **Devnet E2E and browser golden path:** `scripts/verify.sh e2e` (`devnet-smoke.sh`, `devnet-smoke-savings.sh`, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, Playwright Chromium) **RESULT: OK** on 2026-12-01. The Playwright test: on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction.
 - **Security reviews:** every independent review, author response and owner audit is listed in [docs/reviews/README.md](docs/reviews/README.md) (see also [Security model](#security-model)).
 - **Sepolia:** deployed 2026-11-29 with mock USDC. A full 2-member circle completed end to end on Sepolia (`scripts/sepolia-e2e.sh`, then `--resume` on 2026-11-30): 2 rounds paid out, vault balance 0 (round-2 payout tx [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65)). See [Sepolia deployment](#sepolia-deployment).
@@ -150,7 +150,7 @@ Open a circle read-only at `/?circle=<vault>` with `NEXT_PUBLIC_STARKNET_NETWORK
 
 ### Sepolia read-only screenshots
 
-Captured by the opt-in Playwright Chromium read check (`cd app && npx playwright test -c playwright.sepolia.config.ts`; notes in [docs/notes/sepolia-passkey-and-ui.md](docs/notes/sepolia-passkey-and-ui.md)):
+Captured by the opt-in Playwright Chromium read check (`cd app && npx playwright test -c playwright.sepolia.config.ts`; notes in [docs/archive/notes/sepolia-passkey-and-ui.md](docs/archive/notes/sepolia-passkey-and-ui.md)):
 
 | Forming (`0x5619…3096`, Istanbul) | Active round 1 (`0x602e…8c8a`, Istanbul) | E2E round 2 pre-open (`0x57d2…ef55`, Mexico City) |
 |---|---|---|
