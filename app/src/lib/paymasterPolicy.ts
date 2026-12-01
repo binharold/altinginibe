@@ -590,6 +590,16 @@ function parseTypedData(
   };
 }
 
+/** Lightweight JSON-RPC checks that do not need configuration or chain reads. */
+export function paymasterRpcMethodError(payload: unknown): string | null {
+  if (Array.isArray(payload)) return "Batch JSON-RPC requests are not accepted.";
+  if (!isPlainObject(payload)) return "Invalid JSON-RPC request.";
+  if (typeof payload.method !== "string" || !ALLOWED_PAYMASTER_RPC_METHODS.has(payload.method)) {
+    return "Unsupported paymaster RPC method.";
+  }
+  return null;
+}
+
 /**
  * Strict SNIP-29 parser (R7 Y-1). Accepts exactly the shape starknet.js
  * `PaymasterRpc` sends (one JSON-RPC 2.0 object, by-name params, invoke only,
@@ -597,11 +607,8 @@ function parseTypedData(
  * calls to evaluate plus a freshly built upstream body.
  */
 function parseSnip29Request(payload: unknown, deps: PaymasterPolicyDeps): ParsedRequest {
-  if (Array.isArray(payload)) bad("Batch JSON-RPC requests are not accepted.");
-  if (!isPlainObject(payload)) bad("Invalid JSON-RPC request.");
-  if (typeof payload.method !== "string" || !ALLOWED_PAYMASTER_RPC_METHODS.has(payload.method)) {
-    bad("Unsupported paymaster RPC method.");
-  }
+  const methodError = paymasterRpcMethodError(payload);
+  if (methodError) bad(methodError);
   const envelope = strictObject(payload, "request", ["jsonrpc", "id", "method", "params"]);
   if (envelope.jsonrpc !== "2.0") bad("jsonrpc must be \"2.0\".");
   const id = parseId(envelope.id);

@@ -21,6 +21,7 @@ import {
   InMemoryRateLimiter,
   PAYMASTER_MAX_BODY_BYTES,
   PAYMASTER_RATE_LIMIT_WINDOW_MS,
+  paymasterRpcMethodError,
   redactSecrets,
   validatePaymasterRequest,
   type PaymasterPolicyDeps,
@@ -407,6 +408,9 @@ export async function handlePaymasterPost(
   } catch {
     return paymasterJson({ error: "Malformed JSON request body." }, 400);
   }
+
+  const methodError = paymasterRpcMethodError(parsedBody);
+  if (methodError) return paymasterJson({ error: methodError }, 400);
 
   if (!isPaymasterSponsorshipAllowed(env)) {
     return paymasterJson({ error: "Paymaster sponsorship is disabled in self-hosted environments." }, 503);

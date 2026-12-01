@@ -249,12 +249,12 @@ Server-proxied gasless sponsorship requires server-only variables (never prefix 
 - `PAYMASTER_API_KEY`: paymaster API key (read only by `/api/paymaster` on the server).
 - `PAYMASTER_URL`: paymaster RPC endpoint URL.
 
-**Shared rate limiting (`app/src/lib/rateLimit.ts`):** `/api/circles/**` and `/api/paymaster` enforce fixed-window rate limits (per-client IP, per-vault where applicable, and an overall cap for paymaster) using Redis REST so counts hold across serverless instances. `rateLimit.ts` reads the same server-only Redis pair as the metadata store (never `NEXT_PUBLIC_`):
+**Shared rate limiting (`app/src/lib/rateLimit.ts`):** metadata rate limits and paymaster execution quotas use Redis REST across server instances. Paymaster request-level IP and overall throttles are per instance. `rateLimit.ts` reads the same server-only Redis pair as the metadata store (never `NEXT_PUBLIC_`):
 
 - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (preferred; wins if both pairs are set), **or**
 - `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Vercel KV integration fallback).
 
-Without a complete Redis pair (or if a Redis call fails), `rateLimit.ts` falls back to a **per-instance in-memory limit** (logged once per process).
+Without Redis, or when Redis fails, metadata rate limits fall back to per-instance memory. Sponsored executions return 503 when their shared account or overall quota cannot be checked. Only an explicitly enabled self-hosted development run may count sponsored executions in memory.
 
 **On Vercel (`VERCEL === "1"`):** `/api/paymaster` trusts a single valid IP from Vercel's overwritten `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent) to enforce a per-client rate limit (30 requests / 60 s) alongside an overall sponsor cap (120 requests / 60 s). Missing, multi-value, or invalid IP headers fall back to a shared bucket.
 
