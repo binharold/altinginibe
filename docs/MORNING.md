@@ -6,7 +6,10 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 - **Ad: Crewturn.** Alan adlarını almak ve marka araştırması sizde (aşağıda **Marka**). Depo adı ve klasörler `altinginibe` olarak kaldı.
 - **`main` güncel, açık PR yok.** 1 Aralık'ta 9 PR birleşti (#12, #13, #15–#21); #11 ve #14 kapatıldı.
-- **Temizlik:** GitHub'da sadece `main` dalı kaldı. Eski dalların hepsinin kodu `main`'de ya da kapatılan PR'larda duruyor. Listesi ve geri getirme komutu: [archive/branches.md](archive/branches.md). Biten iki not dosyası da arşive taşındı.
+- **Temizlik:**
+  - Belgeler sadeleşti, biten iki not dosyası arşive taşındı.
+  - GitHub'daki 39 eski dalı silme adımı, oturumun güvenlik kontrolüne takıldı; karar sizde.
+  - Hepsinin kodu `main`'de ya da kapatılan PR'larda saklı; liste ve geri getirme komutu: [archive/branches.md](archive/branches.md).
 - **Güvenlik:**
   - Bugün üç kaynaktan gelen bulguların hepsi kapandı: denetim PDF'leri, R13 incelemesi ve PR #20'deki tüm kod taraması.
   - Para kaybettiren bir açık yoktu; kontratlara dokunulmadı.

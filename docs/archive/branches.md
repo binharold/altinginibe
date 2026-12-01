@@ -1,7 +1,8 @@
-# Archived branches (2026-12-01)
+# Branches to archive (2026-12-01)
 
-On the owner's request (general cleanup), every branch except `main` was removed from GitHub on
-2026-12-01: 39 branches. Nothing was lost:
+On the owner's request (general cleanup), every branch except `main` was checked for removal from GitHub
+on 2026-12-01: 39 branches. **They are still on GitHub:** the removal was stopped by the session's safety
+check and waits for the owner. Removing them would lose nothing:
 
 - 37 of them were fully merged: their head commits are part of `main`'s history.
 - The other two belong to the closed pull requests #11 and #14. GitHub keeps their commits as
