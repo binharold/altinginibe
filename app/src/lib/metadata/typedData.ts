@@ -1,3 +1,4 @@
+import { stripBidiControls } from "../bidi";
 import { hash, type TypedData } from "starknet";
 
 /**
@@ -77,6 +78,9 @@ const DISPLAY_NAME_MAX = 40;
 
 /** Same hygiene as circle names: no control chars, URLs, addresses or markup. */
 export function validateDisplayName(raw: string): string {
+  if (stripBidiControls(raw) !== raw) {
+    throw new Error("Names cannot contain bidirectional formatting controls");
+  }
   const cleaned = raw.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
   if (cleaned.length === 0 || cleaned.length > DISPLAY_NAME_MAX) {
     throw new Error(`Display name must be 1-${DISPLAY_NAME_MAX} characters`);

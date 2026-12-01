@@ -1,3 +1,4 @@
+import { stripBidiControls } from "./bidi";
 import {
   formatLocalDateTime,
   formatUsdcAmount,
@@ -236,7 +237,7 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
   const {
     circleId,
     vaultAddress,
-    circleName,
+    circleName: rawCircleName,
     round,
     totalRounds,
     contributionBaseUnits,
@@ -247,6 +248,7 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
     appOrigin,
     dtstampSeconds = deadline,
   } = input;
+  const circleName = stripBidiControls(rawCircleName);
 
   if (!Number.isInteger(round) || round < 1) {
     throw new RangeError(`Round must be a positive integer, got ${round}`);
@@ -327,7 +329,7 @@ export function buildReminderFilename(circleName: string, round: number): string
 export function buildWhatsAppReminderText(input: RoundReminderInput): string {
   const {
     circleId,
-    circleName,
+    circleName: rawCircleName,
     round,
     totalRounds,
     contributionBaseUnits,
@@ -337,6 +339,7 @@ export function buildWhatsAppReminderText(input: RoundReminderInput): string {
     graceSeconds = GRACE_SECONDS,
     appOrigin,
   } = input;
+  const circleName = stripBidiControls(rawCircleName);
 
   const amount = formatUsdcAmount(contributionBaseUnits);
   const homeFormatted = formatLocalDateTime(deadline, "en-US", homeTimezone);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { CircleTxError } from "@/lib/chain/errors";
 import type { InviteLookupResult } from "@/lib/circleService";
@@ -28,6 +28,7 @@ export default function JoinCirclePage() {
 
 function JoinCircle({ vaultParam }: { vaultParam: string }) {
   const router = useRouter();
+  const locale = useLocale();
   const t = useTranslations("join");
   const tCommon = useTranslations("common");
   const tNav = useTranslations("nav");
@@ -138,7 +139,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
       : (circle.deadlines[0] ?? circle.plannedStartAt ?? 0);
   const startDateFormatted =
     startOrFirstDeadline > 0
-      ? formatLocalDateWithZone(startOrFirstDeadline)
+      ? formatLocalDateWithZone(startOrFirstDeadline, locale)
       : null;
 
   async function handleJoin(method: "email" | "passkey") {

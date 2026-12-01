@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   formatLocalDateTime,
@@ -34,6 +34,7 @@ interface MemberRow {
 
 export default function CreateCirclePage() {
   const router = useRouter();
+  const locale = useLocale();
   const t = useTranslations("create");
   const tCommon = useTranslations("common");
 
@@ -506,7 +507,7 @@ export default function CreateCirclePage() {
                     {members[idx]?.name.trim() ? ` · ${members[idx].name.trim()}` : ""}
                   </span>
                   <span className="shrink-0 font-mono text-[11px] text-slate-600">
-                    {formatLocalDateTime(ts, "en-US", homeTimezone)}
+                    {formatLocalDateTime(ts, locale, homeTimezone)}
                   </span>
                 </li>
               ))}

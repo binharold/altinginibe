@@ -1,3 +1,5 @@
+import { validateCircleName } from "../circleRules";
+import { validateDisplayName } from "../metadata/typedData";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -61,6 +63,15 @@ async function claimBody(address: string, key: string, displayName = "Bob", issu
   });
   return { inviteCode: CODE, address, displayName, issuedAt, signature: signTyped(td, address, key) };
 }
+
+describe("human-readable names", () => {
+  it("rejects bidirectional overrides while preserving Urdu names", () => {
+    expect(() => validateCircleName("Family\u202e group")).toThrow(/bidirectional/);
+    expect(() => validateDisplayName("Ada\u2067")).toThrow(/bidirectional/);
+    expect(validateCircleName("خاندانی کمیٹی")).toBe("خاندانی کمیٹی");
+    expect(validateDisplayName("زینب")).toBe("زینب");
+  });
+});
 
 describe("off-chain metadata API", () => {
   let chain: FakeChain;

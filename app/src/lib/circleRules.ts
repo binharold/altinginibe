@@ -1,3 +1,4 @@
+import { stripBidiControls } from "./bidi";
 /**
  * Real circle rules and helpers used by production code (R7 D-8).
  *
@@ -47,6 +48,9 @@ export function extractInviteCodeFromHash(hash: string): string | null {
  * - Rejects empty strings, names > 60 chars, URLs, HTML tags, or 0x addresses
  */
 export function validateCircleName(rawName: string): string {
+  if (stripBidiControls(rawName) !== rawName) {
+    throw new Error("Names cannot contain bidirectional formatting controls");
+  }
   const cleaned = rawName.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
   if (cleaned.length === 0) {
     throw new Error("Circle name cannot be empty");

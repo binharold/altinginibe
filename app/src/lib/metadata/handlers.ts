@@ -1,3 +1,4 @@
+import { stripBidiControls } from "../bidi";
 import { MAX_ACCOUNT_SIGNATURE_FELTS } from "../accountSignature";
 import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
@@ -189,7 +190,7 @@ function safeEqualHex(a: string, b: string): boolean {
 function toView(record: CircleMetadataRecord, now: number): CircleMetadataView {
   return {
     vault: record.vault,
-    name: record.name,
+    name: stripBidiControls(record.name),
     homeTimezone: record.homeTimezone,
     localTime: record.localTime,
     organizer: record.organizer,
@@ -198,7 +199,7 @@ function toView(record: CircleMetadataRecord, now: number): CircleMetadataView {
       .filter((c) => !isExpiredUnverified(c, now))
       .map((c) => ({
       address: c.address,
-      displayName: c.displayName,
+      displayName: stripBidiControls(c.displayName),
       verified: c.verified,
       source: c.source,
     })),
