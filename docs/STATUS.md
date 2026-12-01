@@ -4,11 +4,11 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
-## 2026-12-01 audit fixes (branch `claude/audit-2026-12-01-fixes`, pull request open, not merged)
+## 2026-12-01 audit fixes (PR #12, open, not merged)
 
 - The owner's three audit PDFs (aq1 = aq3: G1-G6; aq2: Bulgu 1-12) were checked against `main` at
-  `0db8ebf`. The fixes are on branch `claude/audit-2026-12-01-fixes`, in a pull request to `main` that waits for the
-  owner's merge approval. `contracts/` unchanged. Per finding: [reviews/audit-2026-12-01-response.md](reviews/audit-2026-12-01-response.md).
+  `0db8ebf`. The fixes are on branch `claude/audit-2026-12-01-fixes`, in [PR #12](https://github.com/binharold/altinginibe/pull/12) to `main`, which waits
+  for the owner's merge approval. `contracts/` unchanged. Per finding: [reviews/audit-2026-12-01-response.md](reviews/audit-2026-12-01-response.md).
 - **Fixed:**
   - G1: re-application after a rejection, and release of stale names (new route `claims/release`).
   - G2: a private wallet choice counts from the first click.
@@ -130,7 +130,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 
 ## Latest verified results (`main`)
 
-- **2026-12-01 audit fixes (branch `claude/audit-2026-12-01-fixes` on `0db8ebf`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1016 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI: see the pull request.
+- **2026-12-01 audit fixes (branch `claude/audit-2026-12-01-fixes` on `0db8ebf`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1016 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI: see [PR #12](https://github.com/binharold/altinginibe/pull/12).
 - **PR #10 merged into `main` (2026-12-01, owner's approval):** the three Codex review fixes, as `dc55cfd`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); before the merge `scripts/verify.sh e2e` on the branch (devnet and savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium): **RESULT: OK**. Hosted CI on `dc55cfd`: **success**: https://github.com/binharold/altinginibe/actions/runs/46599038778. No pull request is open.
 - **PR #9 merged into `main` (2026-11-30, owner's approval):** security review R9 plus the R9-1/R9-2 session fix and R9-4, as `ec0c923`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge incl. the 30 `SavingsVault` tests from PR #4, 69 files / 957 vitest, enable-ci tests, lint, typecheck, build). Hosted CI on `ec0c923`: **success**: https://github.com/binharold/altinginibe/actions/runs/46535688446. No pull request is open. PR #4 (`SavingsVault`) was merged by the owner on GitHub earlier the same evening; it is not deployed and still needs a different-account review before any deployment (R9-5).
 - Older merge and verification notes (PRs #1 to #8, Sepolia round 2, docs cleanup, R8): [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
@@ -249,7 +249,7 @@ real-clock `late` in `MockCircleService.contribute`.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed on the audit branch, Bulgu 5).
 - First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`).
 - Before ever enabling `PAYMASTER_API_KEY`: set `PAYMASTER_FORWARDER_ADDRESS` from AVNU and a spending cap in the provider's dashboard (the per-account quota and the shared daily budget are in place).
-- Review the 2026-12-01 audit pull request; merging needs the owner's "birleştir".
+- Review [PR #12](https://github.com/binharold/altinginibe/pull/12) (2026-12-01 audit fixes); merging needs the owner's "birleştir".
 - If the repository is made public: enable GitHub private vulnerability reporting (`SECURITY.md` points to it; agents may not change GitHub settings).
 - Revoke the GitHub PAT at https://github.com/settings/tokens if it was ever pasted into a chat.
 - Commit e-mail with local host name (low; fixing it needs a history rewrite, which agents may not do).

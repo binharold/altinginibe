@@ -4,7 +4,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Şu anki durum (1 Aralık)
 
-- **1 Aralık denetim raporları (aq1, aq2, aq3) işlendi; düzeltmeler `claude/audit-2026-12-01-fixes` dalında, PR açık, henüz birleştirilmedi.**
+- **1 Aralık denetim raporları (aq1, aq2, aq3) işlendi; düzeltmeler [PR #12](https://github.com/binharold/altinginibe/pull/12) içinde (dal `claude/audit-2026-12-01-fixes`), henüz birleştirilmedi.**
   - Düzeltilenler:
     - reddedilen kişi aynı hesapla yeniden başvurabiliyor;
     - reddedilenin eski ismi siliniyor;
@@ -33,7 +33,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Sabah yapılacaklar
 
-0. **1 Aralık düzeltmeleri (PR):** GitHub'daki PR'ı inceleyin; uygunsa ajana "birleştir" deyin.
+0. **1 Aralık düzeltmeleri ([PR #12](https://github.com/binharold/altinginibe/pull/12)):** inceleyin; uygunsa ajana "birleştir" deyin.
 1. **Kilitli birikim kontratı incelemesi:** Baton'a "main'deki SavingsVault kontratını incele (PR #4); yazan Claude, sen farklı bir hesapsın" deyin. Kontrat, olumlu incelemeden önce hiçbir ağa kurulmaz.
 2. **Netlify:** kurun (aşağıda 1. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
 3. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** aşağıda 2. madde. Güvenlik düzeltmesi (R9) yüzünden ayrıca bakın: giriş ekranındaki oturum listesinde her çember için "Approve one contribution" (sınırlı izin) görünüyor mu, ödeme yaparken fazladan onay istenmeden ve gas ödemeden geçiyor mu, "Çemberden ayrıl" artık passkey onayı istiyor mu (ücret istiyorsa not edin). Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
