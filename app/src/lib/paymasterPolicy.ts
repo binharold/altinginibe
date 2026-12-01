@@ -975,22 +975,6 @@ export async function validatePaymasterRequest(
 }
 
 /**
- * Redacts secret strings (API keys, upstream URLs) before logging.
- */
-export function redactSecrets(
-  text: string,
-  secrets: readonly (string | null | undefined)[]
-): string {
-  let output = text;
-  for (const secret of secrets) {
-    if (secret && secret.trim().length > 0) {
-      output = output.split(secret).join("[REDACTED]");
-    }
-  }
-  return output;
-}
-
-/**
  * Simple in-memory fixed-window rate limiter keyed by IP or account.
  * Expired buckets are pruned once per window, and the number of tracked keys is
  * capped (oldest evicted first), so the map stays bounded (R7 D-1).

@@ -99,6 +99,7 @@ describe("paymaster proxy policy & security boundary (A-01, A-02, A-03, A-16)", 
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
       expect(init?.cache).toBe("no-store");
+      expect(init?.redirect).toBe("error");
       deadline.abort();
       throw init?.signal?.reason;
     });
@@ -315,12 +316,13 @@ describe("paymaster proxy policy & security boundary (A-01, A-02, A-03, A-16)", 
   it("Test 6: redacts PAYMASTER_API_KEY and PAYMASTER_URL from upstream errors and console logs", async () => {
     const secretKey = "pm_live_super_secret_987654321";
     const secretUrl = "https://private-paymaster.example.invalid/v1";
+    const signedPayload = "signed-user-payload-do-not-log";
     process.env.PAYMASTER_API_KEY = secretKey;
     process.env.PAYMASTER_URL = secretUrl;
 
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
-        `Upstream auth failed for key=${secretKey} at ${secretUrl}`,
+        `Upstream auth failed for key=${secretKey} at ${secretUrl}: ${signedPayload}`,
         { status: 500 }
       )
     );
@@ -338,6 +340,19 @@ describe("paymaster proxy policy & security boundary (A-01, A-02, A-03, A-16)", 
     const logged = errorSpy.mock.calls.flat().join(" ");
     expect(logged).not.toContain(secretKey);
     expect(logged).not.toContain(secretUrl);
+    expect(logged).not.toContain(signedPayload);
+  });
+
+  it("rejects a response beyond the upstream byte budget", async () => {
+    vi.stubEnv("PAYMASTER_API_KEY", "test-key");
+    vi.stubEnv("PAYMASTER_URL", "https://paymaster.example.invalid/rpc");
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(
+      JSON.stringify({ jsonrpc: "2.0", result: "x".repeat(256 * 1024) })
+    ));
+
+    const response = await handlePaymasterPost(makeRpcRequest(executeBody(CREATE_CIRCLE())), deps);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "Invalid paymaster response." });
   });
 
   it("Test 9 & 10 (A-01): refuses mock wallet in production without opt-in and returns authMethod='mock' on mock sign-in", async () => {

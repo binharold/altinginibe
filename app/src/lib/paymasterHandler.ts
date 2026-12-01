@@ -21,7 +21,6 @@ import {
   InMemoryRateLimiter,
   PAYMASTER_MAX_BODY_BYTES,
   PAYMASTER_RATE_LIMIT_WINDOW_MS,
-  redactSecrets,
   validatePaymasterRequest,
   type PaymasterPolicyDeps,
 } from "./paymasterPolicy";
@@ -405,6 +404,7 @@ async function enforceAccountQuota(
 }
 
 const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
+const PAYMASTER_MAX_RESPONSE_BYTES = 128 * 1024;
 
 function paymasterJson(body: unknown, status: number): NextResponse {
   return NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -479,6 +479,7 @@ export async function handlePaymasterPost(
   try {
     const upstreamResponse = await fetch(paymasterUrl, {
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.any([request.signal, deadline]),
       method: "POST",
       headers: {
@@ -491,26 +492,24 @@ export async function handlePaymasterPost(
     });
 
     if (!upstreamResponse.ok) {
-      const upstreamText = await upstreamResponse.text().catch(() => "");
-      console.error(
-        "Paymaster upstream error:",
-        upstreamResponse.status,
-        redactSecrets(upstreamText, [apiKey, paymasterUrl]).slice(0, 200)
-      );
+      void upstreamResponse.body?.cancel().catch(() => undefined);
+      console.error("Paymaster upstream error:", upstreamResponse.status);
       return paymasterJson({ error: "Paymaster sponsorship request failed." }, 502);
     }
 
-    const upstreamJson = await upstreamResponse.json();
-    return paymasterJson(upstreamJson, 200);
-  } catch (err) {
+    const result = await readBoundedBody(upstreamResponse, PAYMASTER_MAX_RESPONSE_BYTES);
+    if (deadline.aborted || result.kind === "timedOut") {
+      return paymasterJson({ error: "Paymaster service timed out." }, 504);
+    }
+    if (result.kind !== "ok") {
+      return paymasterJson({ error: "Invalid paymaster response." }, 502);
+    }
+    return paymasterJson(JSON.parse(result.text), 200);
+  } catch {
     if (deadline.aborted) {
       return paymasterJson({ error: "Paymaster service timed out." }, 504);
     }
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(
-      "Paymaster proxy error:",
-      redactSecrets(message, [apiKey, paymasterUrl])
-    );
+    console.error("Paymaster proxy received no usable upstream response");
     return paymasterJson({ error: "Paymaster service unavailable." }, 502);
   }
 }
