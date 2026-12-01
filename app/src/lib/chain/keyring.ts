@@ -143,7 +143,19 @@ export class LocalStorageInviteKeyring extends MemoryInviteKeyring {
       const raw = window.localStorage.getItem(this.key());
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<KeyringState>;
-        const codes = parsed.codes && typeof parsed.codes === "object" ? parsed.codes : {};
+        const codes: Record<string, string> = {};
+        if (parsed.codes && typeof parsed.codes === "object" && !Array.isArray(parsed.codes)) {
+          for (const [key, value] of Object.entries(parsed.codes)) {
+            if (
+              key !== "__proto__" &&
+              key !== "constructor" &&
+              key !== "prototype" &&
+              typeof value === "string"
+            ) {
+              codes[key] = value;
+            }
+          }
+        }
         const last = typeof parsed.last === "string" ? parsed.last : null;
         const storedRecent = Array.isArray(parsed.recent)
           ? parsed.recent.filter((v): v is string => typeof v === "string")

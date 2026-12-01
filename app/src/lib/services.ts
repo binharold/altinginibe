@@ -66,12 +66,24 @@ export function listKnownCirclesOnDevice(
   limit = 10
 ): Array<{ id: string; label?: string }> {
   if (typeof window === "undefined") return [];
-  if (!isChainMode()) {
+  let mode: ReturnType<typeof getWalletConfig>["mode"];
+  try {
+    mode = getWalletConfig().mode;
+  } catch {
+    // A-01: never fall back to mock circles when wallet configuration is invalid.
+    return [];
+  }
+  if (mode === "mock") {
     return listLocalMockCircles()
       .slice(0, limit)
       .map((c) => ({ id: c.id, label: c.name }));
   }
-  const config = readChainConfig(publicEnv());
+  let config;
+  try {
+    config = readChainConfig(publicEnv());
+  } catch {
+    return [];
+  }
   if (!config) return [];
   return readKnownVaultsForConfig(config, limit).map((vault) => ({ id: vault }));
 }

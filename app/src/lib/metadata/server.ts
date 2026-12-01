@@ -48,7 +48,12 @@ async function seed(deps: MetadataDeps): Promise<void> {
 /** Server-side dependencies, or null when the chain is not configured (mock mode). */
 export async function getMetadataDeps(): Promise<MetadataDeps | null> {
   if (!cached) {
-    const config = readChainConfig(process.env);
+    let config;
+    try {
+      config = readChainConfig(process.env);
+    } catch {
+      return null;
+    }
     if (!config) return null;
     const deps: MetadataDeps = {
       config,

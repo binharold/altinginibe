@@ -75,7 +75,9 @@ export async function readPrivateBalances(): Promise<PrivateBalances | null> {
   if (!account) return null;
   try {
     const { config, infra } = privateChainContext();
-    const entries = await account.strk20Balances([config.tokenAddress, infra.strkToken]);
+    const entries = await submitPrivateWalletTool(account, () =>
+      account.strk20Balances([config.tokenAddress, infra.strkToken])
+    );
     return {
       token: balanceFromEntries(entries, config.tokenAddress),
       strk: balanceFromEntries(entries, infra.strkToken),

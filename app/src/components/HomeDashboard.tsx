@@ -15,6 +15,7 @@ import {
 } from "@/lib/dates";
 import {
   contributionStatusKey,
+  isMemberExemptFromRound,
   releaseUnknownRounds,
   type ContributionStatusKey,
 } from "@/lib/chain/historyStatus";
@@ -158,6 +159,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const tErr = useTranslations("txErrors");
   const tJoin = useTranslations("join");
   const tWallet = useTranslations("wallet");
+  const tForming = useTranslations("forming");
 
   const applyDetails = useCallback((
     next: CircleDetails | null,
@@ -931,7 +933,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 </p>
               </div>
               {isActiveRound && expectedPayers > 0 && (
-                <span className="shrink-0 rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 ring-1 ring-teal-200/70 tabular-nums">
+                <span
+                  dir="ltr"
+                  className="shrink-0 rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 ring-1 ring-teal-200/70 tabular-nums"
+                >
                   {paidCount}/{expectedPayers}
                 </span>
               )}
@@ -948,7 +953,13 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 const isRecipient =
                   isActiveRound &&
                   isRoundRecipient(circle, circle.currentRound, addr);
-                const memberLeft = member?.status === "left";
+                // Per CONTRACT_INTERFACE.md predicates 3-4: an exited member still owes the
+                // current round when currentRound < exitEffectiveRound, so show their real
+                // Paid/Unpaid status instead of marking them Left prematurely.
+                const memberLeft = isMemberExemptFromRound(
+                  member,
+                  isActiveRound ? circle.currentRound : 0
+                );
 
                 // R5-C-01: an unknown late flag (null) is never shown as plain "Paid".
                 const statusKey = contributionStatusKey(contribution, { memberLeft, isRecipient });
@@ -981,11 +992,24 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                               {tHome("demoTag")}
                             </span>
                           )}
-                          {member && !isMockMode && member.claimMatched && !member.nameVerified && member.nameSource !== "seed" && (
-                            <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                              {tHome("unverifiedTag")}
+                          {member && !isMockMode && member.nameSource === "private" && (
+                            <span
+                              title={tForming("privateMemberTitle")}
+                              className="rounded-md bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800"
+                            >
+                              {tForming("privateMemberBadge")}
                             </span>
                           )}
+                          {member &&
+                            !isMockMode &&
+                            member.claimMatched &&
+                            !member.nameVerified &&
+                            member.nameSource !== "seed" &&
+                            member.nameSource !== "private" && (
+                              <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                {tHome("unverifiedTag")}
+                              </span>
+                            )}
                           {isCurrentUser && (
                             <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200/70">
                               {tHome("youTag")}
@@ -1084,7 +1108,8 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
       {(circle.phase === "Active" || circle.phase === "Forming") &&
         (currentUserMember?.status === "approved" ||
-          currentUserMember?.status === "pending") && (
+          currentUserMember?.status === "pending") &&
+        leaveImpact.reason !== "organizer" && (
           <section className="surface-card p-4">
             {!showLeaveConfirm ? (
               <div className="flex items-center justify-between gap-2">

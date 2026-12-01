@@ -88,6 +88,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **Branch `audit/code-review-fixes` (full-repo audit & hardening fixes), 2026-12-01:** `scripts/verify.sh app` **RESULT: OK** (87 files / 1100 vitest, lint, typecheck, build) and `scripts/tests/enable-ci.test.sh` PASS. `contracts/` unchanged (audited read-only; no issues found).
 - **PR #19 (Crewturn name), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 86 files / 1086 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
 - **PR #18 (R13-1 replay guard, docs trim), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 85 files / 1082 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
 - Older merge and verification notes: PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).

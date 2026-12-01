@@ -341,14 +341,21 @@ export const MAX_CLAIMED_PENDING_CHECKS = 64;
 export function pendingCheckCandidates(
   events: readonly ChainEvent[],
   roster: readonly Address[],
-  claims: ReadonlyMap<string, unknown>
+  claims: ReadonlyMap<string, unknown>,
+  vault?: Address
 ): { candidates: Address[]; dropped: number; droppedClaimed: number } {
+  const fromVault = (e: ChainEvent) => !vault || sameFelt(e.fromAddress, vault);
   const newestFirst: Address[] = [];
   const seen = new Set<string>();
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const e = events[i];
-    if (!sameFelt(e.keys[0], SEL.joinRequested) || !e.keys[1]) continue;
-    const address = normalizeFelt(e.keys[1]);
+    if (!fromVault(e) || !sameFelt(e.keys[0], SEL.joinRequested) || !e.keys[1]) continue;
+    let address: Address;
+    try {
+      address = normalizeFelt(e.keys[1]);
+    } catch {
+      continue;
+    }
     if (seen.has(address)) continue;
     seen.add(address);
     if (roster.some((m) => sameFelt(m, address))) continue;
@@ -361,13 +368,20 @@ export function pendingCheckCandidates(
     ...unclaimed.slice(0, MAX_UNCLAIMED_PENDING_CHECKS),
   ]);
   // Same order as before the cap (first request first), so small circles read unchanged.
-  const firstRequested = Array.from(
-    new Set(
-      events
-        .filter((e) => sameFelt(e.keys[0], SEL.joinRequested) && e.keys[1])
-        .map((e) => normalizeFelt(e.keys[1]))
-    )
-  );
+  const firstRequested: Address[] = [];
+  const seenFirst = new Set<string>();
+  for (const e of events) {
+    if (!fromVault(e) || !sameFelt(e.keys[0], SEL.joinRequested) || !e.keys[1]) continue;
+    let address: Address;
+    try {
+      address = normalizeFelt(e.keys[1]);
+    } catch {
+      continue;
+    }
+    if (seenFirst.has(address)) continue;
+    seenFirst.add(address);
+    firstRequested.push(address);
+  }
   return {
     candidates: firstRequested.filter((a) => kept.has(a)),
     dropped: unclaimed.length - Math.min(unclaimed.length, MAX_UNCLAIMED_PENDING_CHECKS),
@@ -457,7 +471,11 @@ function extractReleasedRounds(
   for (const e of events) {
     if (!sameFelt(e.fromAddress, vault)) continue;
     if (!sameFelt(e.keys[0], SEL.payoutReleased) || e.keys.length < 2) continue;
-    released.add(Number(BigInt(e.keys[1])));
+    try {
+      released.add(Number(BigInt(e.keys[1])));
+    } catch {
+      continue;
+    }
   }
   return released;
 }
@@ -754,7 +772,7 @@ export class StarknetCircleService implements CircleService {
     // incomplete, so the circle is flagged like a truncated event scan.
     let pendingTruncated = false;
     if (phase === "Forming") {
-      const requested = pendingCheckCandidates(events, roster, claims);
+      const requested = pendingCheckCandidates(events, roster, claims, vault);
       if (requested.dropped > 0 || requested.droppedClaimed > 0) {
         pendingTruncated = true;
         // No addresses or names in the log: only counts. A failing logger never breaks the read.
@@ -790,10 +808,21 @@ export class StarknetCircleService implements CircleService {
 
     const lateFlags = new Map<string, boolean>();
     for (const e of events) {
-      if (!sameFelt(e.keys[0], SEL.contributed) || e.keys.length < 3) continue;
-      const round = Number(BigInt(e.keys[1]));
-      const member = normalizeFelt(e.keys[2]);
-      lateFlags.set(`${round}:${member}`, BigInt(e.data[1] ?? "0") === BigInt(1));
+      if (
+        !sameFelt(e.fromAddress, vault) ||
+        !sameFelt(e.keys[0], SEL.contributed) ||
+        e.keys.length < 3 ||
+        e.data.length < 2
+      ) {
+        continue;
+      }
+      try {
+        const round = Number(BigInt(e.keys[1]));
+        const member = normalizeFelt(e.keys[2]);
+        lateFlags.set(`${round}:${member}`, BigInt(e.data[1]) === BigInt(1));
+      } catch {
+        continue;
+      }
     }
 
     const rounds: RoundState[] = [];
@@ -1688,12 +1717,20 @@ export class StarknetCircleService implements CircleService {
     }
     // PR1 review O1: the payout order is fixed (proposed_schedule stays frozen after start
     // and a round keeps its recipient even when forfeited), so only this account's own
-    // slot(s) are read instead of every round.
-    const schedule = decodeSchedule(await this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule));
-    const ownRounds = schedule.order
-      .map((recipient, i) => ({ recipient, round: i + 1 }))
-      .filter(({ recipient }) => sameFelt(recipient, signer.address))
-      .map(({ round }) => round);
+    // slot(s) are read instead of every round. Check size() first: while Forming or
+    // Cancelled, proposed_schedule can already be populated while size() is 0, and
+    // round_info(round) would revert with WRONG_ROUND and block shadow balance recovery.
+    const [size, schedule] = await Promise.all([
+      this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size),
+      this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule).then(decodeSchedule),
+    ]);
+    const ownRounds =
+      size > 0
+        ? schedule.order
+            .map((recipient, i) => ({ recipient, round: i + 1 }))
+            .filter(({ recipient, round }) => round <= size && sameFelt(recipient, signer.address))
+            .map(({ round }) => round)
+        : [];
     const infos = await Promise.all(ownRounds.map((round) => this.readRoundInfo(vault, round)));
     const releaseRounds = infos
       .map((info, i) => ({ info, round: ownRounds[i] }))
@@ -1815,9 +1852,12 @@ export class StarknetCircleService implements CircleService {
     expectedAccount?: Address
   ): Promise<VerifiedReclaimOutcome> {
     let outcome: VerifiedReclaimOutcome = { status: "failed", attempts: 0, reason: "other" };
+    let retryAfterMs = 0;
     for (let i = 0; i < delaysMs.length; i += 1) {
+      const waitMs = Math.max(delaysMs[i], retryAfterMs);
+      retryAfterMs = 0;
       try {
-        await this.sleep(delaysMs[i]);
+        await this.sleep(waitMs);
       } catch {
         // XCF-6: a failing timer ends the optional retry instead of throwing.
         break;
@@ -1837,6 +1877,13 @@ export class StarknetCircleService implements CircleService {
           httpStatus: err instanceof MetadataError ? err.status : undefined,
         };
         retry = isRetryableClaimError(err);
+        if (retry && err instanceof MetadataError && err.status === 429 && err.retryAfterSeconds !== undefined) {
+          if (err.retryAfterSeconds > 120) {
+            retry = false;
+          } else {
+            retryAfterMs = err.retryAfterSeconds * 1000;
+          }
+        }
       }
       if (!retry) break;
     }
