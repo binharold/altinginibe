@@ -62,10 +62,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   Savings smoke passed 11/11. Deployed on Sepolia (below); savings app support remains pending.
   Author-side evidence (mutation check, devnet smoke detail) moved to
   [archive/STATUS-history.md](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
-- Follow-ups from R10: R10-1 (spec: add `is_eligible` to the views that revert with `WRONG_ROUND`),
-  R10-2 (spec: a token pause that spans unlock means missed contributions cannot be retried; saved
-  funds stay releasable), R10-3 (app: show a join request as actionable only while Forming).
-  The Sepolia deployment of the reviewed class with MockUSDC is done: phase 1 passed (below).
+- R10-1 and R10-2 are closed in the interface spec. R10-3 remains open for the savings UI.
 
 ### Sepolia savings deployment (phase 1 done 2026-12-01; `--resume` pending)
 
@@ -157,7 +154,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
-- **Savings vault on Sepolia, phase 1 (2026-12-01, branch `ai-panel/f82eaa43-1-2`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** (rotating smoke 12/12, savings smoke 11/11, deploy, demo seed, app devnet integration, Playwright Chromium) before any Sepolia write. `scripts/sepolia-savings-e2e.sh` phase 1: **PASS**, 13 transactions, all `SUCCEEDED` ([details](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending)). `contracts/` and `app/` unchanged. Older bullets: [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
+- **R10 spec and Sepolia phase 1 merged on the integration branch** (`2247b7f`). All [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) succeeded. [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected release script after unlock. Merged-tree `scripts/verify.sh` **RESULT: OK** (106 contract tests, 971 app tests).
 - **R10 review merged into `main` (2026-12-01 finish step):** `ai-panel/43c930be-1-1` (`c164208`, Codex's independent `SavingsVault` review; a different account from the author, Claude) merged with `--no-ff` as `7c83a78`, no conflicts. Docs only: `git diff --stat 8d298b6 HEAD -- contracts app scripts` is empty. Spot-checked against the source: `savings_vault.cairo` blob `cd6abb2` matches the review, and R10-1..3 match the code and spec lines cited. `scripts/verify.sh` on the merged tree: **RESULT: OK** (106 snforge, 71 files / 971 vitest, 22 enable-ci, lint, typecheck, build). `scripts/verify.sh e2e` not re-run in this step (the reviewer's run on `8d298b6`: OK, savings smoke 11/11, rotating 12/12, Chromium 1/1). The STATUS lines the branch dropped are kept in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
 - **Local `main` synced with GitHub (2026-12-01 finish step):** worker branch `ai-panel/17d912c8-1-1` (read-only review of the owner's 52 commits, PRs #1–#10) fast-forwarded local `main` from `efa8f6c` to `origin/main` `0db8ebf`; no conflicts, no code change by the agent. After `npm ci` (new dependency `geist`), `scripts/verify.sh` on `0db8ebf`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build). `scripts/verify.sh e2e` not re-run.
 - **PR #10 merged into `main` (2026-12-01, owner's approval):** the three Codex review fixes, as `dc55cfd`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); before the merge `scripts/verify.sh e2e` on the branch (devnet and savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium): **RESULT: OK**. Hosted CI on `dc55cfd`: **success**: https://github.com/binharold/altinginibe/actions/runs/46599038778. No pull request is open.

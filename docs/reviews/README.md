@@ -49,6 +49,7 @@ owner's audits in Turkish.
 | [R9-security-review.md](R9-security-review.md) | R9 (2026-11-30) | Whole repo on `main` at `a3c359b` (incl. `SavingsVault`), deps, CI, secrets scan | No Critical/High in money-holding code. R9-1/R9-2 Medium (passkey session pre-authorized unbounded `approve` and `leave`), fixed in code the same day (bounded approval per vault; `leave` always asks), phone check pending, R9-3 Low (A-5), R9-4 fixed, R9-5 process (savings vault needs independent review before deployment), R9-6 upstream deps. |
 | [codex-2026-12-01-response.md](codex-2026-12-01-response.md) | Codex review (2026-12-01) | `main` at `e0f3917`: metadata claims, wallet session races, paymaster quota store | 3 findings, all verified and fixed with tests that fail on the old code (stale claims released on contention; identity generation for connects; quota counted only in the shared store). |
 | [R10-savings-vault-review.md](R10-savings-vault-review.md) | R10 (2026-12-01) | Independent SavingsVault review on main at `8d298b6` | APPROVED for testnet (devnet/Sepolia) deployment. 1 Low, 2 Info. |
+| [R11-sepolia-savings-script-review.md](R11-sepolia-savings-script-review.md) | R11 | Sepolia savings release script at `306b350` | One Medium fixed. Corrected resume approved after unlock. |
 
 Later rounds superseded some findings; the per-finding status files (`*-response.md`) and
 [`docs/STATUS.md`](../STATUS.md) hold the current state.

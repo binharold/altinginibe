@@ -107,7 +107,7 @@ call_raw() { cast "$organizer_name" call --contract-address "$1" --function "$2"
 read_int() {
     call_raw "$@" | python3 -c 'import sys,json; v=[int(x,0) for x in json.load(sys.stdin)]; print(v[0] + (v[1] << 128) if len(v) == 2 else v[0])'
 }
-token_balance() { read_int "$token" balance_of --calldata "$1"; }
+token_balance() { read_int "$token" balance_of --calldata "$1" "${@:2}"; }
 strk_balance() {
     local params
     params=$(jq -cn --arg a "$1" --arg t "$strk" --arg s "$(selector balanceOf)" \
@@ -405,24 +405,44 @@ now=$(block_ts)
 ((now >= unlock)) ||
     die "Too early: latest Sepolia block time $(fmt_time "$now"); unlock at $(fmt_time "$unlock"). No transactions sent."
 if ! jq -e '.before' "$state" >/dev/null; then
-    assert_saved "$contribution" "$contribution" "$((2 * contribution))"
-    sset '.before={organizer:$o,member:$m}' --arg o "$(token_balance "$organizer")" --arg m "$(token_balance "$member")"
+    # Pin both balances to the same block. If a third party already released savings,
+    # use the last phase-1 payment block, when both contributions were still locked.
+    baseline=$(rpc starknet_blockNumber '[]' | jq -er '.')
+    owed=$(read_int "$vault" total_saved --block-id "$baseline")
+    if [[ $owed != "$((2 * contribution))" ]]; then
+        last_payment=$(jq -er '.steps.pay_member' "$state")
+        baseline=$(receipt "$last_payment" | jq -er '.block_number')
+    fi
+    for m in "$organizer" "$member"; do
+        assert_eq "saved at baseline" "$(read_int "$vault" saved_of --calldata "$m" --block-id "$baseline")" "$contribution"
+    done
+    before_o=$(token_balance "$organizer" --block-id "$baseline")
+    before_m=$(token_balance "$member" --block-id "$baseline")
+    sset '.before={organizer:$o,member:$m,block:$b}' --arg o "$before_o" --arg m "$before_m" --argjson b "$baseline"
 fi
-# release_savings is permissionless; the organizer sends both releases in one multicall.
-# Members already released by someone else are skipped (their release would be NOTHING_OWED).
+# Permissionless releases may already have paid either or both members.
 if ! done_step release_both; then
     calls=()
     for m in "$organizer" "$member"; do
-        if (($(read_int "$vault" saved_of --calldata "$m") > 0)); then
+        owed=$(read_int "$vault" saved_of --calldata "$m")
+        if [[ $owed != 0 ]]; then
+            assert_eq "remaining savings" "$owed" "$contribution"
             ((${#calls[@]} == 0)) || calls+=(/)
             calls+=(invoke --contract-address "$vault" --function release_savings --calldata "$m")
         fi
     done
-    ((${#calls[@]} > 0)) || die "Nothing left to release, but release_both is not recorded; inspect $state."
-    send release_both "$organizer_name" multicall "${calls[@]}"
+    if ((${#calls[@]} > 0)); then
+        send release_both "$organizer_name" multicall "${calls[@]}"
+    fi
 fi
-gain_o=$(($(token_balance "$organizer") - $(jq -er '.before.organizer' "$state")))
-gain_m=$(($(token_balance "$member") - $(jq -er '.before.member' "$state")))
+gain_since_snapshot() {
+    local before after
+    before=$(jq -er --arg k "$1" '.before[$k]' "$state") || return 1
+    after=$(token_balance "$2") || return 1
+    python3 -c 'import sys; print(int(sys.argv[2]) - int(sys.argv[1]))' "$before" "$after"
+}
+gain_o=$(gain_since_snapshot organizer "$organizer")
+gain_m=$(gain_since_snapshot member "$member")
 assert_eq "organizer MockUSDC gain" "$gain_o" "$contribution"
 assert_eq "member MockUSDC gain" "$gain_m" "$contribution"
 check_final
