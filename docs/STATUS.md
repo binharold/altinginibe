@@ -48,7 +48,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   Signed invites need separately reviewed contract work. The existing Sepolia
   vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
 
-## Date-locked savings mode (PR #4, reviewed R10, not deployed on Sepolia)
+## Date-locked savings mode (PR #4, reviewed R10, deployed on Sepolia)
 
 - New contract `SavingsVault` for the RFP's second mode: members save a fixed amount on a fixed
   schedule and everything stays locked until one unlock date that every member confirmed on-chain;
@@ -59,13 +59,50 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   No new error constants. Spec: [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#date-locked-savings-vault-second-mode-draft).
 - [Independent R10 review](reviews/R10-savings-vault-review.md) approved the reviewed class for
   devnet/Sepolia with MockUSDC. One Low and two Info findings cover view and client behavior.
-  Savings smoke passed 11/11. Public deployment and savings app support remain pending.
+  Savings smoke passed 11/11. Deployed on Sepolia (below); savings app support remains pending.
   Author-side evidence (mutation check, devnet smoke detail) moved to
   [archive/STATUS-history.md](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
-- Follow-ups from R10: R10-1 (spec: add `is_eligible` to the views that revert with `WRONG_ROUND`),
-  R10-2 (spec: a token pause that spans unlock means missed contributions cannot be retried; saved
-  funds stay releasable), R10-3 (app: show a join request as actionable only while Forming),
-  then a Sepolia deployment of the reviewed class with MockUSDC.
+- R10-1 and R10-2 are closed in the interface spec. R10-3 remains open for the savings UI.
+
+### Sepolia savings deployment (phase 1 done 2026-12-01; `--resume` pending)
+
+Run with [`scripts/sepolia-savings-e2e.sh`](../scripts/sepolia-savings-e2e.sh) (see
+[DEPLOY.md](DEPLOY.md#savings-factory-on-sepolia)). Testnet only, chain ID `SN_SEPOLIA`, MockUSDC.
+Local Sierra class hashes: `CircleFactory` equals the Sepolia factory class; `SavingsVault` built
+from blob `cd6abb2` (the R10-approved source).
+
+| Item | Value |
+|---|---|
+| Savings factory | [`0x018cc8f19f95f33706721087951827e68e00d1fb872e7b6c2e4c37340c0c89fd`](https://sepolia.voyager.online/contract/0x018cc8f19f95f33706721087951827e68e00d1fb872e7b6c2e4c37340c0c89fd) (deploy block 18970285) |
+| `SavingsVault` class hash | [`0x0407d7a18dec79d505fb9af57f82e3ea80eead0fd53793512a2f52f4a0d93f38`](https://sepolia.voyager.online/class/0x0407d7a18dec79d505fb9af57f82e3ea80eead0fd53793512a2f52f4a0d93f38) |
+| E2E savings vault | [`0x73c99e7bcdfc1e8b9b6d28019223579b8932a0554542a3bcc8810dd4cfb5c35`](https://sepolia.voyager.online/contract/0x73c99e7bcdfc1e8b9b6d28019223579b8932a0554542a3bcc8810dd4cfb5c35) |
+| MockUSDC / `CircleFactory` class | unchanged, see [Sepolia deployment](#sepolia-deployment-testnet-only-2026-11-29) |
+| Deadline (round 1) | 2026-12-02 12:23:36 UTC (`1796214216`) |
+| `unlock_at` | **2026-12-03 12:53:36 UTC** (`1796302416`) = 15:53:36 Turkey time |
+
+| Step | Call | Tx |
+|---|---|---|
+| declare_savings | Declare `SavingsVault` (public dRPC; ZAN rejects declare; fee 36.50 test STRK) | [`0x0788515e…`](https://sepolia.voyager.online/tx/0x0788515e8efd615ad109f310e2c38a3ade8b0e2b2330e99c7e95fd06eb495dbc) |
+| deploy_factory | Deploy the savings factory (`CircleFactory` class, `SavingsVault` class, MockUSDC) | [`0x02798189…`](https://sepolia.voyager.online/tx/0x02798189ec360e36e36ce4640a38c46f3748411c5d71dd1f9b1cefd9828f769f) |
+| create_circle | `create_circle(2, 10000000, weekly)` | [`0x05177e84…`](https://sepolia.voyager.online/tx/0x05177e84bc9afe8c1893d47f319078b3bafd74afdb20af7dca29aec0c8808c3e) |
+| join_organizer | `request_join` (`circle-f0`) | [`0x01caddac…`](https://sepolia.voyager.online/tx/0x01caddac79cfaec08d4d87c98f3614ebdc8ae103451ac5a2847ebf05fab16626) |
+| join_member | `request_join` (`circle-m1`) | [`0x003de596…`](https://sepolia.voyager.online/tx/0x003de596142e6e0e719e4a906a10c011b1c987f5bbeaad0219d6ea48e5ec4b2c) |
+| approve_organizer | `approve_member(circle-f0)` | [`0x05bdd03c…`](https://sepolia.voyager.online/tx/0x05bdd03cebdfd70d9051b867b90d06f9c07cb3e4c6168f0b54f8abc3f01f995f) |
+| approve_member | `approve_member(circle-m1)` | [`0x005ea597…`](https://sepolia.voyager.online/tx/0x005ea597280944707981ede299e2ed27c56b5dbe29361e3a214e76be915957e8) |
+| set_schedule_1 | `set_schedule([deadline], unlock_at)` | [`0x01f819f2…`](https://sepolia.voyager.online/tx/0x01f819f2f43ba1a6f58f3dd48fdbf30461834aef724bd4fcf5c4ffc6f0974a9d) |
+| confirm_organizer_1 | `confirm_schedule(1)` (`circle-f0`) | [`0x07974e85…`](https://sepolia.voyager.online/tx/0x07974e85d8555d47b04ed2b6750738189abc097f3b672cfb6e0a3f109bc5ba14) |
+| confirm_member_1 | `confirm_schedule(1)` (`circle-m1`) | [`0x003d64f1…`](https://sepolia.voyager.online/tx/0x003d64f12d4dc19256de5e1227e35c3fac94b39a30f59529b2459edb5ad333df) |
+| start | `start` | [`0x06b471d5…`](https://sepolia.voyager.online/tx/0x06b471d59818e8481d506aa6b1c6f2303ac1024661594f9259739c8fc5abe32e) |
+| pay_organizer | `approve` + `contribute(1)` multicall (`circle-f0`) | [`0x05ed01b9…`](https://sepolia.voyager.online/tx/0x05ed01b9461d3436b7f706e5d7c82f2cbc53d23e88776c78549ac7126f8c2c66) |
+| pay_member | `approve` + `contribute(1)` multicall (`circle-m1`) | [`0x01dcece2…`](https://sepolia.voyager.online/tx/0x01dcece2216e3f64a850603d18f36cb5fc2de8d33a898ea97a276a4acfe47fe9) |
+
+Asserted on-chain after phase 1: `vault_class_hash()` and `token()` of the factory, `is_circle`, the
+vault's class hash, `round_count = 1`, `unlock_at`, `current_round = 1`, `saved_of = 10000000` for
+each member, `total_saved = 20000000`, vault MockUSDC balance `20000000`. `release_savings` before
+unlock fails with `TOO_EARLY` (simulated with `starknet_call`; no failing transaction sent). No
+mint was needed (both accounts already held at least 10 MockUSDC). A rerun sent nothing and
+re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:36 UTC run
+`scripts/sepolia-savings-e2e.sh --resume` (releases both, asserts +10000000 each, vault 0, Completed).
 
 ## Paymaster per-account quota (merged into `main`, PR #6)
 
@@ -117,6 +154,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 
 ## Latest verified results (`main`)
 
+- **R10 spec and Sepolia phase 1 merged on the integration branch** (`2247b7f`). All [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) succeeded. [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected release script after unlock. Merged-tree `scripts/verify.sh` **RESULT: OK** (106 contract tests, 971 app tests).
 - **R10 review merged into `main` (2026-12-01 finish step):** `ai-panel/43c930be-1-1` (`c164208`, Codex's independent `SavingsVault` review; a different account from the author, Claude) merged with `--no-ff` as `7c83a78`, no conflicts. Docs only: `git diff --stat 8d298b6 HEAD -- contracts app scripts` is empty. Spot-checked against the source: `savings_vault.cairo` blob `cd6abb2` matches the review, and R10-1..3 match the code and spec lines cited. `scripts/verify.sh` on the merged tree: **RESULT: OK** (106 snforge, 71 files / 971 vitest, 22 enable-ci, lint, typecheck, build). `scripts/verify.sh e2e` not re-run in this step (the reviewer's run on `8d298b6`: OK, savings smoke 11/11, rotating 12/12, Chromium 1/1). The STATUS lines the branch dropped are kept in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
 - **Local `main` synced with GitHub (2026-12-01 finish step):** worker branch `ai-panel/17d912c8-1-1` (read-only review of the owner's 52 commits, PRs #1–#10) fast-forwarded local `main` from `efa8f6c` to `origin/main` `0db8ebf`; no conflicts, no code change by the agent. After `npm ci` (new dependency `geist`), `scripts/verify.sh` on `0db8ebf`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build). `scripts/verify.sh e2e` not re-run.
 - **PR #10 merged into `main` (2026-12-01, owner's approval):** the three Codex review fixes, as `dc55cfd`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); before the merge `scripts/verify.sh e2e` on the branch (devnet and savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium): **RESULT: OK**. Hosted CI on `dc55cfd`: **success**: https://github.com/binharold/altinginibe/actions/runs/46599038778. No pull request is open.
@@ -125,14 +163,6 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 - **PRs #3 and #5 merged into `main` (2026-11-30):** [#3](https://github.com/binharold/altinginibe/pull/3) (Urdu, Tagalog, language switcher) as `104daef`, then [#5](https://github.com/binharold/altinginibe/pull/5) (white-label settings) as `8e53738`, both with the owner's approval. `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 67 files / 942 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI on `8e53738`: **success** (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46489290654. `contracts/` unchanged.
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
 - **Sepolia E2E circle completed (2026-11-30):** a full 2-member circle ran end to end on Starknet Sepolia: **2 rounds paid out, phase Completed, vault MockUSDC balance 0**. Owner's run of `scripts/sepolia-e2e.sh --resume` printed `PASS sepolia-e2e --resume: phase Completed, vault balance 0`. Round-2 tx: [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65). Details: [Sepolia round 2](#sepolia-round-2-done-2026-11-30). Docs-only update; `scripts/verify.sh` on this tree: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build); `contracts/` unchanged.
-- **Docs cleanup finish step (2026-11-30):** `main` = `origin/main` = `21245eb` already contained all three branches (`ai-panel/080729e8-1-1`, `-1-2`, `-2-1`); nothing left to merge. `scripts/verify.sh` re-run on `21245eb`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI checked with `gh run list`: runs `46313025624` (`7535011`) and `46313206078` (`21245eb`) both **success**.
-- **Docs cleanup pushed to `main` (2026-11-30):** `7535011` (plain fast-forward push, `--no-ff` merges of `ai-panel/080729e8-1-1` and `-1-2` plus follow-ups). `scripts/verify.sh` RESULT: OK (76 snforge, 53 files / 702 vitest, 22 enable-ci). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46313025624 — **success** (Contracts, App, Shell scripts).
-- **Merged into `main`** (`--no-ff`, no conflicts): `ai-panel/eff16823-5-1` (all R8 rounds 1-5) with merge commit `be34933`, then `ai-panel/eff16823-5-2` (`docs/reviews/R8-round5-clock-scan.md`) with `0917c12`.
-- **`scripts/verify.sh` on merged `main`: RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. `scripts/verify.sh e2e` was not run in R8.
-- Former F4 flaky file `r8Round3ChainClient.test.ts` run 20 times: **20/20 passed**. Whole vitest suite with only `Date` faked to 2027-02-02 and 2027-07-01: **702/702 passed** both times.
-- **`contracts/` unchanged:** `git diff --stat 0a381e0 HEAD -- contracts/` is empty.
-- **Pushed to `main`:** `4cd9a09` (plain fast-forward push). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46310458662 — **success** (Contracts, App, Shell scripts), 0 annotations.
-- Last recorded `scripts/verify.sh e2e` **RESULT: OK** (local starknet-devnet) was in R7 round 5 on tree `71bcab6`; see the history.
 - Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
 
 ## STRK20 private mode (beta), draft PR, not on `main` (2026-11-30)
