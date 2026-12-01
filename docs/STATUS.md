@@ -31,7 +31,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   partner name and colour (English, Urdu, blocked page): name, colour and theme colour applied, no
   console errors. Default build: manifest identical to before, no extra CSS.
 
-## Audit follow-up (draft PR #2)
+## Audit follow-up (merged into `main`, PR #2)
 
 - [PR #2](https://github.com/binharold/altinginibe/pull/2) targets the STRK20 draft. The follow-up guards
   private wallet writes, refreshes concurrent payouts, improves private name recovery and retries,
@@ -41,8 +41,8 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   generic offline page, and adds on-demand circle refresh. Confirmed payments stay visible when a
   refresh fails. Independent chain and metadata reads overlap, and app copy now describes vault
   control and wallet fees accurately.
-- Real Ready/Xverse and Cartridge phone flows, live hosting checks, and an authenticated paymaster budget
-  are still pending. The Zod advisory persists in transitive v3 dependencies. Cartridge 0.14 is outside
+- Real Ready/Xverse and Cartridge phone flows and live hosting checks are still pending.
+  Authenticated sponsorship budgets were added in later changes. The Zod advisory persists in transitive v3 dependencies. Cartridge 0.14 is outside
   Starkzap 4.0.1's supported peer range. Any upgrade needs compatible releases and wallet validation.
 - Organizer-only admission is enforced on-chain. Pending requests still bypass the web invite check.
   Signed invites need separately reviewed contract work. The existing Sepolia
@@ -151,6 +151,13 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
   sponsorship quota counts only in the shared Redis store; without it sponsored executions answer 503.
 - New tests: `codexStaleClaims.test.ts`, `codexSessionRace.test.ts`, 4 more in
   `paymasterAccountQuota.test.ts`; the finding-1 and finding-2 tests fail on the old code.
+
+## December audit follow-up
+
+- Aligned metadata and paymaster account-signature limits, and made sponsored execution limits shared when Redis is configured. Disabled sponsorship returns before chain policy reads.
+- Repaired organizer enrollment recovery, reapplication after rejection, private name preflight, and wallet selection ordering. Cartridge members can retry name verification directly on their dashboard.
+- Protected displayed names from directional controls, localized displayed dates, and corrected timing assumptions in local verification.
+- Contract classes and authorization rules are unchanged. Savings UI, live phone/hosting verification, invite revocation and enforced script CSP remain open.
 
 ## Latest verified results (`main`)
 
@@ -279,7 +286,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | F-2 Vercel and Netlify both supported | Deferred | Not in scope yet. |
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Partly done | `docs/archive/` created in the 2026-11-30 docs cleanup; `SECURITY.md` not written yet. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
-| "Verify my name" button | Deferred | UI not in scope. A name becomes verified through the background re-claim after `request_join`. |
+| "Verify my name" button | Implemented in audit follow-up | An unverified Cartridge member can retry from the dashboard. Confirm the interaction on a real phone. |
 
 Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9, XR4-1,
 XR4-3..6, organizer-signed invites (needs a contract change), live AVNU test (needs

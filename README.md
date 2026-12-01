@@ -23,7 +23,7 @@ How the MVP enforces or upholds each RFP red line (some rules are enforced on-ch
 ## Architecture
 
 - **Smart contracts (`contracts/`):** Cairo 2.x with Scarb, Starknet Foundry (`snforge` / `sncast`), and OpenZeppelin Cairo. One `CircleFactory` deploys one immutable `CircleVault` per circle bound to a single ERC-20 token (`MockUSDC` on devnet/testnet). `docs/CONTRACT_INTERFACE.md` is the single source of truth for functions, events, and errors.
-- **Web app (`app/`):** Mobile-first Next.js 16 + Tailwind CSS PWA with `next-intl` i18n scaffolding (English UI today, locale-ready structure). Renders deadlines in the viewer's local timezone alongside the circle's home timezone.
+- **Web app (`app/`):** Mobile-first Next.js 16 + Tailwind CSS PWA with `next-intl` localization in English, Urdu (RTL), and Tagalog. Renders deadlines in the viewer's local timezone alongside the circle's home timezone.
 - **Sign-in & gasless transactions:**
   - **Local devnet:** Built-in test wallet persona switcher (`WalletBar`) using devnet predeployed accounts.
   - **Sepolia / browser:** Starkzap SDK + Cartridge Controller passkey sign-in (`app/src/lib/wallets/starkzapWallet.ts`). Email sign-in is marked **coming soon** pending non-custodial key-custody sign-off.
@@ -116,15 +116,14 @@ scripts/     setup.sh, demo.sh, devnet-up.sh, demo-seed.sh, deploy-testnet.sh, d
 
 ## Current status
 
-Facts from [docs/STATUS.md](docs/STATUS.md) (R8 finish step, merged `main`, 2026-11-30):
+See [docs/STATUS.md](docs/STATUS.md) for current test results and deployment evidence.
 
-- **Smart contracts:** `scarb fmt --check`, `scarb build`, and `snforge test` pass (**76 passed / 0 failed**), covering late payment, non-payment, post-payout default, C-01 netting, exits, double payment, wrong amounts, out-of-order withdrawals, reentrancy, rounding, final-round close, and 30-member gas bounds. `contracts/` is unchanged since the Sepolia deploy.
-- **Web app:** lint, typecheck, `npm test` (**702 tests across 53 files passed**), and build pass. Offline CI script tests: **22 PASS**. `scripts/verify.sh`: **RESULT: OK**.
-- **Hosted CI:** green on `main` ([run 46310458662](https://github.com/binharold/altinginibe/actions/runs/46310458662): Contracts, App, Shell scripts).
-- **Devnet E2E and browser golden path:** `scripts/verify.sh e2e` (`devnet-smoke.sh`, `deploy-testnet.sh`, `demo-seed.sh`, app devnet integration, Playwright Chromium) last passed in R7 round 5; it was not re-run in R8. The Playwright test: on a fresh local devnet, an organizer creates a 3-person circle and shares the invite, two members join in separate browser contexts, the organizer approves them and proposes the order and dates, all three confirm on-chain, the circle starts, both members pay, and the last payment releases the 4 USDC pot to the first recipient in the same transaction.
+- **Smart contracts:** Cairo tests cover the rotating vault and date-locked savings vault. The savings vault has a separate MockUSDC deployment on Sepolia, with the first funding phase recorded. Its web flows are still pending.
+- **Verification:** `scripts/verify.sh` runs contract and application checks. `scripts/verify.sh e2e` also runs both vault smoke scripts and the rotating-circle Chromium flow.
+- **Reporting:** see [SECURITY.md](SECURITY.md) for private reporting guidance.
 - **Security reviews:** every independent review, author response and owner audit is listed in [docs/reviews/README.md](docs/reviews/README.md) (see also [Security model](#security-model)).
 - **Sepolia:** deployed 2026-11-29 with mock USDC. A full 2-member circle completed end to end on Sepolia (`scripts/sepolia-e2e.sh`, then `--resume` on 2026-11-30): 2 rounds paid out, vault balance 0 (round-2 payout tx [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65)). See [Sepolia deployment](#sepolia-deployment).
-- **Open items:** A-5, A-6, F-2, F-3 (partly), F-4, the "Verify my name" button and owner actions (phone passkey test, first Netlify deploy); list in [docs/STATUS.md](docs/STATUS.md#open-items).
+- **Open items:** A-5, A-6, F-2, F-3 (partly), F-4 and owner actions (phone passkey test, first Netlify deploy); list in [docs/STATUS.md](docs/STATUS.md#open-items).
 - **Mainnet:** Never deployed (forbidden by project rules).
 - **Email sign-in:** Disabled (`coming soon`) until a non-custodial signer option is approved; passkey sign-in via Starkzap + Cartridge Controller is used on testnet.
 

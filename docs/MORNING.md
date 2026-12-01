@@ -107,7 +107,7 @@ Yerel test ağını açar, örnek çemberleri kurar ve http://127.0.0.1:3000 adr
 
 ## Açık kalan işler
 Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
-- **"Verify my name" düğmesi** ve R8'de istenmeyenler (A-5 tam CSP "rapor" modunda, A-6 artımlı istatistik taraması, F-2..F-4) sonraya kaldı; doğrulanmamış kişide **Unverified** rozeti ve uyarı çıkar. A-8 paymaster kotası PR #6 ile `main`'de.
+- **"Verify my name" düğmesi** denetim düzeltmesinde eklendi ve gerçek telefonda doğrulanmalı. A-5 tam CSP, A-6 artımlı istatistik taraması ve F-2..F-4 sonraya kaldı. Doğrulanmamış kişide **Unverified** rozeti ve uyarı çıkar. A-8 paymaster kotası PR #6 ile `main`'de.
 - **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme kontrat değişikliği ister.
 - **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 1. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
 - **E-posta ile giriş** kapalı kalıyor (mevcut seçenekler imzayı sunucumuzdan atar, "para bizde durmaz" kuralına aykırı; passkey kuralı karşılar).
