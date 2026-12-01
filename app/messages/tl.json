@@ -106,7 +106,11 @@
     "historyTruncatedTitle": "May aktibidad na hindi na-load",
     "historyTruncatedBody": "Mas marami ang on-chain na aktibidad ng paluwagang ito kaysa sa kayang basahin ng app nang sabay, kaya hindi lahat na-load. Maaaring lumabas na hindi alam ang ilang tanda ng pagkahuli at ilang paglabas ng payout. Ang status ng bayad at mga utang ay direktang binabasa mula sa contract at eksakto.",
     "historyTruncatedFormingBody": "Mas marami ang on-chain na aktibidad ng paluwagang ito kaysa sa kayang basahin ng app nang sabay, kaya hindi lahat na-load. Maaaring may kulang na join request sa listahan. Ang mga aprubadong miyembro ay direktang binabasa mula sa contract at eksakto.",
-    "payoutReleaseUnknown": "Round {round}: hindi alam ang status ng payout"
+    "payoutReleaseUnknown": "Round {round}: hindi alam ang status ng payout",
+    "yourCircles": "Mga paluwagan mo sa device na ito",
+    "onboardingStep1": "Gumawa ng pribadong paluwagan at itakda ang halaga at iskedyul ng hulog.",
+    "onboardingStep2": "Ibahagi ang invite link sa mga taong pinagkakatiwalaan mo lang.",
+    "onboardingStep3": "Kinukumpirma ng lahat ang napagkasunduang pagkakasunod ng payout bago magsimula."
   },
   "forming": {
     "title": "Kumpirmahin ang pagkakasunod ng payout at iskedyul",
@@ -222,7 +226,9 @@
     "approveSessionAndJoin": "Aprubahan ang session at sumali sa paluwagan",
     "approvingSession": "Inaaprubahan ang session…",
     "openInviteInstead": "Pumunta sa invite link",
-    "privateModeOrganizerNotSupported": "Ang private mode (beta) ay para lang sa mga miyembro. Mag-sign out sa private mode at mag-sign in gamit ang passkey mo para gumawa ng paluwagan."
+    "privateModeOrganizerNotSupported": "Ang private mode (beta) ay para lang sa mga miyembro. Mag-sign out sa private mode at mag-sign in gamit ang passkey mo para gumawa ng paluwagan.",
+    "estimatedPotLabel": "Tinatayang kabuuang pot bawat round",
+    "estimatedPotHint": "Batay sa {payers} nagbabayad na miyembro bawat round"
   },
   "invite": {
     "title": "Imbitahan ang grupo mo",

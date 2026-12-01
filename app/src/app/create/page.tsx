@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
+  computePotBaseUnits,
   formatLocalDateTime,
+  formatUsdcAmount,
   MAX_MEMBER_COUNT,
   MIN_MEMBER_COUNT,
   parseUsdcAmount,
@@ -21,6 +23,16 @@ import type { PeriodKind } from "@/lib/types";
 import { getCurrentUser } from "@/lib/wallet";
 import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
+import {
+  IconAlertTriangle,
+  IconArrowDown,
+  IconArrowUp,
+  IconCalendar,
+  IconCoins,
+  IconShield,
+  IconSpinner,
+  IconX,
+} from "@/components/Icons";
 
 function defaultFirstDeadlineIso(): string {
   const nextMonth = new Date(Date.now() + 30 * 86_400 * 1000);
@@ -31,6 +43,9 @@ interface MemberRow {
   name: string;
   isOrganizer: boolean;
 }
+
+const INPUT_CLASS =
+  "mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 transition placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20";
 
 export default function CreateCirclePage() {
   const router = useRouter();
@@ -134,6 +149,24 @@ export default function CreateCirclePage() {
     }
   }, [periodKind, members.length, homeTimezone, firstDeadlineDate, localTime]);
 
+  const estimatedPot = useMemo(() => {
+    const activeCount = chainMode
+      ? memberCapacity
+      : Math.max(
+          MIN_MEMBER_COUNT,
+          members.filter((m) => m.name.trim().length > 0).length
+        );
+    const payers = Math.max(1, activeCount - 1);
+    try {
+      const baseUnits = parseUsdcAmount(contributionUsdc);
+      if (BigInt(baseUnits) <= BigInt(0)) return null;
+      const pot = computePotBaseUnits(baseUnits, payers);
+      return { amount: formatUsdcAmount(pot), payers };
+    } catch {
+      return null;
+    }
+  }, [chainMode, contributionUsdc, memberCapacity, members]);
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
@@ -235,15 +268,40 @@ export default function CreateCirclePage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">{t("title")}</h1>
+    <div className="animate-fade-in space-y-4">
+      <div className="px-0.5">
+        <h1 className="text-xl font-bold tracking-tight text-slate-900">{t("title")}</h1>
         <p className="mt-1 text-sm text-slate-600">{t("subtitle")}</p>
       </div>
 
+      {estimatedPot && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-teal-200/80 bg-teal-50/75 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs"
+              aria-hidden="true"
+            >
+              <IconCoins className="h-[18px] w-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-teal-950">{t("estimatedPotLabel")}</p>
+              <p className="text-[11px] text-teal-800/80">
+                {t("estimatedPotHint", { payers: estimatedPot.payers })}
+              </p>
+            </div>
+          </div>
+          <p
+            dir="ltr"
+            className="shrink-0 text-lg font-bold tracking-tight text-teal-900 tabular-nums"
+          >
+            {estimatedPot.amount} USDC
+          </p>
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+        className="surface-card space-y-4 p-4 sm:p-5"
       >
         <div>
           <label
@@ -259,12 +317,12 @@ export default function CreateCirclePage() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t("namePlaceholder")}
-            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+            className={INPUT_CLASS}
             required
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label
               htmlFor="member-capacity"
@@ -280,7 +338,7 @@ export default function CreateCirclePage() {
               step={1}
               value={memberCapacity}
               onChange={(e) => handleCapacityChange(Number(e.target.value))}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              className={`${INPUT_CLASS} tabular-nums`}
             />
           </div>
 
@@ -298,26 +356,26 @@ export default function CreateCirclePage() {
               value={contributionUsdc}
               onChange={(e) => setContributionUsdc(e.target.value)}
               placeholder={t("contributionPlaceholder")}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              className={`${INPUT_CLASS} tabular-nums`}
               required
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <span className="block text-xs font-semibold text-slate-700">
               {t("periodLabel")}
             </span>
-            <div className="mt-1 grid grid-cols-2 rounded-xl border border-slate-300 p-0.5">
+            <div className="mt-1.5 grid min-h-[44px] grid-cols-2 rounded-xl bg-slate-100 p-1">
               {(["Weekly", "Monthly"] as const).map((kind) => (
                 <button
                   key={kind}
                   type="button"
                   onClick={() => setPeriodKind(kind)}
-                  className={`rounded-lg py-2 text-xs font-semibold transition ${
+                  className={`rounded-lg py-2 text-xs font-semibold transition-all ${
                     periodKind === kind
-                      ? "bg-teal-700 text-white"
+                      ? "bg-teal-700 text-white shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
@@ -338,7 +396,7 @@ export default function CreateCirclePage() {
               id="home-timezone"
               value={homeTimezone}
               onChange={(e) => setHomeTimezone(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              className={INPUT_CLASS}
             >
               {timezoneOptions.map((tz) => (
                 <option key={tz} value={tz}>
@@ -350,7 +408,7 @@ export default function CreateCirclePage() {
         </div>
 
         {chainMode && (
-          <div className="space-y-2 border-t border-slate-100 pt-3">
+          <div className="space-y-2.5 border-t border-slate-100 pt-4">
             <div>
               <label htmlFor="organizer-name" className="block text-xs font-semibold text-slate-700">
                 {t("organizerNameLabel")}
@@ -361,44 +419,44 @@ export default function CreateCirclePage() {
                 maxLength={40}
                 value={organizerName}
                 onChange={(e) => setOrganizerName(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+                className={INPUT_CLASS}
                 required
               />
             </div>
-            <label className="flex items-start gap-2 text-xs text-slate-700">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
               <input
                 type="checkbox"
                 checked={organizerIsMember}
                 onChange={(e) => setOrganizerIsMember(e.target.checked)}
-                className="mt-0.5"
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-teal-700"
               />
-              <span>{t("organizerJoinsLabel")}</span>
+              <span className="leading-snug">{t("organizerJoinsLabel")}</span>
             </label>
-            <p className="text-[11px] text-slate-500">{t("chainMembersNote")}</p>
+            <p className="text-[11px] leading-relaxed text-slate-500">{t("chainMembersNote")}</p>
             {!wallet.address && (
               <p className="text-[11px] font-medium text-amber-800">{tWallet("signInRequired")}</p>
             )}
           </div>
         )}
 
-        <div className={chainMode ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
+        <div className={chainMode ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
           {!chainMode && (
-          <div>
-            <label
-              htmlFor="first-deadline-date"
-              className="block text-xs font-semibold text-slate-700"
-            >
-              {t("firstDeadlineLabel")}
-            </label>
-            <input
-              id="first-deadline-date"
-              type="date"
-              value={firstDeadlineDate}
-              onChange={(e) => setFirstDeadlineDate(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
-              required
-            />
-          </div>
+            <div>
+              <label
+                htmlFor="first-deadline-date"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                {t("firstDeadlineLabel")}
+              </label>
+              <input
+                id="first-deadline-date"
+                type="date"
+                value={firstDeadlineDate}
+                onChange={(e) => setFirstDeadlineDate(e.target.value)}
+                className={INPUT_CLASS}
+                required
+              />
+            </div>
           )}
 
           <div>
@@ -413,96 +471,99 @@ export default function CreateCirclePage() {
               type="time"
               value={localTime}
               onChange={(e) => setLocalTime(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              className={INPUT_CLASS}
               required
             />
           </div>
         </div>
 
         {!chainMode && (
-        <div className="border-t border-slate-100 pt-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                {t("payoutOrderTitle")}
-              </h2>
-              <p className="text-xs text-slate-500">{t("payoutOrderHint")}</p>
+          <div className="border-t border-slate-100 pt-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  {t("payoutOrderTitle")}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">{t("payoutOrderHint")}</p>
+              </div>
+              <button
+                type="button"
+                onClick={addMemberRow}
+                disabled={members.length >= memberCapacity}
+                className="inline-flex min-h-[36px] shrink-0 items-center rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-40"
+              >
+                {t("addMember")}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={addMemberRow}
-              disabled={members.length >= memberCapacity}
-              className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-40"
-            >
-              {t("addMember")}
-            </button>
-          </div>
 
-          <ul className="mt-3 space-y-2">
-            {members.map((memberRow, index) => (
-              <li key={index} className="flex items-center gap-2">
-                <span className="w-6 shrink-0 text-center text-xs font-semibold text-slate-500">
-                  #{index + 1}
-                </span>
-                <input
-                  type="text"
-                  value={memberRow.name}
-                  onChange={(e) => updateMemberName(index, e.target.value)}
-                  placeholder={t("memberPlaceholder", { slot: index + 1 })}
-                  className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
-                />
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => moveMember(index, -1)}
-                    disabled={index === 0}
-                    aria-label={t("moveUp")}
-                    title={t("moveUp")}
-                    className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => moveMember(index, 1)}
-                    disabled={index === members.length - 1}
-                    aria-label={t("moveDown")}
-                    title={t("moveDown")}
-                    className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                  >
-                    ↓
-                  </button>
-                  {members.length > MIN_MEMBER_COUNT && !memberRow.isOrganizer && (
+            <ul className="mt-3 space-y-2">
+              {members.map((memberRow, index) => (
+                <li key={index} className="flex items-center gap-2">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-600 tabular-nums">
+                    {index + 1}
+                  </span>
+                  <input
+                    type="text"
+                    value={memberRow.name}
+                    onChange={(e) => updateMemberName(index, e.target.value)}
+                    placeholder={t("memberPlaceholder", { slot: index + 1 })}
+                    className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                  />
+                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => removeMemberRow(index)}
-                      aria-label={t("removeMember")}
-                      title={t("removeMember")}
-                      className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                      onClick={() => moveMember(index, -1)}
+                      disabled={index === 0}
+                      aria-label={t("moveUp")}
+                      title={t("moveUp")}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
                     >
-                      ×
+                      <IconArrowUp className="h-4 w-4" />
                     </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+                    <button
+                      type="button"
+                      onClick={() => moveMember(index, 1)}
+                      disabled={index === members.length - 1}
+                      aria-label={t("moveDown")}
+                      title={t("moveDown")}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
+                    >
+                      <IconArrowDown className="h-4 w-4" />
+                    </button>
+                    {members.length > MIN_MEMBER_COUNT && !memberRow.isOrganizer && (
+                      <button
+                        type="button"
+                        onClick={() => removeMemberRow(index)}
+                        aria-label={t("removeMember")}
+                        title={t("removeMember")}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200/80 bg-white text-rose-600 transition hover:bg-rose-50"
+                      >
+                        <IconX className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {!chainMode && previewDeadlines.length > 0 && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <h3 className="text-xs font-semibold text-slate-800">
-              {t("schedulePreviewTitle")}
-            </h3>
-            <p className="mt-0.5 text-[11px] text-slate-500">
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5">
+            <div className="flex items-center gap-2">
+              <IconCalendar className="h-4 w-4 shrink-0 text-teal-700" />
+              <h3 className="text-xs font-semibold text-slate-800">
+                {t("schedulePreviewTitle")}
+              </h3>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
               {t("schedulePreviewSubtitle", { timezone: homeTimezone })}
             </p>
-            <ol className="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs text-slate-700">
+            <ol className="mt-2.5 max-h-44 space-y-1.5 overflow-y-auto text-xs text-slate-700">
               {previewDeadlines.map((ts, idx) => (
                 <li
                   key={idx}
-                  className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/60 bg-white px-3 py-2"
                 >
                   <span className="truncate font-medium text-slate-800">
                     {t("scheduleRoundLabel", { round: idx + 1 })}
@@ -513,7 +574,7 @@ export default function CreateCirclePage() {
                       </>
                     ) : null}
                   </span>
-                  <span className="shrink-0 font-mono text-[11px] text-slate-600">
+                  <span className="shrink-0 font-mono text-[11px] text-slate-600 tabular-nums">
                     {formatLocalDateTime(ts, locale, homeTimezone)}
                   </span>
                 </li>
@@ -522,32 +583,40 @@ export default function CreateCirclePage() {
           </div>
         )}
 
-        <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
-          <div className="flex items-center justify-between font-semibold text-slate-900">
-            <span>{tCommon("feeLabel")}</span>
-            <span className="text-teal-700">{tCommon("feeValue")}</span>
+        <div className="flex items-start gap-2.5 rounded-2xl bg-slate-50 p-3.5 text-xs text-slate-600">
+          <IconShield className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2 font-semibold text-slate-900">
+              <span>{tCommon("feeLabel")}</span>
+              <span className="text-teal-700">{tCommon("feeValue")}</span>
+            </div>
+            <p className="mt-1 leading-relaxed">{tCommon("feeHint")}</p>
+            <p className="mt-1 leading-relaxed">{tCommon("organizerCustodyNote")}</p>
           </div>
-          <p className="mt-1">{tCommon("feeHint")}</p>
-          <p className="mt-1">{tCommon("organizerCustodyNote")}</p>
         </div>
 
         {error && (
-          <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-            {error}
+          <p
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+          >
+            <IconAlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <span>{error}</span>
           </p>
         )}
 
         {pendingSessionVault && (
-          <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-            <p>{t("sessionApprovalHint")}</p>
+          <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+            <p className="leading-relaxed">{t("sessionApprovalHint")}</p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={approvingSession}
                 onClick={handleApproveSessionAndJoin}
-                className="rounded-xl bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
               >
-                {approvingSession ? t("approvingSession") : t("approveSessionAndJoin")}
+                {approvingSession && <IconSpinner className="h-3.5 w-3.5" />}
+                <span>{approvingSession ? t("approvingSession") : t("approveSessionAndJoin")}</span>
               </button>
               <button
                 type="button"
@@ -555,7 +624,7 @@ export default function CreateCirclePage() {
                 onClick={() =>
                   router.push(`/invite/${encodeURIComponent(pendingSessionVault)}`)
                 }
-                className="rounded-xl border border-amber-300 bg-white px-3 py-2 font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                className="inline-flex min-h-[42px] items-center rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
               >
                 {t("openInviteInstead")}
               </button>
@@ -566,9 +635,10 @@ export default function CreateCirclePage() {
         <button
           type="submit"
           disabled={submitting || Boolean(pendingSessionVault)}
-          className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60"
+          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.985] disabled:opacity-60"
         >
-          {submitting && chainMode ? t("creating") : t("submitButton")}
+          {submitting && <IconSpinner className="h-4 w-4" />}
+          <span>{submitting && chainMode ? t("creating") : t("submitButton")}</span>
         </button>
       </form>
     </div>

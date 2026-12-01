@@ -47,7 +47,7 @@ export default async function RootLayout({
       dir={isRtlLocale(locale) ? "rtl" : "ltr"}
       className={`${GeistSans.variable} ${GeistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-slate-50 text-slate-900">
+      <body className="min-h-full bg-[var(--background)] text-slate-900">
         {paletteCss && <style dangerouslySetInnerHTML={{ __html: paletteCss }} />}
         <NextIntlClientProvider locale={locale} messages={messages}>
           <ServiceWorkerRegistrar />

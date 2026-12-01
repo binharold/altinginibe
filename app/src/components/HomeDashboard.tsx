@@ -41,20 +41,78 @@ import {
   SessionRefreshError,
 } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
+import { CircleSwitcher } from "./CircleSwitcher";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 import { needsNameVerification, VerifyMyName } from "./forming/VerifyMyName";
+import {
+  BrandMark,
+  IconAlertTriangle,
+  IconCheckCircle,
+  IconClock,
+  IconCoins,
+  IconRefresh,
+  IconShare,
+  IconShield,
+  IconSpinner,
+  IconWallet,
+} from "./Icons";
 import { PaymentReminderCard } from "./PaymentReminderCard";
 import { LazyPrivateModePanel } from "./private/LazyPrivateModePanel";
+import { HomeSkeleton } from "./Skeletons";
 
-const STATUS_CLASS: Record<ContributionStatusKey, string> = {
-  statusLeft: "bg-slate-200 text-slate-600",
-  statusRecipient: "bg-teal-100 text-teal-800",
-  statusPaidLate: "bg-amber-100 text-amber-800",
-  statusPaidLateUnknown: "bg-emerald-50 text-emerald-800",
-  statusPaid: "bg-emerald-100 text-emerald-800",
-  statusLate: "bg-rose-100 text-rose-800",
-  statusUnpaid: "bg-slate-100 text-slate-700",
+const STATUS_STYLE: Record<
+  ContributionStatusKey,
+  { badge: string; dot: string; avatar: string }
+> = {
+  statusLeft: {
+    badge: "bg-slate-100 text-slate-500 ring-1 ring-slate-200/80",
+    dot: "bg-slate-400",
+    avatar: "bg-slate-100 text-slate-400",
+  },
+  statusRecipient: {
+    badge: "bg-teal-50 text-teal-800 ring-1 ring-teal-200/80",
+    dot: "bg-teal-600",
+    avatar: "bg-teal-100 text-teal-800",
+  },
+  statusPaidLate: {
+    badge: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80",
+    dot: "bg-amber-500",
+    avatar: "bg-amber-100 text-amber-800",
+  },
+  statusPaidLateUnknown: {
+    badge: "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80",
+    dot: "bg-emerald-500",
+    avatar: "bg-emerald-100 text-emerald-800",
+  },
+  statusPaid: {
+    badge: "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80",
+    dot: "bg-emerald-500",
+    avatar: "bg-emerald-100 text-emerald-800",
+  },
+  statusLate: {
+    badge: "bg-rose-50 text-rose-800 ring-1 ring-rose-200/80",
+    dot: "bg-rose-500",
+    avatar: "bg-rose-100 text-rose-800",
+  },
+  statusUnpaid: {
+    badge: "bg-slate-100 text-slate-700 ring-1 ring-slate-200/80",
+    dot: "bg-slate-400",
+    avatar: "bg-slate-100 text-slate-600",
+  },
 };
+
+function memberInitials(displayName: string): string {
+  const parenMatch = /^you\s*\(([^)]+)\)/i.exec(displayName.trim());
+  const source = (
+    parenMatch ? parenMatch[1] : displayName.replace(/\([^)]*\)/g, "")
+  ).trim();
+  const words = source.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "•";
+  if (words.length === 1) {
+    return Array.from(words[0]).slice(0, 2).join("").toUpperCase();
+  }
+  return `${Array.from(words[0])[0] ?? ""}${Array.from(words[1])[0] ?? ""}`.toUpperCase();
+}
 
 function getCurrentUnixSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -174,22 +232,29 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
   if (loadState === "config") {
     return (
-      <div role="alert" className="rounded-2xl border border-rose-200 bg-white p-6 text-center text-sm text-rose-800">
-        {tHome("configError")}
+      <div role="alert" className="surface-card border-rose-200 p-6 text-center text-sm text-rose-800">
+        <div className="mx-auto mb-3 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+          <IconAlertTriangle className="h-5 w-5" />
+        </div>
+        <p className="font-medium">{tHome("configError")}</p>
       </div>
     );
   }
 
   if (loadState === "network" && !details) {
     return (
-      <div role="alert" className="rounded-2xl border border-amber-200 bg-white p-6 text-center text-sm text-amber-900">
-        <p>{tHome("loadError")}</p>
+      <div role="alert" className="surface-card border-amber-200 p-6 text-center text-sm text-amber-900">
+        <div className="mx-auto mb-3 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+          <IconAlertTriangle className="h-5 w-5" />
+        </div>
+        <p className="font-medium">{tHome("loadError")}</p>
         <button
           type="button"
           onClick={refreshCircle}
-          className="mt-4 rounded-xl bg-teal-700 px-4 py-2.5 font-semibold text-white"
+          className="mt-4 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 font-semibold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.985]"
         >
-          {tCommon("retry")}
+          <IconRefresh className="h-4 w-4" />
+          <span>{tCommon("retry")}</span>
         </button>
       </div>
     );
@@ -197,12 +262,38 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
   if (loadState === "ready" && !details) {
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-        <h1 className="text-lg font-semibold text-slate-900">{tHome("noCircleTitle")}</h1>
-        <p className="mt-2 text-sm text-slate-600">{tHome("noCircleBody")}</p>
+      <section className="surface-card animate-fade-in p-6">
+        <div className="text-center">
+          <div
+            className="mx-auto mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-600 to-teal-800 text-white shadow-sm"
+            aria-hidden="true"
+          >
+            <BrandMark className="h-7 w-7" />
+          </div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            {tHome("noCircleTitle")}
+          </h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+            {tHome("noCircleBody")}
+          </p>
+        </div>
+
+        <ol className="mt-5 space-y-2.5 rounded-2xl bg-slate-50/90 p-3.5 text-xs text-slate-700">
+          {[tHome("onboardingStep1"), tHome("onboardingStep2"), tHome("onboardingStep3")].map(
+            (step, idx) => (
+              <li key={idx} className="flex items-start gap-2.5">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-100 text-[11px] font-bold text-teal-800 tabular-nums">
+                  {idx + 1}
+                </span>
+                <span className="leading-snug pt-0.5">{step}</span>
+              </li>
+            )
+          )}
+        </ol>
+
         <Link
           href="/create"
-          className="mt-4 inline-block rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white"
+          className="mt-5 flex min-h-[48px] w-full items-center justify-center rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.985]"
         >
           {tHome("createCta")}
         </Link>
@@ -211,11 +302,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   }
 
   if (!details) {
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
-        {tCommon("loading")}
-      </div>
-    );
+    return <HomeSkeleton label={tCommon("loading")} />;
   }
 
   const { circle, members, contributions, rounds } = details;
@@ -300,6 +387,8 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const paidCount = currentRoundContributions.filter((c) => c.paid).length;
   const expectedPayers =
     currentRoundState?.expectedPayers ?? Math.max(0, activeMembersCount - 1);
+  const paidProgressRatio =
+    expectedPayers > 0 ? Math.min(1, Math.max(0, paidCount / expectedPayers)) : 0;
 
   const currentUserMember = walletConnected
     ? members.find((m) => sameAddress(m.address, user.address))
@@ -428,77 +517,160 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="animate-fade-in space-y-4">
+      <CircleSwitcher activeCircleId={circle.id} activeCircleName={circle.name} />
+
       {loadState === "network" && (
-        <p role="status" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {tHome("refreshFailed")}
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900"
+        >
+          <IconAlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <span>{tHome("refreshFailed")}</span>
         </p>
       )}
-      <section className="rounded-2xl bg-teal-700 p-5 text-white shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <p className="min-w-0 flex-1 text-sm font-medium leading-snug text-teal-50">
-            {summaryLine}
-          </p>
+
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-teal-700 via-teal-700 to-teal-900 p-5 text-white shadow-[0_12px_32px_-12px_rgba(15,118,110,0.45)] ring-1 ring-teal-900/15">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -end-12 -top-12 h-40 w-40 rounded-full bg-white/10 blur-2xl"
+        />
+
+        <div className="relative flex items-start justify-between gap-2.5">
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold leading-snug tracking-wide text-teal-50 ring-1 ring-white/15">
+            <span
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                isActiveRound
+                  ? "bg-emerald-300"
+                  : circle.phase === "Forming"
+                    ? "bg-amber-300"
+                    : "bg-teal-200"
+              }`}
+              aria-hidden="true"
+            />
+            <span>
+              {isActiveRound
+                ? tHome("roundTitle", {
+                    current: circle.currentRound,
+                    total: circle.size,
+                  })
+                : circle.phase === "Forming"
+                  ? tHome("phaseForming")
+                  : circle.phase === "Completed"
+                    ? tHome("phaseCompleted")
+                    : tHome("phaseCancelled")}
+            </span>
+          </span>
           <button
             type="button"
             onClick={refreshCircle}
             disabled={loadState === "refreshing"}
-            className="rounded-lg border border-teal-200/60 px-3 py-2 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-60"
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl bg-white/12 px-2.5 py-1.5 text-[11px] font-semibold text-white ring-1 ring-white/20 backdrop-blur-xs transition hover:bg-white/20 active:scale-95 disabled:opacity-60"
           >
-            {loadState === "refreshing" ? tHome("refreshing") : tHome("refreshCircle")}
+            <IconRefresh
+              className={`h-3.5 w-3.5 ${loadState === "refreshing" ? "animate-spin" : ""}`}
+            />
+            <span>
+              {loadState === "refreshing" ? tHome("refreshing") : tHome("refreshCircle")}
+            </span>
           </button>
         </div>
-        {userPayoutExactDate && (
-          <p className="mt-1 text-xs text-teal-200">
-            {tHome("exactPayoutDate", { date: userPayoutExactDate })}
-          </p>
-        )}
 
-        <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-teal-800/60 p-3">
+        <div className="relative mt-3">
+          <h1 className="text-xl font-bold leading-tight tracking-tight text-white">
+            <bdi>{circle.name}</bdi>
+          </h1>
+          <p className="mt-1 text-xs leading-relaxed text-teal-100/90">
+            {summaryLine}
+          </p>
+          {userPayoutExactDate && (
+            <p className="mt-1 text-[11px] font-medium text-teal-200">
+              {tHome("exactPayoutDate", { date: userPayoutExactDate })}
+            </p>
+          )}
+        </div>
+
+        <div className="relative mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-teal-950/30 p-3.5 ring-1 ring-white/10">
           <div>
-            <p className="text-xs text-teal-200">{tHome("potLabel")}</p>
-            <p className="mt-0.5 text-lg font-semibold">
+            <p className="text-[11px] font-medium text-teal-200">{tHome("potLabel")}</p>
+            <p className="mt-1 text-xl font-bold tracking-tight text-white tabular-nums">
               <span dir="ltr">
                 {potUsdc} {circle.tokenSymbol}
               </span>
             </p>
           </div>
-          <div>
-            <p className="text-xs text-teal-200">{tHome("recipientLabel")}</p>
-            <p className="mt-0.5 truncate text-sm font-semibold">
-              {roundRecipient ? <bdi>{roundRecipient.displayName}</bdi> : tHome("emptyPayout")}
-            </p>
+          <div className="min-w-0 border-s border-white/10 ps-3">
+            <p className="text-[11px] font-medium text-teal-200">{tHome("recipientLabel")}</p>
+            <div className="mt-1 flex items-center gap-2">
+              {roundRecipient && (
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-[10px] font-bold text-white"
+                >
+                  {memberInitials(roundRecipient.displayName)}
+                </span>
+              )}
+              <p className="truncate text-sm font-semibold text-white">
+                {roundRecipient ? <bdi>{roundRecipient.displayName}</bdi> : tHome("emptyPayout")}
+              </p>
+            </div>
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between gap-2 text-xs text-teal-100">
-          <span>
-            {isActiveRound
-              ? tHome("roundTitle", {
-                  current: circle.currentRound,
-                  total: circle.size,
-                })
-              : circle.phase === "Forming"
-                ? tHome("phaseForming")
-                : circle.phase === "Completed"
-                  ? tHome("phaseCompleted")
-                  : tHome("phaseCancelled")}
-          </span>
+        {isActiveRound && expectedPayers > 0 && (
+          <div className="relative mt-3.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs text-teal-50">
+              <span className="font-semibold tabular-nums">
+                {tHome("paidProgress", {
+                  paid: paidCount,
+                  total: expectedPayers,
+                })}
+              </span>
+              <span dir="ltr" className="shrink-0 font-bold text-teal-100 tabular-nums">
+                {paidCount}/{expectedPayers}
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuenow={paidCount}
+              aria-valuemin={0}
+              aria-valuemax={expectedPayers}
+              aria-label={tHome("paidProgress", {
+                paid: paidCount,
+                total: expectedPayers,
+              })}
+              className="h-2 w-full overflow-hidden rounded-full bg-teal-950/40"
+            >
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-teal-200 to-white transition-all duration-500 ease-out"
+                style={{ width: `${Math.round(paidProgressRatio * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="relative mt-3 space-y-0.5 text-[11px] text-teal-100/90">
           {formattedDeadline && (
-            <span className="text-right">
-              {tHome("deadlineLabel")}: {formattedDeadline}
-            </span>
+            <p className="flex items-center gap-1.5 font-medium text-teal-50">
+              <IconClock className="h-3.5 w-3.5 shrink-0 text-teal-200" />
+              <span>
+                {tHome("deadlineLabel")}: {formattedDeadline}
+              </span>
+            </p>
           )}
-        </div>
-        <div className="mt-1 text-[11px] text-teal-200">
-          {deadlineView?.home
-            ? tHome("circleTimeLabel", { date: deadlineView.home })
-            : tHome("homeTimezoneLabel", { timezone: homeTz })}
+          <p className="text-teal-200/90">
+            {deadlineView?.home
+              ? tHome("circleTimeLabel", { date: deadlineView.home })
+              : tHome("homeTimezoneLabel", { timezone: homeTz })}
+          </p>
         </div>
 
         {actions.payState === "notOpenYet" && opensAtView && (
-          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
-            <p>{tHome("paymentsOpen", { date: opensAtView.local })}</p>
+          <div className="relative mt-4 rounded-2xl bg-white/12 px-4 py-3 text-center text-sm font-medium text-white ring-1 ring-white/15">
+            <p className="inline-flex items-center justify-center gap-1.5">
+              <IconClock className="h-4 w-4 shrink-0 text-teal-100" />
+              <span>{tHome("paymentsOpen", { date: opensAtView.local })}</span>
+            </p>
             {opensAtView.home && (
               <p className="mt-1 text-[11px] font-normal text-teal-100">
                 {tHome("circleTimeLabel", { date: opensAtView.home })}
@@ -508,31 +680,32 @@ function CircleDashboard({ requestedCircleId, wallet }: {
         )}
 
         {actions.payState === "closed" && (
-          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-xs font-medium text-white">
+          <div className="relative mt-4 rounded-2xl bg-white/12 px-4 py-3 text-center text-xs font-medium text-white ring-1 ring-white/15">
             {tHome("roundClosedNotice")}
           </div>
         )}
 
         {actions.payState === "signIn" && (
-          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-sm text-white">
+          <div className="relative mt-4 rounded-2xl bg-white/12 px-4 py-3.5 text-center text-sm text-white ring-1 ring-white/15">
             {wallet.mode === "starkzap" ? (
               <button
                 type="button"
                 onClick={() => void handleSignIn()}
                 disabled={signingIn || wallet.status === "connecting"}
-                className="w-full rounded-xl bg-white px-4 py-3 text-sm font-semibold text-teal-800 shadow-sm transition hover:bg-teal-50 disabled:opacity-60"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-teal-900 shadow-sm transition hover:bg-teal-50 active:scale-[0.985] disabled:opacity-60"
               >
-                {tHome("signInToPay")}
+                <IconWallet className="h-4 w-4" />
+                <span>{tHome("signInToPay")}</span>
               </button>
             ) : (
-              <p className="font-medium">{tHome("signInToPay")}</p>
+              <p className="font-semibold">{tHome("signInToPay")}</p>
             )}
             <p className="mt-2 text-xs text-teal-100">{tHome("signInToPayHint")}</p>
           </div>
         )}
 
         {actions.payState === "notMember" && (
-          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-xs font-medium text-white">
+          <div className="relative mt-4 rounded-2xl bg-white/12 px-4 py-3 text-center text-xs font-medium text-white ring-1 ring-white/15">
             {tHome("notMemberNotice")}
           </div>
         )}
@@ -540,33 +713,44 @@ function CircleDashboard({ requestedCircleId, wallet }: {
         {(actions.payState === "recipient" ||
           actions.payState === "paid" ||
           actions.payState === "pay") && (
-          <div className="mt-4">
+          <div className="relative mt-4">
             {actions.payState === "recipient" ? (
-              <div className="rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
-                {tHome("recipientDoesNotPay")}
+              <div className="flex items-center justify-center gap-2 rounded-2xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white ring-1 ring-white/20">
+                <IconCoins className="h-4 w-4 shrink-0 text-teal-100" />
+                <span>{tHome("recipientDoesNotPay")}</span>
               </div>
             ) : actions.payState === "paid" ? (
-              <div className="rounded-xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white">
-                {isMockMode
-                  ? tHome("paidConfirmationSimulated")
-                  : tHome("paidConfirmation")}
+              <div className="flex items-center justify-center gap-2 rounded-2xl bg-white/15 px-4 py-3 text-center text-sm font-medium text-white ring-1 ring-white/20">
+                <IconCheckCircle className="h-4 w-4 shrink-0 text-emerald-300" />
+                <span>
+                  {isMockMode
+                    ? tHome("paidConfirmationSimulated")
+                    : tHome("paidConfirmation")}
+                </span>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => handlePayRound(circle.currentRound)}
                 disabled={payingRound !== null || refreshingSession}
-                className="w-full rounded-xl bg-white px-4 py-3 text-sm font-semibold text-teal-800 shadow-sm transition hover:bg-teal-50 disabled:opacity-60"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-teal-900 shadow-sm transition hover:bg-teal-50 active:scale-[0.985] disabled:opacity-60"
               >
-                {payingRound === circle.currentRound
-                  ? tHome("payingButton")
-                  : tHome(isMockMode ? "payButtonSimulated" : "payButton", {
-                      amount: amountUsdc,
-                      token: circle.tokenSymbol,
-                    })}
+                {payingRound === circle.currentRound ? (
+                  <IconSpinner className="h-4 w-4 text-teal-700" />
+                ) : (
+                  <IconCoins className="h-4 w-4 text-teal-700" />
+                )}
+                <span>
+                  {payingRound === circle.currentRound
+                    ? tHome("payingButton")
+                    : tHome(isMockMode ? "payButtonSimulated" : "payButton", {
+                        amount: amountUsdc,
+                        token: circle.tokenSymbol,
+                      })}
+                </span>
               </button>
             )}
-            <p className="mt-2 text-center text-xs text-teal-100">
+            <p className="mt-2 text-center text-[11px] text-teal-100/90">
               {isMockMode
                 ? tHome("gaslessHelperSimulated")
                 : tHome("gaslessHelper")}
@@ -575,7 +759,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
         )}
 
         {userHasLeft && (
-          <div className="mt-4 rounded-xl bg-white/15 px-4 py-3 text-center text-xs font-medium text-white">
+          <div className="relative mt-4 rounded-2xl bg-white/12 px-4 py-3 text-center text-xs font-medium text-white ring-1 ring-white/15">
             {tHome("leftNotice")}
           </div>
         )}
@@ -584,23 +768,29 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       {actionError && (
         <div
           role="alert"
-          className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900"
+          className="space-y-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-xs font-medium text-rose-900"
         >
-          <p>
-            {actionError.kind === "session"
-              ? tJoin("sessionApprovalRequired")
-              : tErr(actionError.key as "UNKNOWN")}
+          <p className="flex items-start gap-2">
+            <IconAlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <span>
+              {actionError.kind === "session"
+                ? tJoin("sessionApprovalRequired")
+                : tErr(actionError.key as "UNKNOWN")}
+            </span>
           </p>
           {actionError.kind === "session" && (
             <button
               type="button"
               disabled={refreshingSession}
               onClick={() => void handleRefreshSession()}
-              className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-60"
             >
-              {refreshingSession
-                ? tWallet("refreshingSession")
-                : tWallet("refreshSessionButton")}
+              {refreshingSession && <IconSpinner className="h-3.5 w-3.5" />}
+              <span>
+                {refreshingSession
+                  ? tWallet("refreshingSession")
+                  : tWallet("refreshSessionButton")}
+              </span>
             </button>
           )}
         </div>
@@ -609,27 +799,28 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       {sessionRefreshed && !actionError && (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900"
+          className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900"
         >
-          {tWallet("sessionRefreshedNotice")}
+          <IconCheckCircle className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{tWallet("sessionRefreshedNotice")}</span>
         </div>
       )}
 
       {historyNotice !== null && (
         <section
           data-testid={historyNotice === "truncated" ? "history-truncated" : "history-unavailable"}
-          className="space-y-1 rounded-2xl border border-slate-300 bg-slate-50 p-4 text-xs text-slate-700"
+          className="space-y-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700"
         >
-          <p className="font-semibold">
+          <p className="font-semibold text-slate-900">
             {historyNotice === "truncated"
               ? tHome("historyTruncatedTitle")
               : tHome("historyUnavailableTitle")}
           </p>
-          <p>
+          <p className="leading-relaxed">
             {tHome(eventHistoryNoticeBodyKey(historyNotice, circle.phase))}
           </p>
           {releaseUnknown.length > 0 && (
-            <ul className="list-disc pl-4">
+            <ul className="list-disc ps-4">
               {releaseUnknown.map((r) => (
                 <li key={r.round}>{tHome("payoutReleaseUnknown", { round: r.round })}</li>
               ))}
@@ -639,13 +830,13 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       )}
 
       {settleableRound && (
-        <section className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-          <p>{tHome("settleRoundHint")}</p>
+        <section className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
+          <p className="leading-relaxed">{tHome("settleRoundHint")}</p>
           <button
             type="button"
             disabled={settlingRound !== null || refreshingSession}
             onClick={() => handleSettleRound(settleableRound.round)}
-            className="rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800 disabled:opacity-60"
+            className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-amber-700 px-4 py-2 font-semibold text-white shadow-xs transition hover:bg-amber-800 disabled:opacity-60"
           >
             {tHome("settleRoundButton", { round: settleableRound.round })}
           </button>
@@ -653,13 +844,13 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       )}
 
       {unreleasedRounds.length > 0 && (
-        <section className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+        <section className="space-y-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
           {unreleasedRounds.map((r) => (
             <div
               key={r.round}
-              className="flex items-center justify-between gap-2"
+              className="flex flex-wrap items-center justify-between gap-2"
             >
-              <span className="text-xs font-semibold text-emerald-900">
+              <span className="text-xs font-semibold text-emerald-950">
                 {tHome("roundTitle", { current: r.round, total: circle.size })}{" "}
                 · {tHome("payoutPendingTag")}
               </span>
@@ -667,7 +858,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 type="button"
                 disabled={releasingRound !== null || refreshingSession}
                 onClick={() => handleReleasePayout(r.round)}
-                className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                className="inline-flex min-h-[40px] items-center rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-60"
               >
                 {tHome("releasePayoutButton", {
                   amount: formatUsdcAmount(r.payoutOwed),
@@ -695,9 +886,10 @@ function CircleDashboard({ requestedCircleId, wallet }: {
             <div className="flex justify-end">
               <Link
                 href={`/invite/${encodeURIComponent(circle.id)}`}
-                className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 shadow-xs transition hover:bg-teal-100"
               >
-                {tHome("inviteMembersButton")}
+                <IconShare className="h-3.5 w-3.5" />
+                <span>{tHome("inviteMembersButton")}</span>
               </Link>
             </div>
           )}
@@ -720,13 +912,13 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
       {circle.phase !== "Forming" && (
         <>
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="surface-card p-4">
             <div className="flex items-start justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-slate-900">
                   {tHome("membersSectionTitle")}
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-500">
                   {isActiveRound
                     ? `${tHome("membersSectionSubtitle")} · ${tHome(
                         "paidProgress",
@@ -738,6 +930,11 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                     : tHome("membersSectionSubtitle")}
                 </p>
               </div>
+              {isActiveRound && expectedPayers > 0 && (
+                <span className="shrink-0 rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 ring-1 ring-teal-200/70 tabular-nums">
+                  {paidCount}/{expectedPayers}
+                </span>
+              )}
             </div>
 
             <ul className="mt-3 divide-y divide-slate-100">
@@ -756,45 +953,61 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 // R5-C-01: an unknown late flag (null) is never shown as plain "Paid".
                 const statusKey = contributionStatusKey(contribution, { memberLeft, isRecipient });
                 const statusText = tHome(statusKey);
-                const statusClass = STATUS_CLASS[statusKey];
+                const style = STATUS_STYLE[statusKey];
 
                 return (
                   <li
                     key={addr}
-                    className="flex items-center justify-between py-2.5 text-sm"
+                    className="flex items-center justify-between gap-3 py-3 text-sm"
                   >
-                    <div className="min-w-0 pr-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate font-medium text-slate-900">
-                          {member ? <bdi>{member.displayName}</bdi> : <span dir="ltr">{addr.slice(0, 10)}</span>}
-                        </span>
-                        {member && !isMockMode && member.nameSource === "seed" && (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                            {tHome("demoTag")}
+                    <div className="flex min-w-0 flex-1 items-center gap-3 pe-1">
+                      <span
+                        aria-hidden="true"
+                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                          isCurrentUser
+                            ? "bg-teal-700 text-white shadow-xs"
+                            : style.avatar
+                        }`}
+                      >
+                        {member ? memberInitials(member.displayName) : `#${index + 1}`}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate font-semibold text-slate-900">
+                            {member ? <bdi>{member.displayName}</bdi> : <span dir="ltr">{addr.slice(0, 10)}</span>}
                           </span>
-                        )}
-                        {member && !isMockMode && member.claimMatched && !member.nameVerified && member.nameSource !== "seed" && (
-                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                            {tHome("unverifiedTag")}
-                          </span>
-                        )}
-                        {isCurrentUser && (
-                          <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
-                            {tHome("youTag")}
-                          </span>
-                        )}
+                          {member && !isMockMode && member.nameSource === "seed" && (
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {tHome("demoTag")}
+                            </span>
+                          )}
+                          {member && !isMockMode && member.claimMatched && !member.nameVerified && member.nameSource !== "seed" && (
+                            <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              {tHome("unverifiedTag")}
+                            </span>
+                          )}
+                          {isCurrentUser && (
+                            <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200/70">
+                              {tHome("youTag")}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                          {tHome("payoutSlot", { slot: index + 1 })}
+                          {circle.deadlines[index]
+                            ? ` · ${formatLocalDate(circle.deadlines[index], locale)}`
+                            : ""}
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-500">
-                        {tHome("payoutSlot", { slot: index + 1 })}
-                        {circle.deadlines[index]
-                          ? ` · ${formatLocalDate(circle.deadlines[index], locale)}`
-                          : ""}
-                      </p>
                     </div>
                     <span
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass}`}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${style.badge}`}
                     >
-                      {statusText}
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${style.dot}`}
+                        aria-hidden="true"
+                      />
+                      <span>{statusText}</span>
                     </span>
                   </li>
                 );
@@ -802,18 +1015,19 @@ function CircleDashboard({ requestedCircleId, wallet }: {
             </ul>
           </section>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="surface-card p-4">
             <h2 className="text-sm font-semibold text-slate-900">
               {tHome("arrearsSectionTitle")}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500">
               {tHome("arrearsSectionSubtitle")}
             </p>
 
             {allArrears.length === 0 ? (
-              <p className="mt-3 text-xs text-slate-600">
-                {tHome("arrearsNone")}
-              </p>
+              <div className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50/70 px-3 py-2.5 text-xs font-medium text-emerald-800">
+                <IconCheckCircle className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span>{tHome("arrearsNone")}</span>
+              </div>
             ) : (
               <ul className="mt-3 space-y-2">
                 {allArrears.map((entry) => {
@@ -825,17 +1039,17 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                   return (
                     <li
                       key={entry.member}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-rose-200/70 bg-rose-50/80 px-3.5 py-2.5 text-xs"
                     >
-                      <div>
-                        <p className="font-semibold text-rose-900">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-rose-950">
                           {member ? (
                             <bdi>{member.displayName}</bdi>
                           ) : (
                             <span dir="ltr">{entry.member.slice(0, 10)}</span>
                           )}
                         </p>
-                        <p className="text-rose-700">
+                        <p className="mt-0.5 text-rose-800 tabular-nums">
                           {tHome("arrearsMemberSummary", {
                             amount: formatUsdcAmount(entry.totalOwedBaseUnits),
                             token: circle.tokenSymbol,
@@ -850,7 +1064,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                           onClick={() =>
                             handlePayRound(userArrears.unpaidRounds[0], true)
                           }
-                          className="shrink-0 rounded-lg bg-rose-700 px-2.5 py-1.5 font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+                          className="inline-flex min-h-[38px] shrink-0 items-center rounded-xl bg-rose-700 px-3 py-1.5 font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
                         >
                           {tHome("payArrearsButton", {
                             round: userArrears.unpaidRounds[0],
@@ -871,7 +1085,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       {(circle.phase === "Active" || circle.phase === "Forming") &&
         (currentUserMember?.status === "approved" ||
           currentUserMember?.status === "pending") && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="surface-card p-4">
             {!showLeaveConfirm ? (
               <div className="flex items-center justify-between gap-2">
                 {leaveImpact.allowed ? (
@@ -883,7 +1097,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                       setLeaveImpactChangedNotice(false);
                       setShowLeaveConfirm(true);
                     }}
-                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                    className="inline-flex min-h-[42px] items-center rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
                   >
                     {tHome("leaveButton")}
                   </button>
@@ -895,8 +1109,9 @@ function CircleDashboard({ requestedCircleId, wallet }: {
               </div>
             ) : (
               <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-rose-800">
-                  {tHome("leaveConfirmTitle")}
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-rose-800">
+                  <IconAlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{tHome("leaveConfirmTitle")}</span>
                 </h3>
                 {leaveImpactChangedNotice && (
                   <div
@@ -913,19 +1128,19 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                   </p>
                 )}
                 {circle.phase === "Forming" ? (
-                  <p className="text-xs text-slate-700">
+                  <p className="text-xs leading-relaxed text-slate-700">
                     {tHome("leaveFormingSummary", {
                       token: circle.tokenSymbol,
                     })}
                   </p>
                 ) : (
                   <>
-                    <dl className="space-y-1.5 rounded-xl bg-rose-50/70 p-3 text-xs">
+                    <dl className="space-y-2 rounded-xl border border-rose-200/70 bg-rose-50/70 p-3.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <dt className="text-slate-600">
                           {tHome("leaveForfeitLabel")}
                         </dt>
-                        <dd dir="ltr" className="font-semibold text-rose-800">
+                        <dd dir="ltr" className="font-semibold text-rose-800 tabular-nums">
                           {forfeitedPaidUsdc} {circle.tokenSymbol}
                         </dd>
                       </div>
@@ -933,7 +1148,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                         <dt className="text-slate-600">
                           {tHome("leaveRefundLabel")}
                         </dt>
-                        <dd dir="ltr" className="font-semibold text-slate-900">
+                        <dd dir="ltr" className="font-semibold text-slate-900 tabular-nums">
                           {refundUsdc} {circle.tokenSymbol}
                         </dd>
                       </div>
@@ -957,13 +1172,13 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                           <dt className="text-slate-600">
                             {tHome("leaveRemainingDebtLabel")}
                           </dt>
-                          <dd dir="ltr" className="font-semibold text-rose-800">
+                          <dd dir="ltr" className="font-semibold text-rose-800 tabular-nums">
                             {remainingDebtUsdc} {circle.tokenSymbol}
                           </dd>
                         </div>
                       )}
                     </dl>
-                    <p className="text-xs text-slate-700">
+                    <p className="text-xs leading-relaxed text-slate-700">
                       {tHome("leaveConfirmNoRefund", {
                         amount: forfeitedPaidUsdc,
                         token: circle.tokenSymbol,
@@ -974,12 +1189,12 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                     </p>
                   </>
                 )}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
                     disabled={leaving || refreshingSession || !leaveImpact.allowed}
                     onClick={handleConfirmLeave}
-                    className="rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+                    className="inline-flex min-h-[42px] items-center rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
                   >
                     {tHome("leaveConfirmButton")}
                   </button>
@@ -989,7 +1204,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                       setShowLeaveConfirm(false);
                       setLeaveImpactChangedNotice(false);
                     }}
-                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="inline-flex min-h-[42px] items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                   >
                     {tHome("leaveCancelButton")}
                   </button>
@@ -999,11 +1214,19 @@ function CircleDashboard({ requestedCircleId, wallet }: {
           </section>
         )}
 
-      <footer className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
-        <p className="font-medium text-slate-800">
-          {tCommon("feeLabel")}: {tCommon("feeValue")}
-        </p>
-        <p className="mt-1">{tCommon("organizerCustodyNote")}</p>
+      <footer className="surface-card flex items-start gap-3 px-4 py-3.5 text-xs text-slate-600">
+        <span
+          className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700"
+          aria-hidden="true"
+        >
+          <IconShield className="h-4 w-4" />
+        </span>
+        <div>
+          <p className="font-semibold text-slate-800">
+            {tCommon("feeLabel")}: <span className="text-teal-700">{tCommon("feeValue")}</span>
+          </p>
+          <p className="mt-0.5 leading-relaxed">{tCommon("organizerCustodyNote")}</p>
+        </div>
       </footer>
     </div>
   );

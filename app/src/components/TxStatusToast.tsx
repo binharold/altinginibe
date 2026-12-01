@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { txStatusBus, type TxEvent } from "@/lib/chain/signer";
+import { IconAlertTriangle, IconCheckCircle, IconSpinner } from "./Icons";
 
 const KNOWN_LABELS = new Set([
   "createCircle",
@@ -54,15 +55,24 @@ export function TxStatusToast() {
   if (events.length === 0) return null;
 
   return (
-    <div className="bottom-above-nav fixed left-1/2 z-30 w-full max-w-md -translate-x-1/2 space-y-2 px-4" aria-live="polite">
+    <div
+      className="bottom-above-nav fixed left-1/2 z-30 w-full max-w-md -translate-x-1/2 space-y-2 px-4"
+      aria-live="polite"
+    >
       {events.map((e) => {
         const label = KNOWN_LABELS.has(e.label) ? t(`labels.${e.label}` as "labels.contribute") : e.label;
         const tone =
           e.status === "failed"
-            ? "border-rose-200 bg-rose-50 text-rose-900"
+            ? "border-rose-200 bg-rose-50/95 text-rose-950"
             : e.status === "confirmed" || e.status === "recorded"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-slate-200 bg-white text-slate-800";
+              ? "border-emerald-200 bg-emerald-50/95 text-emerald-950"
+              : "border-slate-200 bg-white/95 text-slate-900";
+        const iconTone =
+          e.status === "failed"
+            ? "text-rose-600"
+            : e.status === "confirmed" || e.status === "recorded"
+              ? "text-emerald-600"
+              : "text-teal-700";
         // "recorded" (R5-C-02) is not a transaction confirmation: no hash, own wording,
         // settlement and payout release shown separately.
         const text =
@@ -80,15 +90,30 @@ export function TxStatusToast() {
                     .join(" ")
                 : t("failed", { reason: tErr((e.errorKey ?? "UNKNOWN") as "UNKNOWN") });
         return (
-          <div key={e.id} role="status" className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs shadow-sm ${tone}`}>
-            <div>
-              <p className="font-semibold">{label}</p>
-              <p>{text}</p>
+          <div
+            key={e.id}
+            role="status"
+            className={`animate-fade-in flex items-start justify-between gap-3 rounded-2xl border px-3.5 py-3 text-xs shadow-lg backdrop-blur-md ${tone}`}
+          >
+            <div className="flex min-w-0 items-start gap-2.5">
+              <span className={`mt-0.5 shrink-0 ${iconTone}`} aria-hidden="true">
+                {e.status === "pending" ? (
+                  <IconSpinner className="h-4 w-4" />
+                ) : e.status === "failed" ? (
+                  <IconAlertTriangle className="h-4 w-4" />
+                ) : (
+                  <IconCheckCircle className="h-4 w-4" />
+                )}
+              </span>
+              <div className="min-w-0">
+                <p className="font-semibold">{label}</p>
+                <p className="mt-0.5 leading-snug opacity-90">{text}</p>
+              </div>
             </div>
             {e.status !== "pending" && (
               <button
                 type="button"
-                className="shrink-0 font-semibold underline"
+                className="min-h-[28px] shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold underline decoration-current/40 underline-offset-2 hover:bg-black/5"
                 onClick={() => setEvents((prev) => prev.filter((x) => x.id !== e.id))}
               >
                 {t("dismiss")}

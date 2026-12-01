@@ -111,7 +111,8 @@ test("three members agree a weekly circle and the final payer releases the first
   const before = await balance(addresses[0]);
   await b.reload();
   await button(b, "Pay 2 USDC").click();
-  await expect(b.getByText(/1 of 2 payers paid/)).toBeVisible();
+  // The redesigned home card shows the count twice (progress bar and summary line); check the bar.
+  await expect(b.getByText("1 of 2 payers paid", { exact: true })).toBeVisible();
   await expect(row(b, "Ben").getByText("Paid", { exact: true })).toBeVisible();
   await expect(row(b, "Cora").getByText("Unpaid", { exact: true })).toBeVisible();
   expect(await balance(addresses[0])).toBe(before);

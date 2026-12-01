@@ -4,11 +4,12 @@ import {
   keyringNamespace,
   LocalStorageInviteKeyring,
   MemoryInviteKeyring,
+  readKnownVaultsForConfig,
 } from "./chain/keyring";
 import { createGuardedChainRpc } from "./chain/rpc";
 import { StarknetCircleService } from "./chain/starknetCircleService";
 import { HttpMetadataClient } from "./metadata/client";
-import { circleService as mockCircleService } from "./mock";
+import { circleService as mockCircleService, listLocalMockCircles } from "./mock";
 import { getWalletConfig } from "./wallet";
 import { ensureSessionCovers, getActiveSigner } from "./wallets/session";
 
@@ -55,4 +56,22 @@ export function isChainMode(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Lists circles already known to this browser (device-local only, Red Line 4).
+ * Never queries any server listing or public directory.
+ */
+export function listKnownCirclesOnDevice(
+  limit = 10
+): Array<{ id: string; label?: string }> {
+  if (typeof window === "undefined") return [];
+  if (!isChainMode()) {
+    return listLocalMockCircles()
+      .slice(0, limit)
+      .map((c) => ({ id: c.id, label: c.name }));
+  }
+  const config = readChainConfig(publicEnv());
+  if (!config) return [];
+  return readKnownVaultsForConfig(config, limit).map((vault) => ({ id: vault }));
 }

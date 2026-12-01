@@ -9,6 +9,7 @@ import {
   LOCALE_LABELS,
   SUPPORTED_LOCALES,
 } from "@/i18n/config";
+import { IconGlobe } from "./Icons";
 
 /** Saves the language choice in a cookie and re-renders the page in that language. */
 export function LanguageSwitcher() {
@@ -20,7 +21,8 @@ export function LanguageSwitcher() {
   const [shown, setShown] = useOptimistic(locale);
 
   return (
-    <label className="inline-flex items-center gap-1 text-xs text-slate-600">
+    <label className="relative inline-flex min-h-[36px] items-center rounded-xl border border-slate-200 bg-slate-50/80 ps-2.5 pe-2 text-xs text-slate-700 transition hover:border-slate-300 hover:bg-white focus-within:border-teal-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-teal-500/20">
+      <IconGlobe className="h-3.5 w-3.5 shrink-0 text-slate-500" />
       <span className="sr-only">{t("label")}</span>
       <select
         value={shown}
@@ -36,7 +38,7 @@ export function LanguageSwitcher() {
             router.refresh();
           });
         }}
-        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 disabled:opacity-60"
+        className="cursor-pointer bg-transparent py-1.5 ps-1.5 pe-1 text-xs font-semibold text-slate-700 focus:outline-none disabled:opacity-60"
       >
         {SUPPORTED_LOCALES.map((code) => (
           <option key={code} value={code} lang={code}>
