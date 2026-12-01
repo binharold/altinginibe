@@ -11,7 +11,7 @@ import type { Address, Circle, CircleDetails } from "./types";
 import { stripHiddenFormatCharacters } from "./textSafety";
 
 /** Product name in calendar text: the white-label partner name, else the default. */
-const PRODUCT_NAME = BRAND.name ?? "Savings Circle";
+const PRODUCT_NAME = BRAND.name ?? "Crewturn";
 
 /** Duration of the calendar event block in seconds (30 minutes). */
 export const REMINDER_EVENT_DURATION_SECONDS = 30 * 60;

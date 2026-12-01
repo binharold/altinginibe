@@ -1,7 +1,7 @@
 # Starknet Foundation Seed Grant: application draft
 
 > **Status: DRAFT for the owner to review and edit. The owner submits it personally; agents never do.**
-> Working name: `altinginibe` (final brand pending, see `docs/PLAN.md` section 9).
+> Product name: **Crewturn** (chosen 2026-12-01; the repository keeps the working name `altinginibe`). See `docs/PLAN.md` section 9.
 > Facts are as of 2026-11-30 (section 4 lists what changed that day) and come from the status log on `main`, now archived as [docs/archive/STATUS-history.md](archive/STATUS-history.md) (latest checks: "Finish step" and "Round 4 merge" sections). Sources and a full number audit are in [docs/notes/f3-grant.md](notes/f3-grant.md).
 > Placeholders: `[OWNER: ...]` must be filled in by the owner before submission.
 
@@ -264,7 +264,8 @@ Gas sponsorship on testnet costs only test STRK. No part of the budget is pooled
 - [ ] **Blockers from the R7 audit (H-3):** a live demo link (hosted Sepolia preview), a decision on public repo visibility (the repo is private today; do not change it without deciding; old commits carry author name and email metadata), and the demo video link.
 - [x] Open-source license: `LICENSE` (MIT) is in the repository root.
 - [ ] Fill every `[OWNER: ...]` placeholder: amounts, targets, team, contact.
-- [ ] Pick the brand name after trademark and domain checks (`docs/PLAN.md` section 9).
+- [x] Pick the brand name: **Crewturn** (2026-12-01; `.com`, `.app` and `.net` were unregistered that day, `docs/PLAN.md` section 9).
+- [ ] Register `crewturn.com`, `crewturn.app` and `crewturn.net`, and run a trademark search (WIPO Global Brand Database, USPTO, EUIPO) before public use.
 - [ ] Generate or record the demo video with `scripts/make-demo-video.sh` (using `docs/DEMO_SCRIPT.md`, or manually with `scripts/demo.sh`), and add the link.
 - [ ] Be ready for KYC/KYB.
 - [ ] Check that every number still matches `docs/STATUS.md` (audit list: `docs/notes/f3-grant.md`).

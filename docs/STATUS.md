@@ -6,6 +6,12 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 
 ## Current state
 
+- **Name: Crewturn** (owner's choice, 2026-12-01; [PR #19](https://github.com/binharold/altinginibe/pull/19); candidates and domain checks in
+  [PLAN.md section 9](PLAN.md#9-brand-name-proposals)).
+  - Every user-facing default says Crewturn: the app in en, ur and tl, the manifest, reminders, READMEs,
+    `SECURITY.md`, LICENSE, the grant draft and demo docs.
+  - The repository name, local paths and internal identifiers keep `altinginibe` on purpose
+    (DECISIONS 2026-12-01 brand).
 - **Product:** testnet MVP of the savings circle, end to end on a local devnet and on Sepolia with
   mock USDC; never on mainnet. `CircleFactory`, `CircleVault` and `SavingsVault` have no admin key,
   no upgrade and no sweep. The app is a mobile-first PWA in English, Urdu (right to left) and
@@ -14,7 +20,8 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   counted once).
 - **Merged on 2026-12-01:** [PR #12](https://github.com/binharold/altinginibe/pull/12) (owner audit fixes), [#13](https://github.com/binharold/altinginibe/pull/13) (wallet and API
   boundaries), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team hardening), [#16](https://github.com/binharold/altinginibe/pull/16) (R12 fixes ported from #14),
-  [#17](https://github.com/binharold/altinginibe/pull/17) (mobile UI redesign) and [#18](https://github.com/binharold/altinginibe/pull/18) (R13 review fix and this trim). Their
+  [#17](https://github.com/binharold/altinginibe/pull/17) (mobile UI redesign), [#18](https://github.com/binharold/altinginibe/pull/18) (R13 review fix and docs trim) and
+  [#19](https://github.com/binharold/altinginibe/pull/19) (the Crewturn name). Their
   per-PR notes are in
   [archive/STATUS-history.md](archive/STATUS-history.md#status-trim-after-r13-removed-2026-12-01-was-on-main-at-8ac338f).
 - **Closed without merging:** [PR #11](https://github.com/binharold/altinginibe/pull/11) and [PR #14](https://github.com/binharold/altinginibe/pull/14). Both are superseded: every
@@ -81,6 +88,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **PR #19 (Crewturn name), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 86 files / 1086 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
 - **PR #18 (R13-1 replay guard, docs trim), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 85 files / 1082 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
 - Older merge and verification notes: PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
 - Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
@@ -186,6 +194,7 @@ real-clock `late` in `MockCircleService.contribute`.
 
 ## Owner actions
 
+- Register `crewturn.com`, `crewturn.app` and `crewturn.net` (unregistered on 2026-12-01; agents cannot pay), then run a trademark search for "Crewturn" (WIPO Global Brand Database, USPTO, EUIPO) before public use. Optional: rename the GitHub repository (Settings → General; GitHub redirects the old URL; agents may not change GitHub settings).
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages.
 - STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed by PR #12, Bulgu 5).

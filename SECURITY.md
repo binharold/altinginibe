@@ -1,6 +1,6 @@
 # Security policy
 
-Altinginibe is a testnet MVP: Starknet Sepolia and local starknet-devnet only, with a mock USDC
+Crewturn is a testnet MVP: Starknet Sepolia and local starknet-devnet only, with a mock USDC
 token. There is no mainnet deployment and no real money in it. The contracts have no admin key,
 no upgrade and no sweep function (see [AGENTS.md](AGENTS.md), product red line 1), so a contract
 bug cannot be patched in a deployed vault. Please report problems privately.

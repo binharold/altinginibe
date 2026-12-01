@@ -156,7 +156,7 @@ Redis is also the shared counter for rate limits and for the paymaster's per-acc
 Circle names, home time zones, invite-code hashes and display names live off-chain. Netlify functions have no persistent disk, so the app needs a Redis REST store there. Design: `docs/notes/metadata-store.md`.
 
 1. Open https://console.upstash.com and sign up (GitHub, Google, Amazon or email).
-2. On the **Redis** tab, click **+ Create Database**. Enter a name (for example `altinginibe`), pick a primary region close to your users, click **Next**, select the **Free** plan, and create it. The free plan allows one database (250 MB, 500K commands per month).
+2. On the **Redis** tab, click **+ Create Database**. Enter a name (for example `crewturn`), pick a primary region close to your users, click **Next**, select the **Free** plan, and create it. The free plan allows one database (250 MB, 500K commands per month).
 3. Open the database → **Connect** section → **REST** tab. Copy `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (the standard token, not the read-only one).
 
 ### 3. Environment variables

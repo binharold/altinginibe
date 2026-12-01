@@ -82,7 +82,7 @@ describe("white-label brand settings", () => {
     expect(branded.nav.brand).toBe("Oraan Circles");
     expect(branded.nav.home).toBe(enMessages.nav.home);
     expect(branded.meta.description).toBe(enMessages.meta.description);
-    expect(enMessages.nav.brand).toBe("Savings Circle");
+    expect(enMessages.nav.brand).toBe("Crewturn");
     expect(withBrandName(enMessages, null)).toBe(enMessages);
   });
 

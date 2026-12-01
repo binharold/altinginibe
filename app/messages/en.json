@@ -1,10 +1,10 @@
 {
   "meta": {
-    "title": "Savings Circle",
+    "title": "Crewturn",
     "description": "Invite-only savings circles with on-chain vault rules on Starknet."
   },
   "nav": {
-    "brand": "Savings Circle",
+    "brand": "Crewturn",
     "home": "Circle",
     "create": "Create",
     "invite": "Invite",

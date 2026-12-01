@@ -13,7 +13,7 @@ const BRAND_NAME_RE = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .'&-]*$/u;
 const BRAND_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export type Brand = {
-  /** Partner name, or null to use the default localized name (messages nav.brand). */
+  /** Partner name, or null to use the product name, Crewturn (messages nav.brand). */
   name: string | null;
   /** Primary colour as #rrggbb. */
   color: string;
