@@ -144,6 +144,16 @@ describe("Codex finding 2: late wallet connections never replace a newer choice"
     expect(control.disconnected).toEqual([]);
   });
 
+  it("does not open a wallet prompt when sign-out supersedes a new connection immediately", async () => {
+    const connecting = connectCartridge();
+    await disconnectWallet();
+    await connecting;
+
+    expect(control.pending).toHaveLength(0);
+    expect(getActiveSigner()).toBeNull();
+    expect(getWalletSnapshot().status).toBe("idle");
+  });
+
   it("does not expose the previous signer while a replacement wallet is connecting", async () => {
     const first = connectCartridge();
     await completeConnect(0);

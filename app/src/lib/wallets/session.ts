@@ -288,12 +288,15 @@ export async function connectDevnet(index?: number): Promise<void> {
     set({ status: "readOnly", messageKey: "notConfigured" });
     return;
   }
-  await endPrivateMode();
+  const teardown = endPrivateMode();
   const generation = beginIdentityChange("devnet");
   set({ status: "connecting", messageKey: null });
   try {
+    await teardown;
+    if (!isCurrentGeneration(generation)) return;
     if (!devnet) {
       const mod = await loadDevnetModule();
+      if (!isCurrentGeneration(generation)) return;
       if (!mod) throw new Error("Local test wallet is devnet-only.");
       const wallet = await mod.connectDevnetWallet(config);
       devnet ??= wallet;
@@ -339,10 +342,12 @@ export async function connectCartridge(extra: readonly string[] = []): Promise<v
     await connectDevnet();
     return;
   }
-  await endPrivateMode();
+  const teardown = endPrivateMode();
   const generation = beginIdentityChange("cartridge");
   set({ status: "connecting", messageKey: null });
   try {
+    await teardown;
+    if (!isCurrentGeneration(generation)) return;
     const mergedVaults = mergeSessionVaults(config, extra);
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
     if (!isCurrentGeneration(generation)) return;
