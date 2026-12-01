@@ -1,3 +1,4 @@
+import { MAX_ACCOUNT_SIGNATURE_FELTS } from "../accountSignature";
 import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import { VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
@@ -174,7 +175,7 @@ function isSignatureArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    value.length <= 64 &&
+    value.length <= MAX_ACCOUNT_SIGNATURE_FELTS &&
     value.every((v) => typeof v === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(v))
   );
 }
@@ -671,7 +672,18 @@ export async function handleClaim(
     releaseUnlinked(current.claims, released);
     const existing = current.claims[address];
     if (!verified && existing?.verified) {
-      return { record: null, result: fail(409, "A verified name already exists for this account.") };
+      const checkedClaim = record.claims[address];
+      // A valid signature and a fresh on-chain check permit the original holder to
+      // reapply. Never downgrade a claim that another request updated after that check.
+      const canReapply =
+        signatureVerdict === "valid" &&
+        checkedClaim?.issuedAt === existing.issuedAt &&
+        checkedClaim?.claimedAt === existing.claimedAt &&
+        checkedClaim?.displayName === existing.displayName &&
+        checkedClaim?.source === existing.source;
+      if (!canReapply) {
+        return { record: null, result: fail(409, "A verified name already exists for this account.") };
+      }
     }
     // Private mode (beta): a shadow account's name is write-once; the signed route never
     // replaces it (a keyless shadow account cannot sign anyway).

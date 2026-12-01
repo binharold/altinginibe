@@ -80,6 +80,17 @@ describe("isContractNotFoundError", () => {
 });
 
 describe("verifyAccountSignature (R7 O-1: fail closed)", () => {
+  it("delegates a full-size passkey signature to the account and rejects oversized input", async () => {
+    const rpc = createChainRpc(providerReplying((method) =>
+      method === "starknet_getClassHashAt"
+        ? { result: "0x123" }
+        : { result: ["0x56414c4944"] }
+    ));
+    const signature = Array.from({ length: 128 }, () => "0x1");
+    expect(await verifyAccountSignature(rpc, ORG, td(), signature)).toBe("valid");
+    expect(await verifyAccountSignature(rpc, ORG, td(), [...signature, "0x1"])).toBe("invalid");
+  });
+
   let chain: FakeChain;
 
   beforeEach(() => {

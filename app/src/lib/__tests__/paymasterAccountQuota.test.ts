@@ -161,11 +161,13 @@ describe("R8 A-8: authenticated per-account quota for sponsored executions", () 
     vi.stubEnv("PAYMASTER_API_KEY", "");
     const fetchSpy = okUpstream();
     const verifySignature = valid();
+    const chainLookup = vi.spyOn(deps, "isCircle");
     const res = await send(executeBody(CONTRIBUTE_BUNDLE()), {
       accountLimiter: new MemoryRateLimiter(),
       verifySignature,
     });
     expect(res.status).toBe(501);
+    expect(chainLookup).not.toHaveBeenCalled();
     expect(verifySignature).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
   });

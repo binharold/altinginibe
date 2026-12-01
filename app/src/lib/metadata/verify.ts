@@ -1,3 +1,4 @@
+import { MAX_ACCOUNT_SIGNATURE_FELTS } from "../accountSignature";
 import { typedData as snTypedData, type TypedData } from "starknet";
 import { normalizeFelt } from "../chain/config";
 import { isContractNotFoundError, isContractRejectionError, type ChainRpc } from "../chain/rpc";
@@ -39,7 +40,7 @@ export async function verifyAccountSignature(
   typedData: TypedData,
   signature: readonly string[]
 ): Promise<SignatureVerdict> {
-  if (!Array.isArray(signature) || signature.length === 0 || signature.length > 64) {
+  if (!Array.isArray(signature) || signature.length === 0 || signature.length > MAX_ACCOUNT_SIGNATURE_FELTS) {
     return "invalid";
   }
   let messageHash: string;

@@ -399,11 +399,6 @@ export async function handlePaymasterPost(
     return paymasterJson({ error: "Malformed JSON request body." }, 400);
   }
 
-  const validation = await validatePaymasterRequest(parsedBody, deps);
-  if (!validation.allowed || !validation.upstreamBody) {
-    return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
-  }
-
   if (!isPaymasterSponsorshipAllowed(env)) {
     return paymasterJson({ error: "Paymaster sponsorship is disabled in self-hosted environments." }, 503);
   }
@@ -412,6 +407,11 @@ export async function handlePaymasterPost(
   const paymasterUrl = getPaymasterUrl(env);
   if (!apiKey || !paymasterUrl) {
     return paymasterJson({ error: "Paymaster sponsorship is not configured." }, 501);
+  }
+
+  const validation = await validatePaymasterRequest(parsedBody, deps);
+  if (!validation.allowed || !validation.upstreamBody) {
+    return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
   }
 
   if (validation.upstreamBody.method === "paymaster_executeTransaction") {

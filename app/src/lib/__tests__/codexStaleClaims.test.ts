@@ -120,6 +120,25 @@ describe("Codex finding 1: names of rejected applicants are released", () => {
     expect(after[normalizeFelt(CAROL)]).toMatchObject({ displayName: "Sam", verified: true });
   });
 
+  it("allows the signed owner of a rejected claim to reapply", async () => {
+    const { request, reject, clock, store, deps } = await setup();
+    request(BOB, BOB_KEY);
+    expect((await claim(deps, BOB, BOB_KEY, "Sam", NOW + 1)).status).toBe(200);
+    reject(BOB);
+    clock.now = NOW + 5;
+    expect((await claim(deps, BOB, BOB_KEY, "Sam", NOW + 1)).status).toBe(409);
+    expect(await claim(deps, BOB, BOB_KEY, "Sam", NOW + 5)).toEqual({
+      status: 200,
+      body: { verified: false },
+    });
+    expect((await claimsOf(store))[normalizeFelt(BOB)]).toMatchObject({ source: "unverifiable" });
+    request(BOB, BOB_KEY);
+    expect(await claim(deps, BOB, BOB_KEY, "Sam", NOW + 6)).toEqual({
+      status: 200,
+      body: { verified: true },
+    });
+  });
+
   it("a holder that is still pending or a member keeps its name", async () => {
     const { request, clock, store, deps } = await setup();
     request(BOB, BOB_KEY);
