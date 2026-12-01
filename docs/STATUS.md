@@ -13,7 +13,8 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 - **Not merged as-is:**
   - PR #11 (Codex, the same audit as PR #12) is superseded by PR #12 plus its own follow-up, PR #13.
   - PR #14 (R12 deep audit) duplicates PRs #12, #13 and #15 and conflicts with them.
-- **Ported from PR #14** (the fixes nothing else covered): 503 instead of 500 on metadata RPC
+  - Both stay open for the owner to close.
+- **Ported from PR #14 in PR #16** (merged as `9177443`; the fixes nothing else covered): 503 instead of 500 on metadata RPC
   outages, address bounds, the vault's `MAX_DEADLINE`, bounded wallet discovery and names, a
   15 s metadata timeout with Retry-After, stats cache checks, and C1 controls in names. Mapping:
   [reviews/R12-deep-audit-response.md](reviews/R12-deep-audit-response.md).
@@ -201,6 +202,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **PR #16 merged into `main` (2026-12-01, owner's instruction):** the R12 fixes ported from PR #14, as `9177443`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 83 files / 1067 vitest) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success.
 - **PRs #13 and #15 merged into `main` (2026-12-01, owner's instruction):** as `4b467a1` and `0b9ee73`. Before each merge: `scripts/verify.sh` **RESULT: OK** (PR #13: 106 snforge, 80 files / 1026 vitest; PR #15 with #13: 82 files / 1057 vitest) and `scripts/verify.sh e2e` **RESULT: OK**. Hosted CI success on both heads.
 - **PR #12 merged into `main` (2026-12-01, owner's instruction):** the 2026-12-01 audit fixes, as `3500a83`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI on the branch head: **success**: https://github.com/binharold/altinginibe/actions/runs/46672518962.
 - **R10 spec fix, savings Sepolia phase 1 and R11 merged into `main` (2026-12-01 finish step):** `ai-panel/f82eaa43-2-1` (`7b1ad16`, which already merges `-1-1` `d7f8cfb` and `-1-2` `306b350`) merged with `--no-ff` as `7f8670e`, no conflicts; `contracts/` and `app/` unchanged since `b23124e`. Rechecked read-only on Sepolia before merging: chain ID `SN_SEPOLIA`, all [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) `SUCCEEDED` and matching the gitignored manifest, vault class = `SavingsVault` class hash, `total_saved` and vault MockUSDC balance `20000000`, `unlock_at` `1796302416`. The 14 STATUS lines the branch removed are verbatim in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30). [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected `--resume` after unlock. `scripts/verify.sh` on merged `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); ShellCheck and `bash -n` clean for `scripts/sepolia-savings-e2e.sh`. `scripts/verify.sh e2e` not re-run. Pushed to `origin/main`.
@@ -320,6 +322,7 @@ real-clock `late` in `MockCircleService.contribute`.
 
 ## Owner actions
 
+- Close PRs #11 and #14 on GitHub: both are superseded and their fixes are on `main` (PRs #12, #13, #15 and #16). Closing them was not part of the review request, so the agent left them open.
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages.
 - STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed by PR #12, Bulgu 5).
