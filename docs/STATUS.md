@@ -4,6 +4,13 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
+## Follow-up security review
+
+- HTTP body reads now have a byte and elapsed-time budget. The paymaster rejects upstream redirects, bounds response reads, and excludes upstream payloads from logs.
+- RPC receipts need an explicit success status. Cartridge session methods and approvals are scoped to verified vaults.
+- Pending circle operations keep their initiating account across prompts and session refreshes. The previous signer is unavailable during a wallet replacement.
+
+
 ## 2026-12-01 audit fixes (merged into `main`, PR #12)
 
 - The owner's three audit PDFs (aq1 = aq3: G1-G6; aq2: Bulgu 1-12) were checked against `main` at

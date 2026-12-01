@@ -268,6 +268,23 @@ describe("XCF-4: the re-claim is bound to the account that started the join", ()
     expect(names.get(VAULT, CAROL)).toBeNull();
   });
 
+  it("discards the metadata signature if the account changes during the wallet prompt", async () => {
+    const { bob, carol, current, service, metadata } = joinSetup({
+      claim: async () => ({ verified: true }),
+    });
+    const sign = bob.signTypedData.bind(bob);
+    vi.spyOn(bob, "signTypedData").mockImplementation(async (typedData) => {
+      const signature = await sign(typedData);
+      current.signer = carol;
+      return signature;
+    });
+
+    await expect(service.claimName(VAULT, "Bob", BOB)).rejects.toMatchObject({
+      key: "WRONG_ACCOUNT",
+    });
+    expect(metadata.claim).not.toHaveBeenCalled();
+  });
+
   it("a switch after the store write but before signing aborts the signature", async () => {
     const holder: { onSet?: () => void } = {};
     class SwitchingStore extends MemoryDisplayNameStore {

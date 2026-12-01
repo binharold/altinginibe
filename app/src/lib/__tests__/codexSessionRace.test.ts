@@ -144,6 +144,20 @@ describe("Codex finding 2: late wallet connections never replace a newer choice"
     expect(control.disconnected).toEqual([]);
   });
 
+  it("does not expose the previous signer while a replacement wallet is connecting", async () => {
+    const first = connectCartridge();
+    await completeConnect(0);
+    await first;
+    expect(getActiveSigner()?.address).toBe("0xc0");
+
+    const second = connectCartridge();
+    expect(getWalletSnapshot().status).toBe("connecting");
+    expect(getActiveSigner()).toBeNull();
+    await completeConnect(1);
+    await second;
+    expect(getActiveSigner()?.address).toBe("0xc1");
+  });
+
   it("sign-out during a session refresh: the refresh fails and the wallet stays signed out", async () => {
     const connecting = connectCartridge();
     await completeConnect(0);
