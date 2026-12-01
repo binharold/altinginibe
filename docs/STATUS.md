@@ -17,6 +17,8 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   counted once).
 - **`main`:** no open PRs. Merged on 2026-12-01: PRs #12, #13, #15, #16, #17, #18, #19 and #20; #11 and
   #14 were closed as superseded. Per-PR notes: [archive/STATUS-history.md](archive/STATUS-history.md).
+  Only `main` is left on GitHub; the old branches, with their commits and how to restore them, are listed
+  in [archive/branches.md](archive/branches.md).
 - **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
   `contracts/` unchanged).

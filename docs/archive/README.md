@@ -6,6 +6,7 @@ Finished round notes and the old status history, kept for reference only.
 - [MORNING-history.md](MORNING-history.md): the old full `docs/MORNING.md` as of 2026-11-30, then later status sections in their own dated parts (latest: the 2026-12-01 evening status, moved in the general cleanup), copied verbatim; only relative links were adjusted.
 - [notes/](notes/): per-round worker notes from finished phases and rounds (F2, F3, R3, R5, R6, R7), plus the owner's Turkish STRK20 private-mode report [notes/YAPTIKLARIM.md](notes/YAPTIKLARIM.md), the F3 grant source and number audit [notes/f3-grant.md](notes/f3-grant.md) and the 2026-11-29 Sepolia read check [notes/sepolia-passkey-and-ui.md](notes/sepolia-passkey-and-ui.md) (all moved from `docs/` on 2026-12-01).
 - [research/R4_CHECKS.md](research/R4_CHECKS.md): round-4 check list, finished.
+- [branches.md](branches.md): every branch removed from GitHub in the 2026-12-01 cleanup, with its head commit, pull request and the command to restore it.
 
 Rules:
 
