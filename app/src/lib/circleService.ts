@@ -66,6 +66,11 @@ export interface CircleService {
     circleId: string,
     memberAddress: Address
   ): Promise<CircleDetails>;
+  /**
+   * The organizer's own join right after creating the circle, safe to repeat (Bulgu 5): sends
+   * only the missing request_join / approve_member, and no second name claim.
+   */
+  ensureOrganizerJoined(circleId: string): Promise<CircleDetails>;
   rejectRequest(
     circleId: string,
     memberAddress: Address

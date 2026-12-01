@@ -12,7 +12,7 @@ describe("browser security headers", () => {
     }]);
   });
 
-  it("mirrors the complete policy on every Netlify CDN path", () => {
+  it("mirrors the static-safe headers on every Netlify CDN path (the RPC-dependent CSP has one source)", () => {
     const toml = readFileSync(new URL("../../../../netlify.toml", import.meta.url), "utf8");
     const section = toml.match(/^\[\[headers\]\]\s+for = "\/\*"\s+\[headers\.values\]\n((?:[ \t]+[^\n]+\n?)+)/m);
     expect(section).toBeTruthy();
@@ -20,7 +20,11 @@ describe("browser security headers", () => {
       const [, key, value] = line.trim().match(/^([\w-]+) = (".*")$/)!;
       return [key, JSON.parse(value)];
     }));
-    expect(values).toEqual(securityHeaders());
+    // Bulgu 6: everything but the RPC-dependent report-only CSP, which has one source (next.config.ts).
+    const { "Content-Security-Policy-Report-Only": reportOnly, ...mirrored } = securityHeaders();
+    expect(values).toEqual(mirrored);
+    expect(reportOnly).toContain("connect-src");
+    expect(toml).not.toMatch(/^\s*Content-Security-Policy-Report-Only\s*=/m);
   });
 
   it("enforces the minimal policy and delegates only the required WebAuthn origins", () => {

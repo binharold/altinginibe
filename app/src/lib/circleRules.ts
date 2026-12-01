@@ -7,6 +7,7 @@
  */
 import { computePotBaseUnits, MIN_MEMBER_COUNT } from "./dates";
 import type { Address, Circle, CircleDetails, MemberArrears, Phase } from "./types";
+import { hasHiddenFormatCharacters } from "./textSafety";
 
 export const MAX_CIRCLE_NAME_LENGTH = 60;
 
@@ -45,6 +46,7 @@ export function extractInviteCodeFromHash(hash: string): string | null {
  * Sanitizes and validates a circle name (A-11):
  * - Strips control characters and newlines
  * - Rejects empty strings, names > 60 chars, URLs, HTML tags, or 0x addresses
+ * - Rejects direction controls and invisible format characters (Bulgu 4, textSafety.ts)
  */
 export function validateCircleName(rawName: string): string {
   const cleaned = rawName.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
@@ -64,6 +66,9 @@ export function validateCircleName(rawName: string): string {
   }
   if (/[<>]/.test(cleaned)) {
     throw new Error("Circle name cannot contain angle brackets");
+  }
+  if (hasHiddenFormatCharacters(cleaned)) {
+    throw new Error("Circle name cannot contain invisible or text-direction characters");
   }
   return cleaned;
 }

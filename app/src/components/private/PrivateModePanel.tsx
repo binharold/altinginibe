@@ -220,7 +220,7 @@ export function PrivateModePanel({
             <div className="rounded-xl bg-violet-50 px-3 py-2 text-xs text-violet-900">
               <p>
                 <span className="font-semibold">{t("shadowLabel")}</span>{" "}
-                <span className="font-mono" title={shadowAddress}>
+                <span dir="ltr" className="font-mono" title={shadowAddress}>
                   {shortAddress(shadowAddress)}
                 </span>
               </p>

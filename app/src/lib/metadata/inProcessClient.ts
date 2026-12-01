@@ -3,6 +3,7 @@ import {
   handleClaim,
   handlePrivateClaim,
   handleRegister,
+  handleReleaseClaim,
   handleView,
   type HandlerResult,
   type MetadataDeps,
@@ -15,6 +16,7 @@ import {
   type ClaimBody,
   type PrivateClaimBody,
   type RegisterCircleBody,
+  type ReleaseClaimBody,
 } from "./types";
 import { metadataErrorCode, metadataRetryAfter } from "./client";
 
@@ -55,5 +57,9 @@ export class InProcessMetadataClient implements CircleMetadataClient {
 
   async privateClaim(vault: string, body: PrivateClaimBody): Promise<void> {
     unwrap(await handlePrivateClaim(vault, JSON.parse(JSON.stringify(body)), this.deps));
+  }
+
+  async releaseClaim(vault: string, body: ReleaseClaimBody): Promise<{ released: boolean }> {
+    return unwrap(await handleReleaseClaim(vault, JSON.parse(JSON.stringify(body)), this.deps));
   }
 }

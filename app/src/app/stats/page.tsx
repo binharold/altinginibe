@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { formatLocalDateTime } from "@/lib/dates";
 import { statsBadgeKey } from "@/lib/statsBadge";
 import type { OnChainStatsOk, OnChainStatsResponse } from "@/lib/stats";
@@ -18,6 +18,7 @@ function formatCount(value: number): string {
 
 export default function StatsPage() {
   const t = useTranslations("stats");
+  const locale = useLocale();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
 
@@ -196,7 +197,7 @@ export default function StatsPage() {
           <p className="px-1 text-center text-xs text-slate-500">
             {t("asOfLine", {
               block: formatCount(state.data.asOfBlock),
-              time: formatLocalDateTime(state.data.asOfTimestamp),
+              time: formatLocalDateTime(state.data.asOfTimestamp, locale),
             })}
           </p>
         </>

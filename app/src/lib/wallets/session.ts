@@ -130,6 +130,32 @@ export function setPrivateIdentity(shadowSigner: CircleSigner, vault: string): v
   });
 }
 
+/**
+ * 2026-12-01 audit, G2: the user picked a privacy wallet. The choice starts a new identity
+ * generation at the first click, before any wallet prompt, so a passkey or local-wallet connect
+ * or a session refresh still in flight never becomes active afterwards (its late result is
+ * closed). The passkey or local wallet is signed out at once; a private identity that is already
+ * active is left to private mode, which replaces or ends it.
+ */
+export async function beginPrivateWalletSelection(): Promise<void> {
+  const generation = beginIdentityChange("private");
+  if (snapshot.kind === "private") return;
+  const conn = cartridgeConn;
+  cartridgeConn = null;
+  signer = null;
+  const idle = {
+    status: "idle" as const,
+    kind: null,
+    address: null,
+    personaIndex: null,
+    messageKey: null,
+    privateVault: null,
+  };
+  set(idle);
+  if (conn) await conn.disconnect().catch(() => undefined);
+  if (isCurrentGeneration(generation) && snapshot.kind === null) set(idle);
+}
+
 /** Drops the shadow signer (wallet disconnected, account/network changed, unbinding). */
 export function clearPrivateIdentity(messageKey: string | null = null): void {
   if (snapshot.kind !== "private") return;

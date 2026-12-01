@@ -2,6 +2,63 @@
 
 Last updated: 2026-11-30.
 
+## Moved from STATUS.md (2026-12-01)
+
+Moved verbatim when STATUS.md was brought up to date after the 2026-12-01 audit. The test counts
+below were correct for the tree each line names.
+
+### Merge and verification log (2026-11-30)
+
+- **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. PR #4 was open at that point.
+- **PRs #3 and #5 merged into `main` (2026-11-30):** [#3](https://github.com/binharold/altinginibe/pull/3) (Urdu, Tagalog, language switcher) as `104daef`, then [#5](https://github.com/binharold/altinginibe/pull/5) (white-label settings) as `8e53738`, both with the owner's approval. `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 67 files / 942 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI on `8e53738`: **success** (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46489290654. `contracts/` unchanged.
+- **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
+- **Sepolia E2E circle completed (2026-11-30):** a full 2-member circle ran end to end on Starknet Sepolia: **2 rounds paid out, phase Completed, vault MockUSDC balance 0**. Owner's run of `scripts/sepolia-e2e.sh --resume` printed `PASS sepolia-e2e --resume: phase Completed, vault balance 0`. Round-2 tx: [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65). Details: [Sepolia round 2](../STATUS.md#sepolia-round-2-done-2026-11-30). Docs-only update; `scripts/verify.sh` on this tree: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build); `contracts/` unchanged.
+- **Docs cleanup finish step (2026-11-30):** `main` = `origin/main` = `21245eb` already contained all three branches (`ai-panel/080729e8-1-1`, `-1-2`, `-2-1`); nothing left to merge. `scripts/verify.sh` re-run on `21245eb`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI checked with `gh run list`: runs `46313025624` (`7535011`) and `46313206078` (`21245eb`) both **success**.
+- **Docs cleanup pushed to `main` (2026-11-30):** `7535011` (plain fast-forward push, `--no-ff` merges of `ai-panel/080729e8-1-1` and `-1-2` plus follow-ups). `scripts/verify.sh` RESULT: OK (76 snforge, 53 files / 702 vitest, 22 enable-ci). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46313025624 — **success** (Contracts, App, Shell scripts).
+- **Merged into `main`** (`--no-ff`, no conflicts): `ai-panel/eff16823-5-1` (all R8 rounds 1-5) with merge commit `be34933`, then `ai-panel/eff16823-5-2` (`docs/reviews/R8-round5-clock-scan.md`) with `0917c12`.
+- **`scripts/verify.sh` on merged `main`: RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. `scripts/verify.sh e2e` was not run in R8.
+- Former F4 flaky file `r8Round3ChainClient.test.ts` run 20 times: **20/20 passed**. Whole vitest suite with only `Date` faked to 2027-02-02 and 2027-07-01: **702/702 passed** both times.
+- **`contracts/` unchanged:** `git diff --stat 0a381e0 HEAD -- contracts/` is empty.
+- **Pushed to `main`:** `4cd9a09` (plain fast-forward push). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46310458662 — **success** (Contracts, App, Shell scripts), 0 annotations.
+- Last recorded `scripts/verify.sh e2e` **RESULT: OK** (local starknet-devnet) was in R7 round 5 on tree `71bcab6`; see the history.
+- Per-finding status: [reviews/R8-owner-review-response.md](../reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](../reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](../reviews/README.md).
+
+### Audit follow-up (draft PR #2, later merged as `ac28bde`)
+
+- [PR #2](https://github.com/binharold/altinginibe/pull/2) targets the STRK20 draft. The follow-up guards
+  private wallet writes, refreshes concurrent payouts, improves private name recovery and retries,
+  reduces RPC reads, shares aggregate Sepolia snapshots via Redis, bundles fonts, and adds paymaster
+  timeouts and no-store responses.
+- The follow-up also caps streamed API bodies, lets members retry unavailable invites, provides a
+  generic offline page, and adds on-demand circle refresh. Confirmed payments stay visible when a
+  refresh fails. Independent chain and metadata reads overlap, and app copy now describes vault
+  control and wallet fees accurately.
+- Real Ready/Xverse and Cartridge phone flows, live hosting checks, and an authenticated paymaster budget
+  are still pending. The Zod advisory persists in transitive v3 dependencies. Cartridge 0.14 is outside
+  Starkzap 4.0.1's supported peer range. Any upgrade needs compatible releases and wallet validation.
+- Organizer-only admission is enforced on-chain. Pending requests still bypass the web invite check.
+  Signed invites need separately reviewed contract work. The existing Sepolia
+  vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
+
+### STRK20 private mode (beta), draft PR (later merged as `28e1b95`)
+
+- Branch `claude/strk20-private-mode`, opened as a **draft** pull request to `main`; not merged. Needs a review by a different account (AGENTS.md).
+- What: optional private mode behind `NEXT_PUBLIC_PRIVATE_MODE=1` (default off, Sepolia only, member-only). A member joins, confirms, pays and receives the pot through a per-circle STRK20 shadow account from Ready/Xverse (starknet.js 10.8.0 `WalletAccountV6`, Wallet API 0.10.4); payments withdraw exactly one contribution from the shielded balance in the same transaction; "Return to private balance" collects the pot into an open note. Names of shadow accounts are unsigned **Private member** claims (`POST /api/circles/[vault]/private-claims`, chain-checked). Cartridge passkey flow unchanged. Design, limits and manual steps: [STRK20_PRIVATE_MODE.md](../STRK20_PRIVATE_MODE.md).
+- `contracts/` unchanged; nothing deployed; no new npm dependency.
+- MockUSDC check: the Sepolia STRK20 pool (v2.1) has no token allowlist and already holds arbitrary test tokens, so mUSDC is expected to shield at protocol level; **wallet support (Ready/Xverse) is unverified**. Fallback options: [STRK20_PRIVATE_MODE.md section 5](../STRK20_PRIVATE_MODE.md#5-token-support-check-can-mockusdc-be-shielded).
+- `scripts/verify.sh` on the branch: **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **63 files / 842 tests passed** (140 new in `strk20*.test.ts`), lint, typecheck, build, enable-ci tests **22 PASS**. Extra checks: production build with private mode on and the Sepolia config; the panel driven in Chromium against the live Sepolia anonymizer with a mocked wallet (warning → connect → bind), no console errors.
+- Hosted CI on `1772a3c`: **success** for both the push and the pull-request run (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46423048401
+- **Not tested:** a real Ready or Xverse wallet (no browser extension here). Owner steps: [STRK20_PRIVATE_MODE.md section 7](../STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet). Turkish owner summary: [YAPTIKLARIM.md](../YAPTIKLARIM.md).
+- **PR #1 review fixes (2026-11-30, same branch):** all findings of the owner-shared code review fixed: A1 join-bound name-claim proof (zero-value marker transfer + secret; Save my name retry), A2 nickname hint and suggestion (warning v2), A3 same-name wallets listed by id with a warning, A4 member-only call guard, A5/S4 formula probe, 10-minute re-check and registry match before funds move, A6 own rate-limit bucket, S1–S6, O1–O5 (incl. lazy-loaded panel). Per finding: [reviews/PR1-strk20-review-response.md](../reviews/PR1-strk20-review-response.md). `scripts/verify.sh` **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **64 files / 902 tests passed** (200 in `strk20*.test.ts`), lint, typecheck, build, enable-ci tests **22 PASS**. Extra: production build with private mode on; Chromium check with two same-name mock wallets (warning v2 → duplicate warning with id/version → connect the chosen one by id → bind), the other wallet received no request, no console errors. `contracts/` unchanged. Still open: real-wallet test (now incl. the claim-proof transfer) and a different-account review.
+
+### Docs cleanup (2026-11-30)
+
+- Docs only, nothing deleted: 29 finished notes from `docs/notes/` and `docs/research/R4_CHECKS.md` moved with `git mv` to [archive/](README.md); the old STATUS (738 lines) is [archive/STATUS-history.md](STATUS-history.md). Reviews stay in place, indexed in [reviews/README.md](../reviews/README.md). App changes are doc-path comments only; `contracts/` untouched.
+- Both worker branches merged with `--no-ff`, no conflicts: `ai-panel/080729e8-1-1` (archive, STATUS trim, review index) and `ai-panel/080729e8-1-2` (short `MORNING.md`; old one verbatim in [archive/MORNING-history.md](MORNING-history.md)), on branch `ai-panel/080729e8-2-1`.
+- Relative link check over all 98 tracked `.md` files, now including `MORNING.md` and `archive/MORNING-history.md`, with `#anchors`: 258 links, 3 broken anchors fixed (`DEPLOY.md`, `PLAN.md` ×2), **0 broken**.
+- `scripts/verify.sh` on the merged tree: **RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS / 0 FAIL**. `contracts/` unchanged since `7583ecf`.
+- Checked in the finish step: the A-3 "remaining part" row in [reviews/R8-owner-review-response.md](../reviews/R8-owner-review-response.md) already says *Superseded → Fixed in round 4* (`6f29bc6`, `nameConflict()`, `r8NameSquat.test.ts`; `nameHeldByOther` no longer exists in `app/src`). No edit needed.
+
 ## R8 — finish step: rounds 1-5 merged into `main`
 
 - **Merged into `main`** (`--no-ff`, no conflicts): `ai-panel/eff16823-5-1` (all R8 rounds 1-5; every other `ai-panel/eff16823-*` branch except 5-2 is already its ancestor) with merge commit `be34933`, then `ai-panel/eff16823-5-2` (its one extra commit `fa01df4`, the read-only report `docs/reviews/R8-round5-clock-scan.md`) with `0917c12`. The untracked owner review copy in the `main` checkout was byte-identical to the committed `docs/reviews/R8-owner-review.tr.md` (checked with `cmp`) and was removed before the merge; the committed copy is unchanged.

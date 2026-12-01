@@ -8,6 +8,7 @@ import {
   type ClaimBody,
   type PrivateClaimBody,
   type RegisterCircleBody,
+  type ReleaseClaimBody,
 } from "./types";
 
 /**
@@ -145,6 +146,18 @@ export class HttpMetadataClient implements CircleMetadataClient {
     if (status !== 200) {
       throw toError(status, json, "Adding the invite code failed");
     }
+  }
+
+  /** Drops a name the chain shows as stale (G1). The server checks the chain itself. */
+  async releaseClaim(vault: string, body: ReleaseClaimBody): Promise<{ released: boolean }> {
+    const { status, json } = await this.post<{ released?: boolean; error?: string }>(
+      `/api/circles/${encodeURIComponent(vault)}/claims/release`,
+      body
+    );
+    if (status !== 200) {
+      throw toError(status, json, "Releasing the name failed");
+    }
+    return { released: json.released === true };
   }
 
   /** Private mode (beta): unsigned name claim for a STRK20 shadow account. */

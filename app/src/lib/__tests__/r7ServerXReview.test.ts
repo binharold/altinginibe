@@ -125,7 +125,7 @@ describe("X-5: invisible characters cannot make a look-alike duplicate name", ()
     expect(displayNameKey("Ada　Lovelace")).toBe(displayNameKey("ada lovelace"));
   });
 
-  it("refuses a zero-width look-alike of a taken name with 409 NAME_TAKEN", async () => {
+  it("refuses a zero-width look-alike of a taken name (Bulgu 4: refused as an invalid name)", async () => {
     const chain = new FakeChain();
     installVault(chain, { organizer: ORG });
     chain.addAccount(ORG, ORG_KEY);
@@ -133,8 +133,8 @@ describe("X-5: invisible characters cannot make a look-alike duplicate name", ()
     const deps: MetadataDeps = { config: TEST_CONFIG, rpc: chain, store: new MemoryMetadataStore(), now: () => NOW };
     expect((await handleRegister(await registerBody(), deps)).status).toBe(200);
     const res = await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Ad​a"), deps);
-    expect(res.status).toBe(409);
-    expect((res.body as { code?: string }).code).toBe("NAME_TAKEN");
+    expect(res).toEqual({ status: 400, body: { error: "Invalid name." } });
+    expect((await deps.store.get(VAULT))!.claims[BOB]).toBeUndefined();
   });
 });
 

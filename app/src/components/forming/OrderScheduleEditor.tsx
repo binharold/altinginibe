@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatLocalDateTime } from "@/lib/dates";
 import {
@@ -67,6 +67,7 @@ export function OrderScheduleEditor({
 }: OrderScheduleEditorProps) {
   const t = useTranslations("forming");
   const tCommon = useTranslations("common");
+  const locale = useLocale();
 
   const [draftOrder, setDraftOrder] = useState<Address[]>(initialOrder);
   const [draftRounds, setDraftRounds] = useState<DraftRoundInput[]>(() =>
@@ -314,7 +315,7 @@ export function OrderScheduleEditor({
                   {roundInput.unixSeconds ? (
                     <span>
                       {t("viewerLocalTime", {
-                        date: formatLocalDateTime(roundInput.unixSeconds, "en-US"),
+                        date: formatLocalDateTime(roundInput.unixSeconds, locale),
                       })}
                     </span>
                   ) : (

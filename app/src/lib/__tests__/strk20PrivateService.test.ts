@@ -243,6 +243,34 @@ describe("private mode through the circle service", () => {
       expect(claims.get(VAULT, SHADOW)).toBeNull();
     });
 
+    it("Bulgu 3: a rejected applicant's stale name does not block the private join; the server releases it", async () => {
+      const td = buildCircleActionTypedData({
+        chainId: CHAIN_ID,
+        action: "claim",
+        vault: normalizeFelt(VAULT),
+        fields: { displayName: "Bob", inviteCodeHash: await sha256Hex(CODE) },
+        issuedAt: NOW,
+      });
+      const bob = { inviteCode: CODE, address: BOB, displayName: "Bob", issuedAt: NOW, signature: signTyped(td, BOB, BOB_KEY) };
+      expect(await handleClaim(VAULT, bob, deps)).toEqual({ status: 200, body: { verified: true } });
+      pending.delete(BigInt(BOB)); // the organizer rejected Bob
+      const svc = service();
+      await svc.requestJoin(VAULT, { address: SHADOW, displayName: "bob" });
+      expect(wallet.submitted).toHaveLength(1);
+      expect(await svc.pendingPrivateClaimForTests()).toEqual({ status: "stored", attempts: 1 });
+      const record = await store.get(normalizeFelt(VAULT));
+      expect(record?.claims[normalizeFelt(BOB)]).toBeUndefined();
+      expect(record?.claims[normalizeFelt(SHADOW)]).toMatchObject({ displayName: "bob", source: "private" });
+    });
+
+    it("Bulgu 3: the organizer's name still blocks before anything is sent", async () => {
+      const err = await service()
+        .requestJoin(VAULT, { address: SHADOW, displayName: "ada" })
+        .catch((e: unknown) => e);
+      expect((err as MetadataError).code).toBe("NAME_TAKEN");
+      expect(wallet.submitted).toHaveLength(0);
+    });
+
     it("retries the claim while the server does not see the join yet, without failing the join", async () => {
       // The metadata server's node finds the join receipt only from the second attempt on.
       let receiptReads = 0;

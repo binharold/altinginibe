@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { formatDeadlineForViewer } from "@/lib/dates";
 import { canStartCircle, eventHistoryNotice } from "@/lib/circleRules";
@@ -29,6 +29,8 @@ import {
 } from "./forming/formingModel";
 import { MemberIdentityBadge } from "./forming/MemberIdentityBadge";
 import { OrderScheduleEditor } from "./forming/OrderScheduleEditor";
+import { needsNameVerification, VerifyMyName } from "./forming/VerifyMyName";
+import { useWallet } from "@/lib/wallets/useWallet";
 
 function getCurrentUnixSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -48,6 +50,8 @@ export function FormingConfirmationPanel({
   onUpdated,
 }: FormingConfirmationPanelProps) {
   const t = useTranslations("forming");
+  // Bulgu 10: dates in the active language (Urdu, Tagalog), not always English.
+  const locale = useLocale();
   const tHome = useTranslations("home");
   const tErr = useTranslations("txErrors");
   const tJoin = useTranslations("join");
@@ -70,6 +74,7 @@ export function FormingConfirmationPanel({
     version: number;
   } | null>(null);
   const chainMode = isChainMode();
+  const wallet = useWallet();
   const actionBusy = busy || refreshingSession;
   const snapshotFetchedAt = fetchedAtWallSeconds ?? localFetchedAt;
 
@@ -98,6 +103,11 @@ export function FormingConfirmationPanel({
       : currentUserAddress;
 
   const isOrganizer = sameAddress(circle.organizer, effectiveAddress);
+  // Bulgu 1: the connected member's own name, when it still needs a verified claim. Private
+  // identities have their own "Save my name" (they cannot sign).
+  const ownEntry = members.find((m) => sameAddress(m.address, currentUserAddress));
+  const ownNameToVerify =
+    chainMode && wallet.kind !== "private" && needsNameVerification(ownEntry) ? ownEntry : null;
 
   const actingMember = approvedMembers.find((m) =>
     sameAddress(m.address, effectiveAddress)
@@ -256,6 +266,9 @@ export function FormingConfirmationPanel({
 
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      {ownNameToVerify && (
+        <VerifyMyName vault={circle.vaultAddress} member={ownNameToVerify} onUpdated={onUpdated} />
+      )}
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">{t("title")}</h2>
@@ -432,7 +445,7 @@ export function FormingConfirmationPanel({
               if (!member) return null;
               const deadline = circle.deadlines[idx];
               const formattedDeadline = deadline
-                ? formatDeadlineForViewer(deadline, circle.homeTimezone)
+                ? formatDeadlineForViewer(deadline, circle.homeTimezone, undefined, locale)
                 : null;
               const confirmed =
                 member.confirmedOrderVersion === circle.orderVersion;

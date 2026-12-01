@@ -4,6 +4,27 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Şu anki durum (1 Aralık)
 
+- **1 Aralık denetim raporları (aq1, aq2, aq3) işlendi; düzeltmeler [PR #12](https://github.com/binharold/altinginibe/pull/12) içinde (dal `claude/audit-2026-12-01-fixes`), henüz birleştirilmedi.**
+  - Düzeltilenler:
+    - reddedilen kişi aynı hesapla yeniden başvurabiliyor;
+    - reddedilenin eski ismi siliniyor;
+    - özel cüzdan seçimi geç gelen passkey sonucunu artık engelliyor;
+    - sponsorlu işlemler için site genelinde günlük üst sınır var (varsayılan 500, Redis'te sayılır);
+    - pasif paymaster boşuna zincir okumuyor;
+    - tek imza uzunluk sınırı (128);
+    - isimde yazı yönünü bozan gizli karakterler yasak, Urduca ekranda isim/adres yönü düzgün;
+    - tarihler seçilen dilde;
+    - kurucunun "oturumu onayla ve katıl" düğmesi ikinci basışta hata vermiyor;
+    - CSP tek kaynakta;
+    - cihazdaki davet kodu listesi sınırlı;
+    - yeni **"Verify my name"** düğmesi;
+    - kökte `SECURITY.md`.
+  - Yapılmayanlar ve nedenleri:
+    - davet iptali/süresi: ürün kararı gerekiyor;
+    - kontratta "reddedilen tekrar başvuramasın": V2 kontrat + başka hesabın incelemesi;
+    - passkey oturumuna mesaj izni eklemek: telefonda test edilmeden riskli.
+  - Testler bu haliyle geçti: `scripts/verify.sh` **RESULT: OK** (106 kontrat testi, 80 dosyada 1017 uygulama testi, lint, tip kontrolü, build) ve tarayıcılı uçtan uca test (`scripts/verify.sh e2e`) **RESULT: OK**. Kontratlara dokunulmadı.
+  - Tablo: [reviews/audit-2026-12-01-response.md](reviews/audit-2026-12-01-response.md).
 - **1 Aralık bitiş adımı (birikim kasası Sepolia'da):** R10-1 ve R10-2 belge düzeltmeleri, Sepolia'daki birikim kasası (1. aşama) ve betiğin bağımsız incelemesi (R11, Codex) `main`'e birleşti ve GitHub'a gönderildi. Kontrat ve uygulama kodu değişmedi. Ajan birleştirmeden önce Sepolia'yı yeniden okudu (işlem göndermeden): 13 işlemin 13'ü başarılı, kasada 20 test USDC kilitli, kilit tarihi doğru. Testler: **RESULT: OK** (106 kontrat testi, 971 uygulama testi, lint, tip kontrolü, build). STATUS'tan çıkarılan satırların hepsi arşivde birebir duruyor.
 - **1 Aralık senkron:** Bilgisayardaki `main`, GitHub'daki son halinize (`0db8ebf`, PR #1–#10) getirildi; ajan kod değiştirmedi. Testler yeniden çalıştı: **RESULT: OK** (106 kontrat testi, 971 uygulama testi, lint, tip kontrolü, build).
 - **`main`'de olanlar:** Sepolia'da baştan sona biten çember (2 tur, kasa bakiyesi 0), STRK20 gizli mod (beta, varsayılan kapalı, gerçek cüzdanla henüz denenmedi), Codex düzeltmeleri (PR #2), **Urduca + Tagalogca + dil seçme kutusu** (PR #3), **şirketler için marka adı/renk ayarı** (PR #5, rehber: [WHITE_LABEL.md](WHITE_LABEL.md)), **sponsor kotası** (PR #6: hesap başına günde 100 ücretsiz işlem, sayaç ancak hesabın kendi imzası zincirde doğrulanınca artar) ve **uçtan uca test düzeltmeleri** (PR #7), **tarihe kilitli birikim kontratı** (PR #4: senin GitHub'dan birleştirdiğin; 1 Aralık'ta Sepolia'ya kuruldu, kilit açılışını bekliyor) ve **güvenlik incelemesi + düzeltmeleri** (PR #9: passkey oturumu artık sınırsız harcama izni veremiyor; çemberden ayrılmak her zaman passkey onayı istiyor; rapor: [reviews/R9-security-review.md](reviews/R9-security-review.md)).
@@ -15,6 +36,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Sabah yapılacaklar
 
+0. **1 Aralık düzeltmeleri ([PR #12](https://github.com/binharold/altinginibe/pull/12)):** inceleyin; uygunsa ajana "birleştir" deyin.
 1. **Kilitli birikim kasası Sepolia'da (1. aşama bitti, 1 Aralık):** Test USDC ile yeni bir birikim kasası kuruldu; iki hesap da 10'ar test USDC yatırdı ve kasada 20 test USDC kilitli. Kilit açılmadan çekme denemesinin reddedildiği de görüldü (işlem gönderilmeden denendi). Adresler ve 13 işlem: [STATUS.md](STATUS.md#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending). **Kilit açılışı: 3 Aralık 2026 12:53:36 UTC = Türkiye saatiyle 15:53:36.** Bu saatten sonra (önce `main`'i çekin) Terminal'de şunu çalıştırın: `cd ~/Desktop/altinginibe && scripts/sepolia-savings-e2e.sh --resume`. Ekranda `PASS sepolia-savings-e2e --resume: phase Completed, vault balance 0` görmelisiniz. Erken çalıştırırsanız hiçbir işlem göndermeden "Too early" der. İsterseniz ajana sadece "Birikim --resume adımını çalıştır" deyin. Birikim ekranları (R10-3: katılma isteği sadece Forming aşamasında onaylanabilir görünsün) ayrı, sonraki bir iş.
    Bağımsız inceleme tamamlandı. Önceden ödeme yapılmış üyeleri de doğru işleyen [R11 düzeltmesi](reviews/R11-sepolia-savings-script-review.md) artık `main`'de; çalıştırmadan önce `git pull` yapmanız yeterli: `cd ~/Desktop/altinginibe && git pull && scripts/sepolia-savings-e2e.sh --resume`.
 2. **Netlify:** kurun (aşağıda 1. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
@@ -29,7 +51,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 ## Sizin yapmanız gerekenler
 
 ### 1. Netlify + ücretsiz Upstash Redis kurulumu · ~30 dakika
-Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın**; kredi kartı isteyen ekran çıkarsa durun. **`PAYMASTER_API_KEY` girmeyin** (Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif; ileride açılacaksa önce `PAYMASTER_FORWARDER_ADDRESS` girilmeli; hesap başı kota PR #6 ile hazır).
+Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-upstash-redis). **Sadece ücretsiz planları kullanın**; kredi kartı isteyen ekran çıkarsa durun. **`PAYMASTER_API_KEY` girmeyin** (Cartridge kendi sponsorluğunu kullanıyor, `/api/paymaster` pasif; ileride açılacaksa önce `PAYMASTER_FORWARDER_ADDRESS` girilmeli ve sağlayıcının kendi panelinde harcama tavanı konmalı; hesap başı kota ve site geneli günlük sınır hazır).
 1. **Netlify:** https://app.netlify.com/signup → GitHub ile **Free** plan. **Add new site** → **Import from Git** → **GitHub** → `binharold/altinginibe` ve **`main`**. (Listede yoksa **Configure Netlify on GitHub** → **Only select repositories** → `binharold/altinginibe` → **Save**; izin yönetimi: https://github.com/settings/installations.)
 2. **Build ayarlarına dokunmayın:** `netlify.toml` klasörü (`app`), komutu (`npm run build`), yayını (`.next`), Node 22'yi ve ülke engelini (`country-gate`) otomatik ayarlar.
 3. **Upstash Redis (Free):** https://console.upstash.com → **Redis** → **+ Create Database** (örn. `altinginibe`, **Free**) → **Connect** → **REST** → `UPSTASH_REDIS_REST_URL` ve normal (Read Only olmayan) `UPSTASH_REDIS_REST_TOKEN` değerlerini kopyalayın.
@@ -60,7 +82,7 @@ Ayrıntılı rehber: [DEPLOY.md → Netlify](DEPLOY.md#netlify-free-plan--free-u
 ### 2. Telefonda passkey testi · ~20 dakika · Netlify'dan (1. madde) sonra
 - **iPhone (Safari)** ve **Android (Chrome)** ile deneyin. Kontrol listesi: [reviews/R7-xreview-passkey.md → Owner Checklist](reviews/R7-xreview-passkey.md#needs-a-real-phone-test-owner-checklist).
 - `https://<ad>.netlify.app` → **Sign in with passkey** → Cartridge kullanıcı adı seçin → çember kur, ikinci telefonla davet linkinden katıl, "Get test USDC", ödeme yap, 5. çember.
-- **Başarı:** gas istenmez; katılanın isminin yanında **Verified** rozeti çıkar. **Sonra ajana:** "Passkey testini yaptım, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz. Konsolda CSP uyarısı var mı bak."
+- **Başarı:** gas istenmez; katılanın isminin yanında **Verified** rozeti çıkar. Rozet **Unverified** kalırsa çember ekranındaki sarı kutuda **Verify my name** düğmesine basın (passkey onayı ister); rozet **Verified** olmalı. Sonucu not edin. **Sonra ajana:** "Passkey testini yaptım, sonuç şu: <ne gördünüz>. Notlara ve STATUS'a yaz. Konsolda CSP uyarısı var mı bak."
 
 ### 3. Avukat · hibeden önce önerilir
 [LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) **5. bölümünü** gösterin: **T-1** (çıkan/ödemeyi kesen kişinin kaybı kimde kalır?), **ülke engeli** (IN/GH/ZA yeterli mi?) ve **kurallarla yönetilen kasa** (RFP "organizatörün tuttuğu kasa" diyor; bizde kasa kurallarla yönetiliyor, fark doğurur mu?).
@@ -70,7 +92,7 @@ Bugüne kadar sadece farklı yapay zeka hesapları çapraz inceleme yaptı; **in
 
 ### 5. Hibe alanları, repo görünürlüğü, eski commit bilgileri · ~1 saat
 - **[GRANT_DRAFT.md](GRANT_DRAFT.md):** `[OWNER: ...]` alanlarını doldurun (aşağıdaki tablo); başvuruyu **siz** gönderirsiniz.
-- **Repo görünürlüğü:** Şu an gizli; **MIT LICENSE** kök dizinde, kişisel yollar temizlendi. Açmadan önce ajana "gizli bilgi taraması yap" deyin.
+- **Repo görünürlüğü:** Şu an gizli; **MIT LICENSE** kök dizinde, kişisel yollar temizlendi. Açmadan önce ajana "gizli bilgi taraması yap" deyin. Açtıktan sonra GitHub'da **Settings → Code security → Private vulnerability reporting → Enable** yapın (`SECURITY.md` güvenlik bildirimlerini oraya yönlendiriyor; bu ayarı ajanlar değiştiremez).
 - **Eski commit bilgileri (D-7):** Eski commit'lerde yazar adı/e-posta duruyor; silmek geçmişi yeniden yazma ve force-push gerektirir (ajanlar yapamaz). Açmadan önce karar verin.
 - **Sonra ajana:** "Hibe taslağındaki OWNER alanlarını doldurdum, tutarlılığı kontrol et."
 
@@ -107,7 +129,8 @@ Yerel test ağını açar, örnek çemberleri kurar ve http://127.0.0.1:3000 adr
 
 ## Açık kalan işler
 Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
-- **"Verify my name" düğmesi** ve R8'de istenmeyenler (A-5 tam CSP "rapor" modunda, A-6 artımlı istatistik taraması, F-2..F-4) sonraya kaldı; doğrulanmamış kişide **Unverified** rozeti ve uyarı çıkar. A-8 paymaster kotası PR #6 ile `main`'de.
+- R8'de istenmeyenler (A-5 tam CSP "rapor" modunda, A-6 artımlı istatistik taraması, F-2, F-4) sonraya kaldı. "Verify my name" düğmesi ve `SECURITY.md` 1 Aralık düzeltmeleriyle geldi (PR'da, henüz birleştirilmedi). A-8 paymaster kotası PR #6 ile `main`'de; site geneli günlük sınır 1 Aralık düzeltmesinde.
+- **Davet iptali ve süresi (G4):** ürün kararı gerekiyor; davet kodu mevcut üyelere isimleri de gösterdiği için iptal onları da keser. Kontrat tarafında "reddedilen tekrar başvurmasın" (Bulgu 9) V2 kontrat ister.
 - **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme kontrat değişikliği ister.
 - **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 1. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
 - **E-posta ile giriş** kapalı kalıyor (mevcut seçenekler imzayı sunucumuzdan atar, "para bizde durmaz" kuralına aykırı; passkey kuralı karşılar).

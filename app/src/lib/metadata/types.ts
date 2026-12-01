@@ -105,6 +105,15 @@ export interface PrivateClaimBody {
   claimSecret: string;
 }
 
+/**
+ * Asks the server to drop the name of an address the chain shows as no longer linked
+ * (rejected, removed, or left while Forming). Unsigned: the server checks the chain itself.
+ */
+export interface ReleaseClaimBody {
+  inviteCode: string;
+  address: string;
+}
+
 export interface CircleMetadataClient {
   register(body: RegisterCircleBody): Promise<void>;
   /** Returns null when the vault is unknown or the code is wrong (indistinguishable). */
@@ -113,6 +122,11 @@ export interface CircleMetadataClient {
   addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void>;
   /** Private mode (beta) only; absent on clients that do not support it. */
   privateClaim?(vault: string, body: PrivateClaimBody): Promise<void>;
+  /**
+   * Drops a stale chain-linked name (G1). Optional: clients without it simply keep the stale
+   * name until a blocked write releases it.
+   */
+  releaseClaim?(vault: string, body: ReleaseClaimBody): Promise<{ released: boolean }>;
   /**
    * Optional clock hint (R8 round 3 F4): server clock minus device clock in whole
    * seconds, learned from the X-Server-Time response header, or null while unknown.

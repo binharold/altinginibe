@@ -27,6 +27,9 @@
 # Netlify applies [[headers]] only to files from its backing store; function and edge function
 # responses carry the same values from next.config.ts / countryBlock.ts. Keep both identical so
 # a header that reaches a response twice never conflicts (e.g. "DENY, DENY" stays DENY).
+# The full script/connect CSP (Content-Security-Policy-Report-Only) is NOT mirrored here: its
+# connect-src depends on NEXT_PUBLIC_STARKNET_RPC_URL, so it has one source, next.config.ts
+# (2026-12-01 audit, Bulgu 6). Two copies would intersect once it is enforced and block a custom RPC.
 [[headers]]
   for = "/*"
   [headers.values]
@@ -36,4 +39,3 @@
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-get=(self \"https://x.cartridge.gg\"), publickey-credentials-create=(self \"https://x.cartridge.gg\")"
     Content-Security-Policy = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-    Content-Security-Policy-Report-Only = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://static.cartridge.gg; frame-src 'self' https://x.cartridge.gg https://profile.cartridge.gg; connect-src 'self' https://api.cartridge.gg https://static.cartridge.gg https://api.zan.top; worker-src 'self' blob:; manifest-src 'self'; form-action 'self'"

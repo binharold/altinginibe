@@ -219,6 +219,13 @@ export const PRIVATE_CLAIM_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 12_0
 export const PRIVATE_CLAIM_RETRY_DELAYS_MS: readonly number[] = [0, 3_000, 8_000];
 
 /**
+ * Waits before each attempt to release a stale name after a rejection, a removal or a leave
+ * while Forming (G1, 2026-12-01 audit). The metadata server checks the chain itself, and its
+ * RPC node may lag the client's by a few seconds, so "still linked" is retried twice.
+ */
+export const RELEASE_STALE_NAME_DELAYS_MS: readonly number[] = [1_000, 4_000, 12_000];
+
+/**
  * Result of a private-mode name claim (beta). Never carries the name, the claim secret or
  * the invite code. Reasons that end the claim for good (the pending entry is deleted):
  * "proof" (HTTP 422) and "exists" (another name is already stored for this address).
@@ -494,6 +501,8 @@ export class StarknetCircleService implements CircleService {
   /** Detached post-join name re-claim (XCF-6); never rejects. Exposed for tests only. */
   private backgroundReclaim: Promise<VerifiedReclaimOutcome | null> | null = null;
   private backgroundPrivateClaim: Promise<PrivateClaimOutcome | null> | null = null;
+  /** Detached release of a stale name (G1); resolves true once released, never rejects. */
+  private backgroundRelease: Promise<boolean> | null = null;
   /** "vault|address" of private claims being sent right now (the UI hides its retry). */
   private readonly privateClaimsInFlight = new Set<string>();
   private chainIdCache: string | null = null;
@@ -1358,6 +1367,10 @@ export class StarknetCircleService implements CircleService {
    * private), since the private claim could not take it after the join. An unverified
    * squatter does not block: the chain-linked private claim displaces it. If the list
    * cannot be read, the join goes ahead and the server decides.
+   * Bulgu 3 (2026-12-01 audit): a holder the chain no longer links (rejected, removed, left
+   * while Forming) does not block either: the server releases that stale name when the private
+   * claim arrives (Codex finding 1). The organizer's and seed names always block, and so does a
+   * holder whose link cannot be read.
    */
   private async assertNameFreeForPrivateClaim(
     vault: Address,
@@ -1373,7 +1386,7 @@ export class StarknetCircleService implements CircleService {
     }
     if (!view || !Array.isArray(view.claims)) return;
     const key = displayNameKey(displayName);
-    const blocking = view.claims.some(
+    const holders = view.claims.filter(
       (c) =>
         typeof c?.address === "string" &&
         typeof c.displayName === "string" &&
@@ -1381,7 +1394,21 @@ export class StarknetCircleService implements CircleService {
         displayNameKey(c.displayName) === key &&
         !(c.verified === false && c.source === "unverifiable")
     );
-    if (blocking) throw new MetadataError(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+    const taken = () => new MetadataError(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+    // Names are unique per circle, so this is one holder in practice; the cap bounds the reads.
+    if (holders.length > 2) throw taken();
+    for (const holder of holders) {
+      if (holder.source === "seed" || (typeof view.organizer === "string" && sameFelt(holder.address, view.organizer))) {
+        throw taken();
+      }
+      let linked = true;
+      try {
+        linked = await this.isLinkedForClaim(vault, holder.address);
+      } catch {
+        linked = true;
+      }
+      if (linked) throw taken();
+    }
   }
 
   /** XCF-6 style: the private claim runs detached after the join and never throws. */
@@ -1710,6 +1737,27 @@ export class StarknetCircleService implements CircleService {
     }
   }
 
+  /** The name this device remembers for `account` in this circle (no network), or null. */
+  rememberedName(vault: Address, account: Address): string | null {
+    try {
+      return this.displayNames.get(normalizeFelt(vault), account);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Bulgu 1 (2026-12-01 audit): "Verify my name", started by a tap. The re-claim after
+   * request_join runs in the background, but a passkey asks for the signature with a prompt that
+   * phones may only show after a user gesture, so it can stop before the name is verified (and
+   * an unverified name expires after an hour). This sends one claim for the connected account
+   * from the button's click; nothing is retried in the background. Returns the server's answer.
+   */
+  async verifyOwnName(vault: Address, displayName: string): Promise<{ verified: boolean }> {
+    const account = normalizeFelt(this.requireSigner().address);
+    return this.claimName(normalizeFelt(vault), displayName, account);
+  }
+
   /** XCF-6: runs the post-join re-claim detached and fully caught. Never throws. */
   private startBackgroundReclaim(vault: Address, displayName: string, expectedAccount: Address) {
     try {
@@ -1798,16 +1846,44 @@ export class StarknetCircleService implements CircleService {
     );
   }
 
-  rejectRequest(circleId: string, memberAddress: Address) {
-    return this.organizerAction("rejectRequest", circleId, (v) =>
-      buildRejectRequestCall(v, normalizeFelt(memberAddress))
-    );
+  /**
+   * Bulgu 5 (2026-12-01 audit): the organizer's own join after creating a circle, made safe to
+   * repeat. Reads is_member and is_pending first and sends only what is missing: request_join
+   * (no name claim: the organizer's name was registered with the circle) and approve_member. A
+   * second press after a half-finished attempt no longer reverts with BAD_MEMBER. Only the
+   * vault's organizer can run it (WRONG_ACCOUNT otherwise).
+   */
+  async ensureOrganizerJoined(circleId: string): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    const cfg = await this.readVaultConfig(vault);
+    const organizer = normalizeFelt(this.requireSigner(cfg.organizer).address);
+    await this.ensureSessionCovers?.(vault);
+    const [member, pending] = await Promise.all([
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isMember, [organizer]),
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [organizer]),
+    ]);
+    if (!member) {
+      if (!pending) await this.send("requestJoin", [buildRequestJoinCall(vault)], organizer);
+      await this.send("approveMember", [buildApproveMemberCall(vault, organizer)], organizer);
+    }
+    this.keyring.setLastUsed(vault);
+    return this.readDetails(vault);
   }
 
-  removeMember(circleId: string, memberAddress: Address) {
-    return this.organizerAction("removeMember", circleId, (v) =>
+  async rejectRequest(circleId: string, memberAddress: Address) {
+    const details = await this.organizerAction("rejectRequest", circleId, (v) =>
+      buildRejectRequestCall(v, normalizeFelt(memberAddress))
+    );
+    this.startReleaseStaleName(normalizeFelt(circleId), memberAddress);
+    return details;
+  }
+
+  async removeMember(circleId: string, memberAddress: Address) {
+    const details = await this.organizerAction("removeMember", circleId, (v) =>
       buildRemoveMemberCall(v, normalizeFelt(memberAddress))
     );
+    this.startReleaseStaleName(normalizeFelt(circleId), memberAddress);
+    return details;
   }
 
   setPayoutOrder(circleId: string, order: Address[], deadlines: number[]) {
@@ -1839,7 +1915,45 @@ export class StarknetCircleService implements CircleService {
     const vault = normalizeFelt(circleId);
     await this.ensureSessionCovers?.(vault);
     await this.send("leave", [buildLeaveCall(vault)], memberAddress);
-    return this.readDetails(vault);
+    const details = await this.readDetails(vault);
+    // Leaving while Forming unlinks the address; after start it stays a member on-chain.
+    if (details.circle.phase === "Forming") this.startReleaseStaleName(vault, memberAddress);
+    return details;
+  }
+
+  /**
+   * G1 (2026-12-01 audit): invite holders should only see intended names. After a rejection, a
+   * removal or a leave while Forming, asks the metadata server to drop that address's name; the
+   * server releases it only if the chain shows the address is neither a member nor pending.
+   * Detached and fully caught: the on-chain action already succeeded, and a name the server
+   * keeps is still released by the next write it blocks. Never sends the invite code anywhere
+   * but the metadata server.
+   */
+  private startReleaseStaleName(vault: Address, address: Address): void {
+    try {
+      const release = this.metadata.releaseClaim?.bind(this.metadata);
+      const inviteCode = this.keyring.get(vault);
+      if (!release || !inviteCode) return;
+      const body = { inviteCode, address: normalizeFelt(address) };
+      this.backgroundRelease = (async () => {
+        for (const delayMs of RELEASE_STALE_NAME_DELAYS_MS) {
+          await this.sleep(delayMs);
+          try {
+            if ((await release(normalizeFelt(vault), body)).released) return true;
+          } catch (err) {
+            if (!isRetryableClaimError(err)) return false;
+          }
+        }
+        return false;
+      })().catch(() => false);
+    } catch {
+      this.backgroundRelease = null;
+    }
+  }
+
+  /** Test hook: the last detached name release, or null. The promise never rejects. */
+  pendingNameReleaseForTests(): Promise<boolean> | null {
+    return this.backgroundRelease;
   }
 
   settleRound(circleId: string, round: number) {

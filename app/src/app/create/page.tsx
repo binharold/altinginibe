@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   formatLocalDateTime,
@@ -35,6 +35,7 @@ interface MemberRow {
 export default function CreateCirclePage() {
   const router = useRouter();
   const t = useTranslations("create");
+  const locale = useLocale();
   const tCommon = useTranslations("common");
 
   const wallet = useWallet();
@@ -218,12 +219,8 @@ export default function CreateCirclePage() {
     setError(null);
     try {
       await ensureSessionCovers(pendingSessionVault);
-      const service = getCircleService();
-      await service.requestJoin(pendingSessionVault, {
-        address: user.address,
-        displayName: organizerName.trim() || "Organizer",
-      });
-      await service.approveMember(pendingSessionVault, user.address);
+      // Bulgu 5: safe to press again after a half-finished attempt (only missing steps run).
+      await getCircleService().ensureOrganizerJoined(pendingSessionVault);
       router.push(`/invite/${encodeURIComponent(pendingSessionVault)}`);
     } catch (err) {
       if (err instanceof SessionRefreshError) {
@@ -509,10 +506,15 @@ export default function CreateCirclePage() {
                 >
                   <span className="truncate font-medium text-slate-800">
                     {t("scheduleRoundLabel", { round: idx + 1 })}
-                    {members[idx]?.name.trim() ? ` · ${members[idx].name.trim()}` : ""}
+                    {members[idx]?.name.trim() ? (
+                      <>
+                        {" · "}
+                        <bdi>{members[idx].name.trim()}</bdi>
+                      </>
+                    ) : null}
                   </span>
                   <span className="shrink-0 font-mono text-[11px] text-slate-600">
-                    {formatLocalDateTime(ts, "en-US", homeTimezone)}
+                    {formatLocalDateTime(ts, locale, homeTimezone)}
                   </span>
                 </li>
               ))}

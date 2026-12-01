@@ -1,4 +1,5 @@
 import { hash, type TypedData } from "starknet";
+import { hasHiddenFormatCharacters } from "../textSafety";
 
 /**
  * SNIP-12 (revision 1) message that binds an off-chain metadata write to one vault,
@@ -75,11 +76,17 @@ export async function sha256Hex(text: string): Promise<string> {
 
 const DISPLAY_NAME_MAX = 40;
 
-/** Same hygiene as circle names: no control chars, URLs, addresses or markup. */
+/**
+ * Same hygiene as circle names: no control chars, URLs, addresses or markup, and no direction
+ * controls or invisible format characters (Bulgu 4, textSafety.ts).
+ */
 export function validateDisplayName(raw: string): string {
   const cleaned = raw.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
   if (cleaned.length === 0 || cleaned.length > DISPLAY_NAME_MAX) {
     throw new Error(`Display name must be 1-${DISPLAY_NAME_MAX} characters`);
+  }
+  if (hasHiddenFormatCharacters(cleaned)) {
+    throw new Error("Display name cannot contain invisible or text-direction characters");
   }
   if (/https?:\/\/|www\./i.test(cleaned) || /[<>]/.test(cleaned)) {
     throw new Error("Display name contains forbidden content");

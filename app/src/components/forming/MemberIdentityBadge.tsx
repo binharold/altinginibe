@@ -46,7 +46,8 @@ export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="truncate font-medium text-slate-900">
-          {prefix ? `${prefix}${member.displayName}` : member.displayName}
+          {prefix}
+          <bdi>{member.displayName}</bdi>
         </span>
         <span
           title={badgeTitle}
@@ -63,6 +64,7 @@ export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps
           title={member.address}
           aria-expanded={expanded}
           aria-controls={fullAddrId}
+          dir="ltr"
           aria-label={t("tapToRevealAddressAria", {
             name: member.displayName,
             address: shortAddr,
@@ -75,6 +77,7 @@ export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps
       {expanded && (
         <p
           id={fullAddrId}
+          dir="ltr"
           className="mt-1 break-all rounded bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-700"
         >
           {member.address}

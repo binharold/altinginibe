@@ -8,6 +8,7 @@ import { BRAND } from "./brand";
 import { sameAddress } from "./homeActions";
 import { buildWhatsAppShareUrl } from "./share";
 import type { Address, Circle, CircleDetails } from "./types";
+import { stripHiddenFormatCharacters } from "./textSafety";
 
 /** Product name in calendar text: the white-label partner name, else the default. */
 const PRODUCT_NAME = BRAND.name ?? "Savings Circle";
@@ -236,7 +237,6 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
   const {
     circleId,
     vaultAddress,
-    circleName,
     round,
     totalRounds,
     contributionBaseUnits,
@@ -254,6 +254,8 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
   if (!Number.isFinite(deadline) || deadline <= 0) {
     throw new RangeError(`Deadline must be a positive Unix timestamp, got ${deadline}`);
   }
+  // Bulgu 4: plain text cannot isolate a name, so direction controls never reach the file.
+  const circleName = stripHiddenFormatCharacters(input.circleName);
 
   const amount = formatUsdcAmount(contributionBaseUnits);
   const homeFormatted = formatLocalDateTime(deadline, "en-US", homeTimezone);
@@ -327,7 +329,6 @@ export function buildReminderFilename(circleName: string, round: number): string
 export function buildWhatsAppReminderText(input: RoundReminderInput): string {
   const {
     circleId,
-    circleName,
     round,
     totalRounds,
     contributionBaseUnits,
@@ -342,6 +343,8 @@ export function buildWhatsAppReminderText(input: RoundReminderInput): string {
   const homeFormatted = formatLocalDateTime(deadline, "en-US", homeTimezone);
   const graceLabel = formatGracePeriodHours(graceSeconds);
   const safeUrl = buildSafeCirclePageUrl(appOrigin, circleId);
+  // Bulgu 4: plain text cannot isolate a name, so direction controls never reach the message.
+  const circleName = stripHiddenFormatCharacters(input.circleName);
 
   const lines = [
     `Payment reminder — ${circleName}`,

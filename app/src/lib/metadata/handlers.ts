@@ -21,6 +21,7 @@ import type {
   MetadataErrorCode,
   PrivateClaimBody,
   RegisterCircleBody,
+  ReleaseClaimBody,
 } from "./types";
 import { displayNameKey } from "./displayNameKey";
 import { NAME_TAKEN_ERROR } from "./types";
@@ -28,6 +29,7 @@ import { SignatureCheckUnavailableError, verifyAccountSignature, type SignatureV
 import type { Strk20Infrastructure } from "../strk20/config";
 import { checkClaimProof } from "../strk20/claimProof";
 import { cachedShadowAccount, ensureServerInfra, isNonZeroFeltHex } from "./privateClaimChecks";
+import { MAX_ACCOUNT_SIGNATURE_FELTS } from "../signatureLimits";
 
 export interface MetadataDeps {
   config: ChainConfig;
@@ -174,7 +176,7 @@ function isSignatureArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    value.length <= 64 &&
+    value.length <= MAX_ACCOUNT_SIGNATURE_FELTS &&
     value.every((v) => typeof v === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(v))
   );
 }
@@ -259,15 +261,61 @@ function isChainLinkedClaim(claim: MemberClaim): boolean {
   return claim.verified || claim.source === "private";
 }
 
-/** True when `address` is still a member or pending on the vault. Throws on RPC failure. */
+/** In-flight link checks per RPC client, keyed by vault and address (single flight). */
+const linkChecksInFlight = new WeakMap<ChainRpc, Map<string, Promise<boolean>>>();
+
+function linkKey(vault: string, address: string): string {
+  return `${normalizeFelt(vault)}:${normalizeFelt(address)}`;
+}
+
+/**
+ * True when `address` is still a member or pending on the vault. Throws on RPC failure.
+ * Concurrent checks of the same holder share one pair of RPC reads (2026-12-01 audit,
+ * operations note: blocked writes and releases racing on one vault do not multiply calls).
+ */
 async function isMemberOrPending(rpc: ChainRpc, vault: string, address: string): Promise<boolean> {
+  let inFlight = linkChecksInFlight.get(rpc);
+  if (!inFlight) {
+    inFlight = new Map();
+    linkChecksInFlight.set(rpc, inFlight);
+  }
+  const checks = inFlight;
+  const key = linkKey(vault, address);
+  const running = checks.get(key);
+  if (running) return running;
   const view = (entrypoint: string) =>
     rpc.callContract({ contractAddress: vault, entrypoint, calldata: [address] });
-  const [member, pending] = await Promise.all([
-    view(VAULT_VIEW_ENTRYPOINTS.isMember),
-    view(VAULT_VIEW_ENTRYPOINTS.isPending),
-  ]);
-  return isTrueFelt(member) || isTrueFelt(pending);
+  const check = Promise.all([view(VAULT_VIEW_ENTRYPOINTS.isMember), view(VAULT_VIEW_ENTRYPOINTS.isPending)])
+    .then(([member, pending]) => isTrueFelt(member) || isTrueFelt(pending))
+    .finally(() => checks.delete(key));
+  checks.set(key, check);
+  return check;
+}
+
+function linkCacheFor(rpc: ChainRpc): Map<string, number> {
+  let cache = linkCaches.get(rpc);
+  if (!cache) {
+    cache = new Map();
+    linkCaches.set(rpc, cache);
+  }
+  return cache;
+}
+
+/** Remembers a holder confirmed as linked; drops expired entries once the cache grows. */
+function rememberLinked(cache: Map<string, number>, vault: string, address: string, now: number): void {
+  cache.set(linkKey(vault, address), now + LINK_CACHE_TTL_SECONDS);
+  if (cache.size > 10_000) {
+    for (const [key, expiresAt] of cache) if (expiresAt <= now) cache.delete(key);
+  }
+}
+
+/**
+ * A chain-linked claim that may be released once the chain shows its address is neither a
+ * member nor pending. Never the organizer's claim, seed claims or unverified claims (those
+ * expire on their own).
+ */
+function isReleasableClaim(claim: MemberClaim, organizer: string): boolean {
+  return claim.source !== "seed" && isChainLinkedClaim(claim) && !sameFelt(claim.address, organizer);
 }
 
 /**
@@ -290,20 +338,13 @@ async function findUnlinkedBlockers(
 ): Promise<Map<string, MemberClaim>> {
   const claims: Record<string, MemberClaim> = { ...record.claims };
   pruneExpiredClaims(claims, now);
-  let cache = linkCaches.get(rpc);
-  if (!cache) {
-    cache = new Map();
-    linkCaches.set(rpc, cache);
-  }
-  const linkCache = cache;
-  const cacheKey = (address: string) => `${normalizeFelt(vault)}:${normalizeFelt(address)}`;
+  const linkCache = linkCacheFor(rpc);
   const candidates = new Map<string, MemberClaim>();
   const consider = (slot: string, claim: MemberClaim) => {
     if (candidates.size >= MAX_REVALIDATIONS_PER_WRITE) return;
-    if (claim.source === "seed" || !isChainLinkedClaim(claim)) return;
-    if (sameFelt(claim.address, writer.address) || sameFelt(claim.address, record.organizer)) return;
+    if (!isReleasableClaim(claim, record.organizer) || sameFelt(claim.address, writer.address)) return;
     // Recently confirmed as linked: skip it, so repeated attempts move on to other holders.
-    if ((linkCache.get(cacheKey(claim.address)) ?? 0) > now) return;
+    if ((linkCache.get(linkKey(vault, claim.address)) ?? 0) > now) return;
     candidates.set(slot, claim);
   };
   const key = displayNameKey(writer.displayName);
@@ -322,19 +363,16 @@ async function findUnlinkedBlockers(
 
   const unlinked = new Map<string, MemberClaim>();
   try {
+    // One holder at a time: a blocked write never fans out more than two reads at once.
     for (const [slot, claim] of candidates) {
       if (await isMemberOrPending(rpc, vault, claim.address)) {
-        linkCache.set(cacheKey(claim.address), now + LINK_CACHE_TTL_SECONDS);
+        rememberLinked(linkCache, vault, claim.address, now);
       } else {
         unlinked.set(slot, claim);
       }
     }
   } catch {
     return new Map();
-  }
-  // Bound the cache: drop expired entries once it grows.
-  if (linkCache.size > 10_000) {
-    for (const [key, expiresAt] of linkCache) if (expiresAt <= now) linkCache.delete(key);
   }
   return unlinked;
 }
@@ -594,7 +632,9 @@ export async function handleView(
 /**
  * Member join claim: binds a display name to the signing account under a valid
  * invite code. A deployed account must produce a VALID signature; the claim is verified
- * only if the address is also vault.organizer(), is_member or is_pending (R8 A-3).
+ * only if the address is also vault.organizer(), is_member or is_pending (R8 A-3). A VALID
+ * signature from an address that is no longer linked replaces its own stale verified claim
+ * (re-application after a rejection, G1).
  * A valid signature from an address not linked yet, and an undeployed
  * account (the RPC answers CONTRACT_NOT_FOUND), is stored as unverified, can never
  * replace a verified name, counts against MAX_UNVERIFIED_CLAIMS_PER_CIRCLE and expires
@@ -670,7 +710,13 @@ export async function handleClaim(
     pruneExpiredClaims(current.claims, now);
     releaseUnlinked(current.claims, released);
     const existing = current.claims[address];
-    if (!verified && existing?.verified) {
+    // 2026-12-01 audit, G1: the account itself (VALID signature) is no longer linked on-chain
+    // (just checked: the organizer rejected or removed it, or it left while Forming), so its
+    // own verified claim is stale. A re-application replaces it with an unverified claim that
+    // the re-claim after request_join verifies again. Without a link check (undeployed
+    // verdict) the verified claim stays protected.
+    const replacesOwnStale = !verified && signatureVerdict === "valid" && existing?.verified === true;
+    if (!verified && existing?.verified && !replacesOwnStale) {
       return { record: null, result: fail(409, "A verified name already exists for this account.") };
     }
     // Private mode (beta): a shadow account's name is write-once; the signed route never
@@ -711,6 +757,56 @@ export async function handleClaim(
       issuedAt,
     };
     return { record: current, result: { status: 200, body: { verified } } };
+  });
+}
+
+const LINK_CHECK_UNAVAILABLE = "On-chain check temporarily unavailable. Try again shortly.";
+
+/**
+ * Releases a stale name (2026-12-01 audit, G1: invite holders should only see intended names).
+ * After the organizer rejects or removes an applicant, or a member leaves while Forming, the
+ * app asks the server to drop that address's name. Nothing is signed: the server checks
+ * on-chain that the address is neither a member nor pending, so this can only remove a name
+ * the chain already shows as stale, exactly what a blocked write would release
+ * (findUnlinkedBlockers). The organizer's name, seed names and unverified names (they expire on
+ * their own) are never touched. Same invite-code gate and per-vault limit as a claim; an
+ * address without a releasable name costs no RPC call. Any RPC failure answers 503 and keeps
+ * the name.
+ */
+export async function handleReleaseClaim(
+  vaultRaw: unknown,
+  raw: unknown,
+  deps: MetadataDeps
+): Promise<HandlerResult<{ released: boolean }>> {
+  if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
+  const body = raw as Partial<ReleaseClaimBody>;
+  const record = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  if (!record) return fail(404, "Not found.");
+  const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
+  if (limited) return limited;
+  if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
+  const vault = normalizeFelt(record.vault);
+  const address = normalizeFelt(body.address);
+  const kept = { status: 200, body: { released: false } };
+  const checked = record.claims[address];
+  if (!checked || !isReleasableClaim(checked, record.organizer)) return kept;
+  // No link cache here: right after a rejection this server's RPC node may still lag, and a
+  // cached "linked" would turn the client's short retries into no-ops.
+  try {
+    if (await isMemberOrPending(deps.rpc, vault, address)) return kept;
+  } catch {
+    return fail(503, LINK_CHECK_UNAVAILABLE);
+  }
+  const codeHash = await sha256Hex(String(body.inviteCode));
+  return deps.store.update<HandlerResult<{ released: boolean }>>(vault, (current) => {
+    if (!current || !matchingCodeHash(current, codeHash)) {
+      return { record: null, result: fail(404, "Not found.") };
+    }
+    const before = current.claims[address];
+    releaseUnlinked(current.claims, new Map([[address, checked]]));
+    // A newer claim written meanwhile (a re-application) is a different claim: it stays.
+    if (!before || current.claims[address]) return { record: null, result: kept };
+    return { record: current, result: { status: 200, body: { released: true } } };
   });
 }
 

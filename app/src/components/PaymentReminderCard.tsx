@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatDeadlineForViewer, formatUsdcAmount } from "@/lib/dates";
 import {
@@ -18,12 +18,15 @@ export function PaymentReminderCard({
   nextDueRound,
 }: PaymentReminderCardProps) {
   const t = useTranslations("reminders");
+  const locale = useLocale();
   const [downloaded, setDownloaded] = useState(false);
 
   const amount = formatUsdcAmount(nextDueRound.contributionBaseUnits);
   const deadlineView = formatDeadlineForViewer(
     nextDueRound.deadline,
-    nextDueRound.homeTimezone
+    nextDueRound.homeTimezone,
+    undefined,
+    locale
   );
   const appOrigin =
     typeof window !== "undefined" ? window.location.origin : null;
