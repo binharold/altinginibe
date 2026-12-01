@@ -431,6 +431,9 @@ export async function handlePaymasterPost(
   if (body.kind === "tooLarge") {
     return paymasterJson({ error: "Request body exceeds maximum allowed size." }, 413);
   }
+  if (body.kind === "timedOut") {
+    return paymasterJson({ error: "Request body timed out." }, 408);
+  }
   if (body.kind === "unreadable") {
     return paymasterJson({ error: "Unable to read request body." }, 400);
   }
