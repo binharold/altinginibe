@@ -288,9 +288,22 @@ export async function connectDevnet(index?: number): Promise<void> {
     set({ status: "readOnly", messageKey: "notConfigured" });
     return;
   }
-  await endPrivateMode();
   const generation = beginIdentityChange("devnet");
-  set({ status: "connecting", messageKey: null });
+  const prevConn = cartridgeConn;
+  cartridgeConn = null;
+  signer = null;
+  set({
+    status: "connecting",
+    kind: null,
+    address: null,
+    personaIndex: null,
+    messageKey: null,
+    gasless: false,
+    privateVault: null,
+  });
+  await endPrivateMode();
+  if (prevConn) await prevConn.disconnect().catch(() => undefined);
+  if (!isCurrentGeneration(generation)) return;
   try {
     if (!devnet) {
       const mod = await loadDevnetModule();
@@ -339,9 +352,21 @@ export async function connectCartridge(extra: readonly string[] = []): Promise<v
     await connectDevnet();
     return;
   }
-  await endPrivateMode();
   const generation = beginIdentityChange("cartridge");
-  set({ status: "connecting", messageKey: null });
+  cartridgeConn = null;
+  signer = null;
+  set({
+    status: "connecting",
+    kind: null,
+    address: null,
+    personas: [],
+    personaIndex: null,
+    messageKey: null,
+    gasless: false,
+    privateVault: null,
+  });
+  await endPrivateMode();
+  if (!isCurrentGeneration(generation)) return;
   try {
     const mergedVaults = mergeSessionVaults(config, extra);
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
@@ -400,12 +425,13 @@ export async function ensureSessionCovers(vault: string): Promise<void> {
     if (status === "updated") {
       return;
     }
-    // Fallback for controllers without updateSession: disconnect and reconnect.
-    await conn.disconnect().catch(() => undefined);
-    if (!stillCurrent()) throw new WalletChangedError();
+    // Fallback for controllers without updateSession: drop active signer immediately, then
+    // disconnect and reconnect so no stale signer remains reachable during the await.
     cartridgeConn = null;
     signer = null;
     set({ status: "idle", kind: null, address: null, personaIndex: null, messageKey: null });
+    await conn.disconnect().catch(() => undefined);
+    if (!isCurrentGeneration(generation)) throw new WalletChangedError();
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
     const nextConn = await connectStarkzapCartridge(config, mergedVaults);
     if (!isCurrentGeneration(generation)) {

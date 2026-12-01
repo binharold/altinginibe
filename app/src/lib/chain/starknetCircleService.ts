@@ -434,6 +434,9 @@ const CONTRIBUTION_FATAL_ERRORS: ReadonlySet<string> = new Set([
   "WRONG_PHASE",
   "BAD_MEMBER",
   "BAD_AMOUNT",
+  // A network/timeout failure is not caused by a reverting recipient; retrying blindly
+  // without release_payout could race an in-flight bundle already in the mempool.
+  "NETWORK",
   // STRK20 private mode (beta): the wallet or the app's guard would refuse the
   // release-free retry for the same reason, so no second wallet prompt.
   ...PRIVATE_TX_ERROR_KEYS,
@@ -687,20 +690,30 @@ export class StarknetCircleService implements CircleService {
         this.rpc.getBlockTimestamp(),
       ]);
 
-    // Single bounded event scan covering join requests, late flags and PayoutReleased (F2R-13).
-    // Without a bound (R5-C-01) event-derived state is reported as unknown, not empty.
+    // Scope event selectors by phase so JoinRequested spam during Forming cannot push
+    // Contributed / PayoutReleased events past the 50x500 page cap once Active/Completed
+    // (closes XR4-1). Without a bound (R5-C-01) event-derived state stays unknown, not empty.
     const { canScan, fromBlock } = this.resolveEventFromBlock(metadata?.fromBlock);
     const historyAvailable = canScan;
+    const eventSelectors =
+      phase === "Forming"
+        ? [SEL.joinRequested]
+        : phase === "Cancelled"
+          ? []
+          : [SEL.contributed, SEL.payoutReleased];
     const [scan, confirmed, exitRounds, infos] = await Promise.all([
-      canScan
+      canScan && eventSelectors.length > 0
         ? this.rpc.getEvents({
             address: vault,
-            keys: [[SEL.joinRequested, SEL.contributed, SEL.payoutReleased]],
+            keys: [eventSelectors],
             fromBlock,
           })
         : { events: [], truncated: false },
       Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m]))),
-      Promise.all(roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m]))),
+      // exit_round is always 0 during Forming/Cancelled (leaving while Forming removes from roster).
+      phase === "Forming" || phase === "Cancelled"
+        ? roster.map(() => 0)
+        : Promise.all(roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m]))),
       Promise.all(Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1))),
     ]);
     const events = scan.events;
@@ -1034,9 +1047,11 @@ export class StarknetCircleService implements CircleService {
         fields,
         issuedAt,
       });
-      // XCF-4: the account may have switched while this write waited in its slot.
+      // XCF-4: the account may have switched while this write waited in its slot or while
+      // the signing prompt was open. Check both before signing and before submitting.
       if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
       const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
+      if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
       return submit({ issuedAt, signature });
     });
     const tail = run.catch(() => undefined);
@@ -1135,13 +1150,19 @@ export class StarknetCircleService implements CircleService {
       inviteCodeHash: await sha256Hex(inviteCode),
       organizerName,
     };
-    await this.signedWrite(signer, "register", vault, fields, (signed) =>
-      this.metadata.register({
-        vault,
-        ...fields,
-        address: normalizeFelt(signer.address),
-        ...signed,
-      })
+    await this.signedWrite(
+      signer,
+      "register",
+      vault,
+      fields,
+      (signed) =>
+        this.metadata.register({
+          vault,
+          ...fields,
+          address: normalizeFelt(signer.address),
+          ...signed,
+        }),
+      organizerAddress
     );
 
     if (input.organizerIsMember !== false) {
@@ -1228,12 +1249,18 @@ export class StarknetCircleService implements CircleService {
     const signer = this.requireSigner(cfg.organizer);
     const inviteCode = generateInviteCode();
     const fields = { inviteCodeHash: await sha256Hex(inviteCode) };
-    await this.signedWrite(signer, "add_code", vault, fields, (signed) =>
-      this.metadata.addInviteCode(vault, {
-        ...fields,
-        address: normalizeFelt(signer.address),
-        ...signed,
-      })
+    await this.signedWrite(
+      signer,
+      "add_code",
+      vault,
+      fields,
+      (signed) =>
+        this.metadata.addInviteCode(vault, {
+          ...fields,
+          address: normalizeFelt(signer.address),
+          ...signed,
+        }),
+      cfg.organizer
     );
     this.keyring.set(vault, inviteCode);
     this.keyring.setLastUsed(vault);
@@ -1835,8 +1862,9 @@ export class StarknetCircleService implements CircleService {
     call: (vault: Address) => ContractCall
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    const expected = this.requireSigner().address;
     await this.ensureSessionCovers?.(vault);
-    await this.send(label, [call(vault)]);
+    await this.send(label, [call(vault)], expected);
     return this.readDetails(vault);
   }
 

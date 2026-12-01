@@ -199,7 +199,10 @@ function errorKeyOf(err: unknown): string {
 
 /** Re-checks the STRK20 infrastructure when the last check is older than the TTL. */
 async function ensureInfra(rpc: ChainRpc, infra: Strk20Infrastructure): Promise<void> {
-  if (infraVerifiedAt !== null && Date.now() - infraVerifiedAt < INFRA_CHECK_TTL_MS) return;
+  const now = Date.now();
+  if (infraVerifiedAt !== null && now >= infraVerifiedAt && now - infraVerifiedAt < INFRA_CHECK_TTL_MS) {
+    return;
+  }
   infraVerifiedAt = null;
   await verifyStrk20Infrastructure(rpc, infra);
   infraVerifiedAt = Date.now();
@@ -301,7 +304,10 @@ export async function connectPrivateWalletById(id: string): Promise<void> {
     if (connectionAttempt !== attempt) return;
     const { config, infra } = chainContext();
     const conn = await connectPrivateWallet(wallet, { rpcUrl: config.rpcUrl, infra });
-    if (connectionAttempt !== attempt) return;
+    if (connectionAttempt !== attempt) {
+      await conn.disconnect().catch(() => undefined);
+      return;
+    }
     connection = conn;
     unsubscribeChange = conn.onChange(() => {
       if (connection === conn) void teardown("PRIVATE_WALLET_CHANGED");

@@ -3,16 +3,19 @@ type BodyRead =
   | { kind: "tooLarge" }
   | { kind: "unreadable" };
 
-/** Enforce the byte budget while reading, including requests without Content-Length. */
-export async function readBoundedBody(request: Request, maxBytes: number): Promise<BodyRead> {
-  const declared = request.headers.get("content-length");
+/** Enforce the byte budget while reading a Request or Response, including chunked streams without Content-Length. */
+export async function readBoundedBody(
+  message: Pick<Request, "headers" | "body" | "bodyUsed">,
+  maxBytes: number
+): Promise<BodyRead> {
+  const declared = message.headers.get("content-length")?.trim();
   if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
     return { kind: "tooLarge" };
   }
-  if (request.bodyUsed || request.body?.locked) return { kind: "unreadable" };
-  if (!request.body) return { kind: "ok", text: "" };
+  if (message.bodyUsed || message.body?.locked) return { kind: "unreadable" };
+  if (!message.body) return { kind: "ok", text: "" };
 
-  const reader = request.body.getReader();
+  const reader = message.body.getReader();
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = "";

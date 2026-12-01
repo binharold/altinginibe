@@ -17,9 +17,16 @@ export interface ContractCall {
 const U128_MASK = (BigInt(1) << BigInt(128)) - BigInt(1);
 export const MAX_U128 = U128_MASK;
 export const MAX_U256 = (BigInt(1) << BigInt(256)) - BigInt(1);
+const FELT_PRIME =
+  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
 
 function assertNonEmptyAddress(address: Address, label: string): void {
-  if (!address || !/^0x[0-9a-fA-F]+$/.test(address.trim())) {
+  const trimmed = address?.trim();
+  if (!trimmed || !/^0x[0-9a-fA-F]{1,64}$/.test(trimmed)) {
+    throw new Error(`Invalid Starknet address for ${label}`);
+  }
+  const value = BigInt(trimmed);
+  if (value === BigInt(0) || value >= FELT_PRIME) {
     throw new Error(`Invalid Starknet address for ${label}`);
   }
 }
@@ -82,7 +89,12 @@ export function splitU256(value: bigint): [string, string] {
 }
 
 export function combineU256(low: string, high: string): bigint {
-  return (BigInt(high) << BigInt(128)) + BigInt(low);
+  const lo = BigInt(low.trim());
+  const hi = BigInt(high.trim());
+  if (lo < BigInt(0) || lo > MAX_U128 || hi < BigInt(0) || hi > MAX_U128) {
+    throw new RangeError("u256 limbs must be unsigned u128 values");
+  }
+  return (hi << BigInt(128)) + lo;
 }
 
 /** Fixed test faucet mint amount: 1,000 mUSDC (6 decimals). */
@@ -382,7 +394,13 @@ export function assertExactApproveCall(
   }
 
   const [spender, low, high] = approveCall.calldata;
-  if (spender.toLowerCase() !== vaultAddress.toLowerCase()) {
+  let sameSpender = false;
+  try {
+    sameSpender = BigInt(spender) === BigInt(vaultAddress);
+  } catch {
+    sameSpender = false;
+  }
+  if (!sameSpender) {
     throw new Error("Approve spender does not match circle vault address");
   }
 

@@ -153,7 +153,7 @@ function windowIndex(rule: RateLimitRule, nowMs: number): number {
   return Math.floor(nowMs / 1000 / rule.windowSeconds);
 }
 
-function windowEndsInSeconds(rule: RateLimitRule, nowMs: number): number {
+export function windowEndsInSeconds(rule: RateLimitRule, nowMs: number): number {
   const endMs = (windowIndex(rule, nowMs) + 1) * rule.windowSeconds * 1000;
   return Math.max(1, Math.ceil((endMs - nowMs) / 1000));
 }
@@ -178,14 +178,28 @@ function refused(hit: RateLimitHit, nowMs: number): RateLimitResult {
  */
 export function clientBucketId(id: string): string {
   if (isIP(id) !== 6) return id;
-  const mapped = id.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-  if (mapped) return mapped[1];
-  const [head, tail = ""] = id.toLowerCase().split("::");
+  if (id.includes("%")) return id;
+  let canonical: string;
+  try {
+    // URL serializes every IPv6 spelling (including embedded dotted IPv4 and hex IPv4-mapped
+    // forms) to compressed pure-hex groups, so group counts are always exact.
+    canonical = new URL(`http://[${id}]/`).hostname.slice(1, -1);
+  } catch {
+    return id;
+  }
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(canonical);
+  if (mapped) {
+    const high = Number.parseInt(mapped[1], 16);
+    const low = Number.parseInt(mapped[2], 16);
+    return [high >>> 8, high & 255, low >>> 8, low & 255].join(".");
+  }
+  const [head, tail = ""] = canonical.split("::");
   const left = head ? head.split(":") : [];
   const right = tail ? tail.split(":") : [];
-  // Embedded IPv4 at the end only affects the low 64 bits, which are dropped anyway.
   const missing = 8 - left.length - right.length;
-  const groups = id.includes("::") ? [...left, ...Array(Math.max(0, missing)).fill("0"), ...right] : left;
+  const groups = canonical.includes("::")
+    ? [...left, ...Array(Math.max(0, missing)).fill("0"), ...right]
+    : left;
   return `${groups
     .slice(0, 4)
     .map((g) => (Number.parseInt(g, 16) || 0).toString(16))
@@ -197,7 +211,10 @@ export const MEMORY_MAX_BUCKETS = 50_000;
 
 /** Per-instance fixed-window limiter. Expired buckets are pruned as it goes. */
 export class MemoryRateLimiter implements RateLimiter {
-  private readonly buckets = new Map<string, { count: number; expiresAt: number }>();
+  private readonly buckets = new Map<
+    string,
+    { count: number; expiresAt: number; protected: boolean }
+  >();
   private calls = 0;
 
   constructor(private readonly maxBuckets = MEMORY_MAX_BUCKETS) {}
@@ -210,11 +227,18 @@ export class MemoryRateLimiter implements RateLimiter {
     for (const [key, bucket] of this.buckets) {
       if (bucket.expiresAt <= nowMs) this.buckets.delete(key);
     }
-    // Map iterates in insertion order: drop the oldest buckets down to 90 % of the cap, so
-    // a full map is not swept again on every single request.
+    // Map iterates in LRU order (hits re-insert at the end): drop the least-recently-used
+    // non-protected buckets down to 90 % of the cap so an IP flood cannot evict active
+    // buckets or reset global OVERALL_ID counters.
     const target = Math.floor(this.maxBuckets * 0.9);
-    for (const key of this.buckets.keys()) {
+    for (const [key, bucket] of this.buckets) {
       if (this.buckets.size <= target) break;
+      if (bucket.protected) continue;
+      this.buckets.delete(key);
+    }
+    // Hard memory safety net if protected buckets alone ever exceed the cap.
+    for (const key of this.buckets.keys()) {
+      if (this.buckets.size <= this.maxBuckets) break;
       this.buckets.delete(key);
     }
   }
@@ -229,9 +253,13 @@ export class MemoryRateLimiter implements RateLimiter {
       if (current && current.expiresAt > nowMs) {
         current.count += 1;
         count = current.count;
+        // Refresh insertion order so active buckets are not evicted before idle ones.
+        this.buckets.delete(key);
+        this.buckets.set(key, current);
       } else {
         const expiresAt = (windowIndex(hit.rule, nowMs) + 1) * hit.rule.windowSeconds * 1000;
-        this.buckets.set(key, { count: 1, expiresAt });
+        this.buckets.delete(key);
+        this.buckets.set(key, { count: 1, expiresAt, protected: hit.id === OVERALL_ID });
       }
       if (count > effectiveLimit(hit)) return refused(hit, nowMs);
     }

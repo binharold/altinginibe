@@ -5,6 +5,8 @@
  * of them are listed, and same-name wallets are flagged so the UI can warn and show the
  * Wallet API id and version each one reports.
  */
+import { displayNameKey } from "../metadata/displayNameKey";
+import { stripHiddenFormatCharacters } from "../textSafety";
 import type { StarknetStandardWallet } from "./discovery";
 import { walletApiIdentity } from "./discovery";
 import { safeWalletIcon } from "./privateWallet";
@@ -35,7 +37,7 @@ function walletIdOf(wallet: StarknetStandardWallet): string {
 }
 
 function nameKey(name: string): string {
-  return name.trim().toLowerCase();
+  return displayNameKey(name);
 }
 
 export function walletOptions(wallets: readonly StarknetStandardWallet[]): PrivateWalletOption[] {
@@ -45,7 +47,7 @@ export function walletOptions(wallets: readonly StarknetStandardWallet[]): Priva
     const identity = walletApiIdentity(wallet);
     return {
       id: walletIdOf(wallet),
-      name: wallet.name,
+      name: stripHiddenFormatCharacters(wallet.name),
       icon: safeWalletIcon(wallet.icon),
       walletApiId: identity.id,
       walletVersion: identity.version,
