@@ -123,6 +123,19 @@ scripts/sepolia-e2e.sh --resume  # round 2, once it has opened
 - **`--resume`:** if the latest block is before round 2's opening, it prints the opening time in UTC and Europe/Istanbul and exits 0 without sending anything. Otherwise the organizer pays round 2 the same way, and the script asserts the member's exact gain, phase `Completed`, `current_round = 0` and vault balance 0. If the run comes after round 2 closes (deadline + 24 h), it stops with an error.
 - **State:** every transaction hash, the vault, the deadlines and the balances before and after go to the gitignored `contracts/target/deployments/sepolia-e2e.json`. Each write is saved as `pending` before sending; after an interruption, check the receipt and record or clear the step as above. Reruns skip recorded steps, and finished phases are re-verified read-only. The organizer must hold at least 20 STRK and the member at least 0.2 STRK before any write.
 
+## Savings factory on Sepolia
+
+[`scripts/sepolia-savings-e2e.sh`](../scripts/sepolia-savings-e2e.sh) runs the date-locked savings mode ([spec](CONTRACT_INTERFACE.md)) on Sepolia with MockUSDC. It uses the same accounts and guards as `sepolia-e2e.sh` (chain ID `SN_SEPOLIA` before every write, mode-600 accounts file, STRK floors, `pending` before each send, reruns skip recorded steps). State goes to the gitignored `contracts/target/deployments/sepolia-savings.json` (`SEPOLIA_SAVINGS_MANIFEST` overrides the path).
+
+```sh
+scripts/sepolia-savings-e2e.sh           # phase 1
+scripts/sepolia-savings-e2e.sh --resume  # from unlock_at on
+```
+
+- **Phase 1:** builds locally and requires the local `CircleFactory` class hash to equal the declared Sepolia one. Declares `SavingsVault` once if needed, deploys a savings factory (the unchanged `CircleFactory` class with `SavingsVault` class hash and MockUSDC) and checks `vault_class_hash()` and `token()`. It creates a 2-member weekly circle at 10 USDC, both accounts join and are approved, and it proposes one deadline (latest block + 1 day + 4 h) and `unlock_at` (deadline + 1 day + 30 min). Both confirm, the organizer starts, and each member sends `approve` + `contribute(1)` in one multicall. It asserts `saved_of`, `total_saved` and the vault balance, and checks that `release_savings` fails with `TOO_EARLY` through a `starknet_call` simulation (nothing is sent). If start is no longer possible after an interruption, it proposes a fresh schedule and collects both confirmations again.
+- **`--resume`:** refuses (exit 1, nothing sent) until the latest block time reaches `unlock_at`. Then the organizer releases both members' savings in one multicall. The script asserts +10 USDC each, `saved_of` and `total_saved` 0, vault balance 0, phase Completed and `current_round` 0.
+- **Declare RPC:** ZAN rejects `declare`, so the one-time declaration uses `SEPOLIA_DECLARE_URL` (default `https://starknet-sepolia.drpc.org`, public, no key). Its chain ID is checked first, and the organizer must hold at least 80 test STRK (`SEPOLIA_DECLARE_MIN_FRI`). The 2026-12-01 declaration cost 36.50 test STRK. Addresses: [STATUS.md](STATUS.md#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending).
+
 ## Netlify (free plan) + free Upstash Redis
 
 Main hosting path for the testnet app; [Vercel](#vercel--free-redis-store-off-chain-metadata) remains an alternative. Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
