@@ -247,8 +247,8 @@ Hiçbiri acil değil; para kaybı riski yok. Ayrıntılar ve gerekçeler İngili
 - R7 ve R8 inceleme bulguları düzeltildi: [reviews/R7-owner-audit-response.md](../reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](../reviews/R8-owner-review-response.md).
 - **Sepolia'da tam bir çember uçtan uca tamamlandı** (30 Kasım): 2 tur ödendi, kasa bakiyesi 0. 2. tur işlemi: https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65 · Kontratlara (`contracts/`) dokunulmadı (2 dk 14 sn demo videosu: `demo-output/demo-final.mp4`).
 - Eski tur notları: [archive/MORNING-history.md](../archive/MORNING-history.md)
-- **STRK20 gizli mod (beta) taslak PR'da (30 Kasım):** `claude/strk20-private-mode` dalı, `main`'e birleştirilmedi. Üye, ana cüzdanını çembere bağlamadan Ready/Xverse ile her çembere özel bir "shadow account" üzerinden katılıp ödeyip potunu alabiliyor. Varsayılan kapalı (`NEXT_PUBLIC_PRIVATE_MODE=1` ile açılır), sadece Sepolia, kontratlara dokunulmadı. Gerçek cüzdanla henüz denenmedi. Türkçe özet ve adım adım deneme: [YAPTIKLARIM.md](../YAPTIKLARIM.md) · İngilizce ayrıntı: [STRK20_PRIVATE_MODE.md](../STRK20_PRIVATE_MODE.md).
-- **Gizli mod inceleme raporu düzeltildi (30 Kasım):** Paylaştığınız rapordaki tüm maddeler (A1–A6, S1–S6, O1–O5) aynı dalda düzeltildi. En önemlisi A1: artık davet linkini bilen biri üyenin adına isim yazamıyor. `scripts/verify.sh` **RESULT: OK** (76 kontrat, 902 uygulama testi). Madde madde durum: [reviews/PR1-strk20-review-response.md](../reviews/PR1-strk20-review-response.md) · Türkçe özet: [YAPTIKLARIM.md](../YAPTIKLARIM.md).
+- **STRK20 gizli mod (beta) taslak PR'da (30 Kasım):** `claude/strk20-private-mode` dalı, `main`'e birleştirilmedi. Üye, ana cüzdanını çembere bağlamadan Ready/Xverse ile her çembere özel bir "shadow account" üzerinden katılıp ödeyip potunu alabiliyor. Varsayılan kapalı (`NEXT_PUBLIC_PRIVATE_MODE=1` ile açılır), sadece Sepolia, kontratlara dokunulmadı. Gerçek cüzdanla henüz denenmedi. Türkçe özet ve adım adım deneme: [YAPTIKLARIM.md](notes/YAPTIKLARIM.md) · İngilizce ayrıntı: [STRK20_PRIVATE_MODE.md](../STRK20_PRIVATE_MODE.md).
+- **Gizli mod inceleme raporu düzeltildi (30 Kasım):** Paylaştığınız rapordaki tüm maddeler (A1–A6, S1–S6, O1–O5) aynı dalda düzeltildi. En önemlisi A1: artık davet linkini bilen biri üyenin adına isim yazamıyor. `scripts/verify.sh` **RESULT: OK** (76 kontrat, 902 uygulama testi). Madde madde durum: [reviews/PR1-strk20-review-response.md](../reviews/PR1-strk20-review-response.md) · Türkçe özet: [YAPTIKLARIM.md](notes/YAPTIKLARIM.md).
 - **Belge temizliği bitti (30 Kasım):** STATUS ~780 satırdan 117 satıra indi, bu dosya da kısaldı. Biten 29 tur notu ve 1 araştırma dosyası `docs/archive/` klasörüne taşındı, hiçbir şey silinmedi. Kalıcı 7 rehber `docs/notes/` içinde kaldı. Güvenlik inceleme raporları kanıt olarak `docs/reviews/` altında duruyor, dizini [reviews/README.md](../reviews/README.md). Kırık bağlantı yok. Takılan bir şey yok.
 
 ## Sabah yapılacaklar
@@ -261,3 +261,46 @@ Hiçbiri acil değil; para kaybı riski yok. Ayrıntılar ve gerekçeler İngili
 6. **STRK20 gizli mod elle testi (bilgisayar tarayıcısı):** Ready veya Xverse kurun (Sepolia), https://starknet-faucet.vercel.app/ adresinden test STRK alın, cüzdanda biraz STRK'yı **shield** edin ve **viewing key'i dışa aktarıp saklayın**. Sonra [STRK20_PRIVATE_MODE.md → 7. bölüm](../STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet) adımlarını izleyin (organizatör passkey ile ayrı tarayıcı profilinde). Özellikle bakın: cüzdan test USDC'yi (mUSDC) shield edebiliyor mu? Sonra ajana: "Gizli mod testini <cüzdan adı, sürümü> ile yaptım, sonuç şu: <her adım geçti/kaldı, işlem hash'leri>." Cüzdan mUSDC'yi reddederse token seçeneğine siz karar verirsiniz (aynı dosyada 5. bölüm).
 
 > **Hatırlatma:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
+
+# Sabah notu · 1 Aralık 2026, gün içi durum bölümü (arşiv)
+
+R13 sonrası `docs/MORNING.md` sadeleştirilirken buraya kelimesi kelimesine taşındı ([PR #18](https://github.com/binharold/altinginibe/pull/18)); sadece göreli bağlantılar bu klasöre göre düzeltildi.
+
+## Şu anki durum (1 Aralık)
+
+- **Yeni PR'lar incelendi:**
+  - #13 (cüzdan ve API sınırları) ve #15 (Red Team sertleştirmesi) doğru bulundu, tam testten geçti ve `main`'e birleştirildi.
+  - #17 (yeni mobil arayüz) incelendi: önceki güvenlik düzeltmeleri korunuyor, tarayıcı testi de geçiyor (bir test seçicisi düzeltildi); `main`'e birleştirildi (`c99b109`).
+  - #11 ve #14 aynı işleri ikinci kez yapıyordu ve `main` ile çakışıyordu; olduğu gibi birleştirilmedi.
+  - Bu iki PR GitHub'da hâlâ açık. Ajan kapatma izni almadı; içlerindeki düzeltmeler zaten `main`'de olduğu için GitHub'da "Close pull request" ile kapatabilirsiniz.
+  - #14'te başka yerde olmayan düzeltmeler (RPC kesintisinde 500 yerine 503, adres ve tarih sınırları, cüzdan listesi sınırı, istek zaman aşımı vb.) PR #16 ile `main`'e alındı (`9177443`).
+  - Ayrıntı: [reviews/R12-deep-audit-response.md](../reviews/R12-deep-audit-response.md).
+- **1 Aralık denetim raporları (aq1, aq2, aq3) işlendi; düzeltmeler [PR #12](https://github.com/binharold/altinginibe/pull/12) ile `main`'e birleştirildi (`3500a83`).**
+  - Düzeltilenler:
+    - reddedilen kişi aynı hesapla yeniden başvurabiliyor;
+    - reddedilenin eski ismi siliniyor;
+    - özel cüzdan seçimi geç gelen passkey sonucunu artık engelliyor;
+    - sponsorlu işlemler için site genelinde günlük üst sınır var (varsayılan 500, Redis'te sayılır);
+    - pasif paymaster boşuna zincir okumuyor;
+    - tek imza uzunluk sınırı (128);
+    - isimde yazı yönünü bozan gizli karakterler yasak, Urduca ekranda isim/adres yönü düzgün;
+    - tarihler seçilen dilde;
+    - kurucunun "oturumu onayla ve katıl" düğmesi ikinci basışta hata vermiyor;
+    - CSP tek kaynakta;
+    - cihazdaki davet kodu listesi sınırlı;
+    - yeni **"Verify my name"** düğmesi;
+    - kökte `SECURITY.md`.
+  - Yapılmayanlar ve nedenleri:
+    - davet iptali/süresi: ürün kararı gerekiyor;
+    - kontratta "reddedilen tekrar başvuramasın": V2 kontrat + başka hesabın incelemesi;
+    - passkey oturumuna mesaj izni eklemek: telefonda test edilmeden riskli.
+  - Testler bu haliyle geçti: `scripts/verify.sh` **RESULT: OK** (106 kontrat testi, 80 dosyada 1017 uygulama testi, lint, tip kontrolü, build) ve tarayıcılı uçtan uca test (`scripts/verify.sh e2e`) **RESULT: OK**. Kontratlara dokunulmadı.
+  - Tablo: [reviews/audit-2026-12-01-response.md](../reviews/audit-2026-12-01-response.md).
+- **1 Aralık bitiş adımı (birikim kasası Sepolia'da):** R10-1 ve R10-2 belge düzeltmeleri, Sepolia'daki birikim kasası (1. aşama) ve betiğin bağımsız incelemesi (R11, Codex) `main`'e birleşti ve GitHub'a gönderildi. Kontrat ve uygulama kodu değişmedi. Ajan birleştirmeden önce Sepolia'yı yeniden okudu (işlem göndermeden): 13 işlemin 13'ü başarılı, kasada 20 test USDC kilitli, kilit tarihi doğru. Testler: **RESULT: OK** (106 kontrat testi, 971 uygulama testi, lint, tip kontrolü, build). STATUS'tan çıkarılan satırların hepsi arşivde birebir duruyor.
+- **1 Aralık senkron:** Bilgisayardaki `main`, GitHub'daki son halinize (`0db8ebf`, PR #1–#10) getirildi; ajan kod değiştirmedi. Testler yeniden çalıştı: **RESULT: OK** (106 kontrat testi, 971 uygulama testi, lint, tip kontrolü, build).
+- **`main`'de olanlar:** Sepolia'da baştan sona biten çember (2 tur, kasa bakiyesi 0), STRK20 gizli mod (beta, varsayılan kapalı, gerçek cüzdanla henüz denenmedi), Codex düzeltmeleri (PR #2), **Urduca + Tagalogca + dil seçme kutusu** (PR #3), **şirketler için marka adı/renk ayarı** (PR #5, rehber: [WHITE_LABEL.md](../WHITE_LABEL.md)), **sponsor kotası** (PR #6: hesap başına günde 100 ücretsiz işlem, sayaç ancak hesabın kendi imzası zincirde doğrulanınca artar) ve **uçtan uca test düzeltmeleri** (PR #7), **tarihe kilitli birikim kontratı** (PR #4: senin GitHub'dan birleştirdiğin; 1 Aralık'ta Sepolia'ya kuruldu, kilit açılışını bekliyor) ve **güvenlik incelemesi + düzeltmeleri** (PR #9: passkey oturumu artık sınırsız harcama izni veremiyor; çemberden ayrılmak her zaman passkey onayı istiyor; rapor: [reviews/R9-security-review.md](../reviews/R9-security-review.md)).
+- **Testler (`main`, PR #12 sonrası):** `scripts/verify.sh` **RESULT: OK**: 106 kontrat testi, 80 dosyada 1017 uygulama testi, lint, tip kontrolü, build, CI betiği testleri. Tarayıcı testi dahil tam uçtan uca kontrol (`scripts/verify.sh e2e`) de geçti. GitHub CI yeşil: https://github.com/binharold/altinginibe/actions
+- **Codex'in 3 bulgusu düzeltildi** (PR #10): reddedilen başvurular artık isim tutmuyor; geç biten cüzdan bağlantısı aktif kimliği değiştiremiyor; sponsor kotası sadece ortak Redis sayacıyla çalışıyor (Redis yoksa sponsorluk durur). Ayrıntı: [reviews/codex-2026-12-01-response.md](../reviews/codex-2026-12-01-response.md).
+- **Kilitli birikim kontratı bağımsız incelemeden geçti (1 Aralık, R10):** Kontratı Claude yazdı, Codex (farklı hesap) inceledi. Sonuç: **test ağı (devnet/Sepolia, test USDC ile) için onaylandı.** Kritik, yüksek veya orta düzey bulgu yok; 1 düşük, 2 bilgi notu var (ikisi belge metni, biri uygulama ekranı; para güvenliğini etkilemiyor). Yerel testte her üye kilit tarihinde kendi birikimini eksiksiz geri aldı. Rapor `main`'e eklendi, testler yeniden geçti (**RESULT: OK**: 106 kontrat, 971 uygulama testi). Kod değişmedi. Rapor: [reviews/R10-savings-vault-review.md](../reviews/R10-savings-vault-review.md)
+- **Açık PR yok.** Kilitli birikim kontratı Sepolia'ya kuruldu (1. aşama bitti, kilit 3 Aralık'ta açılıyor); uygulamada ekranı henüz yok.
+- Eski durum notları: [archive/MORNING-history.md](MORNING-history.md)

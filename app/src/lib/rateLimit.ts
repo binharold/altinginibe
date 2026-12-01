@@ -108,6 +108,19 @@ export const PAYMASTER_EXECUTE_PER_ACCOUNT: RateLimitRule = {
   limit: 100,
   windowSeconds: 86_400,
 };
+/**
+ * One sponsored execution per signed outside execution: account + SNIP-9 nonce (R13-1). An
+ * executed request's typed data and signature are public on-chain, and the account keeps
+ * confirming that signature until execute_before. The upstream refuses the used nonce, but each
+ * replay would already have used one of the account's daily executions and one of the shared
+ * budget. Two days outlast the policy's 24 h execute_before limit, so a replay is refused for as
+ * long as the policy accepts it; only a window boundary inside that period lets one more through.
+ */
+export const PAYMASTER_EXECUTE_PER_NONCE: RateLimitRule = {
+  scope: "paymaster:execute:nonce",
+  limit: 1,
+  windowSeconds: 2 * 86_400,
+};
 export const OVERALL_ID = "__overall__";
 
 export interface RateLimitHit {

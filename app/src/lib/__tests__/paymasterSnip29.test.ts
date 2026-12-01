@@ -27,6 +27,7 @@ import {
   FACTORY,
   FINAL_PAYER_BUNDLE,
   FORWARDER,
+  nextNonce,
   outsideExecutionTypedData,
   TOKEN,
   transferCall,
@@ -177,6 +178,8 @@ describe("R7 Y-1: strict SNIP-29 paymaster proxy", () => {
 
     const hexDomain = clone(typed);
     hexDomain.message.Caller = ANY_CALLER_HEX;
+    // A second signed execution carries its own nonce (R13-1 counts each nonce once).
+    hexDomain.message.Nonce = nextNonce();
     hexDomain.domain = {
       name: shortString.encodeShortString("Account.execute_from_outside"),
       version: "0x2",

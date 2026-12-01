@@ -53,6 +53,7 @@ owner's audits in Turkish.
 | [R12-deep-audit.md](R12-deep-audit.md) | R12 (2026-12-01, came with PR #14) | Whole repo on `main` at `7f8670e` | F-01 to F-08 (1 High, 5 Medium, 2 Low to Medium). PR #14 not merged as-is; see the response. |
 | [R12-deep-audit-response.md](R12-deep-audit-response.md) | R12 | Where each R12 finding is fixed on `main` | Covered by PRs #12, #13 and #15, plus the ported remainder (503s, bounds, deadlines, wallet list, timeouts, stats cache, C1 controls). |
 | [audit-2026-12-01-response.md](audit-2026-12-01-response.md) | Owner audit PDFs aq1/aq2/aq3 (2026-12-01) | `main` at `0db8ebf`: membership, wallet session, paymaster budget, names and RTL, CSP, docs | G1, G2, G3 and Bulgu 2-8, 10-12 fixed with tests (G1/G2 tests fail with the fix off); Bulgu 1 partly (Verify my name button; session message policy waits for the phone test); G4 and Bulgu 9 deferred (product decision / contract review); G5 partly; G6 owner. Merged as `3500a83` ([PR #12](https://github.com/binharold/altinginibe/pull/12)). |
+| [R13-main-review.md](R13-main-review.md) | R13 (2026-12-01) | `main` at `8ac338f` after PRs #12, #13, #15, #16, #17: day's diff, deps, secrets, browser sinks | R13-1 Medium (replayed signed sponsored executions used up the account quota and the shared daily budget) fixed with tests; R13-2 zod advisory unchanged (upstream). |
 
 Later rounds superseded some findings; the per-finding status files (`*-response.md`) and
 [`docs/STATUS.md`](../STATUS.md) hold the current state.
