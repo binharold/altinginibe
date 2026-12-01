@@ -18,21 +18,21 @@ import { buildRoundReminderIcs, buildWhatsAppReminderText } from "../reminders";
 import { hasHiddenFormatCharacters, stripHiddenFormatCharacters } from "../textSafety";
 import { CHAIN_ID, FakeChain, installVault, signTyped, TEST_CONFIG, VAULT } from "./fakeChain";
 
-const RLO = "‮";
+const RLO = "\u202E";
 const REFUSED = [
-  "‪", "‫", "‬", "‭", RLO, // embeddings and overrides
-  "⁦", "⁧", "⁨", "⁩", // isolates
-  "‎", "‏", "؜", // direction marks
-  "​", "﻿", "⁠", "­", "ㅤ", "ᅟ", "͏", "᠎", // invisible
+  "\u202A", "\u202B", "\u202C", "\u202D", RLO, // embeddings and overrides
+  "\u2066", "\u2067", "\u2068", "\u2069", // isolates
+  "\u200E", "\u200F", "\u061C", // direction marks
+  "\u200B", "\uFEFF", "\u2060", "\u00AD", "\u3164", "\u115F", "͏", "᠎", // invisible
 ];
 const KEPT = [
   "Ada",
   "Zeynep Öztürk",
   "Juan dela Cruz",
   "محمد علی",
-  "می‌خواهم", // ZWNJ inside a Persian/Urdu word
-  "Family \u{1F468}‍\u{1F469}‍\u{1F467}", // ZWJ emoji sequence
-  "Love ❤️", // variation selector 16
+  "می\u200Cخواهم", // ZWNJ inside a Persian/Urdu word
+  "Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467}", // ZWJ emoji sequence
+  "Love ❤\uFE0F", // variation selector 16
   "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F} fan", // England flag (tag characters)
 ];
 
@@ -84,7 +84,7 @@ describe("Bulgu 4: direction controls and invisible characters in names", () => 
     const input = {
       circleId: VAULT,
       vaultAddress: VAULT,
-      circleName: `Our ${RLO}susu⁦`,
+      circleName: `Our ${RLO}susu\u2066`,
       round: 1,
       totalRounds: 3,
       contributionBaseUnits: "25000000",
@@ -95,10 +95,10 @@ describe("Bulgu 4: direction controls and invisible characters in names", () => 
     const text = buildWhatsAppReminderText(input);
     const ics = buildRoundReminderIcs(input);
     for (const out of [text, ics]) {
-      expect(out).not.toMatch(/[‪-‮⁦-⁩]/u);
+      expect(out).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/u);
       expect(out).toContain("Our susu");
     }
-    expect(stripHiddenFormatCharacters(`A${RLO}b‌c`)).toBe("Ab‌c");
+    expect(stripHiddenFormatCharacters(`A${RLO}b\u200Cc`)).toBe("Ab\u200Cc");
   });
 
   it("the member badge isolates the name and keeps the address left-to-right (Urdu layout)", () => {

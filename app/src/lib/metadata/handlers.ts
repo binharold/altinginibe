@@ -91,6 +91,8 @@ export const MAX_UNVERIFIED_CLAIMS_PER_CIRCLE = 10;
  */
 export const UNVERIFIED_CLAIM_TTL_SECONDS = 3_600;
 const SIGNATURE_UNAVAILABLE = "Signature check temporarily unavailable. Try again shortly.";
+/** Any RPC failure before the signature check: 503 and nothing stored (R12 F-02, from PR #14). */
+const CHAIN_CHECK_UNAVAILABLE = "On-chain check temporarily unavailable. Try again shortly.";
 const INVITE_CODE_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const LOCAL_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -447,13 +449,21 @@ export async function handleRegister(
   const address = normalizeFelt(body.address);
   const limited = await vaultLimited(deps, "organizer", vault);
   if (limited) return limited;
-  const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
-  if (!pin.ok) return fail(404, "Unknown circle.");
-  const organizer = await readVaultOrganizer(deps.rpc, vault);
+  // R12 F-02: an RPC outage here is a 503, never an unhandled 500.
+  let organizer: string;
+  let chainId: string;
+  try {
+    const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+    if (!pin.ok) return fail(404, "Unknown circle.");
+    organizer = await readVaultOrganizer(deps.rpc, vault);
+    chainId = await deps.rpc.getChainId();
+  } catch {
+    return fail(503, CHAIN_CHECK_UNAVAILABLE);
+  }
   if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
 
   const typedData = buildCircleActionTypedData({
-    chainId: await deps.rpc.getChainId(),
+    chainId,
     action: "register",
     vault,
     fields: {
@@ -570,12 +580,20 @@ export async function handleAddInviteCode(
   const address = normalizeFelt(body.address);
   const limited = await vaultLimited(deps, "organizer", vault);
   if (limited) return limited;
-  const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
-  if (!pin.ok) return fail(404, "Not found.");
-  const organizer = await readVaultOrganizer(deps.rpc, vault);
+  // R12 F-02: an RPC outage here is a 503, never an unhandled 500.
+  let organizer: string;
+  let chainId: string;
+  try {
+    const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+    if (!pin.ok) return fail(404, "Not found.");
+    organizer = await readVaultOrganizer(deps.rpc, vault);
+    chainId = await deps.rpc.getChainId();
+  } catch {
+    return fail(503, CHAIN_CHECK_UNAVAILABLE);
+  }
   if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
   const typedData = buildCircleActionTypedData({
-    chainId: await deps.rpc.getChainId(),
+    chainId,
     action: "add_code",
     vault,
     fields: { inviteCodeHash: body.inviteCodeHash },
@@ -689,8 +707,14 @@ export async function handleClaim(
 
   const vault = normalizeFelt(record.vault);
   const address = normalizeFelt(body.address);
+  let chainId: string;
+  try {
+    chainId = await deps.rpc.getChainId();
+  } catch {
+    return fail(503, SIGNATURE_UNAVAILABLE);
+  }
   const typedData = buildCircleActionTypedData({
-    chainId: await deps.rpc.getChainId(),
+    chainId,
     action: "claim",
     vault,
     fields: {
@@ -782,7 +806,7 @@ export async function handleClaim(
   });
 }
 
-const LINK_CHECK_UNAVAILABLE = "On-chain check temporarily unavailable. Try again shortly.";
+const LINK_CHECK_UNAVAILABLE = CHAIN_CHECK_UNAVAILABLE;
 
 /**
  * Releases a stale name (2026-12-01 audit, G1: invite holders should only see intended names).

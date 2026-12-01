@@ -762,8 +762,10 @@ export function checkCallArguments(call: ContractCall): string | null {
         }
         seen.add(value);
       }
-      if (!deadlines.every((d) => inRange(d, BigInt(1), U64_BOUND))) {
-        return "set_payout_order deadlines must be u64 timestamps.";
+      // CircleVault's MAX_DEADLINE is u64::MAX - GRACE_SECONDS, so deadline + grace never
+      // overflows; anything above it would revert, so it is not sponsored (R12 F-04, from PR #14).
+      if (!deadlines.every((d) => inRange(d, BigInt(1), U64_BOUND - BigInt(CONTRACT_CONSTANTS.GRACE_SECONDS)))) {
+        return "set_payout_order deadlines must be u64 timestamps within the vault's bounds.";
       }
       return null;
     }
