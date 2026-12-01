@@ -135,7 +135,12 @@ function parseSingleIp(raw: string | null): string | null {
   if (version !== 6 || candidate.includes("%")) return null;
 
   // URL serializes every IPv6 spelling to compressed hex, including dotted tails.
-  const canonical = new URL(`http://[${candidate}]/`).hostname.slice(1, -1);
+  let canonical: string;
+  try {
+    canonical = new URL(`http://[${candidate}]/`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
   const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(canonical);
   if (!mapped) return canonical;
   const high = Number.parseInt(mapped[1], 16);

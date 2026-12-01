@@ -1,4 +1,4 @@
-import type { Contribution, RoundState } from "../types";
+import type { Contribution, Member, RoundState } from "../types";
 
 /**
  * Display state of one member's contribution in the home "who has paid" list.
@@ -13,6 +13,23 @@ export type ContributionStatusKey =
   | "statusPaid"
   | "statusLate"
   | "statusUnpaid";
+
+/**
+ * True when an exited member should be displayed as "Left" rather than as a payer for
+ * `round` (CONTRACT_INTERFACE.md predicates 3-4): exiting during round r sets
+ * exitEffectiveRound = r + 1, so the member still owes round r and is only exempt once
+ * round >= exitEffectiveRound (or when no active round is shown, round < 1).
+ */
+export function isMemberExemptFromRound(
+  member: Pick<Member, "status" | "exitEffectiveRound"> | undefined,
+  round: number
+): boolean {
+  if (!member) return false;
+  const hasLeft = member.status === "left" || member.exitEffectiveRound > 0;
+  if (!hasLeft) return false;
+  if (round < 1) return true;
+  return member.exitEffectiveRound === 0 || round >= member.exitEffectiveRound;
+}
 
 export function contributionStatusKey(
   contribution: Pick<Contribution, "paid" | "late"> | undefined,

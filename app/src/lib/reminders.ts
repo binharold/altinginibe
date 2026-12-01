@@ -258,13 +258,14 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
   }
   // Bulgu 4: plain text cannot isolate a name, so direction controls never reach the file.
   const circleName = stripHiddenFormatCharacters(input.circleName);
+  const safeTz = resolveSafeTimeZone(homeTimezone);
 
   const amount = formatUsdcAmount(contributionBaseUnits);
-  const homeFormatted = formatLocalDateTime(deadline, "en-US", homeTimezone);
+  const homeFormatted = formatLocalDateTime(deadline, "en-US", safeTz);
   const graceEndFormatted = formatLocalDateTime(
     deadline + graceSeconds,
     "en-US",
-    homeTimezone
+    safeTz
   );
   const graceLabel = formatGracePeriodHours(graceSeconds);
   const safeUrl = buildSafeCirclePageUrl(appOrigin, circleId);
@@ -275,8 +276,8 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
     `Circle: ${circleName}`,
     `Round: ${round} of ${totalRounds}`,
     `Amount due: ${amount} ${tokenSymbol}`,
-    `Deadline (${homeTimezone}): ${homeFormatted}`,
-    `Grace period: ${graceLabel} grace period after the deadline (closes ${graceEndFormatted} ${homeTimezone}).`,
+    `Deadline (${safeTz}): ${homeFormatted}`,
+    `Grace period: ${graceLabel} grace period after the deadline (closes ${graceEndFormatted} ${safeTz}).`,
     `Pay only through the ${PRODUCT_NAME} app — never send tokens directly to a contract address.`,
   ];
   if (safeUrl) {
@@ -311,6 +312,18 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
   return `${rawLines.map((line) => foldIcsLine(line)).join("\r\n")}\r\n`;
 }
 
+/** Validates an IANA time zone for Intl formatting, falling back to UTC if corrupt. */
+function resolveSafeTimeZone(timeZone: string): string {
+  const trimmed = timeZone?.trim();
+  if (!trimmed) return "UTC";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+    return trimmed;
+  } catch {
+    return "UTC";
+  }
+}
+
 /**
  * Generates a safe filename for downloading an `.ics` reminder.
  */
@@ -341,8 +354,9 @@ export function buildWhatsAppReminderText(input: RoundReminderInput): string {
     appOrigin,
   } = input;
 
+  const safeTz = resolveSafeTimeZone(homeTimezone);
   const amount = formatUsdcAmount(contributionBaseUnits);
-  const homeFormatted = formatLocalDateTime(deadline, "en-US", homeTimezone);
+  const homeFormatted = formatLocalDateTime(deadline, "en-US", safeTz);
   const graceLabel = formatGracePeriodHours(graceSeconds);
   const safeUrl = buildSafeCirclePageUrl(appOrigin, circleId);
   // Bulgu 4: plain text cannot isolate a name, so direction controls never reach the message.
@@ -351,7 +365,7 @@ export function buildWhatsAppReminderText(input: RoundReminderInput): string {
   const lines = [
     `Payment reminder — ${circleName}`,
     `Round ${round} of ${totalRounds}: ${amount} ${tokenSymbol}`,
-    `Due: ${homeFormatted} (${homeTimezone})`,
+    `Due: ${homeFormatted} (${safeTz})`,
     `${graceLabel} grace period applies after the deadline.`,
   ];
   if (safeUrl) {

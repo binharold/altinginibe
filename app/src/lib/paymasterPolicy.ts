@@ -460,13 +460,14 @@ function sameTypeList(given: unknown, expected: TypeList, path: string): boolean
 }
 
 function parseTypes(value: unknown, layout: OutsideExecutionLayout): Snip29TypedData["types"] {
-  // The domain type may be omitted (some encoders derive it from the revision).
+  // The domain type may be omitted (some encoders derive it from the revision); always emit
+  // the canonical domain type in the rebuilt object so SNIP-12 hashing (getMessageHash) succeeds.
   const types = strictObject(value, "typed_data.types", ["OutsideExecution", layout.callType], [layout.domainType]);
   for (const [name, list] of Object.entries(types)) {
     if (!sameTypeList(list, layout.types[name], `typed_data.types.${name}`)) deny(`typed_data.types.${name} is not the SNIP-9 v${layout.version} definition.`);
   }
   const rebuilt: Snip29TypedData["types"] = {};
-  for (const name of Object.keys(types)) {
+  for (const name of [layout.domainType, "OutsideExecution", layout.callType]) {
     rebuilt[name] = layout.types[name].map((entry) => ({ name: entry.name, type: entry.type }));
   }
   return rebuilt;

@@ -8,6 +8,7 @@
  */
 import { WalletAccountV6, walletV6 } from "starknet";
 import { sameFelt } from "../chain/config";
+import { isHexAddress } from "../chain/vaultPin";
 import { REQUIRED_WALLET_API, type Strk20Infrastructure } from "./config";
 import type { StarknetStandardWallet } from "./discovery";
 import type { Strk20WalletAccount } from "./shadowSigner";
@@ -153,15 +154,8 @@ export async function connectPrivateWallet(
   };
   await assertNetwork();
   const account = await port.connect(options.rpcUrl, wallet);
-  let parsedAddress = BigInt(0);
-  if (typeof account?.address === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(account.address.trim())) {
-    try {
-      parsedAddress = BigInt(account.address.trim());
-    } catch {
-      parsedAddress = BigInt(0);
-    }
-  }
-  if (parsedAddress === BigInt(0)) {
+  const rawAddress = typeof account?.address === "string" ? account.address.trim() : "";
+  if (!isHexAddress(rawAddress)) {
     throw new PrivateWalletError("PRIVATE_NO_ACCOUNT", "The wallet connected without an account.");
   }
   const features = wallet.features as unknown as Record<string, { disconnect?: () => Promise<void> }>;
