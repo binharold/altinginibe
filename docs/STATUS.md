@@ -60,7 +60,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   partner name and colour (English, Urdu, blocked page): name, colour and theme colour applied, no
   console errors. Default build: manifest identical to before, no extra CSS.
 
-## Date-locked savings mode (merged into `main`, PR #4; not deployed)
+## Date-locked savings mode (PR #4, reviewed R10, deployed on Sepolia)
 
 - New contract `SavingsVault` for the RFP's second mode: members save a fixed amount on a fixed
   schedule and everything stays locked until one unlock date that every member confirmed on-chain;
@@ -69,15 +69,52 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 - Deployed through a second instance of the **unchanged** `CircleFactory`; `CircleVault`,
   `CircleFactory` and `MockUSDC` compiled classes are byte-identical to `main` (sha256 checked).
   No new error constants. Spec: [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#date-locked-savings-vault-second-mode-draft).
-- `scripts/verify.sh contracts`: **RESULT: OK**, snforge **106 passed / 0 failed** (30 new in
-  `tests/savings_*.cairo`). Mutation check: 17 of 18 deliberate bugs caught; the 18th (not clearing
-  stale deadlines beyond the new length) is unobservable through any entrypoint.
-- Local starknet-devnet 0.12.0 end to end: `scripts/devnet-smoke-savings.sh` **11/11 PASS** (unchanged
-  factory deploys the savings vault; consent; a late payment; an exit; early release refused with
-  `TOO_EARLY`; at unlock anyone releases and each member gets back exactly their own 2-3 payments;
-  vault empty, no fee). Added to `scripts/verify.sh e2e`; the rotating `devnet-smoke.sh` still 12/12.
-- **Not deployed. Needs an independent review by a different account (AGENTS.md) before any
-  deployment.** App support (create, home, release screens) comes after that review.
+- [Independent R10 review](reviews/R10-savings-vault-review.md) approved the reviewed class for
+  devnet/Sepolia with MockUSDC. One Low and two Info findings cover view and client behavior.
+  Savings smoke passed 11/11. Deployed on Sepolia (below); savings app support remains pending.
+  Author-side evidence (mutation check, devnet smoke detail) moved to
+  [archive/STATUS-history.md](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
+- R10-1 and R10-2 are closed in the interface spec. R10-3 remains open for the savings UI.
+
+### Sepolia savings deployment (phase 1 done 2026-12-01; `--resume` pending)
+
+Run with [`scripts/sepolia-savings-e2e.sh`](../scripts/sepolia-savings-e2e.sh) (see
+[DEPLOY.md](DEPLOY.md#savings-factory-on-sepolia)). Testnet only, chain ID `SN_SEPOLIA`, MockUSDC.
+Local Sierra class hashes: `CircleFactory` equals the Sepolia factory class; `SavingsVault` built
+from blob `cd6abb2` (the R10-approved source).
+
+| Item | Value |
+|---|---|
+| Savings factory | [`0x018cc8f19f95f33706721087951827e68e00d1fb872e7b6c2e4c37340c0c89fd`](https://sepolia.voyager.online/contract/0x018cc8f19f95f33706721087951827e68e00d1fb872e7b6c2e4c37340c0c89fd) (deploy block 18970285) |
+| `SavingsVault` class hash | [`0x0407d7a18dec79d505fb9af57f82e3ea80eead0fd53793512a2f52f4a0d93f38`](https://sepolia.voyager.online/class/0x0407d7a18dec79d505fb9af57f82e3ea80eead0fd53793512a2f52f4a0d93f38) |
+| E2E savings vault | [`0x73c99e7bcdfc1e8b9b6d28019223579b8932a0554542a3bcc8810dd4cfb5c35`](https://sepolia.voyager.online/contract/0x73c99e7bcdfc1e8b9b6d28019223579b8932a0554542a3bcc8810dd4cfb5c35) |
+| MockUSDC / `CircleFactory` class | unchanged, see [Sepolia deployment](#sepolia-deployment-testnet-only-2026-11-29) |
+| Deadline (round 1) | 2026-12-02 12:23:36 UTC (`1796214216`) |
+| `unlock_at` | **2026-12-03 12:53:36 UTC** (`1796302416`) = 15:53:36 Turkey time |
+
+| Step | Call | Tx |
+|---|---|---|
+| declare_savings | Declare `SavingsVault` (public dRPC; ZAN rejects declare; fee 36.50 test STRK) | [`0x0788515e…`](https://sepolia.voyager.online/tx/0x0788515e8efd615ad109f310e2c38a3ade8b0e2b2330e99c7e95fd06eb495dbc) |
+| deploy_factory | Deploy the savings factory (`CircleFactory` class, `SavingsVault` class, MockUSDC) | [`0x02798189…`](https://sepolia.voyager.online/tx/0x02798189ec360e36e36ce4640a38c46f3748411c5d71dd1f9b1cefd9828f769f) |
+| create_circle | `create_circle(2, 10000000, weekly)` | [`0x05177e84…`](https://sepolia.voyager.online/tx/0x05177e84bc9afe8c1893d47f319078b3bafd74afdb20af7dca29aec0c8808c3e) |
+| join_organizer | `request_join` (`circle-f0`) | [`0x01caddac…`](https://sepolia.voyager.online/tx/0x01caddac79cfaec08d4d87c98f3614ebdc8ae103451ac5a2847ebf05fab16626) |
+| join_member | `request_join` (`circle-m1`) | [`0x003de596…`](https://sepolia.voyager.online/tx/0x003de596142e6e0e719e4a906a10c011b1c987f5bbeaad0219d6ea48e5ec4b2c) |
+| approve_organizer | `approve_member(circle-f0)` | [`0x05bdd03c…`](https://sepolia.voyager.online/tx/0x05bdd03cebdfd70d9051b867b90d06f9c07cb3e4c6168f0b54f8abc3f01f995f) |
+| approve_member | `approve_member(circle-m1)` | [`0x005ea597…`](https://sepolia.voyager.online/tx/0x005ea597280944707981ede299e2ed27c56b5dbe29361e3a214e76be915957e8) |
+| set_schedule_1 | `set_schedule([deadline], unlock_at)` | [`0x01f819f2…`](https://sepolia.voyager.online/tx/0x01f819f2f43ba1a6f58f3dd48fdbf30461834aef724bd4fcf5c4ffc6f0974a9d) |
+| confirm_organizer_1 | `confirm_schedule(1)` (`circle-f0`) | [`0x07974e85…`](https://sepolia.voyager.online/tx/0x07974e85d8555d47b04ed2b6750738189abc097f3b672cfb6e0a3f109bc5ba14) |
+| confirm_member_1 | `confirm_schedule(1)` (`circle-m1`) | [`0x003d64f1…`](https://sepolia.voyager.online/tx/0x003d64f12d4dc19256de5e1227e35c3fac94b39a30f59529b2459edb5ad333df) |
+| start | `start` | [`0x06b471d5…`](https://sepolia.voyager.online/tx/0x06b471d59818e8481d506aa6b1c6f2303ac1024661594f9259739c8fc5abe32e) |
+| pay_organizer | `approve` + `contribute(1)` multicall (`circle-f0`) | [`0x05ed01b9…`](https://sepolia.voyager.online/tx/0x05ed01b9461d3436b7f706e5d7c82f2cbc53d23e88776c78549ac7126f8c2c66) |
+| pay_member | `approve` + `contribute(1)` multicall (`circle-m1`) | [`0x01dcece2…`](https://sepolia.voyager.online/tx/0x01dcece2216e3f64a850603d18f36cb5fc2de8d33a898ea97a276a4acfe47fe9) |
+
+Asserted on-chain after phase 1: `vault_class_hash()` and `token()` of the factory, `is_circle`, the
+vault's class hash, `round_count = 1`, `unlock_at`, `current_round = 1`, `saved_of = 10000000` for
+each member, `total_saved = 20000000`, vault MockUSDC balance `20000000`. `release_savings` before
+unlock fails with `TOO_EARLY` (simulated with `starknet_call`; no failing transaction sent). No
+mint was needed (both accounts already held at least 10 MockUSDC). A rerun sent nothing and
+re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:36 UTC run
+`scripts/sepolia-savings-e2e.sh --resume` (releases both, asserts +10000000 each, vault 0, Completed).
 
 ## Paymaster per-account quota (merged into `main`, PR #6)
 
@@ -114,8 +151,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   `confirm_order` stays (moves no money, on everyone's path to start).
 - **Phone check still needed:** sign-in, a gasless contribution with no extra prompt, and the `leave`
   confirmation (and whether Cartridge sponsors it). R9-4 fixed (`poweredByHeader: false`).
-- R9-5: `SavingsVault` is on `main` (PR #4) without a recorded different-account review; it is not
-  deployed. Review it before any savings deployment.
+- R9-5 closed by [R10](reviews/R10-savings-vault-review.md). Approved for testnet deployment.
 
 ## Codex review fixes (merged into `main`, PR #10)
 
@@ -131,9 +167,13 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 ## Latest verified results (`main`)
 
 - **2026-12-01 audit fixes (branch `claude/audit-2026-12-01-fixes` on `0db8ebf`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI: see [PR #12](https://github.com/binharold/altinginibe/pull/12).
+- **R10 spec fix, savings Sepolia phase 1 and R11 merged into `main` (2026-12-01 finish step):** `ai-panel/f82eaa43-2-1` (`7b1ad16`, which already merges `-1-1` `d7f8cfb` and `-1-2` `306b350`) merged with `--no-ff` as `7f8670e`, no conflicts; `contracts/` and `app/` unchanged since `b23124e`. Rechecked read-only on Sepolia before merging: chain ID `SN_SEPOLIA`, all [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) `SUCCEEDED` and matching the gitignored manifest, vault class = `SavingsVault` class hash, `total_saved` and vault MockUSDC balance `20000000`, `unlock_at` `1796302416`. The 14 STATUS lines the branch removed are verbatim in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30). [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected `--resume` after unlock. `scripts/verify.sh` on merged `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); ShellCheck and `bash -n` clean for `scripts/sepolia-savings-e2e.sh`. `scripts/verify.sh e2e` not re-run. Pushed to `origin/main`.
+- **R10 review merged into `main` (2026-12-01 finish step):** `ai-panel/43c930be-1-1` (`c164208`, Codex's independent `SavingsVault` review; a different account from the author, Claude) merged with `--no-ff` as `7c83a78`, no conflicts. Docs only: `git diff --stat 8d298b6 HEAD -- contracts app scripts` is empty. Spot-checked against the source: `savings_vault.cairo` blob `cd6abb2` matches the review, and R10-1..3 match the code and spec lines cited. `scripts/verify.sh` on the merged tree: **RESULT: OK** (106 snforge, 71 files / 971 vitest, 22 enable-ci, lint, typecheck, build). `scripts/verify.sh e2e` not re-run in this step (the reviewer's run on `8d298b6`: OK, savings smoke 11/11, rotating 12/12, Chromium 1/1). The STATUS lines the branch dropped are kept in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
+- **Local `main` synced with GitHub (2026-12-01 finish step):** worker branch `ai-panel/17d912c8-1-1` (read-only review of the owner's 52 commits, PRs #1–#10) fast-forwarded local `main` from `efa8f6c` to `origin/main` `0db8ebf`; no conflicts, no code change by the agent. After `npm ci` (new dependency `geist`), `scripts/verify.sh` on `0db8ebf`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build). `scripts/verify.sh e2e` not re-run.
 - **PR #10 merged into `main` (2026-12-01, owner's approval):** the three Codex review fixes, as `dc55cfd`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); before the merge `scripts/verify.sh e2e` on the branch (devnet and savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium): **RESULT: OK**. Hosted CI on `dc55cfd`: **success**: https://github.com/binharold/altinginibe/actions/runs/46599038778. No pull request is open.
-- **PR #9 merged into `main` (2026-11-30, owner's approval):** security review R9 plus the R9-1/R9-2 session fix and R9-4, as `ec0c923`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge incl. the 30 `SavingsVault` tests from PR #4, 69 files / 957 vitest, enable-ci tests, lint, typecheck, build). Hosted CI on `ec0c923`: **success**: https://github.com/binharold/altinginibe/actions/runs/46535688446. No pull request is open. PR #4 (`SavingsVault`) was merged by the owner on GitHub earlier the same evening; it is not deployed and still needs a different-account review before any deployment (R9-5).
+- **PR #9 merged into `main` (2026-11-30, owner's approval):** security review R9 plus the R9-1/R9-2 session fix and R9-4, as `ec0c923`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge incl. the 30 `SavingsVault` tests from PR #4, 69 files / 957 vitest, enable-ci tests, lint, typecheck, build). Hosted CI on `ec0c923`: **success**: https://github.com/binharold/altinginibe/actions/runs/46535688446. No pull request is open. PR #4 (`SavingsVault`) was merged by the owner on GitHub earlier the same evening; its independent review is recorded in R10.
 - Older merge and verification notes (PRs #1 to #8, Sepolia round 2, docs cleanup, R8): [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
+- Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
 
 ## Sepolia deployment (testnet only, 2026-11-29)
 

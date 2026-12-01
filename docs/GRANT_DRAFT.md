@@ -54,7 +54,7 @@ We do not cite market-size or user numbers; we have no reputable source with a U
 | Licensed companies handle bank ↔ digital dollar and identity checks | Ramps stay external and non-custodial; per-country research. | `docs/RAMPS.md` |
 | First corridors UK ↔ Pakistan and Gulf ↔ Philippines | UI in English, Urdu (right-to-left) and Tagalog with a language switcher; the browser language is picked up automatically. Translations are machine-drafted and get a native-speaker review before launch. The money side depends on licensed partners (row above). | `app/messages/`, `app/src/i18n/` |
 | White-label rail for licensed circle companies | A partner deployment sets its own product name and colour (build-time settings, validated); contracts, red lines and country blocking stay the same, and the partner never holds the pooled money. | `docs/WHITE_LABEL.md`, `app/src/lib/brand.ts` |
-| Second mode: lock savings until a chosen date | **Contract drafted, not deployed:** `SavingsVault` keeps every member's own contributions locked until one unlock date that every member confirmed on-chain, then returns each member exactly their own total (late payment allowed until unlock, exit stops future payments, no early withdrawal, no admin). Deployed through the unchanged factory. 30 snforge tests and a local devnet end-to-end run; independent review pending before any deployment, app screens after that (section 7). | `contracts/src/savings_vault.cairo` (pull request #4), `docs/CONTRACT_INTERFACE.md` |
+| Second mode: lock savings until a chosen date | **Contract reviewed and on Sepolia (phase 1):** `SavingsVault` keeps every member's own contributions locked until one unlock date that every member confirmed on-chain, then returns each member exactly their own total (late payment allowed until unlock, exit stops future payments, no early withdrawal, no admin). Deployed through the unchanged factory. 30 snforge tests and a local devnet end-to-end run; independent review R10 approved it for testnet; on Sepolia two members have each saved 10 test USDC and the release runs after the unlock date. App screens come next (section 7). | `contracts/src/savings_vault.cairo` (pull request #4), `docs/CONTRACT_INTERFACE.md` |
 | Privacy optional | Optional STRK20 private mode (beta, off by default, Sepolia, members only): a member joins, pays and receives the pot through a per-circle shadow address from Ready or Xverse, so the main wallet is not linked to the circle on-chain. Addresses in each vault, membership activity and amounts stay public. Real-wallet verification and regulated selective disclosure remain open. | `docs/STRK20_PRIVATE_MODE.md` |
 
 ### 3.1 Rules-governed vault (a deliberate difference from the RFP's framing)
@@ -112,7 +112,7 @@ Sepolia total is 36 = those 35 + the round-2 transaction pay_round2 (one multica
   - **Audit follow-up (pull request #2, different AI account):** guarded private-wallet writes, bounded body sizes, paymaster upstream timeout and `no-store`, shared Redis cache for the public stats.
   - **STRK20 private mode (beta, pull request #1):** see the privacy row in section 3. Off unless `NEXT_PUBLIC_PRIVATE_MODE=1`; not yet tried with a real Ready or Xverse wallet.
   - **Corridor languages (pull request #3)** and **white-label settings (pull request #5)**: see section 3.
-  - **Date-locked savings vault (pull request #4, merged into `main`, not deployed):** see section 3; awaiting review by a different account before any deployment.
+  - **Date-locked savings vault (pull request #4, merged into `main`):** see section 3; independently reviewed (R10) and deployed on Sepolia with mock USDC (phase 1).
   - **Authenticated per-account sponsorship quota (pull request #6):** 100 sponsored transactions per account per day, counted only after the account confirms the signature on-chain. It closes the last code precondition before a paymaster key may ever be set.
 - **Added on 2026-12-01** (all with tests; `contracts/` unchanged): fixes from a Codex review (pull request #10) and from the owner's three audit reports, listed in `docs/reviews/audit-2026-12-01-response.md`:
   - a rejected applicant can apply again;
@@ -268,5 +268,5 @@ Gas sponsorship on testnet costs only test STRK. No part of the budget is pooled
 - [ ] Generate or record the demo video with `scripts/make-demo-video.sh` (using `docs/DEMO_SCRIPT.md`, or manually with `scripts/demo.sh`), and add the link.
 - [ ] Be ready for KYC/KYB.
 - [ ] Check that every number still matches `docs/STATUS.md` (audit list: `docs/notes/f3-grant.md`).
-- [ ] Before describing the savings mode as finished: independent review of pull request #4 by a different account.
+- [x] Before describing the savings mode as finished: independent review of pull request #4 by a different account (done: R10, 2026-12-01). Still open: app screens and the Sepolia release step.
 - [ ] Native-speaker review of the Urdu and Tagalog texts before a public launch.

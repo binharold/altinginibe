@@ -9,7 +9,7 @@ below were correct for the tree each line names.
 
 ### Merge and verification log (2026-11-30)
 
-- **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. Still open: [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a review by a different account.
+- **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. PR #4 was open at that point.
 - **PRs #3 and #5 merged into `main` (2026-11-30):** [#3](https://github.com/binharold/altinginibe/pull/3) (Urdu, Tagalog, language switcher) as `104daef`, then [#5](https://github.com/binharold/altinginibe/pull/5) (white-label settings) as `8e53738`, both with the owner's approval. `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 67 files / 942 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI on `8e53738`: **success** (Contracts, App, Shell scripts): https://github.com/binharold/altinginibe/actions/runs/46489290654. `contracts/` unchanged.
 - **Sepolia round-2 docs merged into `main` (2026-11-30):** `ai-panel/6991b122-1-1` (`c9a0f9d`) merged with `--no-ff`, no conflicts (merge commit `157e971`). Before merging, all 13 E2E step hashes in this file were checked against the gitignored `contracts/target/deployments/sepolia-e2e.json` (all match; round 2: recipient +10,000,000, `round2_complete = true`). `scripts/verify.sh` on merged `main`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). `contracts/` unchanged; no `/Users/` paths in the changed docs.
 - **Sepolia E2E circle completed (2026-11-30):** a full 2-member circle ran end to end on Starknet Sepolia: **2 rounds paid out, phase Completed, vault MockUSDC balance 0**. Owner's run of `scripts/sepolia-e2e.sh --resume` printed `PASS sepolia-e2e --resume: phase Completed, vault balance 0`. Round-2 tx: [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65). Details: [Sepolia round 2](../STATUS.md#sepolia-round-2-done-2026-11-30). Docs-only update; `scripts/verify.sh` on this tree: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build); `contracts/` unchanged.
@@ -37,7 +37,7 @@ below were correct for the tree each line names.
   are still pending. The Zod advisory persists in transitive v3 dependencies. Cartridge 0.14 is outside
   Starkzap 4.0.1's supported peer range. Any upgrade needs compatible releases and wallet validation.
 - Organizer-only admission is enforced on-chain. Pending requests still bypass the web invite check.
-  Signed invites and date-locked savings need separately reviewed contract work. The existing Sepolia
+  Signed invites need separately reviewed contract work. The existing Sepolia
   vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
 
 ### STRK20 private mode (beta), draft PR (later merged as `28e1b95`)
@@ -793,3 +793,120 @@ snforge: 12 passed, 0 failed. Vitest: 8 files, 36 tests passed.
 - The deployer's private key value was checked against the full history without printing it: not present.
 - No `.env*`, account, keystore, `.pem` or `.key` file was ever committed; `git ls-files` shows only `app/.env.example` (no values).
 - `~/.altinginibe-secrets` is `drwx------` (700); `sepolia-accounts.json` is `-rw-------` (600).
+
+---
+
+## Appendix: text removed from `docs/STATUS.md` after 2026-11-30
+
+Added after the verbatim copy above. Each block is the removed text as it stood, with only relative
+links adjusted for this folder.
+
+### Date-locked savings mode details (removed 2026-12-01, R10 finish step; was on `main` at `8d298b6`)
+
+Replaced in STATUS by a pointer to [R10](../reviews/R10-savings-vault-review.md). The author's own
+evidence for `SavingsVault` (PR #4), before the independent review:
+
+- `scripts/verify.sh contracts`: **RESULT: OK**, snforge **106 passed / 0 failed** (30 new in
+  `tests/savings_*.cairo`). Mutation check: 17 of 18 deliberate bugs caught; the 18th (not clearing
+  stale deadlines beyond the new length) is unobservable through any entrypoint.
+- Local starknet-devnet 0.12.0 end to end: `scripts/devnet-smoke-savings.sh` **11/11 PASS** (unchanged
+  factory deploys the savings vault; consent; a late payment; an exit; early release refused with
+  `TOO_EARLY`; at unlock anyone releases and each member gets back exactly their own 2-3 payments;
+  vault empty, no fee). Added to `scripts/verify.sh e2e`; the rotating `devnet-smoke.sh` still 12/12.
+- **Not deployed. Needs an independent review by a different account (AGENTS.md) before any
+  deployment.** App support (create, home, release screens) comes after that review.
+- Open items line: "Signed invites and date-locked savings need separately reviewed contract work."
+- R9 section: "R9-5: `SavingsVault` is on `main` (PR #4) without a recorded different-account review;
+  it is not deployed. Review it before any savings deployment."
+- Latest results, 2026-12-01 sync line ended: "`SavingsVault` (PR #4) still has no different-account
+  review (R9-5); not deployed." The PR #9 line ended: "it is not deployed and still needs a
+  different-account review before any deployment (R9-5)." The PRs #8/#6/#7 line ended: "Still open:
+  [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a
+  review by a different account."
+
+### Exact lines behind the R10 summary above (added 2026-12-01, savings Sepolia branch)
+
+Archive check against `git diff 8d298b6 c164208 -- docs/STATUS.md` and `git diff 7c83a78 b23124e`:
+every removed sentence is above, but two items were missing or reflowed. They follow verbatim,
+with the full original lines (from `8d298b6`) for the shortened bullets.
+
+- Section heading replaced in `b23124e`:
+
+  ```text
+  ## Date-locked savings mode (PR #4, not deployed)
+  ```
+
+- Open items bullet (lines 47-49) and R9 bullet (lines 105-106), as wrapped:
+
+  ```text
+  - Organizer-only admission is enforced on-chain. Pending requests still bypass the web invite check.
+    Signed invites and date-locked savings need separately reviewed contract work. The existing Sepolia
+    vaults are immutable. Licensed ramps, selective disclosure and jurisdiction review remain pilot work.
+  - R9-5: `SavingsVault` is on `main` (PR #4) without a recorded different-account review; it is not
+    deployed. Review it before any savings deployment.
+  ```
+
+- Latest verified results, full original bullets:
+
+  - **Local `main` synced with GitHub (2026-12-01 finish step):** worker branch `ai-panel/17d912c8-1-1` (read-only review of the owner's 52 commits, PRs #1–#10) fast-forwarded local `main` from `efa8f6c` to `origin/main` `0db8ebf`; no conflicts, no code change by the agent. After `npm ci` (new dependency `geist`), `scripts/verify.sh` on `0db8ebf`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build). `scripts/verify.sh e2e` not re-run. `SavingsVault` (PR #4) still has no different-account review (R9-5); not deployed.
+  - **PR #9 merged into `main` (2026-11-30, owner's approval):** security review R9 plus the R9-1/R9-2 session fix and R9-4, as `ec0c923`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge incl. the 30 `SavingsVault` tests from PR #4, 69 files / 957 vitest, enable-ci tests, lint, typecheck, build). Hosted CI on `ec0c923`: **success**: https://github.com/binharold/altinginibe/actions/runs/46535688446. No pull request is open. PR #4 (`SavingsVault`) was merged by the owner on GitHub earlier the same evening; it is not deployed and still needs a different-account review before any deployment (R9-5).
+  - **PRs #8, #6 and #7 merged into `main` (2026-11-30, owner's approval):** [#8](https://github.com/binharold/altinginibe/pull/8) docs as `54278b1`, [#6](https://github.com/binharold/altinginibe/pull/6) paymaster quota as `92d44d9`, [#7](https://github.com/binharold/altinginibe/pull/7) e2e fixes as `ce62ddd` (its branch first took in `main`; the only conflict, two STATUS sections, kept both). On that tree (`bda512f` = `ce62ddd`): `scripts/verify.sh` **RESULT: OK** (76 snforge, 68 files / 950 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke 12/12, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). Hosted CI on the PR head: success. `contracts/` unchanged. Still open: [#4](https://github.com/binharold/altinginibe/pull/4) (date-locked savings vault), waiting for a review by a different account.
+
+### Savings Sepolia deployment and STATUS trim (removed 2026-12-01; was on `main` at `b23124e`)
+
+Replaced when phase 1 of the savings vault ran on Sepolia (see STATUS, "Sepolia savings deployment").
+
+- Section heading, R10 bullet and R10 follow-ups bullet, as they stood:
+
+  ```text
+  ## Date-locked savings mode (PR #4, reviewed R10, not deployed on Sepolia)
+  - [Independent R10 review](reviews/R10-savings-vault-review.md) approved the reviewed class for
+    devnet/Sepolia with MockUSDC. One Low and two Info findings cover view and client behavior.
+    Savings smoke passed 11/11. Public deployment and savings app support remain pending.
+    Author-side evidence (mutation check, devnet smoke detail) moved to
+    [archive/STATUS-history.md](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
+  - Follow-ups from R10: R10-1 (spec: add `is_eligible` to the views that revert with `WRONG_ROUND`),
+    R10-2 (spec: a token pause that spans unlock means missed contributions cannot be retried; saved
+    funds stay releasable), R10-3 (app: show a join request as actionable only while Forming),
+    then a Sepolia deployment of the reviewed class with MockUSDC.
+  ```
+
+- Latest verified results: the 2026-11-30 docs cleanup and R8-era bullets, moved verbatim:
+
+  - **Docs cleanup finish step (2026-11-30):** `main` = `origin/main` = `21245eb` already contained all three branches (`ai-panel/080729e8-1-1`, `-1-2`, `-2-1`); nothing left to merge. `scripts/verify.sh` re-run on `21245eb`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI checked with `gh run list`: runs `46313025624` (`7535011`) and `46313206078` (`21245eb`) both **success**.
+  - **Docs cleanup pushed to `main` (2026-11-30):** `7535011` (plain fast-forward push, `--no-ff` merges of `ai-panel/080729e8-1-1` and `-1-2` plus follow-ups). `scripts/verify.sh` RESULT: OK (76 snforge, 53 files / 702 vitest, 22 enable-ci). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46313025624 — **success** (Contracts, App, Shell scripts).
+  - **Merged into `main`** (`--no-ff`, no conflicts): `ai-panel/eff16823-5-1` (all R8 rounds 1-5) with merge commit `be34933`, then `ai-panel/eff16823-5-2` (`docs/reviews/R8-round5-clock-scan.md`) with `0917c12`.
+  - **`scripts/verify.sh` on merged `main`: RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. `scripts/verify.sh e2e` was not run in R8.
+  - Former F4 flaky file `r8Round3ChainClient.test.ts` run 20 times: **20/20 passed**. Whole vitest suite with only `Date` faked to 2027-02-02 and 2027-07-01: **702/702 passed** both times.
+  - **`contracts/` unchanged:** `git diff --stat 0a381e0 HEAD -- contracts/` is empty.
+  - **Pushed to `main`:** `4cd9a09` (plain fast-forward push). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46310458662 — **success** (Contracts, App, Shell scripts), 0 annotations.
+  - Last recorded `scripts/verify.sh e2e` **RESULT: OK** (local starknet-devnet) was in R7 round 5 on tree `71bcab6`; see the history.
+
+R11 integration: original STATUS lines preserved with their exact indentation.
+
+```text
+## Date-locked savings mode (PR #4, reviewed R10, not deployed on Sepolia)
+  Savings smoke passed 11/11. Public deployment and savings app support remain pending.
+- Follow-ups from R10: R10-1 (spec: add `is_eligible` to the views that revert with `WRONG_ROUND`),
+  R10-2 (spec: a token pause that spans unlock means missed contributions cannot be retried; saved
+  funds stay releasable), R10-3 (app: show a join request as actionable only while Forming),
+  then a Sepolia deployment of the reviewed class with MockUSDC.
+- **Docs cleanup finish step (2026-11-30):** `main` = `origin/main` = `21245eb` already contained all three branches (`ai-panel/080729e8-1-1`, `-1-2`, `-2-1`); nothing left to merge. `scripts/verify.sh` re-run on `21245eb`: **RESULT: OK** (76 snforge, 53 files / 702 vitest, 22 enable-ci, lint, typecheck, build). Hosted CI checked with `gh run list`: runs `46313025624` (`7535011`) and `46313206078` (`21245eb`) both **success**.
+- **Docs cleanup pushed to `main` (2026-11-30):** `7535011` (plain fast-forward push, `--no-ff` merges of `ai-panel/080729e8-1-1` and `-1-2` plus follow-ups). `scripts/verify.sh` RESULT: OK (76 snforge, 53 files / 702 vitest, 22 enable-ci). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46313025624 — **success** (Contracts, App, Shell scripts).
+- **Merged into `main`** (`--no-ff`, no conflicts): `ai-panel/eff16823-5-1` (all R8 rounds 1-5) with merge commit `be34933`, then `ai-panel/eff16823-5-2` (`docs/reviews/R8-round5-clock-scan.md`) with `0917c12`.
+- **`scripts/verify.sh` on merged `main`: RESULT: OK** — snforge **76 passed / 0 failed**, vitest **53 files / 702 tests passed**, lint, typecheck, build, enable-ci tests **22 PASS**. `scripts/verify.sh e2e` was not run in R8.
+- Former F4 flaky file `r8Round3ChainClient.test.ts` run 20 times: **20/20 passed**. Whole vitest suite with only `Date` faked to 2027-02-02 and 2027-07-01: **702/702 passed** both times.
+- **Pushed to `main`:** `4cd9a09` (plain fast-forward push). Hosted CI: https://github.com/binharold/altinginibe/actions/runs/46310458662 — **success** (Contracts, App, Shell scripts), 0 annotations.
+- Last recorded `scripts/verify.sh e2e` **RESULT: OK** (local starknet-devnet) was in R7 round 5 on tree `71bcab6`; see the history.
+  funds stay releasable), R10-3 (app: show a join request as actionable only while Forming).
+  The Sepolia deployment of the reviewed class with MockUSDC is done: phase 1 passed (below).
+- **Savings vault on Sepolia, phase 1 (2026-12-01, branch `ai-panel/f82eaa43-1-2`):** `scripts/verify.sh` **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** (rotating smoke 12/12, savings smoke 11/11, deploy, demo seed, app devnet integration, Playwright Chromium) before any Sepolia write. `scripts/sepolia-savings-e2e.sh` phase 1: **PASS**, 13 transactions, all `SUCCEEDED` ([details](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending)). `contracts/` and `app/` unchanged. Older bullets: [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
+```
+
+### Integration-branch result line (replaced 2026-12-01 finish step; was on branch `ai-panel/f82eaa43-2-1` at `7b1ad16`)
+
+Replaced in STATUS by the merged-into-`main` result line.
+
+```text
+- **R10 spec and Sepolia phase 1 merged on the integration branch** (`2247b7f`). All [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) succeeded. [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected release script after unlock. Merged-tree `scripts/verify.sh` **RESULT: OK** (106 contract tests, 971 app tests).
+```
