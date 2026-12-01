@@ -53,21 +53,35 @@ function hexAmount(value: bigint): string {
   return `0x${value.toString(16)}`;
 }
 
+const UNSIGNED_FELT = /^(?:0x[0-9a-fA-F]{1,64}|\d{1,77})$/;
+const FELT_PRIME =
+  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+
+function parseUnsignedLimb(raw: string | undefined): bigint | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!UNSIGNED_FELT.test(trimmed)) return null;
+  const value = BigInt(trimmed);
+  return value >= BigInt(0) && value <= MAX_U128 ? value : null;
+}
+
 function parseU256(low: string | undefined, high: string | undefined): bigint | null {
-  if (typeof low !== "string" || typeof high !== "string" || !low.trim() || !high.trim()) return null;
+  const lo = parseUnsignedLimb(low);
+  const hi = parseUnsignedLimb(high);
+  if (lo === null || hi === null) return null;
   try {
-    return combineU256(low, high);
+    return combineU256(lo.toString(10), hi.toString(10));
   } catch {
     return null;
   }
 }
 
 function isNonZeroFelt(value: string | undefined): boolean {
-  try {
-    return value !== undefined && BigInt(value) !== BigInt(0);
-  } catch {
-    return false;
-  }
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!UNSIGNED_FELT.test(trimmed)) return false;
+  const big = BigInt(trimmed);
+  return big > BigInt(0) && big < FELT_PRIME;
 }
 
 function toStarknetCall(call: ContractCall): Call {

@@ -6,6 +6,8 @@ import { PHASE_ENUM, PERIOD_KIND_ENUM } from "../contract/names";
 import type { Address, PeriodKind, Phase } from "../types";
 import { normalizeFelt } from "./config";
 
+const U128_BOUND = BigInt(1) << BigInt(128);
+
 export class FeltReader {
   private index = 0;
 
@@ -17,7 +19,11 @@ export class FeltReader {
     }
     const raw = this.felts[this.index];
     this.index += 1;
-    return BigInt(raw);
+    const value = BigInt(raw);
+    if (value < BigInt(0)) {
+      throw new Error(`Malformed contract response: ${label} is negative`);
+    }
+    return value;
   }
 
   felt(label = "felt"): bigint {
@@ -46,12 +52,16 @@ export class FeltReader {
   }
 
   u128(label = "u128"): bigint {
-    return this.next(label);
+    const v = this.next(label);
+    if (v >= U128_BOUND) {
+      throw new Error(`Malformed contract response: ${label} exceeds u128`);
+    }
+    return v;
   }
 
   u256(label = "u256"): bigint {
-    const low = this.next(`${label}.low`);
-    const high = this.next(`${label}.high`);
+    const low = this.u128(`${label}.low`);
+    const high = this.u128(`${label}.high`);
     return (high << BigInt(128)) + low;
   }
 

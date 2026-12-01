@@ -14,7 +14,7 @@ export function displayNameKey(name: string): string {
     // Invisible characters (zero-width space/joiners, soft hyphen, variation selectors,
     // BOM, Hangul fillers) would otherwise make "Ada" and "Ada\u200b" two names that look
     // the same on screen (R7 cross-review X-5). Removed from the comparison key only.
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .replace(/\p{Bidi_Control}|\p{Default_Ignorable_Code_Point}/gu, "")
     .trim()
     .replace(/\s+/gu, " ")
     .toLowerCase()

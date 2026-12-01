@@ -4,6 +4,12 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Şu anki durum (1 Aralık)
 
+- **Yeni PR'lar incelendi:**
+  - #13 (cüzdan ve API sınırları) ve #15 (Red Team sertleştirmesi) doğru bulundu, tam testten geçti ve `main`'e birleştirildi.
+  - #11 ve #14 aynı işleri ikinci kez yapıyordu ve `main` ile çakışıyordu; olduğu gibi birleştirilmedi.
+  - Bu iki PR GitHub'da hâlâ açık. Ajan kapatma izni almadı; içlerindeki düzeltmeler zaten `main`'de olduğu için GitHub'da "Close pull request" ile kapatabilirsiniz.
+  - #14'te başka yerde olmayan düzeltmeler (RPC kesintisinde 500 yerine 503, adres ve tarih sınırları, cüzdan listesi sınırı, istek zaman aşımı vb.) PR #16 ile `main`'e alındı (`9177443`).
+  - Ayrıntı: [reviews/R12-deep-audit-response.md](reviews/R12-deep-audit-response.md).
 - **1 Aralık denetim raporları (aq1, aq2, aq3) işlendi; düzeltmeler [PR #12](https://github.com/binharold/altinginibe/pull/12) ile `main`'e birleştirildi (`3500a83`).**
   - Düzeltilenler:
     - reddedilen kişi aynı hesapla yeniden başvurabiliyor;

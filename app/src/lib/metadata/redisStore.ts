@@ -50,13 +50,18 @@ export function redisKey(vault: string): string {
   return `${REDIS_KEY_PREFIX}${normalizeFelt(vault).toLowerCase()}`;
 }
 
-/** In-process mutex so updates from one instance do not fight each other's CAS. */
-class SerialQueue {
-  private tail: Promise<unknown> = Promise.resolve();
+/** Per-key in-process mutex so updates on one circle do not stall unrelated circles. */
+class KeyedSerialQueue {
+  private readonly tails = new Map<string, Promise<unknown>>();
 
-  run<T>(task: () => Promise<T>): Promise<T> {
-    const next = this.tail.then(task, task);
-    this.tail = next.catch(() => undefined);
+  run<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.tails.get(key) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    const settled = next.catch(() => undefined);
+    this.tails.set(key, settled);
+    void settled.then(() => {
+      if (this.tails.get(key) === settled) this.tails.delete(key);
+    });
     return next;
   }
 }
@@ -71,7 +76,7 @@ export class RedisRestMetadataStore implements MetadataStore {
   private readonly token: string;
   private readonly fetchImpl: typeof fetch;
   private readonly backoff: (attempt: number) => Promise<void>;
-  private readonly queue = new SerialQueue();
+  private readonly queues = new KeyedSerialQueue();
 
   constructor(options: RedisRestOptions) {
     this.url = options.url.replace(/\/+$/, "");
@@ -139,8 +144,9 @@ export class RedisRestMetadataStore implements MetadataStore {
   }
 
   async put(record: CircleMetadataRecord): Promise<void> {
-    await this.queue.run(async () => {
-      await this.command(["EVAL", PUT_SCRIPT, "1", redisKey(record.vault), JSON.stringify(record)]);
+    const key = redisKey(record.vault);
+    await this.queues.run(key, async () => {
+      await this.command(["EVAL", PUT_SCRIPT, "1", key, JSON.stringify(record)]);
     });
   }
 
@@ -156,7 +162,7 @@ export class RedisRestMetadataStore implements MetadataStore {
     mutate: (current: CircleMetadataRecord | null) => Promise<StoreUpdate<T>> | StoreUpdate<T>
   ): Promise<T> {
     const key = redisKey(vault);
-    return this.queue.run(async () => {
+    return this.queues.run(key, async () => {
       for (let attempt = 0; attempt < REDIS_MAX_UPDATE_ATTEMPTS; attempt += 1) {
         const { version, record: current } = await this.read(key);
         const { record, result } = await mutate(current);

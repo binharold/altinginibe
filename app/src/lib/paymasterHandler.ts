@@ -32,6 +32,7 @@ import {
   OVERALL_ID,
   PAYMASTER_EXECUTE_PER_ACCOUNT,
   setRateLimiterForTests,
+  windowEndsInSeconds,
   type RateLimiter,
   type RateLimitHit,
   type RateLimitResult,
@@ -199,6 +200,26 @@ export function createChainPolicyDeps(config: ChainConfig, rpc: ChainRpc): Payma
   };
 }
 
+const guardedRpcCache = new Map<string, ChainRpc>();
+const MAX_CACHED_RPCS = 8;
+
+function getCachedGuardedChainRpc(config: ChainConfig): ChainRpc {
+  const key = `${config.network}:${config.rpcUrl}`;
+  const existing = guardedRpcCache.get(key);
+  if (existing) {
+    guardedRpcCache.delete(key);
+    guardedRpcCache.set(key, existing);
+    return existing;
+  }
+  const rpc = createGuardedChainRpc(config);
+  if (guardedRpcCache.size >= MAX_CACHED_RPCS) {
+    const oldest = guardedRpcCache.keys().next().value;
+    if (oldest !== undefined) guardedRpcCache.delete(oldest);
+  }
+  guardedRpcCache.set(key, rpc);
+  return rpc;
+}
+
 /**
  * Policy dependencies. Mock mode keeps the simulated store. Chain modes read the
  * chain: a vault qualifies only if it passes the full pin check (pinned class
@@ -227,7 +248,7 @@ export function getDefaultPolicyDeps(
       };
     }
     return {
-      ...createChainPolicyDeps(config, createGuardedChainRpc(config)),
+      ...createChainPolicyDeps(config, getCachedGuardedChainRpc(config)),
       outsideExecutionCallers: readPaymasterForwarders(env),
     };
   }
@@ -244,10 +265,11 @@ export function getDefaultPolicyDeps(
   };
 }
 
-/** Test-only: clears the per-instance limits and the shared limiter (per-account quota). */
+/** Test-only: clears the per-instance limits, cached RPCs, and the shared limiter (per-account quota). */
 export function resetPaymasterRateLimiter(): void {
   defaultRateLimiter.reset();
   defaultOverallRateLimiter.reset();
+  guardedRpcCache.clear();
   setRateLimiterForTests(null);
 }
 
@@ -278,7 +300,7 @@ export function getDefaultSignatureCheck(
     config = null;
   }
   if (!config) return async () => "unverifiable";
-  const rpc = createGuardedChainRpc(config);
+  const rpc = getCachedGuardedChainRpc(config);
   return (address, typedData, signature) => verifyAccountSignature(rpc, address, typedData, signature);
 }
 
@@ -373,7 +395,13 @@ async function enforceAccountQuota(
   options: PaymasterQuotaOptions,
   env: Env
 ): Promise<Response | null> {
-  const check = options.verifySignature ?? getDefaultSignatureCheck();
+  const dailyRule = paymasterDailyBudgetRule(env);
+  // Short-circuit when sponsored executions are paused (budget = 0) so we do not spend
+  // signature verification RPC calls or consume individual accounts' daily quotas.
+  if (dailyRule.limit === 0) {
+    return budgetRefused(DAILY_BUDGET_REACHED, windowEndsInSeconds(dailyRule, Date.now()));
+  }
+  const check = options.verifySignature ?? getDefaultSignatureCheck(env);
   let verdict: SignatureVerdict;
   try {
     verdict = await check(invoke.user_address, invoke.typed_data as TypedData, invoke.signature);
@@ -398,13 +426,32 @@ async function enforceAccountQuota(
   }
   // G3: one shared counter for the whole deployment, counted only after the account's own quota
   // passed, so a single account can never use up the budget of everyone else.
-  const overall = await consumeExecutionBudget(limiter, { rule: paymasterDailyBudgetRule(env), id: OVERALL_ID }, env);
+  const overall = await consumeExecutionBudget(limiter, { rule: dailyRule, id: OVERALL_ID }, env);
   if (overall === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
   if (!overall.allowed) return budgetRefused(DAILY_BUDGET_REACHED, overall.retryAfterSeconds);
   return null;
 }
 
 const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
+/** Cap on upstream JSON-RPC replies so a malfunctioning paymaster cannot exhaust memory. */
+const PAYMASTER_MAX_RESPONSE_BYTES = 128 * 1024;
+
+/** Removes the API key and upstream URL from every string in an upstream JSON reply. */
+function redactJsonStrings(
+  value: unknown,
+  secrets: readonly (string | null | undefined)[]
+): unknown {
+  if (typeof value === "string") return redactSecrets(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => redactJsonStrings(item, secrets));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = redactJsonStrings(v, secrets);
+    }
+    return out;
+  }
+  return value;
+}
 
 function paymasterJson(body: unknown, status: number): NextResponse {
   return NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -421,7 +468,7 @@ export function handlePaymasterGet(env: Env = runtimeEnv()) {
 
 export async function handlePaymasterPost(
   request: Request,
-  deps: PaymasterPolicyDeps = getDefaultPolicyDeps(),
+  deps?: PaymasterPolicyDeps,
   limiter: InMemoryRateLimiter = defaultRateLimiter,
   env: Env = runtimeEnv(),
   overallLimiter: InMemoryRateLimiter = defaultOverallRateLimiter,
@@ -430,6 +477,9 @@ export async function handlePaymasterPost(
   const body = await readBoundedBody(request, PAYMASTER_MAX_BODY_BYTES);
   if (body.kind === "tooLarge") {
     return paymasterJson({ error: "Request body exceeds maximum allowed size." }, 413);
+  }
+  if (body.kind === "timedOut") {
+    return paymasterJson({ error: "Request body timed out." }, 408);
   }
   if (body.kind === "unreadable") {
     return paymasterJson({ error: "Unable to read request body." }, 400);
@@ -462,7 +512,8 @@ export async function handlePaymasterPost(
     return paymasterJson({ error: "Paymaster sponsorship is not configured." }, 501);
   }
 
-  const validation = await validatePaymasterRequest(parsedBody, deps);
+  const policyDeps = deps ?? getDefaultPolicyDeps(env);
+  const validation = await validatePaymasterRequest(parsedBody, policyDeps);
   if (!validation.allowed || !validation.upstreamBody) {
     return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
   }
@@ -476,6 +527,7 @@ export async function handlePaymasterPost(
   try {
     const upstreamResponse = await fetch(paymasterUrl, {
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.any([request.signal, deadline]),
       method: "POST",
       headers: {
@@ -488,26 +540,31 @@ export async function handlePaymasterPost(
     });
 
     if (!upstreamResponse.ok) {
-      const upstreamText = await upstreamResponse.text().catch(() => "");
-      console.error(
-        "Paymaster upstream error:",
-        upstreamResponse.status,
-        redactSecrets(upstreamText, [apiKey, paymasterUrl]).slice(0, 200)
-      );
+      void upstreamResponse.body?.cancel().catch(() => undefined);
+      console.error("Paymaster upstream error:", upstreamResponse.status);
       return paymasterJson({ error: "Paymaster sponsorship request failed." }, 502);
     }
 
-    const upstreamJson = await upstreamResponse.json();
-    return paymasterJson(upstreamJson, 200);
-  } catch (err) {
+    const result = await readBoundedBody(upstreamResponse, PAYMASTER_MAX_RESPONSE_BYTES);
+    if (deadline.aborted || result.kind === "timedOut") {
+      return paymasterJson({ error: "Paymaster service timed out." }, 504);
+    }
+    if (result.kind !== "ok") {
+      return paymasterJson({ error: "Invalid paymaster response." }, 502);
+    }
+    let upstreamJson: unknown;
+    try {
+      upstreamJson = JSON.parse(result.text);
+    } catch {
+      return paymasterJson({ error: "Paymaster service returned malformed JSON." }, 502);
+    }
+    // Never hand the client a credential the upstream echoed back.
+    return paymasterJson(redactJsonStrings(upstreamJson, [apiKey, paymasterUrl]), 200);
+  } catch {
     if (deadline.aborted) {
       return paymasterJson({ error: "Paymaster service timed out." }, 504);
     }
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(
-      "Paymaster proxy error:",
-      redactSecrets(message, [apiKey, paymasterUrl])
-    );
+    console.error("Paymaster proxy received no usable upstream response");
     return paymasterJson({ error: "Paymaster service unavailable." }, 502);
   }
 }

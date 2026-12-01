@@ -5,6 +5,8 @@
  * of them are listed, and same-name wallets are flagged so the UI can warn and show the
  * Wallet API id and version each one reports.
  */
+import { displayNameKey } from "../metadata/displayNameKey";
+import { stripHiddenFormatCharacters } from "../textSafety";
 import type { StarknetStandardWallet } from "./discovery";
 import { walletApiIdentity } from "./discovery";
 import { safeWalletIcon } from "./privateWallet";
@@ -34,8 +36,20 @@ function walletIdOf(wallet: StarknetStandardWallet): string {
   return id;
 }
 
+/** Longest wallet name shown; a longer name is cut (R12 F-06, from PR #14). */
+const MAX_WALLET_NAME_LENGTH = 80;
+
+/** A wallet name for display: no control or hidden format characters, bounded length. */
+function cleanWalletName(raw: string): string {
+  const cleaned = stripHiddenFormatCharacters(raw)
+    .replace(/[\r\n\t\x00-\x1f\x7f-\x9f]+/g, " ")
+    .trim()
+    .slice(0, MAX_WALLET_NAME_LENGTH);
+  return cleaned.length > 0 ? cleaned : "Wallet";
+}
+
 function nameKey(name: string): string {
-  return name.trim().toLowerCase();
+  return displayNameKey(cleanWalletName(name));
 }
 
 export function walletOptions(wallets: readonly StarknetStandardWallet[]): PrivateWalletOption[] {
@@ -45,7 +59,7 @@ export function walletOptions(wallets: readonly StarknetStandardWallet[]): Priva
     const identity = walletApiIdentity(wallet);
     return {
       id: walletIdOf(wallet),
-      name: wallet.name,
+      name: cleanWalletName(wallet.name),
       icon: safeWalletIcon(wallet.icon),
       walletApiId: identity.id,
       walletVersion: identity.version,

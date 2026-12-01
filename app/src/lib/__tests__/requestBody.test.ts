@@ -32,6 +32,34 @@ describe("bounded request body", () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
+  it("cancels an unfinished body when its total read time expires", async () => {
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode("{")); },
+      cancel,
+    });
+
+    await expect(readBoundedBody(streamedRequest(stream), 100, 10))
+      .resolves.toEqual({ kind: "timedOut" });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(stream.locked).toBe(false);
+  });
+
+  it("never parses a partial body when the client aborts", async () => {
+    const controller = new AbortController();
+    const cancel = vi.fn();
+    const request = new Request("https://app.example.test", {
+      method: "POST",
+      body: new ReadableStream<Uint8Array>({ cancel }),
+      duplex: "half",
+      signal: controller.signal,
+    } as RequestInit);
+    const result = readBoundedBody(request, 100);
+    controller.abort();
+    await expect(result).resolves.toEqual({ kind: "unreadable" });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("distinguishes a read failure from an empty body", async () => {
     const failed = streamedRequest(new ReadableStream({
       start(controller) { controller.error(new Error("Disconnected")); },

@@ -27,6 +27,8 @@ const utf8Encoder = new TextEncoder();
  */
 export function escapeIcsText(value: string): string {
   return value
+    // RFC 5545 TEXT disallows C0 control characters other than HTAB/CR/LF.
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
     .replace(/\\/g, "\\\\")
     .replace(/\r\n|\r|\n/g, "\\n")
     .replace(/;/g, "\\;")

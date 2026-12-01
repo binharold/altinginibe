@@ -2,6 +2,7 @@ import { typedData as snTypedData, type TypedData } from "starknet";
 import { normalizeFelt } from "../chain/config";
 import { isContractNotFoundError, isContractRejectionError, type ChainRpc } from "../chain/rpc";
 import { MAX_ACCOUNT_SIGNATURE_FELTS } from "../signatureLimits";
+import { FELT_PRIME } from "./privateClaimChecks";
 
 export type SignatureVerdict = "valid" | "invalid" | "unverifiable";
 
@@ -19,6 +20,14 @@ export class SignatureCheckUnavailableError extends Error {
 
 /** SRC-6 magic value: the short string 'VALID'. */
 const SRC6_VALID = BigInt("0x56414c4944");
+const FELT_LITERAL = /^(?:0x[0-9a-fA-F]{1,64}|\d{1,77})$/;
+
+function normalizeSignatureFelt(value: unknown): string | null {
+  if (typeof value !== "string" || !FELT_LITERAL.test(value)) return null;
+  const big = BigInt(value);
+  if (big < BigInt(0) || big >= FELT_PRIME) return null;
+  return normalizeFelt(big);
+}
 
 /**
  * Verifies a SNIP-12 signature by asking the account contract itself
@@ -43,14 +52,22 @@ export async function verifyAccountSignature(
   if (!Array.isArray(signature) || signature.length === 0 || signature.length > MAX_ACCOUNT_SIGNATURE_FELTS) {
     return "invalid";
   }
-  let messageHash: string;
+  const normalizedSignature: string[] = [];
+  for (const felt of signature) {
+    const norm = normalizeSignatureFelt(felt);
+    if (norm === null) return "invalid";
+    normalizedSignature.push(norm);
+  }
+  let normalizedAddress: string;
+  let normalizedHash: string;
   try {
-    messageHash = snTypedData.getMessageHash(typedData, address);
+    normalizedAddress = normalizeFelt(address);
+    normalizedHash = normalizeFelt(snTypedData.getMessageHash(typedData, normalizedAddress));
   } catch {
     return "invalid";
   }
   try {
-    await rpc.getClassHashAt(address);
+    await rpc.getClassHashAt(normalizedAddress);
   } catch (err) {
     if (isContractNotFoundError(err)) return "unverifiable";
     throw new SignatureCheckUnavailableError();
@@ -58,13 +75,9 @@ export async function verifyAccountSignature(
   let result: string[];
   try {
     result = await rpc.callContract({
-      contractAddress: normalizeFelt(address),
+      contractAddress: normalizedAddress,
       entrypoint: "is_valid_signature",
-      calldata: [
-        normalizeFelt(messageHash),
-        String(signature.length),
-        ...signature.map((s) => normalizeFelt(s)),
-      ],
+      calldata: [normalizedHash, String(normalizedSignature.length), ...normalizedSignature],
     });
   } catch (err) {
     if (isContractRejectionError(err)) return "invalid";

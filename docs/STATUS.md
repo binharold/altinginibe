@@ -4,13 +4,55 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
-## Modern mobile UI/UX redesign (branch `ui/modern-ux-redesign`)
+## Modern mobile UI/UX redesign (PR #17)
 
+- Reviewed before merge. With `main` (PRs #13, #15, #16) merged in, the earlier fixes all survive:
+  `<bdi>`/`dir="ltr"`, dates in the active locale, "Verify my name" on both screens, the idempotent
+  organizer join, and the `InviteView`/join-page hardening. The circle switcher reads only this
+  device's keyring (no server listing, no RPC). `scripts/verify.sh`: **RESULT: OK** (106 snforge,
+  84 files / 1074 vitest). `scripts/verify.sh e2e` failed once: the new card shows the payer count
+  twice, so the Playwright selector was ambiguous. After making it exact: **RESULT: OK**.
 - Refreshed the mobile-first PWA UI across every screen (`AppShell`, `WalletBar`, `LanguageSwitcher`, `HomeDashboard`, `FormingConfirmationPanel`, `OrderScheduleEditor`, `InviteView`, `PaymentReminderCard`, `TxStatusToast`, `/create`, `/join/[id]`, `/stats`, `/blocked`) while preserving all 7 RFP red lines, `<bdi>` / `dir="ltr"` bidi safety, iOS safe-area CSS contracts, and Tailwind `teal-*` white-label palette remapping.
 - Added custom SVG geometric `BrandMark` and lightweight stroke iconography (`Icons.tsx`), shimmer skeleton loaders (`Skeletons.tsx`), visual payment and confirmation progress bars, member avatar monograms with status indicators, a 3-step empty-state guide, live estimated pot preview on `/create`, and a strictly device-local `CircleSwitcher` routed through `services.listKnownCirclesOnDevice` (Red Line 4 compliant).
 - Streamlined `WalletBar` and `/join/[id]` by removing the dead disabled email placeholder button, and fixed `/stats` numeric counts to format with the active locale instead of hardcoded `en-US`.
 - Added i18n keys in `en.json`, `ur.json`, and `tl.json` with identical placeholders and zero red-line wording. `contracts/` unchanged.
 - New test `modernUi.test.ts`; verified with `scripts/verify.sh` and Chromium 390×844 viewport checks (English and Urdu RTL, zero horizontal overflow).
+
+## Owner's new PRs reviewed (2026-12-01)
+
+- **Merged after review and full verification:**
+  - PR #13 (Codex, wallet and API boundaries) as `4b467a1`.
+  - PR #15 (Red Team hardening) as `0b9ee73`. Its conflicts with #13 were resolved by keeping both
+    hardenings.
+- **Not merged as-is:**
+  - PR #11 (Codex, the same audit as PR #12) is superseded by PR #12 plus its own follow-up, PR #13.
+  - PR #14 (R12 deep audit) duplicates PRs #12, #13 and #15 and conflicts with them.
+  - Both stay open for the owner to close.
+- **Ported from PR #14 in PR #16** (merged as `9177443`; the fixes nothing else covered): 503 instead of 500 on metadata RPC
+  outages, address bounds, the vault's `MAX_DEADLINE`, bounded wallet discovery and names, a
+  15 s metadata timeout with Retry-After, stats cache checks, and C1 controls in names. Mapping:
+  [reviews/R12-deep-audit-response.md](reviews/R12-deep-audit-response.md).
+- Three test files held literal invisible and text-direction characters (one from PR #12). They
+  are now escapes, and a test keeps `app/src` free of them.
+
+## Red Team security hardening & optimizations (merged into `main`, PR #15)
+
+- Line-by-line Red Team security audit and optimization pass over the whole repo (`contracts/`, `app/`, `scripts/`, CI). `contracts/src/` verified clean and left unchanged.
+- **Security & reliability fixes:**
+  - **Event scan DoS (closes XR4-1):** `readDetails` scopes vault `getEvents` selectors by phase (`JoinRequested` in Forming, `Contributed` + `PayoutReleased` in Active/Completed, skipped in Cancelled) and skips `exit_round` RPCs in Forming/Cancelled; `ChainRpc.getEvents` detects multi-page token cycles (`A -> B -> A`).
+  - **Account-binding & wallet-session races:** `organizerAction` binds the starting account across `ensureSessionCovers`; `signedWrite` re-checks `assertStillAccount` after `signTypedData` and binds `createCircle` / `addDeviceInviteCode`; `payContribution` treats `NETWORK` as fatal (no blind duplicate retry); `connectCartridge` / `connectDevnet` / `ensureSessionCovers` drop active signers before async teardown; late private wallet connections are disconnected.
+  - **Paymaster hardening:** `PAYMASTER_MAX_BODY_BYTES` fits maximal 128-felt WebAuthn signatures (`8_192 + MAX_SIGNATURE_JSON_BYTES`); pure multicall and `set_payout_order` (min 2 unique addresses) checks run before vault RPCs; `PAYMASTER_DAILY_EXECUTION_BUDGET=0` short-circuits before signature RPC and account quota; upstream HTTP 200 replies are bounded (64 KB) and recursively secret-redacted; `redactSecrets` covers trimmed and URL-encoded forms; guarded `ChainRpc` cached per `(network, rpcUrl)`.
+  - **Rate limiter & country gate:** `clientBucketId` canonicalizes IPv6 via `URL` (fixes hex IPv4-mapped and embedded-IPv4 `/64` bucketing); `MemoryRateLimiter` & `InMemoryRateLimiter` refresh LRU order and protect `OVERALL_ID` buckets during key floods; country-gate 451/307 responses set `cache-control: no-store`.
+  - **Metadata hardening & scaling:** per-vault serialization queues in `RedisRestMetadataStore` and `MemoryMetadataStore`; upfront `< FELT_PRIME` validation in handlers and `verifyAccountSignature`; full-field TOCTOU check in `releaseUnlinked`; bounded burst eviction in `linkCache`; non-string name rejection; single `sha256Hex` per invite-gated call; backward-clock and infra-key guards in `privateClaimChecks`.
+  - **STRK20, codec, stats & UI:** unsigned u128/felt bounds in `combineU256`, `FeltReader`, and STRK20 shadow-call guard; `displayNameKey`-based duplicate wallet spoofing detection and hidden-char stripping in `walletOptions`; 64 KB icon cap and safe address parsing in `privateWallet`; precompiled zero-padded hex felt matching in `mapTxError`; per-vault `Started`/`Completed` deduplication and integer base-unit cache validation in `stats.ts`; `Intl.DateTimeFormat` caching in `schedule.ts`; RFC 5545 C0 control stripping in `escapeIcsText`; `InviteView` error handling + bidi stripping and `join/[id]` safe active-member check.
+- **Tests:** added `redteamHardening.test.ts` (28) and `redteamSessionHardening.test.ts` (3). Verified with `scripts/verify.sh`: **RESULT: OK** (106 snforge, 82 files / 1048 vitest, enable-ci tests, lint, typecheck, build). After merging `main` (with PR #13): `scripts/verify.sh` **RESULT: OK** (106 snforge, 82 files / 1057 vitest) and `scripts/verify.sh e2e` **RESULT: OK**.
+
+## Follow-up security review (merged into `main`, PR #13)
+
+- HTTP body reads now have a byte and elapsed-time budget. The paymaster rejects upstream redirects, bounds response reads, and excludes upstream payloads from logs.
+- RPC receipts need an explicit success status. Cartridge session methods and approvals are scoped to verified vaults.
+- Pending circle operations keep their initiating account across prompts and session refreshes. The previous signer is unavailable during a wallet replacement.
+
 
 ## 2026-12-01 audit fixes (merged into `main`, PR #12)
 
@@ -174,6 +216,8 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **PR #16 merged into `main` (2026-12-01, owner's instruction):** the R12 fixes ported from PR #14, as `9177443`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 83 files / 1067 vitest) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success.
+- **PRs #13 and #15 merged into `main` (2026-12-01, owner's instruction):** as `4b467a1` and `0b9ee73`. Before each merge: `scripts/verify.sh` **RESULT: OK** (PR #13: 106 snforge, 80 files / 1026 vitest; PR #15 with #13: 82 files / 1057 vitest) and `scripts/verify.sh e2e` **RESULT: OK**. Hosted CI success on both heads.
 - **PR #12 merged into `main` (2026-12-01, owner's instruction):** the 2026-12-01 audit fixes, as `3500a83`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI on the branch head: **success**: https://github.com/binharold/altinginibe/actions/runs/46672518962.
 - **R10 spec fix, savings Sepolia phase 1 and R11 merged into `main` (2026-12-01 finish step):** `ai-panel/f82eaa43-2-1` (`7b1ad16`, which already merges `-1-1` `d7f8cfb` and `-1-2` `306b350`) merged with `--no-ff` as `7f8670e`, no conflicts; `contracts/` and `app/` unchanged since `b23124e`. Rechecked read-only on Sepolia before merging: chain ID `SN_SEPOLIA`, all [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) `SUCCEEDED` and matching the gitignored manifest, vault class = `SavingsVault` class hash, `total_saved` and vault MockUSDC balance `20000000`, `unlock_at` `1796302416`. The 14 STATUS lines the branch removed are verbatim in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30). [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected `--resume` after unlock. `scripts/verify.sh` on merged `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); ShellCheck and `bash -n` clean for `scripts/sepolia-savings-e2e.sh`. `scripts/verify.sh e2e` not re-run. Pushed to `origin/main`.
 - **R10 review merged into `main` (2026-12-01 finish step):** `ai-panel/43c930be-1-1` (`c164208`, Codex's independent `SavingsVault` review; a different account from the author, Claude) merged with `--no-ff` as `7c83a78`, no conflicts. Docs only: `git diff --stat 8d298b6 HEAD -- contracts app scripts` is empty. Spot-checked against the source: `savings_vault.cairo` blob `cd6abb2` matches the review, and R10-1..3 match the code and spec lines cited. `scripts/verify.sh` on the merged tree: **RESULT: OK** (106 snforge, 71 files / 971 vitest, 22 enable-ci, lint, typecheck, build). `scripts/verify.sh e2e` not re-run in this step (the reviewer's run on `8d298b6`: OK, savings smoke 11/11, rotating 12/12, Chromium 1/1). The STATUS lines the branch dropped are kept in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
@@ -281,7 +325,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | "Verify my name" button | Done (PR #12) | One tap on the forming screen (2026-12-01 audit, Bulgu 1); the background re-claim after `request_join` stays. Check it on the phone. |
 | G4 revocable / expiring invites | Deferred | Product decision first: the invite code also lets existing members read names (DECISIONS 2026-12-01). |
 
-Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9, XR4-1,
+Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9,
 XR4-3..6, organizer-signed invites (needs a contract change), live AVNU test (needs
 `PAYMASTER_API_KEY`), npm audit `zod`, the RFP gaps from the owner review section 4 (response doc section 3).
 
@@ -292,6 +336,7 @@ real-clock `late` in `MockCircleService.contribute`.
 
 ## Owner actions
 
+- Close PRs #11 and #14 on GitHub: both are superseded and their fixes are on `main` (PRs #12, #13, #15 and #16). Closing them was not part of the review request, so the agent left them open.
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages.
 - STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed by PR #12, Bulgu 5).

@@ -150,12 +150,20 @@ export function blockedWebResponse(requestUrl: string): Response {
   if (url.pathname.startsWith("/api/")) {
     return new Response(JSON.stringify({ error: BLOCKED_API_ERROR }), {
       status: 451,
-      headers: { ...securityHeaders(), "content-type": "application/json" },
+      headers: {
+        ...securityHeaders(),
+        "content-type": "application/json",
+        "cache-control": "no-store",
+      },
     });
   }
   const target = new URL("/blocked", url);
   return new Response(null, {
     status: 307,
-    headers: { ...securityHeaders(), location: target.toString() },
+    headers: {
+      ...securityHeaders(),
+      location: target.toString(),
+      "cache-control": "no-store",
+    },
   });
 }

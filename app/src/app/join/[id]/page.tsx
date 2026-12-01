@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { CircleTxError } from "@/lib/chain/errors";
 import type { InviteLookupResult } from "@/lib/circleService";
 import { formatLocalDateWithZone, formatUsdcAmount } from "@/lib/dates";
+import { sameAddress } from "@/lib/homeActions";
 import { MetadataError } from "@/lib/metadata/types";
 import { extractInviteCodeFromHash } from "@/lib/circleRules";
 import { getCircleService } from "@/lib/services";
@@ -195,7 +196,9 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
         return;
       }
       const alreadyIn = members.some(
-        (m) => BigInt(m.address) === BigInt(signer.address)
+        (m) =>
+          (m.status === "approved" || m.status === "pending") &&
+          sameAddress(m.address, signer.address)
       );
       if (!alreadyIn && circle.phase === "Forming") {
         await getCircleService().requestJoin(circle.id, {

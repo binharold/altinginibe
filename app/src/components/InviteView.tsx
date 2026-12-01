@@ -6,8 +6,9 @@ import { useEffect, useState } from "react";
 import { formatUsdcAmount } from "@/lib/dates";
 import { DEFAULT_CIRCLE_ID } from "@/lib/circleRules";
 import { CircleTxError } from "@/lib/chain/errors";
-import { normalizeFelt } from "@/lib/chain/config";
+import { sameAddress } from "@/lib/homeActions";
 import { getChainCircleService, getCircleService, isChainMode } from "@/lib/services";
+import { stripHiddenFormatCharacters } from "@/lib/textSafety";
 import { useWallet } from "@/lib/wallets/useWallet";
 import {
   buildSmsShareUrl,
@@ -47,38 +48,46 @@ export function InviteView({ circleId }: { circleId?: string }) {
   useEffect(() => {
     let active = true;
     async function load() {
-      const circleService = getCircleService();
-      const chain = isChainMode();
-      const targetId = circleId || (chain ? null : DEFAULT_CIRCLE_ID);
-      const found = targetId ? await circleService.getCircle(targetId) : null;
-      if (!active) return;
+      try {
+        const circleService = getCircleService();
+        const chain = isChainMode();
+        const targetId = circleId || (chain ? null : DEFAULT_CIRCLE_ID);
+        const found = targetId ? await circleService.getCircle(targetId) : null;
+        if (!active) return;
 
-      setOrigin(window.location.origin);
-      setWebShareAvailable(canUseWebShare());
+        setOrigin(window.location.origin);
+        setWebShareAvailable(canUseWebShare());
 
-      if (!found && circleId) {
-        // Unknown explicit circle ID shows not-found instead of falling back to default circle (A-12).
-        setNotFound(true);
-        setDetails(null);
-        return;
-      }
+        if (!found && circleId) {
+          // Unknown explicit circle ID shows not-found instead of falling back to default circle (A-12).
+          setNotFound(true);
+          setDetails(null);
+          return;
+        }
 
-      const resolved = found ?? (await circleService.getDefaultCircle());
-      // Chain mode: an invite can only be shared from the device that holds its code.
-      if (!resolved || !resolved.circle.inviteCode) {
+        const resolved = found ?? (await circleService.getDefaultCircle());
+        // Chain mode: an invite can only be shared from the device that holds its code.
+        if (!resolved || !resolved.circle.inviteCode) {
+          if (active) {
+            setCodelessCircle(chain && resolved ? resolved : null);
+            setNotFound(true);
+            setDetails(null);
+          }
+          return;
+        }
         if (active) {
-          setCodelessCircle(chain && resolved ? resolved : null);
+          setNotFound(false);
+          setDetails(resolved);
+        }
+      } catch {
+        if (active) {
+          setCodelessCircle(null);
           setNotFound(true);
           setDetails(null);
         }
-        return;
-      }
-      if (active) {
-        setNotFound(false);
-        setDetails(resolved);
       }
     }
-    load();
+    void load();
     return () => {
       active = false;
     };
@@ -87,7 +96,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const isOrganizerHere =
     codelessCircle !== null &&
     wallet.address !== null &&
-    normalizeFelt(wallet.address) === normalizeFelt(codelessCircle.circle.organizer);
+    sameAddress(wallet.address, codelessCircle.circle.organizer);
 
   async function handleAddDeviceCode() {
     if (!codelessCircle || addingCode) return;
@@ -164,9 +173,10 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const amountUsdc = formatUsdcAmount(circle.contribution);
   const periodLabel =
     circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
+  const safeCircleName = stripHiddenFormatCharacters(circle.name);
 
   const shareText = t("shareMessage", {
-    circleName: circle.name,
+    circleName: safeCircleName,
     amount: amountUsdc,
     token: circle.tokenSymbol,
     period: periodLabel,
@@ -175,7 +185,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
   });
 
   const telegramText = t("telegramShareMessage", {
-    circleName: circle.name,
+    circleName: safeCircleName,
     amount: amountUsdc,
     token: circle.tokenSymbol,
     period: periodLabel,
@@ -200,7 +210,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
     if (!canUseWebShare()) return;
     try {
       await navigator.share({
-        title: circle.name,
+        title: safeCircleName,
         text: telegramText,
         url: inviteUrl,
       });

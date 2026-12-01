@@ -186,6 +186,8 @@ verify_e2e() {
   mkdir -p "$E2E_DEPLOY_DIR"
 
   printf '\n==> e2e: start fresh local devnet\n'
+  # The process substitution may start after the first poll.
+  : >"$E2E_TMP/node.log"
   RUST_LOG=info starknet-devnet --host 127.0.0.1 --port 0 --seed 42 --chain-id TESTNET --accounts 10 \
     > >(grep --line-buffered 'Devnet listening on 127[.]0[.]0[.]1:' >"$E2E_TMP/node.log") 2>&1 &
   E2E_PID=$!

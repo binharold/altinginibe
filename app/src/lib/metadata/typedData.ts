@@ -81,7 +81,8 @@ const DISPLAY_NAME_MAX = 40;
  * controls or invisible format characters (Bulgu 4, textSafety.ts).
  */
 export function validateDisplayName(raw: string): string {
-  const cleaned = raw.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
+  // C0 and C1 control characters (R12 F-08) become a space.
+  const cleaned = raw.replace(/[\r\n\t\x00-\x1f\x7f-\x9f]+/g, " ").trim();
   if (cleaned.length === 0 || cleaned.length > DISPLAY_NAME_MAX) {
     throw new Error(`Display name must be 1-${DISPLAY_NAME_MAX} characters`);
   }

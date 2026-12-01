@@ -130,16 +130,15 @@ function toChainEvent(e: RawEvent): ChainEvent {
 }
 
 /**
- * `missingStatus` is used when the node omits execution_status: waitForTransaction keeps
- * its historical "SUCCEEDED", getTransactionReceipt (claim proofs) fails closed.
+ * A node that omits execution_status has not proved the transaction succeeded.
  */
-function toChainReceipt(transactionHash: string, raw: unknown, missingStatus: string): ChainReceipt {
+function toChainReceipt(transactionHash: string, raw: unknown): ChainReceipt {
   const receipt = raw as { value?: Record<string, unknown> } & Record<string, unknown>;
   const value = (receipt.value ?? receipt) as Record<string, unknown>;
   const events = ((value.events as RawEvent[] | undefined) ?? []).map(toChainEvent);
   return {
     transactionHash,
-    executionStatus: String(value.execution_status ?? missingStatus),
+    executionStatus: String(value.execution_status ?? "UNKNOWN"),
     revertReason: typeof value.revert_reason === "string" ? value.revert_reason : undefined,
     events,
   };
@@ -169,11 +168,11 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
       const receipt = await provider.waitForTransaction(transactionHash, {
         retryInterval: 500,
       });
-      return toChainReceipt(transactionHash, receipt, "SUCCEEDED");
+      return toChainReceipt(transactionHash, receipt);
     },
     async getTransactionReceipt(transactionHash) {
       try {
-        return toChainReceipt(transactionHash, await provider.getTransactionReceipt(transactionHash), "UNKNOWN");
+        return toChainReceipt(transactionHash, await provider.getTransactionReceipt(transactionHash));
       } catch (err) {
         if (isTxNotFoundError(err)) return null;
         throw err;
@@ -186,6 +185,7 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
     async getEvents({ address, keys, fromBlock, toBlock }) {
       const events: ChainEvent[] = [];
       let continuationToken: string | undefined;
+      const seenTokens = new Set<string>();
       // Bounded pagination (D-6): stop after EVENT_SCAN_MAX_PAGES and report, never hide,
       // a still-pending continuation token as `truncated`.
       for (let page = 0; page < EVENT_SCAN_MAX_PAGES; page += 1) {
@@ -197,13 +197,15 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
           chunk_size: EVENT_SCAN_CHUNK_SIZE,
           continuation_token: continuationToken,
         });
-        // XR4-2: a node that hands back the token it was just given would replay the same
-        // page; stop without appending it again and report the scan as truncated.
-        if (continuationToken && res.continuation_token === continuationToken) {
+        const nextToken = res.continuation_token || undefined;
+        // XR4-2 + cycle guard: a node that hands back any previously seen token (self-loop
+        // or multi-page cycle A -> B -> A) would replay pages into callers/stats.
+        if (nextToken && (nextToken === continuationToken || seenTokens.has(nextToken))) {
           return { events, truncated: true };
         }
         for (const e of res.events as RawEvent[]) events.push(toChainEvent(e));
-        continuationToken = res.continuation_token || undefined;
+        if (continuationToken) seenTokens.add(continuationToken);
+        continuationToken = nextToken;
         if (!continuationToken) return { events, truncated: false };
       }
       return { events, truncated: true };

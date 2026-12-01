@@ -69,6 +69,10 @@ describe.skipIf(!config)("metadata routes over HTTP", () => {
     current = member;
     const joined = await service.requestJoin(vault, { address: member.address, displayName: "Member" });
     const pending = joined.members.find((m) => m.status === "pending");
-    expect(pending).toMatchObject({ displayName: "Member", nameVerified: true, claimMatched: true });
+    expect(pending).toMatchObject({ displayName: "Member", claimMatched: true });
+    await expect.poll(async () => {
+      const details = await service.readDetails(vault);
+      return details.members.find((m) => m.status === "pending")?.nameVerified;
+    }, { timeout: 12_000 }).toBe(true);
   });
 });
