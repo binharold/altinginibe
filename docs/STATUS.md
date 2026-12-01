@@ -105,6 +105,17 @@ Last updated: 2026-11-30. Current state only. Finished round notes and the full 
 - R9-5: `SavingsVault` is on `main` (PR #4) without a recorded different-account review; it is not
   deployed. Review it before any savings deployment.
 
+## Codex review fixes (branch `claude/codex-findings`, PR, not on `main`)
+
+- Three findings from a Codex review of `e0f3917`, all verified and fixed:
+  [reviews/codex-2026-12-01-response.md](reviews/codex-2026-12-01-response.md).
+- **1:** names of rejected, removed or departed applicants are released when they block a write
+  (on-chain re-check, bounded, fail-safe). **2:** an identity generation stops late Cartridge or
+  devnet connects and session refreshes from replacing a newer choice or a sign-out. **3:** the
+  sponsorship quota counts only in the shared Redis store; without it sponsored executions answer 503.
+- New tests: `codexStaleClaims.test.ts`, `codexSessionRace.test.ts`, 4 more in
+  `paymasterAccountQuota.test.ts`; the finding-1 and finding-2 tests fail on the old code.
+
 ## Latest verified results (`main`)
 
 - **PR #9 merged into `main` (2026-11-30, owner's approval):** security review R9 plus the R9-1/R9-2 session fix and R9-4, as `ec0c923`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge incl. the 30 `SavingsVault` tests from PR #4, 69 files / 957 vitest, enable-ci tests, lint, typecheck, build). Hosted CI on `ec0c923`: **success**: https://github.com/binharold/altinginibe/actions/runs/46535688446. No pull request is open. PR #4 (`SavingsVault`) was merged by the owner on GitHub earlier the same evening; it is not deployed and still needs a different-account review before any deployment (R9-5).

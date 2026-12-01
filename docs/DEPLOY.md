@@ -138,6 +138,8 @@ The repo-root `netlify.toml` sets the base directory (`base = "app"`), the build
 
 ### 2. Free Upstash Redis (off-chain metadata store)
 
+Redis is also the shared counter for rate limits and for the paymaster's per-account sponsorship quota. If sponsorship is ever turned on (`PAYMASTER_API_KEY`), it needs Redis: without it, or while Redis is failing, sponsored transactions answer 503 (by design, so the daily budget holds across server instances).
+
 Circle names, home time zones, invite-code hashes and display names live off-chain. Netlify functions have no persistent disk, so the app needs a Redis REST store there. Design: `docs/notes/metadata-store.md`.
 
 1. Open https://console.upstash.com and sign up (GitHub, Google, Amazon or email).

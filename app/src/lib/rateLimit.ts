@@ -130,6 +130,19 @@ export interface RateLimiter {
   consume(hits: readonly RateLimitHit[], nowMs?: number): Promise<RateLimitResult>;
 }
 
+/**
+ * A limiter whose counts are shared by every server instance (Redis). `consumeShared` never falls
+ * back to per-instance memory: it throws RateLimitStoreError instead, so a budget such as the
+ * paymaster's per-account quota can fail closed (Codex review, finding 3).
+ */
+export interface SharedRateLimiter extends RateLimiter {
+  consumeShared(hits: readonly RateLimitHit[], nowMs?: number): Promise<RateLimitResult>;
+}
+
+export function isSharedRateLimiter(limiter: RateLimiter): limiter is SharedRateLimiter {
+  return typeof (limiter as Partial<SharedRateLimiter>).consumeShared === "function";
+}
+
 export function effectiveLimit(hit: RateLimitHit): number {
   return hit.id === SHARED_CLIENT_KEY && hit.rule.sharedLimit !== undefined
     ? hit.rule.sharedLimit
@@ -263,7 +276,7 @@ return c`;
  * request (never fail-open); the warning is logged once per process and never contains
  * the URL, token or response.
  */
-export class RedisRateLimiter implements RateLimiter {
+export class RedisRateLimiter implements SharedRateLimiter {
   private readonly url: string;
   private readonly token: string;
   private readonly fetchImpl: typeof fetch;
@@ -309,13 +322,18 @@ export class RedisRateLimiter implements RateLimiter {
     return value;
   }
 
+  /** Counts in Redis only; any store failure throws RateLimitStoreError (no memory fallback). */
+  async consumeShared(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<RateLimitResult> {
+    for (const hit of hits) {
+      const count = await this.increment(bucketKey(hit, nowMs), hit.rule.windowSeconds + 1);
+      if (count > effectiveLimit(hit)) return refused(hit, nowMs);
+    }
+    return ALLOWED;
+  }
+
   async consume(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<RateLimitResult> {
     try {
-      for (const hit of hits) {
-        const count = await this.increment(bucketKey(hit, nowMs), hit.rule.windowSeconds + 1);
-        if (count > effectiveLimit(hit)) return refused(hit, nowMs);
-      }
-      return ALLOWED;
+      return await this.consumeShared(hits, nowMs);
     } catch (err) {
       if (!(err instanceof RateLimitStoreError)) throw err;
       if (!this.warned) {

@@ -242,6 +242,119 @@ async function isLinkedOnChain(rpc: ChainRpc, vault: string, address: string): P
 }
 
 /**
+ * Upper bound on stored holders re-checked on-chain per blocked write (Codex review, finding 1).
+ * A name conflict usually involves one holder; a full record re-checks its oldest claims.
+ */
+export const MAX_REVALIDATIONS_PER_WRITE = 16;
+/**
+ * A holder confirmed as still linked is not asked again for this long (per RPC client, server
+ * clock), so repeated blocked writes cannot multiply RPC calls; a release after a rejection can
+ * therefore take up to this long.
+ */
+export const LINK_CACHE_TTL_SECONDS = 30;
+const linkCaches = new WeakMap<ChainRpc, Map<string, number>>();
+
+/** Written as chain-linked (signature-verified or private): such a claim can go stale later. */
+function isChainLinkedClaim(claim: MemberClaim): boolean {
+  return claim.verified || claim.source === "private";
+}
+
+/** True when `address` is still a member or pending on the vault. Throws on RPC failure. */
+async function isMemberOrPending(rpc: ChainRpc, vault: string, address: string): Promise<boolean> {
+  const view = (entrypoint: string) =>
+    rpc.callContract({ contractAddress: vault, entrypoint, calldata: [address] });
+  const [member, pending] = await Promise.all([
+    view(VAULT_VIEW_ENTRYPOINTS.isMember),
+    view(VAULT_VIEW_ENTRYPOINTS.isPending),
+  ]);
+  return isTrueFelt(member) || isTrueFelt(pending);
+}
+
+/**
+ * Codex review, finding 1: a claim is chain-linked when written (organizer, member or pending),
+ * but an applicant the organizer rejected, removed, or who left while Forming stops being linked
+ * while the claim stayed forever, holding its display name and a slot under
+ * MAX_CLAIMS_PER_CIRCLE. When a write is blocked (its name is held by a holder it may not
+ * displace, or the record is full and the writer needs a new slot), the blocking chain-linked
+ * holders are re-checked on-chain and every one that is no longer a member or pending is
+ * returned for release. The organizer and seed claims are never released; unverified claims keep
+ * their own rules (expiry, displaced by verified writers). Bounded by
+ * MAX_REVALIDATIONS_PER_WRITE; any RPC failure releases nothing, so the original 409/429 stands.
+ */
+async function findUnlinkedBlockers(
+  rpc: ChainRpc,
+  vault: string,
+  record: CircleMetadataRecord,
+  writer: { address: string; displayName: string; verified: boolean; needsSlot: boolean },
+  now: number
+): Promise<Map<string, MemberClaim>> {
+  const claims: Record<string, MemberClaim> = { ...record.claims };
+  pruneExpiredClaims(claims, now);
+  let cache = linkCaches.get(rpc);
+  if (!cache) {
+    cache = new Map();
+    linkCaches.set(rpc, cache);
+  }
+  const linkCache = cache;
+  const cacheKey = (address: string) => `${normalizeFelt(vault)}:${normalizeFelt(address)}`;
+  const candidates = new Map<string, MemberClaim>();
+  const consider = (slot: string, claim: MemberClaim) => {
+    if (candidates.size >= MAX_REVALIDATIONS_PER_WRITE) return;
+    if (claim.source === "seed" || !isChainLinkedClaim(claim)) return;
+    if (sameFelt(claim.address, writer.address) || sameFelt(claim.address, record.organizer)) return;
+    // Recently confirmed as linked: skip it, so repeated attempts move on to other holders.
+    if ((linkCache.get(cacheKey(claim.address)) ?? 0) > now) return;
+    candidates.set(slot, claim);
+  };
+  const key = displayNameKey(writer.displayName);
+  for (const [slot, claim] of Object.entries(claims)) {
+    if (displayNameKey(claim.displayName) !== key) continue;
+    // A verified writer displaces unverified holders anyway; only the others block it.
+    if (writer.verified && isUnverifiedClaim(claim)) continue;
+    consider(slot, claim);
+  }
+  const hasSlot = Object.keys(claims).some((slot) => sameFelt(slot, writer.address));
+  if (writer.needsSlot && !hasSlot && Object.keys(claims).length >= MAX_CLAIMS_PER_CIRCLE) {
+    const oldestFirst = Object.entries(claims).sort(([, a], [, b]) => a.claimedAt - b.claimedAt);
+    for (const [slot, claim] of oldestFirst) consider(slot, claim);
+  }
+  if (candidates.size === 0) return candidates;
+
+  const unlinked = new Map<string, MemberClaim>();
+  try {
+    for (const [slot, claim] of candidates) {
+      if (await isMemberOrPending(rpc, vault, claim.address)) {
+        linkCache.set(cacheKey(claim.address), now + LINK_CACHE_TTL_SECONDS);
+      } else {
+        unlinked.set(slot, claim);
+      }
+    }
+  } catch {
+    return new Map();
+  }
+  // Bound the cache: drop expired entries once it grows.
+  if (linkCache.size > 10_000) {
+    for (const [key, expiresAt] of linkCache) if (expiresAt <= now) linkCache.delete(key);
+  }
+  return unlinked;
+}
+
+/** Deletes the released holders, but only if their claim is still the one that was checked. */
+function releaseUnlinked(claims: Record<string, MemberClaim>, released: Map<string, MemberClaim>): void {
+  for (const [slot, checked] of released) {
+    const current = claims[slot];
+    if (
+      current &&
+      current.claimedAt === checked.claimedAt &&
+      current.displayName === checked.displayName &&
+      current.source === checked.source
+    ) {
+      delete claims[slot];
+    }
+  }
+}
+
+/**
  * Organizer write: registers (or updates) a circle's name, timezone and invite-code
  * hash. The signer must be vault.organizer() and its signature must be VALID.
  */
@@ -300,6 +413,16 @@ export async function handleRegister(
   if (verdict !== "valid") return fail(401, "Signature rejected.");
 
   const issuedAt = body.issuedAt as number;
+  const existingRecord = await deps.store.get(vault);
+  const released = existingRecord
+    ? await findUnlinkedBlockers(
+        deps.rpc,
+        vault,
+        existingRecord,
+        { address, displayName: organizerName, verified: true, needsSlot: false },
+        now
+      )
+    : new Map<string, MemberClaim>();
   const homeTimezone = body.homeTimezone;
   const localTime = body.localTime;
   const inviteCodeHash = body.inviteCodeHash;
@@ -315,6 +438,7 @@ export async function handleRegister(
     }
     const claims: Record<string, MemberClaim> = existing?.claims ?? {};
     pruneExpiredClaims(claims, now);
+    releaseUnlinked(claims, released);
     // The organizer's name is reserved once registered; it may not take a member's name either.
     // R8 F3: the organizer is verified, so it displaces an unverified squatter on its name.
     const conflict = nameConflict(claims, address, organizerName, true);
@@ -530,6 +654,13 @@ export async function handleClaim(
   }
 
   const issuedAt = body.issuedAt as number;
+  const released = await findUnlinkedBlockers(
+    deps.rpc,
+    vault,
+    record,
+    { address, displayName, verified, needsSlot: true },
+    now
+  );
   // Atomic read-modify-write on the CURRENT record: concurrent claims are never lost
   // and the cap cannot be overshot by racing requests (F2-REV).
   return deps.store.update<HandlerResult<{ verified: boolean }>>(vault, (current) => {
@@ -537,6 +668,7 @@ export async function handleClaim(
       return { record: null, result: fail(404, "Not found.") };
     }
     pruneExpiredClaims(current.claims, now);
+    releaseUnlinked(current.claims, released);
     const existing = current.claims[address];
     if (!verified && existing?.verified) {
       return { record: null, result: fail(409, "A verified name already exists for this account.") };
@@ -661,12 +793,20 @@ export async function handlePrivateClaim(
     return fail(503, PRIVATE_CHECK_UNAVAILABLE);
   }
   if (!linked) return fail(403, NOT_LINKED_YET);
+  const released = await findUnlinkedBlockers(
+    deps.rpc,
+    vault,
+    record,
+    { address, displayName, verified: true, needsSlot: true },
+    now
+  );
 
   return deps.store.update<HandlerResult<{ ok: true }>>(vault, (current) => {
     if (!current || !matchingCodeHash(current, codeHash)) {
       return { record: null, result: fail(404, "Not found.") };
     }
     pruneExpiredClaims(current.claims, now);
+    releaseUnlinked(current.claims, released);
     const existing = current.claims[address];
     if (
       existing?.source === "private" &&

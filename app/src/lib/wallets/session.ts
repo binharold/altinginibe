@@ -59,6 +59,40 @@ let signer: CircleSigner | null = null;
 let cartridgeConn: StarkzapConnection | null = null;
 const listeners = new Set<() => void>();
 let autoConnectStarted = false;
+
+/**
+ * Codex review, finding 2: identity generation. Every choice of the active identity (passkey,
+ * local test wallet, private identity) and every sign-out starts a new generation. An async
+ * connect or session refresh that started under an older generation never writes its result:
+ * it closes what it opened (unless the newer choice is another passkey sign-in, which must not
+ * be logged out) and leaves the newer choice in place.
+ */
+type IdentityIntent = "cartridge" | "devnet" | "private" | "signout";
+let identityGeneration = 0;
+let identityIntent: IdentityIntent | null = null;
+
+function beginIdentityChange(intent: IdentityIntent): number {
+  identityGeneration += 1;
+  identityIntent = intent;
+  return identityGeneration;
+}
+
+function isCurrentGeneration(generation: number): boolean {
+  return generation === identityGeneration;
+}
+
+/** Closes a connection whose result arrived too late, unless a newer passkey sign-in owns Cartridge. */
+async function discardLateConnection(conn: StarkzapConnection): Promise<void> {
+  if (identityIntent === "cartridge") return;
+  await conn.disconnect().catch(() => undefined);
+}
+
+class WalletChangedError extends Error {
+  constructor() {
+    super("The wallet changed while the session was being updated.");
+    this.name = "WalletChangedError";
+  }
+}
 /**
  * Registered by lib/strk20/privateSession when private mode connects a wallet, so the
  * other sign-in paths can end it first (one identity at a time). Avoids an import cycle.
@@ -82,6 +116,7 @@ async function endPrivateMode(): Promise<void> {
  * the member exactly as on-chain (the vault only knows the shadow account).
  */
 export function setPrivateIdentity(shadowSigner: CircleSigner, vault: string): void {
+  beginIdentityChange("private");
   signer = shadowSigner;
   set({
     status: "connected",
@@ -98,6 +133,7 @@ export function setPrivateIdentity(shadowSigner: CircleSigner, vault: string): v
 /** Drops the shadow signer (wallet disconnected, account/network changed, unbinding). */
 export function clearPrivateIdentity(messageKey: string | null = null): void {
   if (snapshot.kind !== "private") return;
+  beginIdentityChange("signout");
   signer = null;
   set({
     status: messageKey ? "readOnly" : "idle",
@@ -227,13 +263,16 @@ export async function connectDevnet(index?: number): Promise<void> {
     return;
   }
   await endPrivateMode();
+  const generation = beginIdentityChange("devnet");
   set({ status: "connecting", messageKey: null });
   try {
     if (!devnet) {
       const mod = await loadDevnetModule();
       if (!mod) throw new Error("Local test wallet is devnet-only.");
-      devnet = await mod.connectDevnetWallet(config);
+      const wallet = await mod.connectDevnetWallet(config);
+      devnet ??= wallet;
     }
+    if (!isCurrentGeneration(generation)) return;
     const wanted = index ?? storedPersona();
     const personaIndex = wanted < devnet.personas.length ? wanted : 0;
     signer = devnet.signerFor(personaIndex);
@@ -252,6 +291,7 @@ export async function connectDevnet(index?: number): Promise<void> {
       messageKey: snapshot.mode === "starkzap" ? "fallbackDevnet" : null,
     });
   } catch {
+    if (!isCurrentGeneration(generation)) return;
     signer = null;
     set({ status: "readOnly", kind: null, address: null, messageKey: "devnetUnavailable" });
   }
@@ -274,11 +314,17 @@ export async function connectCartridge(extra: readonly string[] = []): Promise<v
     return;
   }
   await endPrivateMode();
+  const generation = beginIdentityChange("cartridge");
   set({ status: "connecting", messageKey: null });
   try {
     const mergedVaults = mergeSessionVaults(config, extra);
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
     const conn = await connectStarkzapCartridge(config, mergedVaults);
+    if (!isCurrentGeneration(generation)) {
+      // A newer choice (another sign-in, private identity, sign-out) won while this one waited.
+      await discardLateConnection(conn);
+      return;
+    }
     signer = conn.signer;
     cartridgeConn = conn;
     set({
@@ -291,6 +337,7 @@ export async function connectCartridge(extra: readonly string[] = []): Promise<v
       messageKey: null,
     });
   } catch {
+    if (!isCurrentGeneration(generation)) return;
     signer = null;
     cartridgeConn = null;
     set({ status: "readOnly", kind: null, address: null, messageKey: "cartridgeUnavailable" });
@@ -317,18 +364,28 @@ export async function ensureSessionCovers(vault: string): Promise<void> {
     return;
   }
   const mergedVaults = mergeSessionVaults(config, [normVault]);
+  // Codex review, finding 2: the refresh belongs to this connection and this generation only.
+  const generation = identityGeneration;
+  const conn = cartridgeConn;
+  const stillCurrent = () => isCurrentGeneration(generation) && cartridgeConn === conn;
   try {
-    const status = await cartridgeConn.updatePolicies(mergedVaults);
+    const status = await conn.updatePolicies(mergedVaults);
+    if (!stillCurrent()) throw new WalletChangedError();
     if (status === "updated") {
       return;
     }
     // Fallback for controllers without updateSession: disconnect and reconnect.
-    await cartridgeConn.disconnect().catch(() => undefined);
+    await conn.disconnect().catch(() => undefined);
+    if (!stillCurrent()) throw new WalletChangedError();
     cartridgeConn = null;
     signer = null;
     set({ status: "idle", kind: null, address: null, personaIndex: null, messageKey: null });
     const { connectStarkzapCartridge } = await import("./starkzapWallet");
     const nextConn = await connectStarkzapCartridge(config, mergedVaults);
+    if (!isCurrentGeneration(generation)) {
+      await discardLateConnection(nextConn);
+      throw new WalletChangedError();
+    }
     signer = nextConn.signer;
     cartridgeConn = nextConn;
     set({
@@ -345,22 +402,30 @@ export async function ensureSessionCovers(vault: string): Promise<void> {
 }
 
 export async function disconnectWallet(): Promise<void> {
-  await endPrivateMode();
-  if (cartridgeConn) await cartridgeConn.disconnect().catch(() => undefined);
+  // Codex review, finding 2: sign-out wins over every connect or refresh still in flight, and
+  // the old signer is dropped at once rather than after the awaits below.
+  const generation = beginIdentityChange("signout");
+  const conn = cartridgeConn;
   cartridgeConn = null;
   signer = null;
-  set({
-    status: "idle",
+  const idle = {
+    status: "idle" as const,
     kind: null,
     address: null,
     personaIndex: null,
     messageKey: null,
     privateVault: null,
-  });
+  };
+  set(idle);
+  await endPrivateMode();
+  if (conn) await conn.disconnect().catch(() => undefined);
+  if (isCurrentGeneration(generation)) set(idle);
 }
 
 /** Test-only helper to reset the module-level wallet session store. */
 export function resetWalletSessionForTests(): void {
+  identityGeneration += 1;
+  identityIntent = null;
   cartridgeConn = null;
   devnet = null;
   signer = null;
