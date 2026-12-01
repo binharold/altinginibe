@@ -292,12 +292,16 @@ describe("Codex finding 3: the sponsorship quota never falls back to per-instanc
     expect(fetchSpy).toHaveBeenCalledTimes(PAYMASTER_EXECUTE_OVERALL.limit);
   });
 
-  it("only an explicitly self-hosted single process may count in memory", async () => {
+  it("only an explicitly self-hosted development run may count in memory", async () => {
     okUpstream();
     const local = { ...NETLIFY_ENV, HOSTING_PLATFORM_BUILD_MARKER: "", PAYMASTER_ALLOW_SELF_HOSTED: "1" };
     expect(
       (await sendOn(local, executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: new MemoryRateLimiter(), verifySignature: valid() })).status
     ).toBe(200);
+    const production = { ...local, NODE_ENV: "production" };
+    expect(
+      (await sendOn(production, executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: new MemoryRateLimiter(), verifySignature: valid() })).status
+    ).toBe(503);
     const vercel = { ...local, VERCEL: "1" };
     expect(
       (await sendOn(vercel, executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: new MemoryRateLimiter(), verifySignature: valid() })).status

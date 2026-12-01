@@ -294,12 +294,8 @@ export const QUOTA_STORE_UNAVAILABLE =
   "Sponsored transactions are paused: the shared quota store is unavailable. Try again later.";
 
 /**
- * Counts one sponsored execution against the account's budget (Codex review, finding 3). The
- * budget only holds if every server instance shares the counter, so it is counted in Redis
- * without the per-instance memory fallback the other limits use: no Redis, or a Redis error,
- * means "unavailable" and the execution is refused. Per-instance memory counts are accepted only
- * for an explicitly self-hosted single process (PAYMASTER_ALLOW_SELF_HOSTED=1, not on Netlify or
- * Vercel). Any limiter error also means "unavailable" (fail closed).
+ * Counts one sponsored execution against a shared budget. Redis errors never fall back to
+ * memory. An explicitly enabled self-hosted development run may count in memory.
  */
 async function consumeSponsoredQuota(
   limiter: RateLimiter,
@@ -308,9 +304,12 @@ async function consumeSponsoredQuota(
 ): Promise<RateLimitResult | "unavailable"> {
   try {
     if (isSharedRateLimiter(limiter)) return await limiter.consumeShared([hit]);
-    const singleProcess =
-      env.PAYMASTER_ALLOW_SELF_HOSTED === "1" && !isRunningOnNetlify(env) && !isRunningOnVercel(env);
-    if (!singleProcess) return "unavailable";
+    const localDevelopment =
+      env.NODE_ENV !== "production" &&
+      env.PAYMASTER_ALLOW_SELF_HOSTED === "1" &&
+      !isRunningOnNetlify(env) &&
+      !isRunningOnVercel(env);
+    if (!localDevelopment) return "unavailable";
     return await limiter.consume([hit]);
   } catch {
     return "unavailable";
