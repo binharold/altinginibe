@@ -130,16 +130,15 @@ function toChainEvent(e: RawEvent): ChainEvent {
 }
 
 /**
- * `missingStatus` is used when the node omits execution_status: waitForTransaction keeps
- * its historical "SUCCEEDED", getTransactionReceipt (claim proofs) fails closed.
+ * A node that omits execution_status has not proved the transaction succeeded.
  */
-function toChainReceipt(transactionHash: string, raw: unknown, missingStatus: string): ChainReceipt {
+function toChainReceipt(transactionHash: string, raw: unknown): ChainReceipt {
   const receipt = raw as { value?: Record<string, unknown> } & Record<string, unknown>;
   const value = (receipt.value ?? receipt) as Record<string, unknown>;
   const events = ((value.events as RawEvent[] | undefined) ?? []).map(toChainEvent);
   return {
     transactionHash,
-    executionStatus: String(value.execution_status ?? missingStatus),
+    executionStatus: String(value.execution_status ?? "UNKNOWN"),
     revertReason: typeof value.revert_reason === "string" ? value.revert_reason : undefined,
     events,
   };
@@ -169,11 +168,11 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
       const receipt = await provider.waitForTransaction(transactionHash, {
         retryInterval: 500,
       });
-      return toChainReceipt(transactionHash, receipt, "SUCCEEDED");
+      return toChainReceipt(transactionHash, receipt);
     },
     async getTransactionReceipt(transactionHash) {
       try {
-        return toChainReceipt(transactionHash, await provider.getTransactionReceipt(transactionHash), "UNKNOWN");
+        return toChainReceipt(transactionHash, await provider.getTransactionReceipt(transactionHash));
       } catch (err) {
         if (isTxNotFoundError(err)) return null;
         throw err;

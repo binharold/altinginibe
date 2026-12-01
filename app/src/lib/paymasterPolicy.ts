@@ -989,7 +989,8 @@ export async function validatePaymasterRequest(
 }
 
 /**
- * Redacts secret strings (API keys, upstream URLs) before logging.
+ * Redacts secret strings (API keys, upstream URLs) from text the proxy returns or logs,
+ * including their URL-encoded forms.
  */
 export function redactSecrets(
   text: string,

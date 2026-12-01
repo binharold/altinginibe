@@ -279,17 +279,23 @@ export function toControllerSessionPolicies(
   return policies as ControllerSessionPolicies;
 }
 
-/** Method policies plus bounded approvals for `vaults`, in Cartridge's object form. */
+/** Grant method and approval policies only to vaults verified by the approval reader. */
 export async function buildControllerSessionPolicies(
   config: ChainConfig,
   vaults: readonly string[]
-): Promise<ControllerSessionPolicies> {
-  const covered = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
-  return toControllerSessionPolicies(
-    buildSessionPolicies(config, covered),
-    config.tokenAddress,
-    await readApprovalsWithTimeout(config, covered)
-  );
+): Promise<{ policies: ControllerSessionPolicies; coveredVaults: string[] }> {
+  const requested = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
+  const approvals = await readApprovalsWithTimeout(config, requested);
+  const verified = new Set(approvals.map((approval) => approval.spender));
+  const coveredVaults = requested.filter((vault) => verified.has(vault));
+  return {
+    policies: toControllerSessionPolicies(
+      buildSessionPolicies(config, coveredVaults),
+      config.tokenAddress,
+      approvals
+    ),
+    coveredVaults,
+  };
 }
 
 /**
@@ -356,9 +362,8 @@ export async function connectStarkzapCartridge(
     throw new Error("Cartridge Controller is not available on this network.");
   }
   const rpcUrl = controllerRpcUrl(config);
-  let coveredVaults = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
-  // The on-chain reads for the bounded approvals run while the SDK loads (never throws).
-  const policiesReady = buildControllerSessionPolicies(config, coveredVaults);
+  // Load the SDK and verify the requested vaults in parallel.
+  const policiesReady = buildControllerSessionPolicies(config, vaults);
   const { StarkZap } = await import("starkzap");
   const sdk = new StarkZap({
     network: "sepolia",
@@ -369,7 +374,7 @@ export async function connectStarkzapCartridge(
     // Cartridge strategy below uses Cartridge's own policy sponsorship instead.
     paymaster: { nodeUrl: `${window.location.origin}/api/paymaster` },
   });
-  const policies = await policiesReady;
+  const { policies, coveredVaults } = await policiesReady;
   const wallet = await sdk.connectCartridge({
     // Object form with approval limits (security review R9-1); see toControllerSessionPolicies.
     policies: policies as unknown as Array<{ target: string; method: string }>,
@@ -387,12 +392,13 @@ export async function connectStarkzapCartridge(
     },
   };
 
+  let activeVaults = coveredVaults;
   const connection: StarkzapConnection = {
     signer,
-    vaults: [...coveredVaults],
+    vaults: [...activeVaults],
     covers(vault: string) {
       try {
-        return coveredVaults.includes(normalizeFelt(vault));
+        return activeVaults.includes(normalizeFelt(vault));
       } catch {
         return false;
       }
@@ -404,16 +410,14 @@ export async function connectStarkzapCartridge(
       if (!controller || typeof controller.updateSession !== "function") {
         return "unsupported";
       }
-      const normalized = normalizeSessionVaults(nextVaults, MAX_SESSION_VAULTS);
-      const reply = await controller.updateSession({
-        policies: await buildControllerSessionPolicies(config, normalized),
-      });
+      const next = await buildControllerSessionPolicies(config, nextVaults);
+      const reply = await controller.updateSession({ policies: next.policies });
       // @cartridge/controller 0.13.x catches errors inside updateSession and returns undefined.
       if (!reply || reply.code !== "SUCCESS") {
         throw new Error("Cartridge session update was cancelled or failed.");
       }
-      coveredVaults = normalized;
-      connection.vaults = [...coveredVaults];
+      activeVaults = next.coveredVaults;
+      connection.vaults = [...activeVaults];
       return "updated";
     },
     disconnect: () => wallet.disconnect(),

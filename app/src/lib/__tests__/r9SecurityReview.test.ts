@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { hash } from "starknet";
 import { ERC20_ENTRYPOINTS, VAULT_WRITE_ENTRYPOINTS } from "../contract/names";
 import {
+  buildControllerSessionPolicies,
   buildSessionPolicies,
+  setSessionApprovalReaderForTests,
   readSessionApprovals,
   SESSION_VAULT_METHODS,
   toControllerSessionPolicies,
@@ -102,6 +104,24 @@ describe("R9 security review", () => {
     );
     expect(source).toContain("if (options.policies && options.policies.length > 0) {");
     expect(source).toContain("controllerOptions.policies = toSessionPolicies(options.policies);");
+  });
+
+  it("grants no session method permissions to a vault that fails verification", async () => {
+    const chain = new FakeChain();
+    const verified = "0x7a017";
+    const rejected = "0x7a018";
+    installVault(chain, { vault: verified, organizer: "0xa11ce" });
+    setSessionApprovalReaderForTests((config, vaults) => readSessionApprovals(config, vaults, chain));
+    try {
+      const result = await buildControllerSessionPolicies(TEST_CONFIG, [verified, rejected]);
+      expect(result.coveredVaults).toEqual([verified]);
+      expect(result.policies.contracts[verified].methods).toContainEqual(
+        expect.objectContaining({ entrypoint: "contribute" })
+      );
+      expect(result.policies.contracts[rejected]).toBeUndefined();
+    } finally {
+      setSessionApprovalReaderForTests(null);
+    }
   });
 
   it("approvals come only from pinned vaults, with the on-chain contribution", async () => {

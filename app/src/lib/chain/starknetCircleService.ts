@@ -1047,11 +1047,12 @@ export class StarknetCircleService implements CircleService {
         fields,
         issuedAt,
       });
-      // XCF-4: the account may have switched while this write waited in its slot or while
-      // the signing prompt was open. Check both before signing and before submitting.
-      if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
+      // XCF-4: the account may have switched while this write waited in its slot or while the
+      // signing prompt was open. Checked before signing and before submitting, for every write.
+      const account = expectedAccount ?? signer.address;
+      this.assertStillAccount(signer, account);
       const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
-      if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
+      this.assertStillAccount(signer, account);
       return submit({ issuedAt, signature });
     });
     const tail = run.catch(() => undefined);

@@ -434,8 +434,9 @@ async function enforceAccountQuota(
 
 const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
 /** Cap on upstream JSON-RPC replies so a malfunctioning paymaster cannot exhaust memory. */
-const PAYMASTER_MAX_UPSTREAM_BODY_BYTES = 65_536;
+const PAYMASTER_MAX_RESPONSE_BYTES = 128 * 1024;
 
+/** Removes the API key and upstream URL from every string in an upstream JSON reply. */
 function redactJsonStrings(
   value: unknown,
   secrets: readonly (string | null | undefined)[]
@@ -476,6 +477,9 @@ export async function handlePaymasterPost(
   const body = await readBoundedBody(request, PAYMASTER_MAX_BODY_BYTES);
   if (body.kind === "tooLarge") {
     return paymasterJson({ error: "Request body exceeds maximum allowed size." }, 413);
+  }
+  if (body.kind === "timedOut") {
+    return paymasterJson({ error: "Request body timed out." }, 408);
   }
   if (body.kind === "unreadable") {
     return paymasterJson({ error: "Unable to read request body." }, 400);
@@ -523,6 +527,7 @@ export async function handlePaymasterPost(
   try {
     const upstreamResponse = await fetch(paymasterUrl, {
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.any([request.signal, deadline]),
       method: "POST",
       headers: {
@@ -535,35 +540,31 @@ export async function handlePaymasterPost(
     });
 
     if (!upstreamResponse.ok) {
-      const upstreamText = await upstreamResponse.text().catch(() => "");
-      console.error(
-        "Paymaster upstream error:",
-        upstreamResponse.status,
-        redactSecrets(upstreamText, [apiKey, paymasterUrl]).slice(0, 200)
-      );
+      void upstreamResponse.body?.cancel().catch(() => undefined);
+      console.error("Paymaster upstream error:", upstreamResponse.status);
       return paymasterJson({ error: "Paymaster sponsorship request failed." }, 502);
     }
 
-    const bounded = await readBoundedBody(upstreamResponse, PAYMASTER_MAX_UPSTREAM_BODY_BYTES);
-    if (bounded.kind !== "ok") {
-      return paymasterJson({ error: "Paymaster service returned an invalid response." }, 502);
+    const result = await readBoundedBody(upstreamResponse, PAYMASTER_MAX_RESPONSE_BYTES);
+    if (deadline.aborted || result.kind === "timedOut") {
+      return paymasterJson({ error: "Paymaster service timed out." }, 504);
+    }
+    if (result.kind !== "ok") {
+      return paymasterJson({ error: "Invalid paymaster response." }, 502);
     }
     let upstreamJson: unknown;
     try {
-      upstreamJson = JSON.parse(bounded.text);
+      upstreamJson = JSON.parse(result.text);
     } catch {
       return paymasterJson({ error: "Paymaster service returned malformed JSON." }, 502);
     }
+    // Never hand the client a credential the upstream echoed back.
     return paymasterJson(redactJsonStrings(upstreamJson, [apiKey, paymasterUrl]), 200);
-  } catch (err) {
+  } catch {
     if (deadline.aborted) {
       return paymasterJson({ error: "Paymaster service timed out." }, 504);
     }
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(
-      "Paymaster proxy error:",
-      redactSecrets(message, [apiKey, paymasterUrl])
-    );
+    console.error("Paymaster proxy received no usable upstream response");
     return paymasterJson({ error: "Paymaster service unavailable." }, 502);
   }
 }

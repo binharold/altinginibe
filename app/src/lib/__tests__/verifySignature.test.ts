@@ -1,5 +1,5 @@
 import { RpcError, RpcProvider } from "starknet";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeFelt } from "../chain/config";
 import { createChainRpc, isContractNotFoundError, withChainGuard } from "../chain/rpc";
 import { SN_MAIN_CHAIN_ID } from "../contract/network";
@@ -40,6 +40,19 @@ function providerReplying(reply: (method: string) => { result?: unknown; error?:
   };
   return new RpcProvider({ nodeUrl: "http://127.0.0.1:1/rpc", batch: 0, baseFetch: baseFetch as typeof fetch });
 }
+
+describe("transaction receipt status", () => {
+  it("requires an explicit execution status before reporting success", async () => {
+    const provider = providerReplying(() => ({ result: null }));
+    const wait = vi.spyOn(provider, "waitForTransaction");
+    const chain = createChainRpc(provider);
+    wait.mockResolvedValueOnce({ value: { events: [] } } as never);
+    wait.mockResolvedValueOnce({ value: { execution_status: "SUCCEEDED", events: [] } } as never);
+
+    expect((await chain.waitForTransaction("0x123")).executionStatus).toBe("UNKNOWN");
+    expect((await chain.waitForTransaction("0x456")).executionStatus).toBe("SUCCEEDED");
+  });
+});
 
 describe("isContractNotFoundError", () => {
   it("accepts only JSON-RPC code 20", () => {
