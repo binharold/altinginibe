@@ -21,10 +21,9 @@ import { normalizeFelt, publicEnv, readChainConfig, sameFelt, type ChainConfig }
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
 import { CircleTxError } from "../chain/errors";
 import {
+  beginPrivateWalletSelection,
   clearPrivateIdentity,
-  disconnectWallet,
   getActiveSigner,
-  getWalletSnapshot,
   registerPrivateTeardown,
   setPrivateIdentity,
 } from "../wallets/session";
@@ -275,7 +274,8 @@ async function teardown(errorKey: string | null, nextStatus: "none" | "connectin
 
 /**
  * Connects the privacy wallet with this id (PrivateWalletOption.id). Ends any passkey or
- * devnet session first. A second call while one is connecting is ignored (review S3).
+ * devnet session first, including one still connecting (G2). A second call while one is
+ * connecting is ignored (review S3).
  */
 export async function connectPrivateWalletById(id: string): Promise<void> {
   if (snapshot.availability !== "on" || !snapshot.acknowledged) return;
@@ -285,11 +285,13 @@ export async function connectPrivateWalletById(id: string): Promise<void> {
     set({ errorKey: "PRIVATE_WALLET_UNSUPPORTED" });
     return;
   }
-  const previous = connection
-    ? teardown(null, "connecting")
-    : getWalletSnapshot().kind !== null
-      ? disconnectWallet()
-      : undefined;
+  // 2026-12-01 audit, G2: the choice counts from this click. A passkey or local-wallet sign-in
+  // still in flight (wallet kind not set yet) can no longer become active while the privacy
+  // wallet connects; the current passkey or local wallet is signed out at once.
+  const previous = Promise.all([
+    connection ? teardown(null, "connecting") : undefined,
+    beginPrivateWalletSelection(),
+  ]);
   const attempt = Symbol("private wallet connection");
   connectionAttempt = attempt;
   registerPrivateTeardown(() => teardown(null));

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   computeActivePotBaseUnits,
@@ -73,6 +73,8 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 }) {
   const tHome = useTranslations("home");
   const tCommon = useTranslations("common");
+  // Bulgu 10: dates in the active language (Urdu, Tagalog), not always English.
+  const locale = useLocale();
 
   const [details, setDetails] = useState<CircleDetails | null>(null);
   const [detailsFetchedAt, setDetailsFetchedAt] = useState<number>(
@@ -221,7 +223,9 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     address: walletConnected ? wallet.address : null,
   });
   const opensAtView =
-    actions.opensAt !== null ? formatDeadlineForViewer(actions.opensAt, circle.homeTimezone) : null;
+    actions.opensAt !== null
+      ? formatDeadlineForViewer(actions.opensAt, circle.homeTimezone, undefined, locale)
+      : null;
   const activeMembersCount = members.filter(
     (m) => m.status === "approved"
   ).length;
@@ -236,11 +240,11 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
   const userPayoutMonth =
     userPayoutDeadline !== null
-      ? formatLocalMonth(userPayoutDeadline, "en-US")
+      ? formatLocalMonth(userPayoutDeadline, locale)
       : tHome("emptyPayout");
   const userPayoutExactDate =
     userPayoutDeadline !== null
-      ? formatLocalDateWithZone(userPayoutDeadline, "en-US")
+      ? formatLocalDateWithZone(userPayoutDeadline, locale)
       : null;
 
   const summaryLine = tHome("summaryLine", {
@@ -264,7 +268,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       ? getExplicitRoundDeadline(circle.deadlines, circle.currentRound)
       : null);
   const deadlineView =
-    roundDeadline !== null ? formatDeadlineForViewer(roundDeadline, homeTz) : null;
+    roundDeadline !== null ? formatDeadlineForViewer(roundDeadline, homeTz, undefined, locale) : null;
   const formattedDeadline = deadlineView?.local ?? null;
 
   // Pot: before settlement the gross collectable amount (required payers x contribution,
@@ -444,13 +448,15 @@ function CircleDashboard({ requestedCircleId, wallet }: {
           <div>
             <p className="text-xs text-teal-200">{tHome("potLabel")}</p>
             <p className="mt-0.5 text-lg font-semibold">
-              {potUsdc} {circle.tokenSymbol}
+              <span dir="ltr">
+                {potUsdc} {circle.tokenSymbol}
+              </span>
             </p>
           </div>
           <div>
             <p className="text-xs text-teal-200">{tHome("recipientLabel")}</p>
             <p className="mt-0.5 truncate text-sm font-semibold">
-              {roundRecipient?.displayName ?? tHome("emptyPayout")}
+              {roundRecipient ? <bdi>{roundRecipient.displayName}</bdi> : tHome("emptyPayout")}
             </p>
           </div>
         </div>
@@ -746,7 +752,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                     <div className="min-w-0 pr-2">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate font-medium text-slate-900">
-                          {member?.displayName ?? addr.slice(0, 10)}
+                          {member ? <bdi>{member.displayName}</bdi> : <span dir="ltr">{addr.slice(0, 10)}</span>}
                         </span>
                         {member && !isMockMode && member.nameSource === "seed" && (
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
@@ -767,7 +773,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                       <p className="text-xs text-slate-500">
                         {tHome("payoutSlot", { slot: index + 1 })}
                         {circle.deadlines[index]
-                          ? ` · ${formatLocalDate(circle.deadlines[index], "en-US")}`
+                          ? ` · ${formatLocalDate(circle.deadlines[index], locale)}`
                           : ""}
                       </p>
                     </div>
@@ -809,7 +815,11 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                     >
                       <div>
                         <p className="font-semibold text-rose-900">
-                          {member?.displayName ?? entry.member.slice(0, 10)}
+                          {member ? (
+                            <bdi>{member.displayName}</bdi>
+                          ) : (
+                            <span dir="ltr">{entry.member.slice(0, 10)}</span>
+                          )}
                         </p>
                         <p className="text-rose-700">
                           {tHome("arrearsMemberSummary", {
@@ -901,7 +911,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                         <dt className="text-slate-600">
                           {tHome("leaveForfeitLabel")}
                         </dt>
-                        <dd className="font-semibold text-rose-800">
+                        <dd dir="ltr" className="font-semibold text-rose-800">
                           {forfeitedPaidUsdc} {circle.tokenSymbol}
                         </dd>
                       </div>
@@ -909,7 +919,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                         <dt className="text-slate-600">
                           {tHome("leaveRefundLabel")}
                         </dt>
-                        <dd className="font-semibold text-slate-900">
+                        <dd dir="ltr" className="font-semibold text-slate-900">
                           {refundUsdc} {circle.tokenSymbol}
                         </dd>
                       </div>
@@ -923,7 +933,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                               slot: leaveImpact.forfeitedSlot,
                             })}
                             {leaveImpact.forfeitedSlotDeadline
-                              ? ` · ${formatLocalDate(leaveImpact.forfeitedSlotDeadline)}`
+                              ? ` · ${formatLocalDate(leaveImpact.forfeitedSlotDeadline, locale)}`
                               : ""}
                           </dd>
                         </div>
@@ -933,7 +943,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                           <dt className="text-slate-600">
                             {tHome("leaveRemainingDebtLabel")}
                           </dt>
-                          <dd className="font-semibold text-rose-800">
+                          <dd dir="ltr" className="font-semibold text-rose-800">
                             {remainingDebtUsdc} {circle.tokenSymbol}
                           </dd>
                         </div>

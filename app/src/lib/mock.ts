@@ -563,6 +563,19 @@ export class MockCircleService implements CircleService {
     return updated;
   }
 
+  /** Bulgu 5: idempotent organizer join (only the missing steps run). */
+  async ensureOrganizerJoined(circleId: string): Promise<CircleDetails> {
+    const existing = findInStore(readStore(), circleId);
+    if (!existing) throw new Error("Circle not found");
+    const organizer = existing.circle.organizer;
+    const own = existing.members.find((m) => sameAddr(m.address, organizer));
+    if (own?.status === "approved") return existing;
+    if (own?.status !== "pending") {
+      await this.requestJoin(circleId, { address: organizer, displayName: own?.displayName ?? "Organizer" });
+    }
+    return this.approveMember(circleId, organizer);
+  }
+
   async approveMember(
     circleId: string,
     memberAddress: Address

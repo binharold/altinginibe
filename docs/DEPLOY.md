@@ -176,7 +176,11 @@ UPSTASH_REDIS_REST_TOKEN=<REST token from Upstash>
 PAYMASTER_FORWARDER_ADDRESS=<AVNU Sepolia forwarder address>
 PAYMASTER_API_KEY=<paymaster key>
 PAYMASTER_URL=<paymaster endpoint>
+# Optional: sponsored executions per UTC day for the whole site (default 500; 0 pauses them).
+PAYMASTER_DAILY_EXECUTION_BUDGET=<number>
 ```
+
+Before you set `PAYMASTER_API_KEY`, also set a spending cap in the paymaster provider's own dashboard. The app's daily budget is counted in Redis and refuses sponsored executions (HTTP 503) when Redis is missing or failing, but the provider's cap is the outer limit on real cost.
 
 Leave `BLOCKED_COUNTRIES` unset to keep the default `IN,GH,ZA`. If you set it (or `GEO_MISSING_POLICY`), use **All scopes** so both the edge function and the server functions see it. Do not set `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV` or `ALLOW_MOCK_IN_PRODUCTION` on Netlify.
 
@@ -256,3 +260,5 @@ PAYMASTER_ALLOW_SELF_HOSTED=1
 ```
 
 Never enable `PAYMASTER_ALLOW_SELF_HOSTED=1` on a public self-hosted server without an upstream trusted ingress enforcing per-client rate limits.
+
+Sponsored executions count two budgets in Redis only (no in-memory fallback): 100 per account per UTC day, and `PAYMASTER_DAILY_EXECUTION_BUDGET` (default 500) for the whole deployment. Without Redis they are refused with HTTP 503. The single exception is a local trial: `PAYMASTER_ALLOW_SELF_HOSTED=1` in a non-production build (`npm run dev`), never on Netlify or Vercel, where one process counts in memory.

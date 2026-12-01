@@ -29,11 +29,13 @@ import {
   clientBucketId,
   getRateLimiter,
   isSharedRateLimiter,
+  OVERALL_ID,
   PAYMASTER_EXECUTE_PER_ACCOUNT,
   setRateLimiterForTests,
   type RateLimiter,
   type RateLimitHit,
   type RateLimitResult,
+  type RateLimitRule,
 } from "./rateLimit";
 import { readBoundedBody } from "./requestBody";
 
@@ -175,7 +177,8 @@ export function getPaymasterClientKey(
  *   from the platform IP + overall sponsor cap).
  * - Elsewhere: disabled by default because all clients share one process-wide bucket.
  *   Requires the server-only opt-in `PAYMASTER_ALLOW_SELF_HOSTED=1` (intended for local
- *   testing; never `NEXT_PUBLIC_`).
+ *   testing; never `NEXT_PUBLIC_`). Sponsored executions there also need Redis for their
+ *   budgets, unless it is a local trial outside production (isLocalTrialQuota, G3).
  */
 export function isPaymasterSponsorshipAllowed(env: Env = runtimeEnv()): boolean {
   return (
@@ -291,35 +294,79 @@ type ExecuteInvoke = { user_address: string; typed_data: unknown; signature: str
 export const QUOTA_STORE_UNAVAILABLE =
   "Sponsored transactions are paused: the shared quota store is unavailable. Try again later.";
 
+export const DAILY_BUDGET_REACHED =
+  "Today's budget for sponsored transactions is used up. Try again tomorrow.";
+
+/** Sponsored executions per UTC day for the whole deployment when nothing is configured (G3). */
+export const DEFAULT_PAYMASTER_DAILY_EXECUTIONS = 500;
+/** Highest accepted PAYMASTER_DAILY_EXECUTION_BUDGET. */
+export const MAX_PAYMASTER_DAILY_EXECUTIONS = 100_000;
+
 /**
- * Counts one sponsored execution against the account's budget (Codex review, finding 3). The
- * budget only holds if every server instance shares the counter, so it is counted in Redis
- * without the per-instance memory fallback the other limits use: no Redis, or a Redis error,
- * means "unavailable" and the execution is refused. Per-instance memory counts are accepted only
- * for an explicitly self-hosted single process (PAYMASTER_ALLOW_SELF_HOSTED=1, not on Netlify or
- * Vercel). Any limiter error also means "unavailable" (fail closed).
+ * Server-only `PAYMASTER_DAILY_EXECUTION_BUDGET`: sponsored executions per UTC day across every
+ * account and every server instance (2026-12-01 audit, G3). A whole number from 0 (sponsored
+ * executions paused) to MAX_PAYMASTER_DAILY_EXECUTIONS; anything else, or unset, gives
+ * DEFAULT_PAYMASTER_DAILY_EXECUTIONS. The provider's own spend cap stays the outer limit.
  */
-async function consumeAccountQuota(
+export function readPaymasterDailyBudget(env: Env = runtimeEnv()): number {
+  const raw = env.PAYMASTER_DAILY_EXECUTION_BUDGET?.trim() ?? "";
+  if (!/^\d{1,6}$/.test(raw)) return DEFAULT_PAYMASTER_DAILY_EXECUTIONS;
+  const value = Number.parseInt(raw, 10);
+  return value <= MAX_PAYMASTER_DAILY_EXECUTIONS ? value : DEFAULT_PAYMASTER_DAILY_EXECUTIONS;
+}
+
+/** The deployment-wide daily budget as a rate-limit rule (one bucket, OVERALL_ID). */
+export function paymasterDailyBudgetRule(env: Env = runtimeEnv()): RateLimitRule {
+  return { scope: "paymaster:execute:overall", limit: readPaymasterDailyBudget(env), windowSeconds: 86_400 };
+}
+
+/**
+ * Per-instance memory counts are a local trial only (2026-12-01 audit, G3): the explicit
+ * PAYMASTER_ALLOW_SELF_HOSTED=1 opt-in, outside production builds, and never on Netlify or
+ * Vercel. A production server cannot prove it runs as a single process, so it needs Redis.
+ */
+export function isLocalTrialQuota(env: Env = runtimeEnv()): boolean {
+  return (
+    env.PAYMASTER_ALLOW_SELF_HOSTED === "1" &&
+    env.NODE_ENV !== "production" &&
+    !isRunningOnNetlify(env) &&
+    !isRunningOnVercel(env)
+  );
+}
+
+/**
+ * Counts one sponsored execution against a budget (Codex review, finding 3; G3). A budget only
+ * holds if every server instance shares the counter, so it is counted in Redis without the
+ * per-instance memory fallback the other limits use: no Redis, or a Redis error, means
+ * "unavailable" and the execution is refused. Per-instance memory counts are accepted only for a
+ * local trial (isLocalTrialQuota). Any limiter error also means "unavailable" (fail closed).
+ */
+async function consumeExecutionBudget(
   limiter: RateLimiter,
   hit: RateLimitHit,
   env: Env
 ): Promise<RateLimitResult | "unavailable"> {
   try {
     if (isSharedRateLimiter(limiter)) return await limiter.consumeShared([hit]);
-    const singleProcess =
-      env.PAYMASTER_ALLOW_SELF_HOSTED === "1" && !isRunningOnNetlify(env) && !isRunningOnVercel(env);
-    if (!singleProcess) return "unavailable";
+    if (!isLocalTrialQuota(env)) return "unavailable";
     return await limiter.consume([hit]);
   } catch {
     return "unavailable";
   }
 }
 
+function budgetRefused(error: string, retryAfterSeconds: number): Response {
+  return NextResponse.json(
+    { error },
+    { status: 429, headers: { "retry-after": String(retryAfterSeconds), "cache-control": "no-store" } }
+  );
+}
+
 /**
- * Authenticated per-account quota for sponsored executions (R8 A-8). The account must
- * confirm the signature first; only then does the request count against that account's
- * daily budget. Quotes (buildTransaction) cost the sponsor nothing and stay under the
- * per-IP and overall limits only.
+ * Authenticated per-account quota for sponsored executions (R8 A-8), then the deployment-wide
+ * daily budget (G3). The account must confirm the signature first; only then does the request
+ * count against that account's daily budget and the shared one. Quotes (buildTransaction) cost
+ * the sponsor nothing and stay under the per-IP and overall request limits only.
  */
 async function enforceAccountQuota(
   invoke: ExecuteInvoke,
@@ -336,20 +383,25 @@ async function enforceAccountQuota(
   if (verdict !== "valid") {
     return paymasterJson({ error: "The account did not confirm this signature." }, 401);
   }
-  const result = await consumeAccountQuota(
-    options.accountLimiter ?? getRateLimiter(),
+  const limiter = options.accountLimiter ?? getRateLimiter();
+  const account = await consumeExecutionBudget(
+    limiter,
     { rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: invoke.user_address.toLowerCase() },
     env
   );
-  if (result === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
-  if (result.allowed) return null;
-  return NextResponse.json(
-    { error: "This account has reached today's limit of sponsored transactions. Try again tomorrow." },
-    {
-      status: 429,
-      headers: { "retry-after": String(result.retryAfterSeconds), "cache-control": "no-store" },
-    }
-  );
+  if (account === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
+  if (!account.allowed) {
+    return budgetRefused(
+      "This account has reached today's limit of sponsored transactions. Try again tomorrow.",
+      account.retryAfterSeconds
+    );
+  }
+  // G3: one shared counter for the whole deployment, counted only after the account's own quota
+  // passed, so a single account can never use up the budget of everyone else.
+  const overall = await consumeExecutionBudget(limiter, { rule: paymasterDailyBudgetRule(env), id: OVERALL_ID }, env);
+  if (overall === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
+  if (!overall.allowed) return budgetRefused(DAILY_BUDGET_REACHED, overall.retryAfterSeconds);
+  return null;
 }
 
 const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -399,19 +451,20 @@ export async function handlePaymasterPost(
     return paymasterJson({ error: "Malformed JSON request body." }, 400);
   }
 
-  const validation = await validatePaymasterRequest(parsedBody, deps);
-  if (!validation.allowed || !validation.upstreamBody) {
-    return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
-  }
-
+  // Bulgu 8 (2026-12-01 audit): a passive or disabled proxy answers before the policy check,
+  // whose vault pin and contribution reads would cost RPC calls for a request that cannot run.
   if (!isPaymasterSponsorshipAllowed(env)) {
     return paymasterJson({ error: "Paymaster sponsorship is disabled in self-hosted environments." }, 503);
   }
-
   const apiKey = getPaymasterApiKey(env);
   const paymasterUrl = getPaymasterUrl(env);
   if (!apiKey || !paymasterUrl) {
     return paymasterJson({ error: "Paymaster sponsorship is not configured." }, 501);
+  }
+
+  const validation = await validatePaymasterRequest(parsedBody, deps);
+  if (!validation.allowed || !validation.upstreamBody) {
+    return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
   }
 
   if (validation.upstreamBody.method === "paymaster_executeTransaction") {

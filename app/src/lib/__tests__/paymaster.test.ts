@@ -131,6 +131,9 @@ describe("paymaster proxy policy & security boundary (A-01, A-02, A-03, A-16)", 
   });
 
   it("Test 3: rejects JSON-RPC methods outside the allowlist with 400", async () => {
+    // Bulgu 8: the policy only runs for a configured proxy (a passive one answers 501 first).
+    process.env.PAYMASTER_API_KEY = "test-secret-key-xyz";
+    process.env.PAYMASTER_URL = "https://paymaster.example.invalid/rpc";
     const req = makeRpcRequest({
       ...buildBody(CREATE_CIRCLE()),
       method: "starknet_addInvokeTransaction",

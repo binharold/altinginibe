@@ -24,8 +24,13 @@ import {
 import type { VaultLimitKind } from "./handlers";
 import { readBoundedBody } from "../requestBody";
 import { isPrivateModeEnabled, strk20InfrastructureFor } from "../strk20/config";
+import { MAX_SIGNATURE_JSON_BYTES } from "../signatureLimits";
 
-export const METADATA_MAX_BODY_BYTES = 4_096;
+/**
+ * 4 KB for the fields plus room for a maximal signature (MAX_ACCOUNT_SIGNATURE_FELTS full felts),
+ * so a long passkey or session signature is checked, not cut off as 413 (Bulgu 2).
+ */
+export const METADATA_MAX_BODY_BYTES = 4_096 + MAX_SIGNATURE_JSON_BYTES;
 
 let cached: { deps: MetadataDeps; seeded: Promise<void> } | null = null;
 

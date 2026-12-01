@@ -9,6 +9,7 @@ import {
 } from "./contract/names";
 import { SN_MAIN_CHAIN_ID, SN_SEPOLIA_CHAIN_ID } from "./contract/network";
 import type { Address } from "./types";
+import { MAX_ACCOUNT_SIGNATURE_FELTS } from "./signatureLimits";
 
 export const PAYMASTER_MAX_BODY_BYTES = 8_192; // 8 KB
 export const PAYMASTER_MAX_CALLS_PER_TX = 3; // [approve, contribute|pay_arrears(, release_payout)] or single call
@@ -19,8 +20,8 @@ export const PAYMASTER_RATE_LIMIT_MAX_KEYS = 10_000;
 
 /** Calldata felts per call. set_payout_order needs 2 + 2 * MAX_MEMBERS (30) = 62. */
 export const PAYMASTER_MAX_CALLDATA_PER_CALL = 128;
-/** Signature felts. Covers Stark (2), multi-signer and WebAuthn account signatures. */
-export const PAYMASTER_MAX_SIGNATURE_LENGTH = 128;
+/** Signature felts: the shared account-signature limit (Stark, multi-signer, session, WebAuthn). */
+export const PAYMASTER_MAX_SIGNATURE_LENGTH = MAX_ACCOUNT_SIGNATURE_FELTS;
 /**
  * Latest accepted `Execute Before` / `time_bounds.execute_before`, relative to now.
  * AVNU's default validity window is 3600 s; 24 h leaves room for clock skew and
