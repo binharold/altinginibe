@@ -2,42 +2,24 @@
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
-## Şu anki durum (1 Aralık)
+## Şu anki durum (1 Aralık akşam)
 
-- **Yeni PR'lar incelendi:**
-  - #13 (cüzdan ve API sınırları) ve #15 (Red Team sertleştirmesi) doğru bulundu, tam testten geçti ve `main`'e birleştirildi.
-  - #17 (yeni mobil arayüz) incelendi: önceki güvenlik düzeltmeleri korunuyor, tarayıcı testi de geçiyor (bir test seçicisi düzeltildi); `main`'e birleştirildi (`c99b109`).
-  - #11 ve #14 aynı işleri ikinci kez yapıyordu ve `main` ile çakışıyordu; olduğu gibi birleştirilmedi.
-  - Bu iki PR GitHub'da hâlâ açık. Ajan kapatma izni almadı; içlerindeki düzeltmeler zaten `main`'de olduğu için GitHub'da "Close pull request" ile kapatabilirsiniz.
-  - #14'te başka yerde olmayan düzeltmeler (RPC kesintisinde 500 yerine 503, adres ve tarih sınırları, cüzdan listesi sınırı, istek zaman aşımı vb.) PR #16 ile `main`'e alındı (`9177443`).
-  - Ayrıntı: [reviews/R12-deep-audit-response.md](reviews/R12-deep-audit-response.md).
-- **1 Aralık denetim raporları (aq1, aq2, aq3) işlendi; düzeltmeler [PR #12](https://github.com/binharold/altinginibe/pull/12) ile `main`'e birleştirildi (`3500a83`).**
-  - Düzeltilenler:
-    - reddedilen kişi aynı hesapla yeniden başvurabiliyor;
-    - reddedilenin eski ismi siliniyor;
-    - özel cüzdan seçimi geç gelen passkey sonucunu artık engelliyor;
-    - sponsorlu işlemler için site genelinde günlük üst sınır var (varsayılan 500, Redis'te sayılır);
-    - pasif paymaster boşuna zincir okumuyor;
-    - tek imza uzunluk sınırı (128);
-    - isimde yazı yönünü bozan gizli karakterler yasak, Urduca ekranda isim/adres yönü düzgün;
-    - tarihler seçilen dilde;
-    - kurucunun "oturumu onayla ve katıl" düğmesi ikinci basışta hata vermiyor;
-    - CSP tek kaynakta;
-    - cihazdaki davet kodu listesi sınırlı;
-    - yeni **"Verify my name"** düğmesi;
-    - kökte `SECURITY.md`.
-  - Yapılmayanlar ve nedenleri:
-    - davet iptali/süresi: ürün kararı gerekiyor;
-    - kontratta "reddedilen tekrar başvuramasın": V2 kontrat + başka hesabın incelemesi;
-    - passkey oturumuna mesaj izni eklemek: telefonda test edilmeden riskli.
-  - Testler bu haliyle geçti: `scripts/verify.sh` **RESULT: OK** (106 kontrat testi, 80 dosyada 1017 uygulama testi, lint, tip kontrolü, build) ve tarayıcılı uçtan uca test (`scripts/verify.sh e2e`) **RESULT: OK**. Kontratlara dokunulmadı.
-  - Tablo: [reviews/audit-2026-12-01-response.md](reviews/audit-2026-12-01-response.md).
-- **1 Aralık bitiş adımı (birikim kasası Sepolia'da):** R10-1 ve R10-2 belge düzeltmeleri, Sepolia'daki birikim kasası (1. aşama) ve betiğin bağımsız incelemesi (R11, Codex) `main`'e birleşti ve GitHub'a gönderildi. Kontrat ve uygulama kodu değişmedi. Ajan birleştirmeden önce Sepolia'yı yeniden okudu (işlem göndermeden): 13 işlemin 13'ü başarılı, kasada 20 test USDC kilitli, kilit tarihi doğru. Testler: **RESULT: OK** (106 kontrat testi, 971 uygulama testi, lint, tip kontrolü, build). STATUS'tan çıkarılan satırların hepsi arşivde birebir duruyor.
-- **1 Aralık senkron:** Bilgisayardaki `main`, GitHub'daki son halinize (`0db8ebf`, PR #1–#10) getirildi; ajan kod değiştirmedi. Testler yeniden çalıştı: **RESULT: OK** (106 kontrat testi, 971 uygulama testi, lint, tip kontrolü, build).
+- **`main` güncel.** 1 Aralık'ta birleşenler: [PR #12](https://github.com/binharold/altinginibe/pull/12) (denetim düzeltmeleri), [#13](https://github.com/binharold/altinginibe/pull/13) (cüzdan ve API sınırları), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team sertleştirmesi), [#16](https://github.com/binharold/altinginibe/pull/16) (#14'ten alınan düzeltmeler), [#17](https://github.com/binharold/altinginibe/pull/17) (yeni mobil arayüz) ve [#18](https://github.com/binharold/altinginibe/pull/18) (yeni güvenlik incelemesi R13 ve belge temizliği).
+- **#11 ve #14 kapatıldı.** İkisi de aynı işleri ikinci kez yapıyordu; içlerindeki düzeltmelerin hepsi zaten `main`'de. Her birine nedenini anlatan bir yorum yazıldı; dallar silinmedi.
+- **Yeni güvenlik incelemesi (R13) bir açık buldu ve kapattı:**
+  - Açık: zincirde herkesin görebildiği eski bir imzalı işlem sunucumuza tekrar tekrar gönderilebiliyordu.
+  - Etkisi: bu tekrarlarla günün ücretsiz işlem hakkı (hesap başı 100, site geneli 500) herkes için bitirilebiliyordu.
+  - Para riski yoktu; sadece ücretsiz işlem hakkı tükenebiliyordu.
+  - Düzeltme: artık her imzalı işlem bir kez sayılıyor, tekrarı reddediliyor.
+  - Rapor: [reviews/R13-main-review.md](reviews/R13-main-review.md).
+- **Bilinen, bizim kodumuzda olmayan uyarı:** `npm audit` 13 yüksek uyarı gösteriyor. Hepsi Cartridge'in kullandığı tek bir kütüphaneden (`zod`) geliyor ve sadece tarayıcıda çalışıyor. Düzeltmesi henüz yayınlanmadı (bugün yeniden bakıldı); çıkınca güncellenecek.
+- **Testler:** 106 kontrat testi ve 85 dosyada 1082 uygulama testi (`scripts/verify.sh`) **RESULT: OK**; lint, tip kontrolü ve build de bu adımın içinde. Tarayıcılı uçtan uca test (`scripts/verify.sh e2e`) de **RESULT: OK**. Kontratlara dokunulmadı.
+- **Belgeler sadeleşti:**
+  - `STATUS.md` ve bu dosya artık sadece güncel durumu ve yapılacakları içeriyor.
+  - Çıkan bölümler kelimesi kelimesine arşivde: [archive/STATUS-history.md](archive/STATUS-history.md) ve [archive/MORNING-history.md](archive/MORNING-history.md).
+  - Biten iki not dosyası (`YAPTIKLARIM.md`, `notes/r7-passkey-session.md`) [archive/notes/](archive/notes/) klasörüne taşındı.
+  - Hiçbir şey silinmedi.
 - **`main`'de olanlar:** Sepolia'da baştan sona biten çember (2 tur, kasa bakiyesi 0), STRK20 gizli mod (beta, varsayılan kapalı, gerçek cüzdanla henüz denenmedi), Codex düzeltmeleri (PR #2), **Urduca + Tagalogca + dil seçme kutusu** (PR #3), **şirketler için marka adı/renk ayarı** (PR #5, rehber: [WHITE_LABEL.md](WHITE_LABEL.md)), **sponsor kotası** (PR #6: hesap başına günde 100 ücretsiz işlem, sayaç ancak hesabın kendi imzası zincirde doğrulanınca artar) ve **uçtan uca test düzeltmeleri** (PR #7), **tarihe kilitli birikim kontratı** (PR #4: senin GitHub'dan birleştirdiğin; 1 Aralık'ta Sepolia'ya kuruldu, kilit açılışını bekliyor) ve **güvenlik incelemesi + düzeltmeleri** (PR #9: passkey oturumu artık sınırsız harcama izni veremiyor; çemberden ayrılmak her zaman passkey onayı istiyor; rapor: [reviews/R9-security-review.md](reviews/R9-security-review.md)).
-- **Testler (`main`, PR #12 sonrası):** `scripts/verify.sh` **RESULT: OK**: 106 kontrat testi, 80 dosyada 1017 uygulama testi, lint, tip kontrolü, build, CI betiği testleri. Tarayıcı testi dahil tam uçtan uca kontrol (`scripts/verify.sh e2e`) de geçti. GitHub CI yeşil: https://github.com/binharold/altinginibe/actions
-- **Codex'in 3 bulgusu düzeltildi** (PR #10): reddedilen başvurular artık isim tutmuyor; geç biten cüzdan bağlantısı aktif kimliği değiştiremiyor; sponsor kotası sadece ortak Redis sayacıyla çalışıyor (Redis yoksa sponsorluk durur). Ayrıntı: [reviews/codex-2026-12-01-response.md](reviews/codex-2026-12-01-response.md).
-- **Kilitli birikim kontratı bağımsız incelemeden geçti (1 Aralık, R10):** Kontratı Claude yazdı, Codex (farklı hesap) inceledi. Sonuç: **test ağı (devnet/Sepolia, test USDC ile) için onaylandı.** Kritik, yüksek veya orta düzey bulgu yok; 1 düşük, 2 bilgi notu var (ikisi belge metni, biri uygulama ekranı; para güvenliğini etkilemiyor). Yerel testte her üye kilit tarihinde kendi birikimini eksiksiz geri aldı. Rapor `main`'e eklendi, testler yeniden geçti (**RESULT: OK**: 106 kontrat, 971 uygulama testi). Kod değişmedi. Rapor: [reviews/R10-savings-vault-review.md](reviews/R10-savings-vault-review.md)
 - **Açık PR yok.** Kilitli birikim kontratı Sepolia'ya kuruldu (1. aşama bitti, kilit 3 Aralık'ta açılıyor); uygulamada ekranı henüz yok.
 - Eski durum notları: [archive/MORNING-history.md](archive/MORNING-history.md)
 

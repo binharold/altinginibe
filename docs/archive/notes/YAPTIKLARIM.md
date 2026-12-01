@@ -3,7 +3,7 @@
 **Tarih:** 30 Kasım 2026
 **Dal:** `claude/strk20-private-mode` (ana iş commit'i `1772a3c`)
 **Taslak PR:** https://github.com/binharold/altinginibe/pull/1. `main`'e birleştirilmedi, kontrolü başka bir hesap yapacak.
-**Ayrıntılı İngilizce tasarım belgesi:** [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md)
+**Ayrıntılı İngilizce tasarım belgesi:** [STRK20_PRIVATE_MODE.md](../../STRK20_PRIVATE_MODE.md)
 
 ## Kısaca
 
@@ -16,7 +16,7 @@ Uygulamaya isteğe bağlı bir **gizli mod (beta)** ekledim. Üye, ana cüzdanı
 
 ## İnceleme düzeltmeleri (30 Kasım)
 
-Paylaştığınız inceleme raporundaki tüm maddeleri (A1–A6, S1–S6, O1–O5) kodda düzelttim. Her maddenin ayrıntısı İngilizce olarak [reviews/PR1-strk20-review-response.md](reviews/PR1-strk20-review-response.md) dosyasında.
+Paylaştığınız inceleme raporundaki tüm maddeleri (A1–A6, S1–S6, O1–O5) kodda düzelttim. Her maddenin ayrıntısı İngilizce olarak [reviews/PR1-strk20-review-response.md](../../reviews/PR1-strk20-review-response.md) dosyasında.
 
 - **A1, isim kapma (en önemlisi):** Davet linkini bilen biri artık üyenin adına isim yazamıyor.
   - Üye katılırken tarayıcı rastgele bir gizli sayı üretiyor.

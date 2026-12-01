@@ -4,111 +4,24 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
-## Modern mobile UI/UX redesign (merged into `main`, PR #17)
+## Current state
 
-- Reviewed before merge. With `main` (PRs #13, #15, #16) merged in, the earlier fixes all survive:
-  `<bdi>`/`dir="ltr"`, dates in the active locale, "Verify my name" on both screens, the idempotent
-  organizer join, and the `InviteView`/join-page hardening. The circle switcher reads only this
-  device's keyring (no server listing, no RPC). `scripts/verify.sh`: **RESULT: OK** (106 snforge,
-  84 files / 1074 vitest). `scripts/verify.sh e2e` failed once: the new card shows the payer count
-  twice, so the Playwright selector was ambiguous. After making it exact: **RESULT: OK**.
-- Refreshed the mobile-first PWA UI across every screen (`AppShell`, `WalletBar`, `LanguageSwitcher`, `HomeDashboard`, `FormingConfirmationPanel`, `OrderScheduleEditor`, `InviteView`, `PaymentReminderCard`, `TxStatusToast`, `/create`, `/join/[id]`, `/stats`, `/blocked`) while preserving all 7 RFP red lines, `<bdi>` / `dir="ltr"` bidi safety, iOS safe-area CSS contracts, and Tailwind `teal-*` white-label palette remapping.
-- Added custom SVG geometric `BrandMark` and lightweight stroke iconography (`Icons.tsx`), shimmer skeleton loaders (`Skeletons.tsx`), visual payment and confirmation progress bars, member avatar monograms with status indicators, a 3-step empty-state guide, live estimated pot preview on `/create`, and a strictly device-local `CircleSwitcher` routed through `services.listKnownCirclesOnDevice` (Red Line 4 compliant).
-- Streamlined `WalletBar` and `/join/[id]` by removing the dead disabled email placeholder button, and fixed `/stats` numeric counts to format with the active locale instead of hardcoded `en-US`.
-- Added i18n keys in `en.json`, `ur.json`, and `tl.json` with identical placeholders and zero red-line wording. `contracts/` unchanged.
-- New test `modernUi.test.ts`; verified with `scripts/verify.sh` and Chromium 390×844 viewport checks (English and Urdu RTL, zero horizontal overflow).
-
-## Owner's new PRs reviewed (2026-12-01)
-
-- **Merged after review and full verification:**
-  - PR #13 (Codex, wallet and API boundaries) as `4b467a1`.
-  - PR #15 (Red Team hardening) as `0b9ee73`. Its conflicts with #13 were resolved by keeping both
-    hardenings.
-- **Not merged as-is:**
-  - PR #11 (Codex, the same audit as PR #12) is superseded by PR #12 plus its own follow-up, PR #13.
-  - PR #14 (R12 deep audit) duplicates PRs #12, #13 and #15 and conflicts with them.
-  - Both stay open for the owner to close.
-- **Ported from PR #14 in PR #16** (merged as `9177443`; the fixes nothing else covered): 503 instead of 500 on metadata RPC
-  outages, address bounds, the vault's `MAX_DEADLINE`, bounded wallet discovery and names, a
-  15 s metadata timeout with Retry-After, stats cache checks, and C1 controls in names. Mapping:
-  [reviews/R12-deep-audit-response.md](reviews/R12-deep-audit-response.md).
-- Three test files held literal invisible and text-direction characters (one from PR #12). They
-  are now escapes, and a test keeps `app/src` free of them.
-
-## Red Team security hardening & optimizations (merged into `main`, PR #15)
-
-- Line-by-line Red Team security audit and optimization pass over the whole repo (`contracts/`, `app/`, `scripts/`, CI). `contracts/src/` verified clean and left unchanged.
-- **Security & reliability fixes:**
-  - **Event scan DoS (closes XR4-1):** `readDetails` scopes vault `getEvents` selectors by phase (`JoinRequested` in Forming, `Contributed` + `PayoutReleased` in Active/Completed, skipped in Cancelled) and skips `exit_round` RPCs in Forming/Cancelled; `ChainRpc.getEvents` detects multi-page token cycles (`A -> B -> A`).
-  - **Account-binding & wallet-session races:** `organizerAction` binds the starting account across `ensureSessionCovers`; `signedWrite` re-checks `assertStillAccount` after `signTypedData` and binds `createCircle` / `addDeviceInviteCode`; `payContribution` treats `NETWORK` as fatal (no blind duplicate retry); `connectCartridge` / `connectDevnet` / `ensureSessionCovers` drop active signers before async teardown; late private wallet connections are disconnected.
-  - **Paymaster hardening:** `PAYMASTER_MAX_BODY_BYTES` fits maximal 128-felt WebAuthn signatures (`8_192 + MAX_SIGNATURE_JSON_BYTES`); pure multicall and `set_payout_order` (min 2 unique addresses) checks run before vault RPCs; `PAYMASTER_DAILY_EXECUTION_BUDGET=0` short-circuits before signature RPC and account quota; upstream HTTP 200 replies are bounded (64 KB) and recursively secret-redacted; `redactSecrets` covers trimmed and URL-encoded forms; guarded `ChainRpc` cached per `(network, rpcUrl)`.
-  - **Rate limiter & country gate:** `clientBucketId` canonicalizes IPv6 via `URL` (fixes hex IPv4-mapped and embedded-IPv4 `/64` bucketing); `MemoryRateLimiter` & `InMemoryRateLimiter` refresh LRU order and protect `OVERALL_ID` buckets during key floods; country-gate 451/307 responses set `cache-control: no-store`.
-  - **Metadata hardening & scaling:** per-vault serialization queues in `RedisRestMetadataStore` and `MemoryMetadataStore`; upfront `< FELT_PRIME` validation in handlers and `verifyAccountSignature`; full-field TOCTOU check in `releaseUnlinked`; bounded burst eviction in `linkCache`; non-string name rejection; single `sha256Hex` per invite-gated call; backward-clock and infra-key guards in `privateClaimChecks`.
-  - **STRK20, codec, stats & UI:** unsigned u128/felt bounds in `combineU256`, `FeltReader`, and STRK20 shadow-call guard; `displayNameKey`-based duplicate wallet spoofing detection and hidden-char stripping in `walletOptions`; 64 KB icon cap and safe address parsing in `privateWallet`; precompiled zero-padded hex felt matching in `mapTxError`; per-vault `Started`/`Completed` deduplication and integer base-unit cache validation in `stats.ts`; `Intl.DateTimeFormat` caching in `schedule.ts`; RFC 5545 C0 control stripping in `escapeIcsText`; `InviteView` error handling + bidi stripping and `join/[id]` safe active-member check.
-- **Tests:** added `redteamHardening.test.ts` (28) and `redteamSessionHardening.test.ts` (3). Verified with `scripts/verify.sh`: **RESULT: OK** (106 snforge, 82 files / 1048 vitest, enable-ci tests, lint, typecheck, build). After merging `main` (with PR #13): `scripts/verify.sh` **RESULT: OK** (106 snforge, 82 files / 1057 vitest) and `scripts/verify.sh e2e` **RESULT: OK**.
-
-## Follow-up security review (merged into `main`, PR #13)
-
-- HTTP body reads now have a byte and elapsed-time budget. The paymaster rejects upstream redirects, bounds response reads, and excludes upstream payloads from logs.
-- RPC receipts need an explicit success status. Cartridge session methods and approvals are scoped to verified vaults.
-- Pending circle operations keep their initiating account across prompts and session refreshes. The previous signer is unavailable during a wallet replacement.
-
-
-## 2026-12-01 audit fixes (merged into `main`, PR #12)
-
-- The owner's three audit PDFs (aq1 = aq3: G1-G6; aq2: Bulgu 1-12) were checked against `main` at
-  `0db8ebf`. The fixes were merged into `main` as `3500a83` ([PR #12](https://github.com/binharold/altinginibe/pull/12)) on the owner's
-  instruction. `contracts/` unchanged. Per finding: [reviews/audit-2026-12-01-response.md](reviews/audit-2026-12-01-response.md).
-- **Fixed:**
-  - G1: re-application after a rejection, and release of stale names (new route `claims/release`).
-  - G2: a private wallet choice counts from the first click.
-  - G3: a shared daily sponsor budget, `PAYMASTER_DAILY_EXECUTION_BUDGET`; memory counting is a local trial only.
-  - Bulgu 1: "Verify my name" button (forming screen and, after start, the dashboard).
-  - Bulgu 2: one signature limit (128 felts).
-  - Bulgu 3: the private pre-check ignores stale names.
-  - Bulgu 4: no direction controls in names; `<bdi>` and `dir="ltr"`.
-  - Bulgu 5: idempotent organizer join.
-  - Bulgu 6: one CSP source.
-  - Bulgu 7: exact SDK pins tested.
-  - Bulgu 8: a passive paymaster exits before RPC.
-  - Bulgu 10: dates in the active language.
-  - Bulgu 11: the keyring is bounded.
-  - Bulgu 12: docs updated, plus [SECURITY.md](../SECURITY.md).
-- **Not changed:**
-  - G4 (revocable invites): needs a product decision.
-  - Bulgu 9 (contract re-apply guard): V2 contract and a different-account review.
-  - The Bulgu 1 session message policy: needs the phone test.
-  - The edge-header HMAC: reason in DECISIONS.
-  - G5/G6: owner and upstream.
-
-## Corridor languages (merged into `main`, PR #3)
-
-- PR #1 (STRK20 private mode, beta) and PR #2 (audit follow-up) are merged into `main` (`28e1b95`,
-  `ac28bde`). Private mode stays off unless `NEXT_PUBLIC_PRIVATE_MODE=1` and is not yet tried with a
-  real Ready or Xverse wallet ([STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md)). Their pre-merge notes
-  are in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
-- UI now offers **English, Urdu (RTL) and Tagalog** (UK-Pakistan and Gulf-Philippines corridors).
-  Choice order: saved cookie `NEXT_LOCALE`, then the browser's `Accept-Language` (`fil` maps to
-  Tagalog), then English. A header switcher saves the choice; missing keys fall back to English.
-- Translations are **machine-drafted**; a native speaker must review them before a public launch.
-- CSP (report-only) no longer lists the local devnet RPC `http://127.0.0.1:5050` (app and `netlify.toml`).
-- New test `i18nLocales.test.ts`: resolver, RTL, fallback, identical keys and ICU placeholders
-  in every locale, no red-line wording. `scripts/verify.sh app`: **RESULT: OK**. Checked in
-  Chromium at phone width: no horizontal scroll in any locale, switcher sets the cookie and the
-  page re-renders in Urdu with `dir="rtl"`. `contracts/` unchanged.
-
-## White-label settings (merged into `main`, PR #5)
-
-- A partner deployment can set `NEXT_PUBLIC_BRAND_NAME` and `NEXT_PUBLIC_BRAND_COLOR` (build time) to
-  show its own product name and colour: header, tab title, home-screen manifest, blocked page, invite
-  warning and calendar reminders; the teal accent palette is remixed from the one colour. Invalid
-  values fall back to the defaults; contracts, red lines and country blocking do not change.
-  Guide: [WHITE_LABEL.md](WHITE_LABEL.md).
-- `public/manifest.webmanifest` became `app/src/app/manifest.ts` (same default content, still served
-  at `/manifest.webmanifest`, outside the country gate). The offline page title is now generic.
-- New test `brand.test.ts`. `scripts/verify.sh app`: **RESULT: OK**. Checked in Chromium with a
-  partner name and colour (English, Urdu, blocked page): name, colour and theme colour applied, no
-  console errors. Default build: manifest identical to before, no extra CSS.
+- **Product:** testnet MVP of the savings circle, end to end on a local devnet and on Sepolia with
+  mock USDC; never on mainnet. `CircleFactory`, `CircleVault` and `SavingsVault` have no admin key,
+  no upgrade and no sweep. The app is a mobile-first PWA in English, Urdu (right to left) and
+  Tagalog, with white-label settings, the country gate (IN, GH and ZA blocked by default) and a
+  passive AVNU paymaster proxy (per-account quota, shared daily budget, each signed execution
+  counted once).
+- **Merged on 2026-12-01:** [PR #12](https://github.com/binharold/altinginibe/pull/12) (owner audit fixes), [#13](https://github.com/binharold/altinginibe/pull/13) (wallet and API
+  boundaries), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team hardening), [#16](https://github.com/binharold/altinginibe/pull/16) (R12 fixes ported from #14),
+  [#17](https://github.com/binharold/altinginibe/pull/17) (mobile UI redesign) and [#18](https://github.com/binharold/altinginibe/pull/18) (R13 review fix and this trim). Their
+  per-PR notes are in
+  [archive/STATUS-history.md](archive/STATUS-history.md#status-trim-after-r13-removed-2026-12-01-was-on-main-at-8ac338f).
+- **Closed without merging:** [PR #11](https://github.com/binharold/altinginibe/pull/11) and [PR #14](https://github.com/binharold/altinginibe/pull/14). Both are superseded: every
+  fix in them is on `main`, and a comment on each PR says where. Their branches are kept.
+- **Security reviews:** index in [reviews/README.md](reviews/README.md). The latest,
+  [R13](reviews/R13-main-review.md), found one Medium (R13-1, replayed sponsored executions used up
+  the quotas), fixed in PR #18.
 
 ## Date-locked savings mode (PR #4, reviewed R10, deployed on Sepolia)
 
@@ -166,66 +79,10 @@ mint was needed (both accounts already held at least 10 MockUSDC). A rerun sent 
 re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:36 UTC run
 `scripts/sepolia-savings-e2e.sh --resume` (releases both, asserts +10000000 each, vault 0, Completed).
 
-## Paymaster per-account quota (merged into `main`, PR #6)
-
-- Closes owner review R8 A-8, the last code precondition before `PAYMASTER_API_KEY` may be set:
-  a sponsored execution counts against its account's budget (100 per UTC day, shared Redis
-  limiter) only after the account itself confirmed the signature on-chain (`is_valid_signature`),
-  so nobody can use up another account's budget by naming it. Unconfirmed signatures get 401, an
-  RPC outage 503; neither counts or reaches the upstream. Quotes keep the per-IP and overall limits.
-- The proxy stays passive (Cartridge sponsors its own transactions); keep `PAYMASTER_API_KEY` empty.
-- New test `paymasterAccountQuota.test.ts` (8); included in the `main` results below.
-
-## E2E maintenance (merged into `main`, PR #7)
-
-- `scripts/verify.sh e2e` failed outside macOS: Debian's `mawk` buffers its input, so the
-  `awk` filter never wrote the devnet port ("devnet did not become alive"). `verify.sh` and
-  `record-demo.sh` now use `grep --line-buffered` (GNU and BSD grep).
-- `circleFlow.devnet.test.ts` still expected a join's name to be verified at once. Since the audit
-  follow-up (PR #2) the verified claim is the background re-claim right after `request_join`
-  (intended); the test now awaits it. No app code change.
-- Optional `PW_CHROMIUM_PATH` lets the Chromium suite use a preinstalled browser.
-- Full `scripts/verify.sh e2e` on this branch (= `main` + these fixes): **RESULT: OK**: devnet
-  smoke 12/12, deploy, demo seed, app devnet integration (3 passed, 1 skipped), Playwright
-  Chromium golden path 1/1. This is the first full e2e run since R7 round 5.
-
-## Security review R9 and session fix (merged into `main`, PR #9)
-
-- Whole-repo review on `main` `a3c359b`: [reviews/R9-security-review.md](reviews/R9-security-review.md).
-  No Critical/High finding in code that holds or moves money.
-- **R9-1 fixed in code:** the passkey session no longer holds a method-only `token.approve` (any
-  spender, any amount). Each covered vault that passes the pin check gets one bounded approval
-  (spender = the vault, amount = its on-chain contribution) through Cartridge's object-form policies;
-  checked against the real Cartridge 0.13.16 conversion in `r9SecurityReview.test.ts`.
-- **R9-2 fixed in code:** `leave` is out of the session, so every exit shows Cartridge's confirmation;
-  `confirm_order` stays (moves no money, on everyone's path to start).
-- **Phone check still needed:** sign-in, a gasless contribution with no extra prompt, and the `leave`
-  confirmation (and whether Cartridge sponsors it). R9-4 fixed (`poweredByHeader: false`).
-- R9-5 closed by [R10](reviews/R10-savings-vault-review.md). Approved for testnet deployment.
-
-## Codex review fixes (merged into `main`, PR #10)
-
-- Three findings from a Codex review of `e0f3917`, all verified and fixed:
-  [reviews/codex-2026-12-01-response.md](reviews/codex-2026-12-01-response.md).
-- **1:** names of rejected, removed or departed applicants are released when they block a write
-  (on-chain re-check, bounded, fail-safe). **2:** an identity generation stops late Cartridge or
-  devnet connects and session refreshes from replacing a newer choice or a sign-out. **3:** the
-  sponsorship quota counts only in the shared Redis store; without it sponsored executions answer 503.
-- New tests: `codexStaleClaims.test.ts`, `codexSessionRace.test.ts`, 4 more in
-  `paymasterAccountQuota.test.ts`; the finding-1 and finding-2 tests fail on the old code.
-
 ## Latest verified results (`main`)
 
-- **PR #17 merged into `main` (2026-12-01, owner's instruction):** the mobile UI redesign, as `c99b109`. On the branch with `main` merged in: `scripts/verify.sh` **RESULT: OK** (106 snforge, 84 files / 1074 vitest) and `scripts/verify.sh e2e` **RESULT: OK** after one selector fix; hosted CI success.
-- **PR #16 merged into `main` (2026-12-01, owner's instruction):** the R12 fixes ported from PR #14, as `9177443`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 83 files / 1067 vitest) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success.
-- **PRs #13 and #15 merged into `main` (2026-12-01, owner's instruction):** as `4b467a1` and `0b9ee73`. Before each merge: `scripts/verify.sh` **RESULT: OK** (PR #13: 106 snforge, 80 files / 1026 vitest; PR #15 with #13: 82 files / 1057 vitest) and `scripts/verify.sh e2e` **RESULT: OK**. Hosted CI success on both heads.
-- **PR #12 merged into `main` (2026-12-01, owner's instruction):** the 2026-12-01 audit fixes, as `3500a83`. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 80 files / 1017 vitest, enable-ci tests, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with `PW_CHROMIUM_PATH` (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium 1/1). `contracts/` unchanged. Hosted CI on the branch head: **success**: https://github.com/binharold/altinginibe/actions/runs/46672518962.
-- **R10 spec fix, savings Sepolia phase 1 and R11 merged into `main` (2026-12-01 finish step):** `ai-panel/f82eaa43-2-1` (`7b1ad16`, which already merges `-1-1` `d7f8cfb` and `-1-2` `306b350`) merged with `--no-ff` as `7f8670e`, no conflicts; `contracts/` and `app/` unchanged since `b23124e`. Rechecked read-only on Sepolia before merging: chain ID `SN_SEPOLIA`, all [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) `SUCCEEDED` and matching the gitignored manifest, vault class = `SavingsVault` class hash, `total_saved` and vault MockUSDC balance `20000000`, `unlock_at` `1796302416`. The 14 STATUS lines the branch removed are verbatim in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30). [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected `--resume` after unlock. `scripts/verify.sh` on merged `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); ShellCheck and `bash -n` clean for `scripts/sepolia-savings-e2e.sh`. `scripts/verify.sh e2e` not re-run. Pushed to `origin/main`.
-- **R10 review merged into `main` (2026-12-01 finish step):** `ai-panel/43c930be-1-1` (`c164208`, Codex's independent `SavingsVault` review; a different account from the author, Claude) merged with `--no-ff` as `7c83a78`, no conflicts. Docs only: `git diff --stat 8d298b6 HEAD -- contracts app scripts` is empty. Spot-checked against the source: `savings_vault.cairo` blob `cd6abb2` matches the review, and R10-1..3 match the code and spec lines cited. `scripts/verify.sh` on the merged tree: **RESULT: OK** (106 snforge, 71 files / 971 vitest, 22 enable-ci, lint, typecheck, build). `scripts/verify.sh e2e` not re-run in this step (the reviewer's run on `8d298b6`: OK, savings smoke 11/11, rotating 12/12, Chromium 1/1). The STATUS lines the branch dropped are kept in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
-- **Local `main` synced with GitHub (2026-12-01 finish step):** worker branch `ai-panel/17d912c8-1-1` (read-only review of the owner's 52 commits, PRs #1–#10) fast-forwarded local `main` from `efa8f6c` to `origin/main` `0db8ebf`; no conflicts, no code change by the agent. After `npm ci` (new dependency `geist`), `scripts/verify.sh` on `0db8ebf`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build). `scripts/verify.sh e2e` not re-run.
-- **PR #10 merged into `main` (2026-12-01, owner's approval):** the three Codex review fixes, as `dc55cfd`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); before the merge `scripts/verify.sh e2e` on the branch (devnet and savings smoke, deploy, demo seed, app devnet integration, Playwright Chromium): **RESULT: OK**. Hosted CI on `dc55cfd`: **success**: https://github.com/binharold/altinginibe/actions/runs/46599038778. No pull request is open.
-- **PR #9 merged into `main` (2026-11-30, owner's approval):** security review R9 plus the R9-1/R9-2 session fix and R9-4, as `ec0c923`. `scripts/verify.sh` on `main`: **RESULT: OK** (106 snforge incl. the 30 `SavingsVault` tests from PR #4, 69 files / 957 vitest, enable-ci tests, lint, typecheck, build). Hosted CI on `ec0c923`: **success**: https://github.com/binharold/altinginibe/actions/runs/46535688446. No pull request is open. PR #4 (`SavingsVault`) was merged by the owner on GitHub earlier the same evening; its independent review is recorded in R10.
-- Older merge and verification notes (PRs #1 to #8, Sepolia round 2, docs cleanup, R8): [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
+- **PR #18 (R13-1 replay guard, docs trim), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 85 files / 1082 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
+- Older merge and verification notes: PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
 - Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
 
 ## Sepolia deployment (testnet only, 2026-11-29)
@@ -303,14 +160,6 @@ re-read (they come from the script's assertions).
 not declare classes (`-32603 Internal error`); the documented workaround is in [DEPLOY.md](DEPLOY.md).
 The Cartridge public Sepolia RPC answers "starknet sepolia is discontinued".
 
-## Sepolia round 2 (done 2026-11-30)
-
-- `scripts/sepolia-e2e.sh --resume` (owner's run in the original deployment checkout) sent one multicall,
-  `pay_round2` (approve + contribute(2) + release_payout(2)): [`0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65`](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65).
-  Result: phase Completed, vault MockUSDC balance 0 (see the round-2 result above). The circle is finished; a
-  rerun of `--resume` only re-checks and sends no transaction.
-- `contracts/` was not changed. The Sepolia contracts are immutable; any contract change needs a new Sepolia deploy and a review by a different account.
-
 ## Open items
 
 From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) (status words as there):
@@ -319,7 +168,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 |---|---|---|
 | A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | Deferred | The phone passkey test must pass first, so an enforced CSP does not break Cartridge sign-in. |
 | A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Partly addressed in draft PR #2 | Shared Redis cache and bounded scan range implemented. Incremental indexing remains open. The API exposes contributions and arrears counts separately. |
-| A-8 paymaster quota, upstream timeout, and `no-store` | Fixed | Timeout and no-store (PR #2); per-account quota (PR #6); shared daily budget and early exit when passive (PR #12). The proxy stays passive. |
+| A-8 paymaster quota, upstream timeout, and `no-store` | Fixed | Timeout and no-store (PR #2); per-account quota (PR #6); shared daily budget and early exit when passive (PR #12); each signed execution counted once (R13-1, PR #18). The proxy stays passive. |
 | F-2 Vercel and Netlify both supported | Deferred | Not in scope yet. |
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Done (PR #12) | `docs/archive/` created in the 2026-11-30 docs cleanup; root `SECURITY.md` added 2026-12-01. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
@@ -328,7 +177,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 
 Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9,
 XR4-3..6, organizer-signed invites (needs a contract change), live AVNU test (needs
-`PAYMASTER_API_KEY`), npm audit `zod`, the RFP gaps from the owner review section 4 (response doc section 3).
+`PAYMASTER_API_KEY`), npm audit `zod` (re-checked in R13: still no upstream fix), the RFP gaps from the owner review section 4 (response doc section 3).
 
 Latent, test/mock only (from the R8 round-5 clock scan, no chain-mode bug):
 `mockService.test.ts` start test with fixed `2027-04-05` (mock `startCircle` has no 24 h check),
@@ -337,7 +186,6 @@ real-clock `late` in `MockCircleService.contribute`.
 
 ## Owner actions
 
-- Close PRs #11 and #14 on GitHub: both are superseded and their fixes are on `main` (PRs #12, #13, #15 and #16). Closing them was not part of the review request, so the agent left them open.
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages.
 - STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed by PR #12, Bulgu 5).
