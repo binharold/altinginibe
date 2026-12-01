@@ -4,6 +4,14 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
+## Modern mobile UI/UX redesign (branch `ui/modern-ux-redesign`)
+
+- Refreshed the mobile-first PWA UI across every screen (`AppShell`, `WalletBar`, `LanguageSwitcher`, `HomeDashboard`, `FormingConfirmationPanel`, `OrderScheduleEditor`, `InviteView`, `PaymentReminderCard`, `TxStatusToast`, `/create`, `/join/[id]`, `/stats`, `/blocked`) while preserving all 7 RFP red lines, `<bdi>` / `dir="ltr"` bidi safety, iOS safe-area CSS contracts, and Tailwind `teal-*` white-label palette remapping.
+- Added custom SVG geometric `BrandMark` and lightweight stroke iconography (`Icons.tsx`), shimmer skeleton loaders (`Skeletons.tsx`), visual payment and confirmation progress bars, member avatar monograms with status indicators, a 3-step empty-state guide, live estimated pot preview on `/create`, and a strictly device-local `CircleSwitcher` routed through `services.listKnownCirclesOnDevice` (Red Line 4 compliant).
+- Streamlined `WalletBar` and `/join/[id]` by removing the dead disabled email placeholder button, and fixed `/stats` numeric counts to format with the active locale instead of hardcoded `en-US`.
+- Added i18n keys in `en.json`, `ur.json`, and `tl.json` with identical placeholders and zero red-line wording. `contracts/` unchanged.
+- New test `modernUi.test.ts`; verified with `scripts/verify.sh` and Chromium 390×844 viewport checks (English and Urdu RTL, zero horizontal overflow).
+
 ## 2026-12-01 audit fixes (merged into `main`, PR #12)
 
 - The owner's three audit PDFs (aq1 = aq3: G1-G6; aq2: Bulgu 1-12) were checked against `main` at

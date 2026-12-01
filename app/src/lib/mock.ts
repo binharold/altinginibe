@@ -1252,3 +1252,20 @@ export class MockCircleService implements CircleService {
 }
 
 export const circleService = new MockCircleService();
+
+/**
+ * Returns the circles currently held in this browser's mock session store.
+ * Device-local only (simulated preview equivalent of InviteKeyring.listVaults).
+ */
+export function listLocalMockCircles(): Array<{
+  id: string;
+  name: string;
+  phase: Phase;
+}> {
+  const store = readStore();
+  return Object.values(store).map((details) => ({
+    id: details.circle.id,
+    name: details.circle.name,
+    phase: details.circle.phase,
+  }));
+}

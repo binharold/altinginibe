@@ -64,9 +64,9 @@ export function VerifyMyName({
   }
 
   return (
-    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2" data-testid="verify-my-name">
-      <p className="text-sm font-semibold text-amber-900">{t("verifyNameTitle")}</p>
-      <p className="text-xs text-amber-900">{t("verifyNameHelp")}</p>
+    <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5" data-testid="verify-my-name">
+      <p className="text-sm font-semibold text-amber-950">{t("verifyNameTitle")}</p>
+      <p className="text-xs leading-relaxed text-amber-900">{t("verifyNameHelp")}</p>
       <label className="block text-xs font-semibold text-slate-700">
         {t("verifyNameLabel")}
         <input
@@ -74,19 +74,19 @@ export function VerifyMyName({
           maxLength={40}
           value={value}
           onChange={(e) => setName(e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-normal"
+          className="mt-1.5 min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-normal text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
         />
       </label>
       <button
         type="button"
         disabled={busy || value.trim().length === 0}
         onClick={() => void verify()}
-        className="w-full rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+        className="min-h-[44px] w-full rounded-xl bg-teal-700 px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-60"
       >
         {busy ? t("verifyNameBusy") : t("verifyNameButton")}
       </button>
       {message && (
-        <p role="status" className={`text-xs ${message.ok ? "text-emerald-800" : "text-rose-800"}`}>
+        <p role="status" className={`text-xs font-medium ${message.ok ? "text-emerald-800" : "text-rose-800"}`}>
           {message.text}
         </p>
       )}

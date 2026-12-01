@@ -1,10 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
+  --background: #f6f7f6;
+  --surface: #ffffff;
   --foreground: #0f172a;
   /* Height of the fixed bottom navigation (AppShell), without the safe-area inset. */
-  --bottom-nav-height: 3.5rem;
+  --bottom-nav-height: 4rem;
   /* Device safe-area insets. Only non-zero with viewport-fit=cover on notched iOS devices;
      0 on desktop and Android, so those layouts are unchanged. */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -24,9 +25,9 @@
   padding-right: max(1rem, var(--safe-right));
 }
 
-/* Main content clears the fixed bottom nav, the device safe area and a small gap. */
+/* Main content clears the fixed bottom nav, the device safe area and a comfortable gap. */
 .pb-bottom-nav {
-  padding-bottom: calc(var(--bottom-nav-height) + var(--safe-bottom) + 1rem);
+  padding-bottom: calc(var(--bottom-nav-height) + var(--safe-bottom) + 1.5rem);
 }
 
 /* The nav itself grows by the safe-area insets so its links stay above the home indicator. */
@@ -45,6 +46,60 @@
   bottom: calc(var(--bottom-nav-height) + var(--safe-bottom) + 0.75rem);
 }
 
+/* Soft tactile elevation for primary surface cards. */
+.surface-card {
+  background: var(--surface);
+  border: 1px solid rgb(226 232 240 / 0.85);
+  border-radius: 1.25rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 6px 20px -8px rgb(15 23 42 / 0.07);
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #e7ecef 25%, #f2f5f6 50%, #e7ecef 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer,
+  .animate-fade-in {
+    animation: none;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -56,4 +111,5 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
 }

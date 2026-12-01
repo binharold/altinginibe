@@ -18,6 +18,7 @@ import {
   reorderList,
   sameAddress,
 } from "./formingModel";
+import { IconArrowDown, IconArrowUp } from "../Icons";
 import { MemberIdentityBadge } from "./MemberIdentityBadge";
 
 export interface DraftRoundInput {
@@ -254,9 +255,9 @@ export function OrderScheduleEditor({
                     onClick={() =>
                       setDraftOrder((prev) => reorderList(prev, idx, "up"))
                     }
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-40"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-xs transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-teal-500/30 disabled:opacity-35"
                   >
-                    ↑
+                    <IconArrowUp className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
@@ -265,16 +266,16 @@ export function OrderScheduleEditor({
                     onClick={() =>
                       setDraftOrder((prev) => reorderList(prev, idx, "down"))
                     }
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-40"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-xs transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-teal-500/30 disabled:opacity-35"
                   >
-                    ↓
+                    <IconArrowDown className="h-4 w-4" />
                   </button>
                   {onRemoveMember && !isMemberOrganizer && (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => onRemoveMember(member.address)}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-rose-200 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
                     >
                       {t("removeButton")}
                     </button>

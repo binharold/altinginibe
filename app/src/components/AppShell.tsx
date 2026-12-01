@@ -5,6 +5,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { getWalletConfig } from "@/lib/wallet";
+import {
+  BrandMark,
+  IconBarChart,
+  IconCircleNav,
+  IconPlusCircle,
+  IconShare,
+} from "./Icons";
 import { NavInvite } from "./navInvite";
 import { TxStatusToast } from "./TxStatusToast";
 import { LanguageSwitcher } from "./LanguageSwitcher";
@@ -28,24 +35,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col bg-slate-50">
-      <header className="safe-top sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="safe-x flex items-center justify-between py-3">
+    <div className="mx-auto flex min-h-screen max-w-md flex-col bg-[var(--background)]">
+      <header className="safe-top sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+        <div className="safe-x flex items-center justify-between gap-2 py-2.5">
           <Link
             href="/"
-            className="flex items-center gap-2 text-base font-semibold tracking-tight text-slate-900"
+            className="group flex min-w-0 items-center gap-2.5 text-[15px] font-bold tracking-tight text-slate-900"
           >
             <span
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-600 to-teal-800 text-white shadow-sm ring-1 ring-teal-900/10 transition-transform group-active:scale-95"
               aria-hidden="true"
             >
-              ◎
+              <BrandMark className="h-[18px] w-[18px]" />
             </span>
-            <span>{t("brand")}</span>
+            <span className="truncate">{t("brand")}</span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {walletConfig.isMockMode && (
-              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
                 {t("mockWalletBadge")}
               </span>
             )}
@@ -55,7 +63,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {walletConfig.isMockMode && (
           <div
             role="status"
-            className="safe-x border-t border-amber-200 bg-amber-50 py-1.5 text-center text-[11px] font-medium text-amber-900"
+            className="safe-x border-t border-amber-200/70 bg-amber-50/90 py-1 text-center text-[11px] font-medium text-amber-900"
           >
             {t("simulatedBanner")}
           </div>
@@ -65,34 +73,82 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main ref={setMain} className="pb-bottom-nav safe-x flex-1 pt-5">{children}</main>
+      <main ref={setMain} className="pb-bottom-nav safe-x flex-1 pt-4">
+        {children}
+      </main>
       <TxStatusToast />
 
       <nav
         aria-label={t("brand")}
-        className="bottom-nav fixed bottom-0 left-1/2 z-20 w-full max-w-md -translate-x-1/2 border-t border-slate-200 bg-white/95 backdrop-blur"
+        className="bottom-nav fixed bottom-0 left-1/2 z-20 w-full max-w-md -translate-x-1/2 border-t border-slate-200/80 bg-white/95 shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.08)] backdrop-blur-md"
       >
-        <div className="bottom-nav-row grid grid-flow-col auto-cols-fr">
-          <NavLink href="/" active={pathname === "/"}>{t("home")}</NavLink>
-          <NavLink href="/create" active={pathname === "/create"}>{t("create")}</NavLink>
+        <div className="bottom-nav-row grid grid-flow-col auto-cols-fr px-2">
+          <NavLink
+            href="/"
+            active={pathname === "/"}
+            icon={<IconCircleNav className="h-[19px] w-[19px]" />}
+          >
+            {t("home")}
+          </NavLink>
+          <NavLink
+            href="/create"
+            active={pathname === "/create"}
+            icon={<IconPlusCircle className="h-[19px] w-[19px]" />}
+          >
+            {t("create")}
+          </NavLink>
           <NavInvite main={main} pathname={pathname}>
-            {href => <NavLink href={href} active={pathname.startsWith("/invite")}>{t("invite")}</NavLink>}
+            {(href) => (
+              <NavLink
+                href={href}
+                active={pathname.startsWith("/invite")}
+                icon={<IconShare className="h-[19px] w-[19px]" />}
+              >
+                {t("invite")}
+              </NavLink>
+            )}
           </NavInvite>
-          <NavLink href="/stats" active={pathname === "/stats"}>{t("stats")}</NavLink>
+          <NavLink
+            href="/stats"
+            active={pathname === "/stats"}
+            icon={<IconBarChart className="h-[19px] w-[19px]" />}
+          >
+            {t("stats")}
+          </NavLink>
         </div>
       </nav>
     </div>
   );
 }
 
-function NavLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+function NavLink({
+  href,
+  active,
+  icon,
+  children,
+}: {
+  href: string;
+  active: boolean;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <Link
       href={href}
-      className={`flex h-full flex-col items-center justify-center text-xs font-semibold transition-colors ${active ? "text-teal-700" : "text-slate-500 hover:text-slate-800"}`}
+      aria-current={active ? "page" : undefined}
+      className={`group flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+        active ? "text-teal-700" : "text-slate-500 hover:text-slate-800"
+      }`}
     >
-      <span>{children}</span>
-      <span className={`mt-1 h-1 w-6 rounded-full ${active ? "bg-teal-700" : "bg-transparent"}`} />
+      <span
+        className={`inline-flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+          active ? "bg-teal-50 text-teal-700" : "bg-transparent group-hover:bg-slate-100/80"
+        }`}
+        aria-hidden="true"
+      >
+        {icon}
+      </span>
+      <span className="leading-none">{children}</span>
     </Link>
   );
 }

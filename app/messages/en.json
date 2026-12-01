@@ -106,7 +106,11 @@
     "historyTruncatedTitle": "Some activity could not be loaded",
     "historyTruncatedBody": "This circle has more on-chain activity than the app reads at once, so not all of it could be loaded. Late flags and some payout releases may show as unknown. Paid status and amounts owed are read straight from the contract and are exact.",
     "historyTruncatedFormingBody": "This circle has more on-chain activity than the app reads at once, so not all of it could be loaded. Some join requests may be missing from the list. Approved members are read straight from the contract and are exact.",
-    "payoutReleaseUnknown": "Round {round}: payout status unavailable"
+    "payoutReleaseUnknown": "Round {round}: payout status unavailable",
+    "yourCircles": "Your circles on this device",
+    "onboardingStep1": "Create a private circle and set the contribution rules.",
+    "onboardingStep2": "Share the invite link only with people you trust.",
+    "onboardingStep3": "Everyone confirms the fixed payout order before start."
   },
   "forming": {
     "title": "Confirm payout order & schedule",
@@ -222,7 +226,9 @@
     "approveSessionAndJoin": "Approve session & join circle",
     "approvingSession": "Approving session…",
     "openInviteInstead": "Go to invite link",
-    "privateModeOrganizerNotSupported": "Private mode (beta) is for members only. Sign out of private mode and sign in with your passkey to create a circle."
+    "privateModeOrganizerNotSupported": "Private mode (beta) is for members only. Sign out of private mode and sign in with your passkey to create a circle.",
+    "estimatedPotLabel": "Estimated round pot",
+    "estimatedPotHint": "Based on {payers} paying members per round"
   },
   "invite": {
     "title": "Invite your group",
