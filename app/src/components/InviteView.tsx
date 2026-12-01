@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { formatUsdcAmount } from "@/lib/dates";
 import { DEFAULT_CIRCLE_ID } from "@/lib/circleRules";
 import { CircleTxError } from "@/lib/chain/errors";
-import { normalizeFelt } from "@/lib/chain/config";
+import { sameFelt } from "@/lib/chain/config";
 import { getChainCircleService, getCircleService, isChainMode } from "@/lib/services";
 import { useWallet } from "@/lib/wallets/useWallet";
 import {
@@ -20,9 +20,12 @@ import type { CircleDetails } from "@/lib/types";
 export function InviteView({ circleId }: { circleId?: string }) {
   const t = useTranslations("invite");
   const tCommon = useTranslations("common");
+  const tHome = useTranslations("home");
 
   const [details, setDetails] = useState<CircleDetails | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [origin, setOrigin] = useState<string | undefined>(undefined);
   const [webShareAvailable, setWebShareAvailable] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -36,47 +39,53 @@ export function InviteView({ circleId }: { circleId?: string }) {
   useEffect(() => {
     let active = true;
     async function load() {
-      const circleService = getCircleService();
-      const chain = isChainMode();
-      const targetId = circleId || (chain ? null : DEFAULT_CIRCLE_ID);
-      const found = targetId ? await circleService.getCircle(targetId) : null;
-      if (!active) return;
+      setLoadError(false);
+      try {
+        const circleService = getCircleService();
+        const chain = isChainMode();
+        const targetId = circleId || (chain ? null : DEFAULT_CIRCLE_ID);
+        const found = targetId ? await circleService.getCircle(targetId) : null;
+        if (!active) return;
 
-      setOrigin(window.location.origin);
-      setWebShareAvailable(canUseWebShare());
+        setOrigin(window.location.origin);
+        setWebShareAvailable(canUseWebShare());
 
-      if (!found && circleId) {
-        // Unknown explicit circle ID shows not-found instead of falling back to default circle (A-12).
-        setNotFound(true);
-        setDetails(null);
-        return;
-      }
+        if (!found && circleId) {
+          // Unknown explicit circle ID shows not-found instead of falling back to default circle (A-12).
+          setNotFound(true);
+          setDetails(null);
+          return;
+        }
 
-      const resolved = found ?? (await circleService.getDefaultCircle());
-      // Chain mode: an invite can only be shared from the device that holds its code.
-      if (!resolved || !resolved.circle.inviteCode) {
-        if (active) {
+        const resolved = found ?? (await circleService.getDefaultCircle());
+        if (!active) return;
+        // Chain mode: an invite can only be shared from the device that holds its code.
+        if (!resolved || !resolved.circle.inviteCode) {
           setCodelessCircle(chain && resolved ? resolved : null);
           setNotFound(true);
           setDetails(null);
+          return;
         }
-        return;
-      }
-      if (active) {
         setNotFound(false);
         setDetails(resolved);
+      } catch {
+        if (active) {
+          setLoadError(true);
+          setDetails(null);
+        }
       }
     }
-    load();
+    void load();
     return () => {
       active = false;
     };
-  }, [circleId]);
+  }, [circleId, reloadKey]);
 
   const isOrganizerHere =
     codelessCircle !== null &&
+    codelessCircle.circle.phase === "Forming" &&
     wallet.address !== null &&
-    normalizeFelt(wallet.address) === normalizeFelt(codelessCircle.circle.organizer);
+    sameFelt(wallet.address, codelessCircle.circle.organizer);
 
   async function handleAddDeviceCode() {
     if (!codelessCircle || addingCode) return;
@@ -92,6 +101,21 @@ export function InviteView({ circleId }: { circleId?: string }) {
     } finally {
       setAddingCode(false);
     }
+  }
+
+  if (loadError) {
+    return (
+      <section role="alert" className="rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-sm">
+        <p className="text-sm text-rose-700">{tHome("loadError")}</p>
+        <button
+          type="button"
+          onClick={() => setReloadKey((n) => n + 1)}
+          className="mt-4 inline-block rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          {tCommon("retry")}
+        </button>
+      </section>
+    );
   }
 
   if (notFound && isOrganizerHere) {

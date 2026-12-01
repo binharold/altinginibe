@@ -1025,9 +1025,11 @@ export class StarknetCircleService implements CircleService {
         fields,
         issuedAt,
       });
-      // XCF-4: the account may have switched while this write waited in its slot.
-      if (expectedAccount) this.assertStillAccount(signer, expectedAccount);
+      // XCF-4: the account may have switched or signed out while waiting in its slot or during the wallet prompt.
+      const targetAccount = expectedAccount ?? signer.address;
+      this.assertStillAccount(signer, targetAccount);
       const signature = (await signer.signTypedData(typedData)).map((x) => normalizeFelt(x));
+      this.assertStillAccount(signer, targetAccount);
       return submit({ issuedAt, signature });
     });
     const tail = run.catch(() => undefined);
@@ -1126,24 +1128,66 @@ export class StarknetCircleService implements CircleService {
       inviteCodeHash: await sha256Hex(inviteCode),
       organizerName,
     };
-    await this.signedWrite(signer, "register", vault, fields, (signed) =>
-      this.metadata.register({
-        vault,
-        ...fields,
-        address: normalizeFelt(signer.address),
-        ...signed,
-      })
+    await this.signedWrite(
+      signer,
+      "register",
+      vault,
+      fields,
+      (signed) =>
+        this.metadata.register({
+          vault,
+          ...fields,
+          address: normalizeFelt(signer.address),
+          ...signed,
+        }),
+      organizerAddress
     );
 
     if (input.organizerIsMember !== false) {
-      // Refresh passkey session policies so request_join & approve_member on the
-      // brand-new vault are covered (U-1). No-op on devnet or when already covered.
       await this.ensureSessionCovers?.(vault);
-      // The organizer joins through the same on-chain request/approval as everyone else.
       await this.send("requestJoin", [buildRequestJoinCall(vault)], organizerAddress);
       await this.send(
         "approveMember",
         [buildApproveMemberCall(vault, normalizeFelt(signer.address))],
+        organizerAddress
+      );
+    }
+    return this.readDetails(vault);
+  }
+
+  /**
+   * Idempotently completes the organizer's own membership enrollment on a newly created
+   * Forming circle after passkey session approval. Checks on-chain `organizer()`,
+   * `is_member`, and `is_pending` so retrying after a cancelled session refresh or a
+   * partial `request_join` never reverts with BAD_MEMBER or prompts an extra SNIP-12 claim.
+   */
+  async completeOrganizerEnrollment(
+    vaultAddress: Address,
+    organizerAddress: Address
+  ): Promise<CircleDetails> {
+    const vault = normalizeFelt(vaultAddress);
+    const signer = this.requireSigner(organizerAddress);
+    const check = await this.verifyVault(vault);
+    if (!check.ok) throw new Error(`Vault failed the pin check: ${check.reason}`);
+    const cfg = await this.readVaultConfig(vault);
+    if (!sameFelt(cfg.organizer, signer.address)) {
+      throw new CircleTxError("WRONG_ACCOUNT", {
+        message: "Connected account is not this circle's organizer",
+      });
+    }
+    await this.ensureSessionCovers?.(vault);
+    const orgFelt = normalizeFelt(signer.address);
+    const [alreadyMember, alreadyPending] = await Promise.all([
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isMember, [orgFelt]),
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [orgFelt]),
+    ]);
+    if (!alreadyMember) {
+      if (!alreadyPending) {
+        await this.send("requestJoin", [buildRequestJoinCall(vault)], organizerAddress);
+      }
+      await this.send(
+        "approveMember",
+        [buildApproveMemberCall(vault, orgFelt)],
         organizerAddress
       );
     }
@@ -1219,12 +1263,18 @@ export class StarknetCircleService implements CircleService {
     const signer = this.requireSigner(cfg.organizer);
     const inviteCode = generateInviteCode();
     const fields = { inviteCodeHash: await sha256Hex(inviteCode) };
-    await this.signedWrite(signer, "add_code", vault, fields, (signed) =>
-      this.metadata.addInviteCode(vault, {
-        ...fields,
-        address: normalizeFelt(signer.address),
-        ...signed,
-      })
+    await this.signedWrite(
+      signer,
+      "add_code",
+      vault,
+      fields,
+      (signed) =>
+        this.metadata.addInviteCode(vault, {
+          ...fields,
+          address: normalizeFelt(signer.address),
+          ...signed,
+        }),
+      cfg.organizer
     );
     this.keyring.set(vault, inviteCode);
     this.keyring.setLastUsed(vault);
@@ -1373,7 +1423,7 @@ export class StarknetCircleService implements CircleService {
     }
     if (!view || !Array.isArray(view.claims)) return;
     const key = displayNameKey(displayName);
-    const blocking = view.claims.some(
+    const candidates = view.claims.filter(
       (c) =>
         typeof c?.address === "string" &&
         typeof c.displayName === "string" &&
@@ -1381,7 +1431,25 @@ export class StarknetCircleService implements CircleService {
         displayNameKey(c.displayName) === key &&
         !(c.verified === false && c.source === "unverifiable")
     );
-    if (blocking) throw new MetadataError(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+    if (candidates.length === 0) return;
+    // Seed claims and the circle's organizer always keep their names; for up to 4 other
+    // holders, verify they are still pending/member on-chain (matching server-side Codex F1).
+    if (
+      candidates.length > 4 ||
+      candidates.some(
+        (c) =>
+          c.source === "seed" ||
+          (typeof view.organizer === "string" && sameFelt(c.address, view.organizer))
+      )
+    ) {
+      throw new MetadataError(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+    }
+    const stillLinked = await Promise.all(
+      candidates.map((c) => this.isLinkedForClaim(vault, c.address).catch(() => true))
+    );
+    if (stillLinked.some(Boolean)) {
+      throw new MetadataError(409, NAME_TAKEN_ERROR, "NAME_TAKEN");
+    }
   }
 
   /** XCF-6 style: the private claim runs detached after the join and never throws. */
@@ -1787,8 +1855,9 @@ export class StarknetCircleService implements CircleService {
     call: (vault: Address) => ContractCall
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(circleId);
+    const expected = this.requireSigner().address;
     await this.ensureSessionCovers?.(vault);
-    await this.send(label, [call(vault)]);
+    await this.send(label, [call(vault)], expected);
     return this.readDetails(vault);
   }
 

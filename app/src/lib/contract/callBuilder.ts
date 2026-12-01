@@ -382,7 +382,16 @@ export function assertExactApproveCall(
   }
 
   const [spender, low, high] = approveCall.calldata;
-  if (spender.toLowerCase() !== vaultAddress.toLowerCase()) {
+  let sameVault = false;
+  try {
+    sameVault =
+      /^0x[0-9a-fA-F]{1,64}$/.test(spender.trim()) &&
+      /^0x[0-9a-fA-F]{1,64}$/.test(vaultAddress.trim()) &&
+      BigInt(spender) === BigInt(vaultAddress);
+  } catch {
+    sameVault = false;
+  }
+  if (!sameVault && spender.toLowerCase() !== vaultAddress.toLowerCase()) {
     throw new Error("Approve spender does not match circle vault address");
   }
 

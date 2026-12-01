@@ -50,6 +50,7 @@ owner's audits in Turkish.
 | [codex-2026-12-01-response.md](codex-2026-12-01-response.md) | Codex review (2026-12-01) | `main` at `e0f3917`: metadata claims, wallet session races, paymaster quota store | 3 findings, all verified and fixed with tests that fail on the old code (stale claims released on contention; identity generation for connects; quota counted only in the shared store). |
 | [R10-savings-vault-review.md](R10-savings-vault-review.md) | R10 (2026-12-01) | Independent SavingsVault review on main at `8d298b6` | APPROVED for testnet (devnet/Sepolia) deployment. 1 Low, 2 Info. |
 | [R11-sepolia-savings-script-review.md](R11-sepolia-savings-script-review.md) | R11 | Sepolia savings release script at `306b350` | One Medium fixed. Corrected resume approved after unlock. |
+| [R12-deep-audit.md](R12-deep-audit.md) | R12 (2026-12-01) | Whole-repo line-by-line security & optimization audit (`7f8670e`) | `contracts/` clean and unchanged; F-01…F-08 fixed in `app/` and `scripts/setup.sh` with 25 regression tests (`deepAuditFixes.test.ts`). |
 
 Later rounds superseded some findings; the per-finding status files (`*-response.md`) and
 [`docs/STATUS.md`](../STATUS.md) hold the current state.

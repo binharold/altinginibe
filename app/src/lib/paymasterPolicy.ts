@@ -8,9 +8,10 @@ import {
   VAULT_WRITE_ENTRYPOINTS,
 } from "./contract/names";
 import { SN_MAIN_CHAIN_ID, SN_SEPOLIA_CHAIN_ID } from "./contract/network";
+import { MAX_ACCOUNT_SIGNATURE_LENGTH } from "./metadata/verify";
 import type { Address } from "./types";
 
-export const PAYMASTER_MAX_BODY_BYTES = 8_192; // 8 KB
+export const PAYMASTER_MAX_BODY_BYTES = 16_384; // 16 KB (fits 30-member schedule + WebAuthn signature)
 export const PAYMASTER_MAX_CALLS_PER_TX = 3; // [approve, contribute|pay_arrears(, release_payout)] or single call
 export const PAYMASTER_RATE_LIMIT_MAX_REQUESTS = 30;
 export const PAYMASTER_RATE_LIMIT_WINDOW_MS = 60_000;
@@ -20,7 +21,7 @@ export const PAYMASTER_RATE_LIMIT_MAX_KEYS = 10_000;
 /** Calldata felts per call. set_payout_order needs 2 + 2 * MAX_MEMBERS (30) = 62. */
 export const PAYMASTER_MAX_CALLDATA_PER_CALL = 128;
 /** Signature felts. Covers Stark (2), multi-signer and WebAuthn account signatures. */
-export const PAYMASTER_MAX_SIGNATURE_LENGTH = 128;
+export const PAYMASTER_MAX_SIGNATURE_LENGTH = MAX_ACCOUNT_SIGNATURE_LENGTH;
 /**
  * Latest accepted `Execute Before` / `time_bounds.execute_before`, relative to now.
  * AVNU's default validity window is 3600 s; 24 h leaves room for clock skew and
@@ -481,9 +482,14 @@ interface ParsedTypedData {
   calls: { to: string; selector: string; calldata: string[] }[];
 }
 
+export type PaymasterEnvelopeDeps = Pick<
+  PaymasterPolicyDeps,
+  "chainId" | "outsideExecutionCallers" | "nowMs"
+>;
+
 function parseTypedData(
   value: unknown,
-  deps: PaymasterPolicyDeps,
+  deps: PaymasterEnvelopeDeps,
   nowSeconds: number
 ): ParsedTypedData {
   const typed = strictObject(value, "typed_data", ["types", "primaryType", "domain", "message"]);
@@ -595,7 +601,7 @@ function parseTypedData(
  * sponsored fee mode), rejects unknown keys at every level, and returns the
  * calls to evaluate plus a freshly built upstream body.
  */
-function parseSnip29Request(payload: unknown, deps: PaymasterPolicyDeps): ParsedRequest {
+function parseSnip29Request(payload: unknown, deps: PaymasterEnvelopeDeps): ParsedRequest {
   if (Array.isArray(payload)) bad("Batch JSON-RPC requests are not accepted.");
   if (!isPlainObject(payload)) bad("Invalid JSON-RPC request.");
   if (typeof payload.method !== "string" || !ALLOWED_PAYMASTER_RPC_METHODS.has(payload.method)) {
@@ -749,8 +755,10 @@ export function checkCallArguments(call: ContractCall): string | null {
       if (!order.every((a) => inRange(a, BigInt(1), ADDRESS_BOUND))) {
         return "set_payout_order order holds an invalid address.";
       }
-      if (!deadlines.every((d) => inRange(d, BigInt(1), U64_BOUND))) {
-        return "set_payout_order deadlines must be u64 timestamps.";
+      // CircleVault rejects deadlines > u64::MAX - GRACE_SECONDS so deadline + GRACE_SECONDS never overflows.
+      const maxDeadlineBound = U64_BOUND - BigInt(CONTRACT_CONSTANTS.GRACE_SECONDS);
+      if (!deadlines.every((d) => inRange(d, BigInt(1), maxDeadlineBound))) {
+        return "set_payout_order deadlines must be valid timestamps within contract bounds.";
       }
       return null;
     }
@@ -855,15 +863,6 @@ export async function validateSponsoredCalls(
     }
 
     const vaultAddress = second.contractAddress;
-    const verified = await isVerifiedVault(deps, vaultAddress);
-    if (!verified) {
-      return {
-        allowed: false,
-        status: 403,
-        reason: "Target vault is not registered by the circle factory.",
-      };
-    }
-
     if (first.calldata.length !== 3) {
       return { allowed: false, status: 400, reason: "Malformed approve calldata." };
     }
@@ -893,6 +892,20 @@ export async function validateSponsoredCalls(
       };
     }
 
+    for (const call of calls.slice(1)) {
+      const argumentError = checkCallArguments(call);
+      if (argumentError) return { allowed: false, status: 403, reason: argumentError };
+    }
+
+    const verified = await isVerifiedVault(deps, vaultAddress);
+    if (!verified) {
+      return {
+        allowed: false,
+        status: 403,
+        reason: "Target vault is not registered by the circle factory.",
+      };
+    }
+
     // Default deny: without a contribution source no approve is sponsored.
     const expected =
       typeof deps.getVaultContribution === "function"
@@ -904,11 +917,6 @@ export async function validateSponsoredCalls(
         status: 403,
         reason: "Approve amount must equal the vault contribution exactly.",
       };
-    }
-
-    for (const call of calls.slice(1)) {
-      const argumentError = checkCallArguments(call);
-      if (argumentError) return { allowed: false, status: 403, reason: argumentError };
     }
 
     return { allowed: true };
@@ -947,21 +955,33 @@ export async function validateSponsoredCalls(
   return { allowed: true };
 }
 
+export type ParsedPaymasterEnvelopeResult =
+  | { ok: true; parsed: ParsedRequest }
+  | { ok: false; status: number; reason: string };
+
 /**
- * Validates a SNIP-29 paymaster request and, when it is allowed, returns the
- * rebuilt upstream body. Callers must forward `upstreamBody` and nothing else.
+ * Pure synchronous SNIP-29 JSON-RPC envelope & typed_data validation (zero RPC calls).
+ * Used by handlePaymasterPost before checking whether sponsorship is enabled/configured
+ * so unconfigured deployments never make Starknet RPC calls on untrusted requests.
  */
-export async function validatePaymasterRequest(
+export function parsePaymasterEnvelopeSync(
   payload: unknown,
+  deps: PaymasterEnvelopeDeps
+): ParsedPaymasterEnvelopeResult {
+  try {
+    return { ok: true, parsed: parseSnip29Request(payload, deps) };
+  } catch (err) {
+    if (err instanceof PolicyError) {
+      return { ok: false, status: err.status, reason: err.message };
+    }
+    return { ok: false, status: 400, reason: "Invalid paymaster request." };
+  }
+}
+
+export async function completePaymasterValidation(
+  parsed: ParsedRequest,
   deps: PaymasterPolicyDeps
 ): Promise<PolicyValidationResult> {
-  let parsed: ParsedRequest;
-  try {
-    parsed = parseSnip29Request(payload, deps);
-  } catch (err) {
-    if (err instanceof PolicyError) return { allowed: false, status: err.status, reason: err.message };
-    return { allowed: false, status: 400, reason: "Invalid paymaster request." };
-  }
   if (
     sameAddress(parsed.userAddress, deps.factoryAddress) ||
     sameAddress(parsed.userAddress, deps.usdcTokenAddress)
@@ -971,6 +991,21 @@ export async function validatePaymasterRequest(
   const verdict = await validateSponsoredCalls(parsed.policyCalls, deps, parsed.userAddress);
   if (!verdict.allowed) return verdict;
   return { allowed: true, upstreamBody: parsed.upstreamBody };
+}
+
+/**
+ * Validates a SNIP-29 paymaster request and, when it is allowed, returns the
+ * rebuilt upstream body. Callers must forward `upstreamBody` and nothing else.
+ */
+export async function validatePaymasterRequest(
+  payload: unknown,
+  deps: PaymasterPolicyDeps
+): Promise<PolicyValidationResult> {
+  const envelope = parsePaymasterEnvelopeSync(payload, deps);
+  if (!envelope.ok) {
+    return { allowed: false, status: envelope.status, reason: envelope.reason };
+  }
+  return completePaymasterValidation(envelope.parsed, deps);
 }
 
 /**

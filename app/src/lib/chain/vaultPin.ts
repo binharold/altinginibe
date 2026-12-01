@@ -17,8 +17,14 @@ export type VaultCheck =
         | "TOKEN_MISMATCH";
     };
 
+export const STARKNET_CONTRACT_ADDRESS_BOUND = BigInt(1) << BigInt(251);
+
 export function isHexAddress(value: unknown): value is string {
-  return typeof value === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(value.trim());
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!/^0x[0-9a-fA-F]{1,64}$/.test(trimmed)) return false;
+  const parsed = BigInt(trimmed);
+  return parsed > BigInt(0) && parsed < STARKNET_CONTRACT_ADDRESS_BOUND;
 }
 
 async function readBool(rpc: ChainRpc, contractAddress: Address, entrypoint: string, calldata: string[] = []) {

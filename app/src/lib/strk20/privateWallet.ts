@@ -95,9 +95,15 @@ export function isIdentityChange(change: unknown, connectedAddress: string, expe
   return false;
 }
 
-/** Wallet Standard icons are data URIs; anything else is not rendered. */
+export const MAX_WALLET_ICON_CHARS = 65_536;
+
+/** Wallet Standard icons are bounded image data URIs; anything else is not rendered. */
 export function safeWalletIcon(icon: unknown): string | null {
-  return typeof icon === "string" && /^data:image\/(svg\+xml|png|webp|gif|jpeg)[;,]/i.test(icon) ? icon : null;
+  return typeof icon === "string" &&
+    icon.length <= MAX_WALLET_ICON_CHARS &&
+    /^data:image\/(svg\+xml|png|webp|gif|jpeg)[;,]/i.test(icon)
+    ? icon
+    : null;
 }
 
 function parseVersion(value: string): [number, number, number] | null {

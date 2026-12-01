@@ -59,11 +59,38 @@ install_snfoundry() {
   fi
 }
 
+install_devnet_prebuilt() {
+  local want="$1" os arch target url tmp
+  [ -n "$want" ] || return 1
+  os="$(uname -s 2>/dev/null || true)"
+  arch="$(uname -m 2>/dev/null || true)"
+  case "$os:$arch" in
+    Linux:x86_64) target="x86_64-unknown-linux-gnu" ;;
+    Linux:aarch64|Linux:arm64) target="aarch64-unknown-linux-gnu" ;;
+    Darwin:arm64|Darwin:aarch64) target="aarch64-apple-darwin" ;;
+    Darwin:x86_64) target="x86_64-apple-darwin" ;;
+    *) return 1 ;;
+  esac
+  url="https://github.com/0xSpaceShard/starknet-devnet/releases/download/v${want}/starknet-devnet-${target}.tar.gz"
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/starknet-devnet.XXXXXXXX")"
+  if curl --proto '=https' --tlsv1.2 -fsSL --max-time 60 "$url" | tar -xz -C "$tmp" &&
+    [ -f "$tmp/starknet-devnet" ]; then
+    mkdir -p "$HOME/.local/bin"
+    install -m 0755 "$tmp/starknet-devnet" "$HOME/.local/bin/starknet-devnet"
+    rm -rf -- "$tmp"
+    return 0
+  fi
+  rm -rf -- "$tmp"
+  return 1
+}
+
 install_devnet() {
   local want="$1"
   if have asdf && [ -n "$want" ]; then
     asdf plugin add starknet-devnet >/dev/null 2>&1 || true
     asdf install starknet-devnet "$want"
+  elif install_devnet_prebuilt "$want"; then
+    return 0
   elif have cargo; then
     if [ -n "$want" ]; then
       cargo install starknet-devnet --locked --version "$want"
@@ -71,7 +98,7 @@ install_devnet() {
       cargo install starknet-devnet --locked
     fi
   else
-    warn "starknet-devnet missing and neither asdf nor cargo is available."
+    warn "starknet-devnet missing and neither asdf, prebuilt release, nor cargo is available."
     warn "Install manually: https://starknet-io.github.io/starknet-devnet/docs/running/install"
     return 0
   fi

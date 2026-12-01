@@ -6,6 +6,11 @@ import { PHASE_ENUM, PERIOD_KIND_ENUM } from "../contract/names";
 import type { Address, PeriodKind, Phase } from "../types";
 import { normalizeFelt } from "./config";
 
+const FIELD_PRIME =
+  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+const ADDRESS_BOUND = BigInt(1) << BigInt(251);
+const U128_BOUND = BigInt(1) << BigInt(128);
+
 export class FeltReader {
   private index = 0;
 
@@ -17,7 +22,19 @@ export class FeltReader {
     }
     const raw = this.felts[this.index];
     this.index += 1;
-    return BigInt(raw);
+    if (typeof raw !== "string" || raw.trim().length === 0) {
+      throw new Error(`Malformed contract response: ${label} is not a felt`);
+    }
+    let value: bigint;
+    try {
+      value = BigInt(raw);
+    } catch {
+      throw new Error(`Malformed contract response: ${label} is not a felt`);
+    }
+    if (value < BigInt(0) || value >= FIELD_PRIME) {
+      throw new Error(`Malformed contract response: ${label} is out of field range`);
+    }
+    return value;
   }
 
   felt(label = "felt"): bigint {
@@ -25,7 +42,11 @@ export class FeltReader {
   }
 
   address(label = "address"): Address {
-    return normalizeFelt(this.next(label));
+    const v = this.next(label);
+    if (v >= ADDRESS_BOUND) {
+      throw new Error(`Malformed contract response: ${label} exceeds ContractAddress range`);
+    }
+    return normalizeFelt(v);
   }
 
   bool(label = "bool"): boolean {
@@ -39,19 +60,23 @@ export class FeltReader {
   /** Small unsigned integers (u8..u64) returned as JS numbers; u64 timestamps fit in 2^53. */
   int(label = "int"): number {
     const v = this.next(label);
-    if (v > BigInt(Number.MAX_SAFE_INTEGER)) {
+    if (v < BigInt(0) || v > BigInt(Number.MAX_SAFE_INTEGER)) {
       throw new Error(`Malformed contract response: ${label} exceeds safe integer`);
     }
     return Number(v);
   }
 
   u128(label = "u128"): bigint {
-    return this.next(label);
+    const v = this.next(label);
+    if (v >= U128_BOUND) {
+      throw new Error(`Malformed contract response: ${label} exceeds u128`);
+    }
+    return v;
   }
 
   u256(label = "u256"): bigint {
-    const low = this.next(`${label}.low`);
-    const high = this.next(`${label}.high`);
+    const low = this.u128(`${label}.low`);
+    const high = this.u128(`${label}.high`);
     return (high << BigInt(128)) + low;
   }
 

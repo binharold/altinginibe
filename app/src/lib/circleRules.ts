@@ -47,7 +47,10 @@ export function extractInviteCodeFromHash(hash: string): string | null {
  * - Rejects empty strings, names > 60 chars, URLs, HTML tags, or 0x addresses
  */
 export function validateCircleName(rawName: string): string {
-  const cleaned = rawName.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
+  const cleaned = rawName
+    .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "")
+    .replace(/[\r\n\t\x00-\x1f\x7f-\x9f]+/g, " ")
+    .trim();
   if (cleaned.length === 0) {
     throw new Error("Circle name cannot be empty");
   }

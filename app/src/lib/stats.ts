@@ -341,25 +341,49 @@ async function redisStatsCommand(store: RedisStatsStore, args: string[]): Promis
   }
 }
 
-function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
+/** Clock-skew allowance (ms) so serverless instances slightly behind the writer still accept Redis hits. */
+export const STATS_CACHE_CLOCK_SKEW_MS = 60_000;
+
+function parseStatsCacheEntry(raw: unknown, nowMs: number, ttlMs = STATS_CACHE_TTL_MS): CacheEntry | null {
   if (typeof raw !== "string") return null;
   try {
     const { value, expiresAt } = JSON.parse(raw) as { value: Record<string, unknown>; expiresAt: number };
-    if (!Number.isSafeInteger(expiresAt) || expiresAt <= nowMs || expiresAt > nowMs + STATS_CACHE_TTL_MS) {
+    if (
+      !Number.isSafeInteger(expiresAt) ||
+      expiresAt <= nowMs ||
+      expiresAt > nowMs + ttlMs + STATS_CACHE_CLOCK_SKEW_MS
+    ) {
       return null;
     }
-    if (!value || value.status !== "ok" || value.network !== "sepolia" || typeof value.partial !== "boolean" ||
-        Object.keys(value).length !== ALLOWED_STATS_OK_KEYS.length) return null;
+    if (
+      !value ||
+      value.status !== "ok" ||
+      (value.network !== "sepolia" && value.network !== "devnet") ||
+      typeof value.partial !== "boolean" ||
+      Object.keys(value).length !== ALLOWED_STATS_OK_KEYS.length
+    ) {
+      return null;
+    }
     for (const key of ALLOWED_STATS_OK_KEYS) {
       if (key === "status" || key === "network" || key === "partial") continue;
       const field = value[key];
-      if (key === "totalPaidOutBaseUnits" || key === "totalPaidOutUsdc") {
+      if (key === "totalPaidOutBaseUnits") {
+        if (typeof field !== "string" || !/^\d+$/.test(field)) return null;
+      } else if (key === "totalPaidOutUsdc") {
         if (typeof field !== "string" || !/^\d+(?:\.\d{1,6})?$/.test(field)) return null;
       } else if (typeof field !== "number" || !Number.isSafeInteger(field) || field < 0) {
         return null;
       }
     }
-    return { value: value as unknown as OnChainStatsOk, expiresAt };
+    const typed = value as unknown as OnChainStatsOk;
+    if (
+      typed.circlesCompleted > typed.circlesStarted ||
+      typed.circlesStarted > typed.circlesCreated ||
+      typed.contributionsCount + typed.arrearsPaymentsCount !== typed.paymentsMade
+    ) {
+      return null;
+    }
+    return { value: typed, expiresAt };
   } catch {
     return null;
   }
@@ -396,14 +420,19 @@ export async function getCachedOnChainStats(
   const redisKey = `altinginibe:stats:v1:${cacheKey}`;
   const promise = (async () => {
     if (sharedStore) {
-      const shared = parseStatsCacheEntry(await redisStatsCommand(sharedStore, ["GET", redisKey]), nowMs);
+      const shared = parseStatsCacheEntry(
+        await redisStatsCommand(sharedStore, ["GET", redisKey]),
+        nowMs,
+        ttlMs
+      );
       if (shared) {
         statsCache.set(cacheKey, shared);
         return shared.value;
       }
     }
     const value = await loader();
-    const entry = { value, expiresAt: nowMs + ttlMs };
+    const writtenAt = options.nowMs ?? Date.now();
+    const entry = { value, expiresAt: writtenAt + ttlMs };
     statsCache.set(cacheKey, entry);
     if (sharedStore) {
       await redisStatsCommand(sharedStore, ["SET", redisKey, JSON.stringify(entry), "PX", String(ttlMs)]);

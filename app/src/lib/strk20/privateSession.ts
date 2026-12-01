@@ -299,7 +299,10 @@ export async function connectPrivateWalletById(id: string): Promise<void> {
     if (connectionAttempt !== attempt) return;
     const { config, infra } = chainContext();
     const conn = await connectPrivateWallet(wallet, { rpcUrl: config.rpcUrl, infra });
-    if (connectionAttempt !== attempt) return;
+    if (connectionAttempt !== attempt) {
+      await conn.disconnect().catch(() => undefined);
+      return;
+    }
     connection = conn;
     unsubscribeChange = conn.onChange(() => {
       if (connection === conn) void teardown("PRIVATE_WALLET_CHANGED");
@@ -389,7 +392,14 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
       err instanceof Strk20InfrastructureError && err.message === "Shadow address mismatch."
         ? "PRIVATE_IDENTITY_MISMATCH"
         : errorKeyOf(err);
-    set({ binding: false, errorKey: key });
+    clearPrivateIdentity();
+    set({
+      binding: false,
+      boundVault: null,
+      shadowAddress: null,
+      shadowDeployed: null,
+      errorKey: key,
+    });
   }
 }
 

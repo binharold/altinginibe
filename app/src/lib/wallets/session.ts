@@ -263,8 +263,12 @@ export async function connectDevnet(index?: number): Promise<void> {
     return;
   }
   await endPrivateMode();
+  const prevConn = cartridgeConn;
+  cartridgeConn = null;
+  signer = null;
   const generation = beginIdentityChange("devnet");
-  set({ status: "connecting", messageKey: null });
+  set({ status: "connecting", kind: null, address: null, messageKey: null, privateVault: null });
+  if (prevConn) await prevConn.disconnect().catch(() => undefined);
   try {
     if (!devnet) {
       const mod = await loadDevnetModule();
@@ -314,8 +318,10 @@ export async function connectCartridge(extra: readonly string[] = []): Promise<v
     return;
   }
   await endPrivateMode();
+  signer = null;
+  cartridgeConn = null;
   const generation = beginIdentityChange("cartridge");
-  set({ status: "connecting", messageKey: null });
+  set({ status: "connecting", kind: null, address: null, messageKey: null, privateVault: null });
   try {
     const mergedVaults = mergeSessionVaults(config, extra);
     const { connectStarkzapCartridge } = await import("./starkzapWallet");

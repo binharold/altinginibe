@@ -24,7 +24,12 @@ import type {
 } from "./types";
 import { displayNameKey } from "./displayNameKey";
 import { NAME_TAKEN_ERROR } from "./types";
-import { SignatureCheckUnavailableError, verifyAccountSignature, type SignatureVerdict } from "./verify";
+import {
+  MAX_ACCOUNT_SIGNATURE_LENGTH,
+  SignatureCheckUnavailableError,
+  verifyAccountSignature,
+  type SignatureVerdict,
+} from "./verify";
 import type { Strk20Infrastructure } from "../strk20/config";
 import { checkClaimProof } from "../strk20/claimProof";
 import { cachedShadowAccount, ensureServerInfra, isNonZeroFeltHex } from "./privateClaimChecks";
@@ -170,12 +175,20 @@ function isValidTimeZone(tz: unknown): tz is string {
   }
 }
 
+const STARKNET_FIELD_PRIME =
+  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+
 function isSignatureArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    value.length <= 64 &&
-    value.every((v) => typeof v === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(v))
+    value.length <= MAX_ACCOUNT_SIGNATURE_LENGTH &&
+    value.every(
+      (v) =>
+        typeof v === "string" &&
+        /^0x[0-9a-fA-F]{1,64}$/.test(v) &&
+        BigInt(v) < STARKNET_FIELD_PRIME
+    )
   );
 }
 
@@ -390,13 +403,21 @@ export async function handleRegister(
   const address = normalizeFelt(body.address);
   const limited = await vaultLimited(deps, "organizer", vault);
   if (limited) return limited;
-  const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
-  if (!pin.ok) return fail(404, "Unknown circle.");
-  const organizer = await readVaultOrganizer(deps.rpc, vault);
-  if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
+  let pin: Awaited<ReturnType<typeof verifyVaultPin>>;
+  let organizer: string;
+  let chainId: string;
+  try {
+    pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+    if (!pin.ok) return fail(404, "Unknown circle.");
+    organizer = await readVaultOrganizer(deps.rpc, vault);
+    if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
+    chainId = await deps.rpc.getChainId();
+  } catch {
+    return fail(503, SIGNATURE_UNAVAILABLE);
+  }
 
   const typedData = buildCircleActionTypedData({
-    chainId: await deps.rpc.getChainId(),
+    chainId,
     action: "register",
     vault,
     fields: {
@@ -436,7 +457,7 @@ export async function handleRegister(
     if (isReplay(issuedAt, existing?.organizerIssuedAt)) {
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
-    const claims: Record<string, MemberClaim> = existing?.claims ?? {};
+    const claims: Record<string, MemberClaim> = { ...(existing?.claims ?? {}) };
     pruneExpiredClaims(claims, now);
     releaseUnlinked(claims, released);
     // The organizer's name is reserved once registered; it may not take a member's name either.
@@ -513,12 +534,20 @@ export async function handleAddInviteCode(
   const address = normalizeFelt(body.address);
   const limited = await vaultLimited(deps, "organizer", vault);
   if (limited) return limited;
-  const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
-  if (!pin.ok) return fail(404, "Not found.");
-  const organizer = await readVaultOrganizer(deps.rpc, vault);
-  if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
+  let pin: Awaited<ReturnType<typeof verifyVaultPin>>;
+  let organizer: string;
+  let chainId: string;
+  try {
+    pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+    if (!pin.ok) return fail(404, "Not found.");
+    organizer = await readVaultOrganizer(deps.rpc, vault);
+    if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
+    chainId = await deps.rpc.getChainId();
+  } catch {
+    return fail(503, SIGNATURE_UNAVAILABLE);
+  }
   const typedData = buildCircleActionTypedData({
-    chainId: await deps.rpc.getChainId(),
+    chainId,
     action: "add_code",
     vault,
     fields: { inviteCodeHash: body.inviteCodeHash },
@@ -597,8 +626,9 @@ export async function handleView(
  * only if the address is also vault.organizer(), is_member or is_pending (R8 A-3).
  * A valid signature from an address not linked yet, and an undeployed
  * account (the RPC answers CONTRACT_NOT_FOUND), is stored as unverified, can never
- * replace a verified name, counts against MAX_UNVERIFIED_CLAIMS_PER_CIRCLE and expires
- * after UNVERIFIED_CLAIM_TTL_SECONDS unless upgraded. Any other RPC failure -> 503.
+ * replace a verified name without a valid signature, counts against
+ * MAX_UNVERIFIED_CLAIMS_PER_CIRCLE and expires after UNVERIFIED_CLAIM_TTL_SECONDS unless
+ * upgraded. Any other RPC failure -> 503.
  * Display names are unique per circle (displayNameKey); the first holder keeps the name,
  * except that a verified claim evicts other addresses' unverified claims on it (R8 F3).
  */
@@ -627,8 +657,14 @@ export async function handleClaim(
   const vault = normalizeFelt(record.vault);
   const address = normalizeFelt(body.address);
   const codeHash = await sha256Hex(String(body.inviteCode));
+  let chainId: string;
+  try {
+    chainId = await deps.rpc.getChainId();
+  } catch {
+    return fail(503, SIGNATURE_UNAVAILABLE);
+  }
   const typedData = buildCircleActionTypedData({
-    chainId: await deps.rpc.getChainId(),
+    chainId,
     action: "claim",
     vault,
     fields: {
@@ -670,7 +706,10 @@ export async function handleClaim(
     pruneExpiredClaims(current.claims, now);
     releaseUnlinked(current.claims, released);
     const existing = current.claims[address];
-    if (!verified && existing?.verified) {
+    // An unverifiable caller can never overwrite a verified claim. When signatureVerdict === "valid"
+    // and !verified, isLinkedOnChain confirmed the account is no longer linked (rejected/removed),
+    // so the real account owner may re-claim pre-join (still subject to replay & cap checks).
+    if (!verified && existing?.verified && signatureVerdict !== "valid") {
       return { record: null, result: fail(409, "A verified name already exists for this account.") };
     }
     // Private mode (beta): a shadow account's name is write-once; the signed route never

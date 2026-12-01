@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { formatDeadlineForViewer } from "@/lib/dates";
 import { canStartCircle, eventHistoryNotice } from "@/lib/circleRules";
@@ -47,6 +47,7 @@ export function FormingConfirmationPanel({
   fetchedAtWallSeconds,
   onUpdated,
 }: FormingConfirmationPanelProps) {
+  const locale = useLocale();
   const t = useTranslations("forming");
   const tHome = useTranslations("home");
   const tErr = useTranslations("txErrors");
@@ -432,7 +433,7 @@ export function FormingConfirmationPanel({
               if (!member) return null;
               const deadline = circle.deadlines[idx];
               const formattedDeadline = deadline
-                ? formatDeadlineForViewer(deadline, circle.homeTimezone)
+                ? formatDeadlineForViewer(deadline, circle.homeTimezone, undefined, locale)
                 : null;
               const confirmed =
                 member.confirmedOrderVersion === circle.orderVersion;

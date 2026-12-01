@@ -152,6 +152,28 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 - New tests: `codexStaleClaims.test.ts`, `codexSessionRace.test.ts`, 4 more in
   `paymasterAccountQuota.test.ts`; the finding-1 and finding-2 tests fail on the old code.
 
+## Deep security & engineering audit R12 (`security/deep-audit-and-optimizations`)
+
+- Line-by-line review of `contracts/`, `app/`, and `scripts/` on `main` (`7f8670e`):
+  [reviews/R12-deep-audit.md](reviews/R12-deep-audit.md). `contracts/` unchanged.
+- **F-01–F-04 (server & chain guards):** shared 128-felt WebAuthn/multi-signer signature limit + 16 KB
+  JSON body budgets across metadata and paymaster; bounded Starknet `ContractAddress` inputs to
+  `[1, 2^251)` and wrapped metadata RPC calls to fail closed with 503 (never 500); allowed rejected
+  applicants with a valid signature to re-apply and upgrade back to verified; split paymaster sync
+  envelope checks so passive/disabled deployments make zero RPC calls and enforced `MAX_DEADLINE` on
+  `set_payout_order`.
+- **F-05–F-08 (session, STRK20, codec, rate limits, i18n/UI & setup):** account-switch/sign-out
+  re-checks across `signedWrite` and `organizerAction` plus idempotent `completeOrganizerEnrollment`;
+  STRK20 homoglyph/Bidi wallet duplicate detection, 64 KB icon / 32-wallet caps, mid-flight disconnect
+  teardown, failed-bind cleanup, and stale blocker re-checks; strict `FeltReader` bounds, canonical IPv6
+  `/64` bucketing, Redis stats clock-skew tolerance, `Retry-After` + 15 s metadata timeouts, Unicode
+  Bidi stripping + `<bdi>`, geo-block `no-store`, cached `Intl.DateTimeFormat`, locale-aware dates, and
+  prebuilt `starknet-devnet` archive support in `scripts/setup.sh`.
+- Verified on the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 72 files / 996 vitest incl.
+  25 new in `deepAuditFixes.test.ts`, 22 enable-ci, lint, typecheck, build) and `scripts/verify.sh e2e`
+  **RESULT: OK** (devnet smoke, savings smoke, deploy, demo seed, app devnet integration, Playwright
+  Chromium 1/1).
+
 ## Latest verified results (`main`)
 
 - **R10 spec fix, savings Sepolia phase 1 and R11 merged into `main` (2026-12-01 finish step):** `ai-panel/f82eaa43-2-1` (`7b1ad16`, which already merges `-1-1` `d7f8cfb` and `-1-2` `306b350`) merged with `--no-ff` as `7f8670e`, no conflicts; `contracts/` and `app/` unchanged since `b23124e`. Rechecked read-only on Sepolia before merging: chain ID `SN_SEPOLIA`, all [13 phase-1 receipts](#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending) `SUCCEEDED` and matching the gitignored manifest, vault class = `SavingsVault` class hash, `total_saved` and vault MockUSDC balance `20000000`, `unlock_at` `1796302416`. The 14 STATUS lines the branch removed are verbatim in the [archive appendix](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30). [R11](reviews/R11-sepolia-savings-script-review.md) approved the corrected `--resume` after unlock. `scripts/verify.sh` on merged `main`: **RESULT: OK** (106 snforge, 71 files / 971 vitest, enable-ci tests, lint, typecheck, build); ShellCheck and `bash -n` clean for `scripts/sepolia-savings-e2e.sh`. `scripts/verify.sh e2e` not re-run. Pushed to `origin/main`.

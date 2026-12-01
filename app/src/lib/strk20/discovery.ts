@@ -50,6 +50,8 @@ interface RegisterApi {
   register(...wallets: unknown[]): () => void;
 }
 
+export const MAX_DISCOVERED_WALLETS = 32;
+
 /**
  * Starts listening for Starknet wallets on `target` (the browser window). Safe to call
  * once per page; wallets that register later are added as they arrive.
@@ -66,6 +68,7 @@ export function startWalletDiscovery(target: Window | undefined = globalThis.win
     register(...candidates: unknown[]) {
       const added: StarknetStandardWallet[] = [];
       for (const candidate of candidates) {
+        if (wallets.length >= MAX_DISCOVERED_WALLETS) break;
         if (!isStarknetStandardWallet(candidate)) continue;
         // Only the same wallet object registering twice is ignored. A second wallet with the
         // SAME NAME is kept (PR1 review A3): an extension that registers first as "Ready"

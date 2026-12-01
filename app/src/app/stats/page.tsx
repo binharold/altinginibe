@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
-import { formatLocalDateTime } from "@/lib/dates";
+import { useLocale, useTranslations } from "next-intl";
+import { formatLocalDateTime, intlLocale } from "@/lib/dates";
 import { statsBadgeKey } from "@/lib/statsBadge";
 import type { OnChainStatsOk, OnChainStatsResponse } from "@/lib/stats";
 
@@ -12,11 +12,12 @@ type LoadState =
   | { kind: "unavailable" }
   | { kind: "error" };
 
-function formatCount(value: number): string {
-  return new Intl.NumberFormat("en-US").format(value);
+function formatCount(value: number, locale?: string): string {
+  return new Intl.NumberFormat(intlLocale(locale)).format(value);
 }
 
 export default function StatsPage() {
+  const locale = useLocale();
   const t = useTranslations("stats");
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
@@ -143,16 +144,16 @@ export default function StatsPage() {
             <StatCard
               label={t("circlesCreatedLabel")}
               value={formatMetric(
-                formatCount(state.data.circlesCreated),
+                formatCount(state.data.circlesCreated, locale),
                 state.data.partial
               )}
               detail={t("circlesLifecycleDetail", {
                 started: formatMetric(
-                  formatCount(state.data.circlesStarted),
+                  formatCount(state.data.circlesStarted, locale),
                   state.data.partial
                 ),
                 completed: formatMetric(
-                  formatCount(state.data.circlesCompleted),
+                  formatCount(state.data.circlesCompleted, locale),
                   state.data.partial
                 ),
               })}
@@ -161,16 +162,16 @@ export default function StatsPage() {
             <StatCard
               label={t("paymentsMadeLabel")}
               value={formatMetric(
-                formatCount(state.data.paymentsMade),
+                formatCount(state.data.paymentsMade, locale),
                 state.data.partial
               )}
               detail={t("paymentsBreakdownDetail", {
                 contributions: formatMetric(
-                  formatCount(state.data.contributionsCount),
+                  formatCount(state.data.contributionsCount, locale),
                   state.data.partial
                 ),
                 arrears: formatMetric(
-                  formatCount(state.data.arrearsPaymentsCount),
+                  formatCount(state.data.arrearsPaymentsCount, locale),
                   state.data.partial
                 ),
               })}
@@ -179,7 +180,7 @@ export default function StatsPage() {
             <StatCard
               label={t("potsPaidOutLabel")}
               value={formatMetric(
-                formatCount(state.data.potsPaidOut),
+                formatCount(state.data.potsPaidOut, locale),
                 state.data.partial
               )}
             />
@@ -195,8 +196,8 @@ export default function StatsPage() {
 
           <p className="px-1 text-center text-xs text-slate-500">
             {t("asOfLine", {
-              block: formatCount(state.data.asOfBlock),
-              time: formatLocalDateTime(state.data.asOfTimestamp),
+              block: formatCount(state.data.asOfBlock, locale),
+              time: formatLocalDateTime(state.data.asOfTimestamp, locale),
             })}
           </p>
         </>

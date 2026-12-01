@@ -25,7 +25,7 @@ import type { VaultLimitKind } from "./handlers";
 import { readBoundedBody } from "../requestBody";
 import { isPrivateModeEnabled, strk20InfrastructureFor } from "../strk20/config";
 
-export const METADATA_MAX_BODY_BYTES = 4_096;
+export const METADATA_MAX_BODY_BYTES = 16_384;
 
 let cached: { deps: MetadataDeps; seeded: Promise<void> } | null = null;
 

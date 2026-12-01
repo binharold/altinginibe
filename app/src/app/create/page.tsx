@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   formatLocalDateTime,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/dates";
 import { CircleTxError } from "@/lib/chain/errors";
 import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/circleRules";
-import { getCircleService } from "@/lib/services";
+import { getChainCircleService, getCircleService } from "@/lib/services";
 import {
   COMMON_TIMEZONES,
   generateDeadlines,
@@ -19,7 +19,7 @@ import {
 } from "@/lib/schedule";
 import type { PeriodKind } from "@/lib/types";
 import { getCurrentUser } from "@/lib/wallet";
-import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
+import { SessionRefreshError } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 
 function defaultFirstDeadlineIso(): string {
@@ -34,6 +34,7 @@ interface MemberRow {
 
 export default function CreateCirclePage() {
   const router = useRouter();
+  const locale = useLocale();
   const t = useTranslations("create");
   const tCommon = useTranslations("common");
 
@@ -217,13 +218,10 @@ export default function CreateCirclePage() {
     setApprovingSession(true);
     setError(null);
     try {
-      await ensureSessionCovers(pendingSessionVault);
-      const service = getCircleService();
-      await service.requestJoin(pendingSessionVault, {
-        address: user.address,
-        displayName: organizerName.trim() || "Organizer",
-      });
-      await service.approveMember(pendingSessionVault, user.address);
+      await getChainCircleService().completeOrganizerEnrollment(
+        pendingSessionVault,
+        user.address
+      );
       router.push(`/invite/${encodeURIComponent(pendingSessionVault)}`);
     } catch (err) {
       if (err instanceof SessionRefreshError) {
@@ -512,7 +510,7 @@ export default function CreateCirclePage() {
                     {members[idx]?.name.trim() ? ` · ${members[idx].name.trim()}` : ""}
                   </span>
                   <span className="shrink-0 font-mono text-[11px] text-slate-600">
-                    {formatLocalDateTime(ts, "en-US", homeTimezone)}
+                    {formatLocalDateTime(ts, locale, homeTimezone)}
                   </span>
                 </li>
               ))}

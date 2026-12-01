@@ -58,7 +58,9 @@ export function PrivateNameClaim({
 }) {
   const t = useTranslations("privateMode");
   const [name, setName] = useState<string | null>(null);
-  if (nameStored) return null;
+  const [storedForKey, setStoredForKey] = useState<string | null>(null);
+  const identityKey = `${vault}:${shadowAddress}`;
+  if (nameStored || storedForKey === identityKey) return null;
   // In-memory read of the device store: cheap enough for every render.
   let pending: { displayName: string; inFlight: boolean } | null = null;
   try {
@@ -100,6 +102,7 @@ export function PrivateNameClaim({
               const outcome = await getChainCircleService().retryPrivateClaim(vault, value);
               const message = t(nameClaimMessageKey(outcome));
               if (outcome.status === "stored") {
+                setStoredForKey(identityKey);
                 onNotice(message);
                 onStored?.();
               } else {

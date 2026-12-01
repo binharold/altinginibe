@@ -5,6 +5,7 @@
  * of them are listed, and same-name wallets are flagged so the UI can warn and show the
  * Wallet API id and version each one reports.
  */
+import { displayNameKey } from "../metadata/displayNameKey";
 import type { StarknetStandardWallet } from "./discovery";
 import { walletApiIdentity } from "./discovery";
 import { safeWalletIcon } from "./privateWallet";
@@ -34,22 +35,37 @@ function walletIdOf(wallet: StarknetStandardWallet): string {
   return id;
 }
 
+const MAX_WALLET_NAME_LENGTH = 80;
+
+function cleanWalletName(raw: string): string {
+  const cleaned = raw
+    .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "")
+    .replace(/[\r\n\t\x00-\x1f\x7f-\x9f]+/g, " ")
+    .trim()
+    .slice(0, MAX_WALLET_NAME_LENGTH);
+  return cleaned.length > 0 ? cleaned : "Wallet";
+}
+
 function nameKey(name: string): string {
-  return name.trim().toLowerCase();
+  return displayNameKey(cleanWalletName(name));
 }
 
 export function walletOptions(wallets: readonly StarknetStandardWallet[]): PrivateWalletOption[] {
   const counts = new Map<string, number>();
-  for (const w of wallets) counts.set(nameKey(w.name), (counts.get(nameKey(w.name)) ?? 0) + 1);
+  for (const w of wallets) {
+    const key = nameKey(w.name);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   return wallets.map((wallet) => {
     const identity = walletApiIdentity(wallet);
+    const key = nameKey(wallet.name);
     return {
       id: walletIdOf(wallet),
-      name: wallet.name,
+      name: cleanWalletName(wallet.name),
       icon: safeWalletIcon(wallet.icon),
       walletApiId: identity.id,
       walletVersion: identity.version,
-      duplicateName: (counts.get(nameKey(wallet.name)) ?? 0) > 1,
+      duplicateName: (counts.get(key) ?? 0) > 1,
     };
   });
 }

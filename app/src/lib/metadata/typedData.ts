@@ -75,9 +75,12 @@ export async function sha256Hex(text: string): Promise<string> {
 
 const DISPLAY_NAME_MAX = 40;
 
-/** Same hygiene as circle names: no control chars, URLs, addresses or markup. */
+/** Same hygiene as circle names: no control/bidi-override chars, URLs, addresses or markup. */
 export function validateDisplayName(raw: string): string {
-  const cleaned = raw.replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").trim();
+  const cleaned = raw
+    .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "")
+    .replace(/[\r\n\t\x00-\x1f\x7f-\x9f]+/g, " ")
+    .trim();
   if (cleaned.length === 0 || cleaned.length > DISPLAY_NAME_MAX) {
     throw new Error(`Display name must be 1-${DISPLAY_NAME_MAX} characters`);
   }

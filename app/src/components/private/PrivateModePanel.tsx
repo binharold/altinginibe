@@ -287,6 +287,15 @@ export function PrivateModePanel({
                 run={run}
                 onNotice={setNotice}
                 onError={setActionError}
+                onStored={() => {
+                  void getCircleService()
+                    .getCircle(vault)
+                    .then((fresh) => {
+                      if (fresh) onDetailsChanged?.(fresh);
+                    })
+                    .catch(() => undefined);
+                  onJoined?.();
+                }}
               />
             )}
 

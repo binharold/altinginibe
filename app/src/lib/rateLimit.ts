@@ -177,15 +177,26 @@ function refused(hit: RateLimitHit, nowMs: number): RateLimitResult {
  * bucket per /64 (R7 cross-review X-3); IPv4 addresses and non-IP ids are unchanged.
  */
 export function clientBucketId(id: string): string {
-  if (isIP(id) !== 6) return id;
-  const mapped = id.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-  if (mapped) return mapped[1];
-  const [head, tail = ""] = id.toLowerCase().split("::");
+  if (isIP(id) !== 6 || id.includes("%")) return id;
+  let canonical: string;
+  try {
+    canonical = new URL(`http://[${id}]/`).hostname.slice(1, -1);
+  } catch {
+    return id;
+  }
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(canonical);
+  if (mapped) {
+    const high = Number.parseInt(mapped[1], 16);
+    const low = Number.parseInt(mapped[2], 16);
+    return [high >>> 8, high & 255, low >>> 8, low & 255].join(".");
+  }
+  const [head, tail = ""] = canonical.split("::");
   const left = head ? head.split(":") : [];
   const right = tail ? tail.split(":") : [];
-  // Embedded IPv4 at the end only affects the low 64 bits, which are dropped anyway.
   const missing = 8 - left.length - right.length;
-  const groups = id.includes("::") ? [...left, ...Array(Math.max(0, missing)).fill("0"), ...right] : left;
+  const groups = canonical.includes("::")
+    ? [...left, ...Array(Math.max(0, missing)).fill("0"), ...right]
+    : left;
   return `${groups
     .slice(0, 4)
     .map((g) => (Number.parseInt(g, 16) || 0).toString(16))

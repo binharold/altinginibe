@@ -19,6 +19,36 @@ export class SignatureCheckUnavailableError extends Error {
 /** SRC-6 magic value: the short string 'VALID'. */
 const SRC6_VALID = BigInt("0x56414c4944");
 
+/** Starknet field prime P = 2^251 + 17 * 2^192 + 1. */
+const STARKNET_FIELD_PRIME =
+  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+
+/**
+ * Maximum signature length accepted across metadata routes and paymaster quota verification.
+ * WebAuthn / Cartridge Controller and multi-signer accounts exceed 2-felt ECDSA signatures.
+ */
+export const MAX_ACCOUNT_SIGNATURE_LENGTH = 128;
+
+function parseSignatureFelts(signature: readonly string[]): string[] | null {
+  if (
+    !Array.isArray(signature) ||
+    signature.length === 0 ||
+    signature.length > MAX_ACCOUNT_SIGNATURE_LENGTH
+  ) {
+    return null;
+  }
+  const normalized: string[] = [];
+  for (const item of signature) {
+    if (typeof item !== "string" || !/^(?:0x[0-9a-fA-F]{1,64}|\d{1,78})$/.test(item)) {
+      return null;
+    }
+    const v = BigInt(item);
+    if (v < BigInt(0) || v >= STARKNET_FIELD_PRIME) return null;
+    normalized.push(normalizeFelt(v));
+  }
+  return normalized;
+}
+
 /**
  * Verifies a SNIP-12 signature by asking the account contract itself
  * (is_valid_signature), so any account type (OZ, Argent, Cartridge Controller)
@@ -39,7 +69,8 @@ export async function verifyAccountSignature(
   typedData: TypedData,
   signature: readonly string[]
 ): Promise<SignatureVerdict> {
-  if (!Array.isArray(signature) || signature.length === 0 || signature.length > 64) {
+  const normalizedSig = parseSignatureFelts(signature);
+  if (!normalizedSig) {
     return "invalid";
   }
   let messageHash: string;
@@ -61,8 +92,8 @@ export async function verifyAccountSignature(
       entrypoint: "is_valid_signature",
       calldata: [
         normalizeFelt(messageHash),
-        String(signature.length),
-        ...signature.map((s) => normalizeFelt(s)),
+        String(normalizedSig.length),
+        ...normalizedSig,
       ],
     });
   } catch (err) {

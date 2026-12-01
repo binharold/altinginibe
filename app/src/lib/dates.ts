@@ -45,6 +45,18 @@ export function isLateForDeadline(paidAt: number, deadline: number): boolean {
 }
 
 /**
+ * Maps an app locale ("en" | "ur" | "tl") or BCP-47 tag to an Intl locale tag.
+ * "en" maps to "en-US" so existing English rendering is unchanged.
+ */
+export function intlLocale(locale?: string): string {
+  const trimmed = locale?.trim().toLowerCase();
+  if (!trimmed || trimmed === "en" || trimmed === "en-us") return "en-US";
+  if (trimmed === "tl") return "fil-PH";
+  if (trimmed === "ur") return "ur-PK";
+  return locale!.trim();
+}
+
+/**
  * Formats a UTC timestamp in the user's local timezone (or explicit `timeZone`)
  * WITH a short timezone label (e.g., "Feb 1, 2027, 12:00 PM GMT").
  */
@@ -54,7 +66,7 @@ export function formatLocalDateTime(
   timeZone?: string
 ): string {
   const date = new Date(unixSeconds * 1000);
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -74,7 +86,7 @@ export function formatLocalDate(
   timeZone?: string
 ): string {
   const date = new Date(unixSeconds * 1000);
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     dateStyle: "medium",
     ...(timeZone ? { timeZone } : {}),
   }).format(date);
@@ -90,7 +102,7 @@ export function formatLocalDateWithZone(
   timeZone?: string
 ): string {
   const date = new Date(unixSeconds * 1000);
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -108,7 +120,7 @@ export function formatLocalMonth(
   timeZone?: string
 ): string {
   const date = new Date(unixSeconds * 1000);
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     month: "long",
     ...(timeZone ? { timeZone } : {}),
   }).format(date);
@@ -122,7 +134,7 @@ export function getLocalTimeZoneLabel(
   locale = "en-US",
   timeZone?: string
 ): string {
-  const parts = new Intl.DateTimeFormat(locale, {
+  const parts = new Intl.DateTimeFormat(intlLocale(locale), {
     timeZoneName: "short",
     ...(timeZone ? { timeZone } : {}),
   }).formatToParts(new Date(unixSeconds * 1000));
@@ -150,10 +162,11 @@ export function formatDeadlineForViewer(
   viewerTimeZone: string = resolveViewerTimeZone(),
   locale = "en-US"
 ): { local: string; home: string | null } {
-  const local = formatLocalDateTime(unixSeconds, locale, viewerTimeZone);
+  const resolvedLocale = intlLocale(locale);
+  const local = formatLocalDateTime(unixSeconds, resolvedLocale, viewerTimeZone);
   let home: string | null = null;
   try {
-    home = formatLocalDateTime(unixSeconds, locale, homeTimeZone);
+    home = formatLocalDateTime(unixSeconds, resolvedLocale, homeTimeZone);
   } catch {
     home = null;
   }

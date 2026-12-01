@@ -3,7 +3,11 @@ import { NextResponse } from "next/server";
 import type { TypedData } from "starknet";
 import { readChainConfig, type ChainConfig } from "./chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "./chain/rpc";
-import { readVaultContribution, verifyVaultPin } from "./chain/vaultPin";
+import {
+  readVaultContribution,
+  STARKNET_CONTRACT_ADDRESS_BOUND,
+  verifyVaultPin,
+} from "./chain/vaultPin";
 import { verifyAccountSignature, type SignatureVerdict } from "./metadata/verify";
 import {
   resolveFactoryAddress,
@@ -18,11 +22,12 @@ import {
   runtimeEnv,
 } from "./hostingPlatform";
 import {
+  completePaymasterValidation,
   InMemoryRateLimiter,
+  parsePaymasterEnvelopeSync,
   PAYMASTER_MAX_BODY_BYTES,
   PAYMASTER_RATE_LIMIT_WINDOW_MS,
   redactSecrets,
-  validatePaymasterRequest,
   type PaymasterPolicyDeps,
 } from "./paymasterPolicy";
 import {
@@ -80,7 +85,12 @@ export function readPaymasterForwarders(env: Env = process.env): string[] {
   return (env.PAYMASTER_FORWARDER_ADDRESS ?? "")
     .split(",")
     .map((v) => v.trim())
-    .filter((v) => HEX_ADDRESS.test(v) && BigInt(v) !== BigInt(0));
+    .filter(
+      (v) =>
+        HEX_ADDRESS.test(v) &&
+        BigInt(v) > BigInt(0) &&
+        BigInt(v) < STARKNET_CONTRACT_ADDRESS_BOUND
+    );
 }
 
 /**
@@ -399,9 +409,9 @@ export async function handlePaymasterPost(
     return paymasterJson({ error: "Malformed JSON request body." }, 400);
   }
 
-  const validation = await validatePaymasterRequest(parsedBody, deps);
-  if (!validation.allowed || !validation.upstreamBody) {
-    return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
+  const envelope = parsePaymasterEnvelopeSync(parsedBody, deps);
+  if (!envelope.ok) {
+    return paymasterJson({ error: envelope.reason }, envelope.status);
   }
 
   if (!isPaymasterSponsorshipAllowed(env)) {
@@ -412,6 +422,11 @@ export async function handlePaymasterPost(
   const paymasterUrl = getPaymasterUrl(env);
   if (!apiKey || !paymasterUrl) {
     return paymasterJson({ error: "Paymaster sponsorship is not configured." }, 501);
+  }
+
+  const validation = await completePaymasterValidation(envelope.parsed, deps);
+  if (!validation.allowed || !validation.upstreamBody) {
+    return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
   }
 
   if (validation.upstreamBody.method === "paymaster_executeTransaction") {

@@ -46,7 +46,8 @@ export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="truncate font-medium text-slate-900">
-          {prefix ? `${prefix}${member.displayName}` : member.displayName}
+          {prefix}
+          <bdi>{member.displayName}</bdi>
         </span>
         <span
           title={badgeTitle}

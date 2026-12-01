@@ -63,8 +63,13 @@ interface ZonedParts extends CivilDate, LocalTime {
   second: number;
 }
 
-function getZonedParts(utcMs: number, timeZone: string): ZonedParts {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
+const MAX_FORMATTER_CACHE = 64;
+const zonedFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getZonedFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = zonedFormatterCache.get(timeZone);
+  if (formatter) return formatter;
+  formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
@@ -74,7 +79,16 @@ function getZonedParts(utcMs: number, timeZone: string): ZonedParts {
     second: "2-digit",
     hourCycle: "h23",
   });
+  if (zonedFormatterCache.size >= MAX_FORMATTER_CACHE) {
+    const oldest = zonedFormatterCache.keys().next().value;
+    if (oldest !== undefined) zonedFormatterCache.delete(oldest);
+  }
+  zonedFormatterCache.set(timeZone, formatter);
+  return formatter;
+}
 
+function getZonedParts(utcMs: number, timeZone: string): ZonedParts {
+  const formatter = getZonedFormatter(timeZone);
   const parts = formatter.formatToParts(new Date(utcMs));
   const lookup: Record<string, number> = {};
   for (const part of parts) {
