@@ -2,40 +2,23 @@
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
-## Şu anki durum (1 Aralık akşam)
+## Şu anki durum (1 Aralık gece)
 
-- **[PR #20](https://github.com/binharold/altinginibe/pull/20) birleşti (tüm kod taraması, 14 düzeltme):**
-  - Her düzeltmeyi tek tek kontrol ettim. Yeni testlerin hepsi düzeltmeden önceki kodda kırılıyor, yani hatalar gerçekti.
+- **Ad: Crewturn.** Alan adlarını almak ve marka araştırması sizde (aşağıda **Marka**). Depo adı ve klasörler `altinginibe` olarak kaldı.
+- **`main` güncel, açık PR yok.** 1 Aralık'ta 8 PR birleşti (#12, #13, #15–#20); #11 ve #14 kapatıldı.
+- **Güvenlik:**
+  - Bugün üç kaynaktan gelen bulguların hepsi kapandı: denetim PDF'leri, R13 incelemesi ve PR #20'deki tüm kod taraması.
   - Para kaybettiren bir açık yoktu; kontratlara dokunulmadı.
-  - Düzeltilenler:
-    - bazı cüzdanların ücretsiz işlem isteği yanlışlıkla reddediliyordu;
-    - gizli modda, sıra önerilmiş ama başlamamış çemberde para geri alma adımı takılıyordu;
-    - kötü niyetli bir zincir sunucusunun sahte kayıtları "geç ödedi" işaretini değiştirebiliyordu;
-    - çemberden ayrılan ama o turu hâlâ borçlu olan üye erkenden "Ayrıldı" görünüyordu;
-    - bozuk ayar veya bozuk kayıtlı veri uygulamayı çökertebiliyordu.
-- **Yeni ad: Crewturn** ([PR #19](https://github.com/binharold/altinginibe/pull/19)).
-  - Kullanıcının gördüğü her yerde ad artık Crewturn: uygulamanın üç dili, ana ekran simgesi, takvim hatırlatmaları, README'ler, `SECURITY.md`, lisans, hibe taslağı ve demo metinleri.
-  - Depo adı (`altinginibe`), bilgisayarınızdaki klasör ve gizli anahtar klasörü aynı kaldı.
-  - Kayıtlı veri anahtarları ve gizli mod sabitleri de bilerek değişmedi; değişseydi eski veriler ve gizli mod kimlikleri bozulurdu.
-  - Alan adı ve marka kontrolü için aşağıda **Marka** bölümüne bakın.
-- **`main` güncel.** 1 Aralık'ta birleşenler: [PR #12](https://github.com/binharold/altinginibe/pull/12) (denetim düzeltmeleri), [#13](https://github.com/binharold/altinginibe/pull/13) (cüzdan ve API sınırları), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team sertleştirmesi), [#16](https://github.com/binharold/altinginibe/pull/16) (#14'ten alınan düzeltmeler), [#17](https://github.com/binharold/altinginibe/pull/17) (yeni mobil arayüz), [#18](https://github.com/binharold/altinginibe/pull/18) (yeni güvenlik incelemesi R13 ve belge temizliği), [#19](https://github.com/binharold/altinginibe/pull/19) (yeni ad: Crewturn) ve [#20](https://github.com/binharold/altinginibe/pull/20) (başka bir ajanın tüm kod taraması).
-- **#11 ve #14 kapatıldı.** İkisi de aynı işleri ikinci kez yapıyordu; içlerindeki düzeltmelerin hepsi zaten `main`'de. Her birine nedenini anlatan bir yorum yazıldı; dallar silinmedi.
-- **Yeni güvenlik incelemesi (R13) bir açık buldu ve kapattı:**
-  - Açık: zincirde herkesin görebildiği eski bir imzalı işlem sunucumuza tekrar tekrar gönderilebiliyordu.
-  - Etkisi: bu tekrarlarla günün ücretsiz işlem hakkı (hesap başı 100, site geneli 500) herkes için bitirilebiliyordu.
-  - Para riski yoktu; sadece ücretsiz işlem hakkı tükenebiliyordu.
-  - Düzeltme: artık her imzalı işlem bir kez sayılıyor, tekrarı reddediliyor.
-  - Rapor: [reviews/R13-main-review.md](reviews/R13-main-review.md).
-- **Bilinen, bizim kodumuzda olmayan uyarı:** `npm audit` 13 yüksek uyarı gösteriyor. Hepsi Cartridge'in kullandığı tek bir kütüphaneden (`zod`) geliyor ve sadece tarayıcıda çalışıyor. Düzeltmesi henüz yayınlanmadı (bugün yeniden bakıldı); çıkınca güncellenecek.
-- **Testler:** 106 kontrat testi ve 85 dosyada 1082 uygulama testi (`scripts/verify.sh`) **RESULT: OK**; lint, tip kontrolü ve build de bu adımın içinde. Tarayıcılı uçtan uca test (`scripts/verify.sh e2e`) de **RESULT: OK**. Kontratlara dokunulmadı.
-- **Belgeler sadeleşti:**
-  - `STATUS.md` ve bu dosya artık sadece güncel durumu ve yapılacakları içeriyor.
-  - Çıkan bölümler kelimesi kelimesine arşivde: [archive/STATUS-history.md](archive/STATUS-history.md) ve [archive/MORNING-history.md](archive/MORNING-history.md).
-  - Biten iki not dosyası (`YAPTIKLARIM.md`, `notes/r7-passkey-session.md`) [archive/notes/](archive/notes/) klasörüne taşındı.
-  - Hiçbir şey silinmedi.
-- **`main`'de olanlar:** Sepolia'da baştan sona biten çember (2 tur, kasa bakiyesi 0), STRK20 gizli mod (beta, varsayılan kapalı, gerçek cüzdanla henüz denenmedi), Codex düzeltmeleri (PR #2), **Urduca + Tagalogca + dil seçme kutusu** (PR #3), **şirketler için marka adı/renk ayarı** (PR #5, rehber: [WHITE_LABEL.md](WHITE_LABEL.md)), **sponsor kotası** (PR #6: hesap başına günde 100 ücretsiz işlem, sayaç ancak hesabın kendi imzası zincirde doğrulanınca artar) ve **uçtan uca test düzeltmeleri** (PR #7), **tarihe kilitli birikim kontratı** (PR #4: senin GitHub'dan birleştirdiğin; 1 Aralık'ta Sepolia'ya kuruldu, kilit açılışını bekliyor) ve **güvenlik incelemesi + düzeltmeleri** (PR #9: passkey oturumu artık sınırsız harcama izni veremiyor; çemberden ayrılmak her zaman passkey onayı istiyor; rapor: [reviews/R9-security-review.md](reviews/R9-security-review.md)).
-- **Açık PR yok.** Kilitli birikim kontratı Sepolia'ya kuruldu (1. aşama bitti, kilit 3 Aralık'ta açılıyor); uygulamada ekranı henüz yok.
-- Eski durum notları: [archive/MORNING-history.md](archive/MORNING-history.md)
+  - Açık kalanlar aşağıda **Açık kalan işler**'de; inceleme raporları [reviews/README.md](reviews/README.md)'de.
+- **Testler:** 106 kontrat testi, 87 dosyada 1100 uygulama testi ve tarayıcılı uçtan uca test: **RESULT: OK**.
+- **`main`'de olanlar:**
+  - Sepolia'da baştan sona biten çember (2 tur, kasa bakiyesi 0);
+  - Urduca ve Tagalogca arayüz, şirketler için marka ayarı;
+  - sponsorlu işlem kotası;
+  - kilitli birikim kontratı (Sepolia'da, uygulamada ekranı henüz yok);
+  - STRK20 gizli mod (beta, varsayılan kapalı).
+- **Birikim kasası:** Sepolia'da 1. aşama bitti; kilit 3 Aralık 15:53'te (Türkiye saati) açılıyor (aşağıda 1. madde).
+- Önceki durum notları kelimesi kelimesine arşivde: [archive/MORNING-history.md](archive/MORNING-history.md).
 
 ## Sabah yapılacaklar
 

@@ -7,29 +7,19 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
 ## Current state
 
 - **Name: Crewturn** (owner's choice, 2026-12-01; [PR #19](https://github.com/binharold/altinginibe/pull/19); candidates and domain checks in
-  [PLAN.md section 9](PLAN.md#9-brand-name-proposals)).
-  - Every user-facing default says Crewturn: the app in en, ur and tl, the manifest, reminders, READMEs,
-    `SECURITY.md`, LICENSE, the grant draft and demo docs.
-  - The repository name, local paths and internal identifiers keep `altinginibe` on purpose
-    (DECISIONS 2026-12-01 brand).
+  [PLAN.md section 9](PLAN.md#9-brand-name-proposals)). The repository name, local paths and internal
+  identifiers keep `altinginibe` on purpose (DECISIONS 2026-12-01 brand).
 - **Product:** testnet MVP of the savings circle, end to end on a local devnet and on Sepolia with
   mock USDC; never on mainnet. `CircleFactory`, `CircleVault` and `SavingsVault` have no admin key,
   no upgrade and no sweep. The app is a mobile-first PWA in English, Urdu (right to left) and
   Tagalog, with white-label settings, the country gate (IN, GH and ZA blocked by default) and a
   passive AVNU paymaster proxy (per-account quota, shared daily budget, each signed execution
   counted once).
-- **Merged on 2026-12-01:** [PR #12](https://github.com/binharold/altinginibe/pull/12) (owner audit fixes), [#13](https://github.com/binharold/altinginibe/pull/13) (wallet and API
-  boundaries), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team hardening), [#16](https://github.com/binharold/altinginibe/pull/16) (R12 fixes ported from #14),
-  [#17](https://github.com/binharold/altinginibe/pull/17) (mobile UI redesign), [#18](https://github.com/binharold/altinginibe/pull/18) (R13 review fix and docs trim),
-  [#19](https://github.com/binharold/altinginibe/pull/19) (the Crewturn name) and [#20](https://github.com/binharold/altinginibe/pull/20) (full-codebase audit fixes: paymaster typed data,
-  STRK20 recovery, event checks, exited-member status, fail-closed config). Their
-  per-PR notes are in
-  [archive/STATUS-history.md](archive/STATUS-history.md#status-trim-after-r13-removed-2026-12-01-was-on-main-at-8ac338f).
-- **Closed without merging:** [PR #11](https://github.com/binharold/altinginibe/pull/11) and [PR #14](https://github.com/binharold/altinginibe/pull/14). Both are superseded: every
-  fix in them is on `main`, and a comment on each PR says where. Their branches are kept.
-- **Security reviews:** index in [reviews/README.md](reviews/README.md). The latest,
-  [R13](reviews/R13-main-review.md), found one Medium (R13-1, replayed sponsored executions used up
-  the quotas), fixed in PR #18.
+- **`main`:** no open PRs. Merged on 2026-12-01: PRs #12, #13, #15, #16, #17, #18, #19 and #20; #11 and
+  #14 were closed as superseded. Per-PR notes: [archive/STATUS-history.md](archive/STATUS-history.md).
+- **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
+  (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
+  `contracts/` unchanged).
 
 ## Date-locked savings mode (PR #4, reviewed R10, deployed on Sepolia)
 
@@ -90,9 +80,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 ## Latest verified results (`main`)
 
 - **PR #20 (full-codebase audit fixes), merged 2026-12-01 as `035b46c`:** reviewed line by line, and its 14 new tests all fail on the code before the fix. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 87 files / 1100 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success. `contracts/` unchanged.
-- **PR #19 (Crewturn name), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 86 files / 1086 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
-- **PR #18 (R13-1 replay guard, docs trim), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 85 files / 1082 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
-- Older merge and verification notes: PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
+- Older merge and verification notes: PRs #18 and #19 in [archive/STATUS-history.md](archive/STATUS-history.md#status-trim-after-pr-20-removed-2026-12-01-was-on-main-at-e2d5443); PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
 - Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
 
 ## Sepolia deployment (testnet only, 2026-11-29)

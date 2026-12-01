@@ -262,7 +262,7 @@ below were correct for the tree each line names.
 ## Sepolia integration on main
 
 - Branches 2-2 (`2ad4914`) and 2-3 (`1e28c0a`) merged without conflicts. The fixes in `4dfb687` remain in the merge history.
-- The Sepolia passkey wallet now defaults to ZAN. The opt-in read-only browser check covers the deployed circles. See the [browser check and device sign-in instructions](../notes/sepolia-passkey-and-ui.md) and [screenshots](../assets/sepolia/). Sign-in with a real device passkey still needs the owner.
+- The Sepolia passkey wallet now defaults to ZAN. The opt-in read-only browser check covers the deployed circles. See the [browser check and device sign-in instructions](notes/sepolia-passkey-and-ui.md) and [screenshots](../assets/sepolia/). Sign-in with a real device passkey still needs the owner.
 - `scripts/record-demo.sh` records a silent mobile demo on local devnet, approximately 70 seconds. Narration is optional. See the [recording notes](../notes/demo-recording.md).
 - At 05:21 UTC on 29 November, a read-only STRK `balanceOf` call on Sepolia block 18868280 returned **197.754394699185424416 STRK** for `circle-f0`. No additional STRK is needed. This integration sent no Sepolia transactions.
 - Round 1 released 10 MockUSDC. Agents can resume round 2 in the original deployment checkout from 30 November 2026 08:42:01 until before 8 December 2026 08:42:01 Istanbul (05:42:01 UTC on both dates).
@@ -1113,4 +1113,47 @@ The branch result line that PR #20 added was replaced by the merged-into-`main` 
 
 ```text
 - **Branch `audit/code-review-fixes` (full-repo audit & hardening fixes), 2026-12-01:** `scripts/verify.sh app` **RESULT: OK** (87 files / 1100 vitest, lint, typecheck, build) and `scripts/tests/enable-ci.test.sh` PASS. `contracts/` unchanged (audited read-only; no issues found).
+```
+
+### STATUS trim after PR #20 (removed 2026-12-01; was on `main` at `e2d5443`)
+
+Moved verbatim during the owner's general cleanup: the long "Current state" bullets (replaced by a
+short summary) and the PR #18 and PR #19 result lines.
+
+```text
+## Current state
+
+- **Name: Crewturn** (owner's choice, 2026-12-01; [PR #19](https://github.com/binharold/altinginibe/pull/19); candidates and domain checks in
+  [PLAN.md section 9](PLAN.md#9-brand-name-proposals)).
+  - Every user-facing default says Crewturn: the app in en, ur and tl, the manifest, reminders, READMEs,
+    `SECURITY.md`, LICENSE, the grant draft and demo docs.
+  - The repository name, local paths and internal identifiers keep `altinginibe` on purpose
+    (DECISIONS 2026-12-01 brand).
+- **Product:** testnet MVP of the savings circle, end to end on a local devnet and on Sepolia with
+  mock USDC; never on mainnet. `CircleFactory`, `CircleVault` and `SavingsVault` have no admin key,
+  no upgrade and no sweep. The app is a mobile-first PWA in English, Urdu (right to left) and
+  Tagalog, with white-label settings, the country gate (IN, GH and ZA blocked by default) and a
+  passive AVNU paymaster proxy (per-account quota, shared daily budget, each signed execution
+  counted once).
+- **Merged on 2026-12-01:** [PR #12](https://github.com/binharold/altinginibe/pull/12) (owner audit fixes), [#13](https://github.com/binharold/altinginibe/pull/13) (wallet and API
+  boundaries), [#15](https://github.com/binharold/altinginibe/pull/15) (Red Team hardening), [#16](https://github.com/binharold/altinginibe/pull/16) (R12 fixes ported from #14),
+  [#17](https://github.com/binharold/altinginibe/pull/17) (mobile UI redesign), [#18](https://github.com/binharold/altinginibe/pull/18) (R13 review fix and docs trim),
+  [#19](https://github.com/binharold/altinginibe/pull/19) (the Crewturn name) and [#20](https://github.com/binharold/altinginibe/pull/20) (full-codebase audit fixes: paymaster typed data,
+  STRK20 recovery, event checks, exited-member status, fail-closed config). Their
+  per-PR notes are in
+  [archive/STATUS-history.md](archive/STATUS-history.md#status-trim-after-r13-removed-2026-12-01-was-on-main-at-8ac338f).
+- **Closed without merging:** [PR #11](https://github.com/binharold/altinginibe/pull/11) and [PR #14](https://github.com/binharold/altinginibe/pull/14). Both are superseded: every
+  fix in them is on `main`, and a comment on each PR says where. Their branches are kept.
+- **Security reviews:** index in [reviews/README.md](reviews/README.md). The latest,
+  [R13](reviews/R13-main-review.md), found one Medium (R13-1, replayed sponsored executions used up
+  the quotas), fixed in PR #18.
+
+- **PR #19 (Crewturn name), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 86 files / 1086 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
+- **PR #18 (R13-1 replay guard, docs trim), 2026-12-01:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 85 files / 1082 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** on the branch. `contracts/` unchanged.
+```
+
+The pointer line below was replaced by a longer version that also points to this subsection:
+
+```text
+- Older merge and verification notes: PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
 ```
