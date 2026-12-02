@@ -24,6 +24,9 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
   - **sayfa güvenlik kuralı (CSP):** her sayfa artık her açılışta değişen bir anahtar (nonce) ile geliyor; şimdilik yalnızca "rapor" modunda. Telefon testinde konsolda CSP uyarısı çıkmazsa Netlify'da `CSP_SCRIPT_POLICY` = `enforce` girip **Clear cache and deploy** yapın; sorun olursa değişkeni silip yeniden yayınlayın ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy));
   - **sponsorlu işlem koruması:** aynı imzalı işlem, süresi bitene kadar tam bir kez sayılıyor (R13-1'in kalan küçük açığı kapandı);
   - **tutarlar artık dolar olarak görünüyor:** "25 USDC" yerine "$25". Çember kurma ve katılma sayfalarında tek bir not var: tutarlar USDC ile ödenen dolar (1 USDC = $1) ve bu test sürümünde yalnızca test doları kullanılıyor. Üyelerin listesinde önce isim görünüyor; kısa adres, isim taklidine karşı ismin altında küçük olarak kalıyor;
+  - **para yatırma/çekme altyapısı:** lisanslı bir aracı kuruma (ramp) bağlanacak yer hazır; varsayılan kapalı. `NEXT_PUBLIC_RAMP_PROVIDER` = `mock` girilirse test ağında **Add money** test doları yatırır. Gerçek bir aracı için sizin o şirketle hesap açmanız ve avukat görüşü gerekiyor ([RAMPS.md 5. bölüm](RAMPS.md#5-app-integration-applibramps-2026-12-02));
+  - **ortak (white-label) istemcisi:** başka bir şirket kendi uygulamasından çemberleri okuyabilir ve üyelerin imzalayacağı işlemleri hazırlayabilir; anahtar tutmaz, imza atmaz ([PARTNER_SDK.md](PARTNER_SDK.md));
+  - **e-postayla giriş:** kullandığımız Cartridge sürümünde e-posta yok, ama Google, SMS (telefon) ve şifreyle giriş var; anahtarı biz tutmuyoruz. Telefon testinde Cartridge penceresinde hangi seçeneklerin çıktığını not edin;
   - STRK20 gizli mod (beta, varsayılan kapalı).
 - **Birikim kasası:** Sepolia'da 1. aşama bitti; kilit 3 Aralık 15:53'te (Türkiye saati) açılıyor (aşağıda 1. madde).
 - Önceki durum notları kelimesi kelimesine arşivde: [archive/MORNING-history.md](archive/MORNING-history.md).
@@ -131,5 +134,5 @@ Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-aud
 - **Davet iptali ve süresi (G4):** ürün kararı gerekiyor; davet kodu mevcut üyelere isimleri de gösterdiği için iptal onları da keser. Kontrat tarafında "reddedilen tekrar başvurmasın" (Bulgu 9) V2 kontrat ister.
 - **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme kontrat değişikliği ister.
 - **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 1. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
-- **E-posta ile giriş** kapalı kalıyor (mevcut seçenekler imzayı sunucumuzdan atar, "para bizde durmaz" kuralına aykırı; passkey kuralı karşılar).
+- **E-posta ile giriş:** Cartridge 0.13.16'da e-posta seçeneği yok; Google, SMS ve şifre var (anahtar Cartridge tarafında, bizde değil). Privy gibi e-posta çözümleri imzayı sunucumuzdan attığı için kapalı kalıyor.
 - CI'daki 4 `npm warn deprecated` uyarısı (Cartridge/ESLint) testleri etkilemez; Starkzap Cartridge 0.14'ü destekleyince ajana "Cartridge 0.14'e geç ve passkey girişini test et" deyin.

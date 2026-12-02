@@ -572,5 +572,12 @@
     "cancelled": "This circle was cancelled before it started. Nothing was saved.",
     "joinSummary": "Locked savings: {amount} {period}, {rounds} payments. Unlock: {date}.",
     "error": "Something went wrong. Please try again."
+  },
+  "ramps": {
+    "addMoney": "Add money",
+    "cashOut": "Cash out",
+    "partnerNote": "Through {partner}. A licensed partner handles card or bank payments; this app never holds your money.",
+    "sellNotOnTestnet": "Cash out goes through a licensed partner and is not available on the test network.",
+    "directionNotSupported": "This partner does not offer that."
   }
 }

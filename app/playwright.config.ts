@@ -38,6 +38,7 @@ export default defineConfig({
     command: "npm run dev -- --hostname 127.0.0.1 --port 0",
     wait: { stdout: new RegExp(String.raw`Local:.*http://127\.0\.0\.1:(?<app_port>\d+)`) },
     timeout: 120_000,
-    env: { GEO_MISSING_POLICY: "allow", NEXT_TELEMETRY_DISABLED: "1" },
+    // The ramp rail demo (e2e/ramps.spec.ts); off in every real deployment by default.
+    env: { GEO_MISSING_POLICY: "allow", NEXT_TELEMETRY_DISABLED: "1", NEXT_PUBLIC_RAMP_PROVIDER: "mock" },
   },
 });

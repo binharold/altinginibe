@@ -123,6 +123,28 @@ Direct CEX support for **USDC on the Starknet network** remains narrower than su
 
 ---
 
+## 5. App integration (`app/src/lib/ramps`, 2026-12-02)
+
+The app has a provider-agnostic ramp rail. It is off by default.
+
+- **Flag:** public `NEXT_PUBLIC_RAMP_PROVIDER`, read at build time.
+  - Empty: no ramp buttons.
+  - `mock`: the testnet demo. **Add money** mints test USDC to the member's own wallet; **Cash out** explains that it needs a licensed partner.
+  - An unknown value counts as off.
+- **Buttons:** with a provider set, the wallet strip shows **Add money** and **Cash out**, with the partner's name and a note that this app never holds the money. They replace the testnet faucet button.
+- **Handoff only:**
+  - A partner adapter returns a link to the partner's own hosted page, built with `hostedRampUrl`: https only, allow-listed host, no credentials in the URL.
+  - The link carries only public values: the member's own address, the asset (native USDC on Starknet) and an optional amount.
+  - The page opens in a new tab with `noopener`.
+  - The app never sees card or bank details, never holds funds and never signs for the member.
+- **Adding a licensed partner:**
+  1. Add an adapter to `PROVIDERS` in `app/src/lib/ramps/index.ts`, using the partner's documented URL parameters.
+  2. Add tests next to `ramps.test.ts`.
+  3. List the partner's host in the adapter's allow-list.
+  4. Check that the page policy still allows the flow (`docs/DEPLOY.md`, "Page script policy"); the partner page opens in its own tab.
+  5. A partner that needs a signed URL needs a server-only secret, never `NEXT_PUBLIC_`. That is a separate, reviewed change.
+- **Per country:** the partner's own identity checks and country list apply. The app's country block (`IN`, `GH`, `ZA` by default) applies before any button is shown. The corridor table above says which partners are verified where. No live partner is wired in yet: each needs the owner's account with that partner and counsel's view (`docs/LEGAL_QUESTIONS.md`).
+
 ## Verification log (2026-11-28)
 
 | Claim | Previous Status | New Status | Source URL |

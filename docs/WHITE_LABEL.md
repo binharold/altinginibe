@@ -34,6 +34,11 @@ These are the red lines in `AGENTS.md`:
 - **Its own legal review** for each country it serves (see `docs/LEGAL_QUESTIONS.md`).
 - **Its own hosting account and environment values** (network, factory address, metadata store), following `docs/DEPLOY.md`.
 
+## Partner client and ramp partner
+
+- A partner's own app or backend can use the typed partner client (`app/src/lib/partner`, API version 1). It offers pinned reads and unsigned calls that the member's wallet signs: [PARTNER_SDK.md](PARTNER_SDK.md).
+- A licensed ramp partner plugs into the ramp rail (`NEXT_PUBLIC_RAMP_PROVIDER`): [RAMPS.md section 5](RAMPS.md#5-app-integration-applibramps-2026-12-02).
+
 ## Not covered yet
 
 The following are not configurable yet:
