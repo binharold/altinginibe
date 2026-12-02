@@ -3,7 +3,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isExemptFromCountryBlock, shouldBlockRequest } from "../countryBlock";
-import { securityHeaders } from "../securityHeaders";
+import { pageScriptPolicy, securityHeaders } from "../securityHeaders";
+
+const NONCE = "AAAAAAAAAAAAAAAAAAAAAA==";
 
 const toml = readFileSync(new URL("../../../../netlify.toml", import.meta.url), "utf8");
 
@@ -94,11 +96,11 @@ describe("security headers: parity and Cartridge passkey delegation", () => {
     const policy = securityHeaders()["Permissions-Policy"];
     expect(policy).toContain('publickey-credentials-get=(self "https://x.cartridge.gg")');
     expect(policy).toContain('publickey-credentials-create=(self "https://x.cartridge.gg")');
-    expect(securityHeaders()["Content-Security-Policy-Report-Only"]).toContain("frame-src 'self' https://x.cartridge.gg");
+    expect(pageScriptPolicy(NONCE)).toContain("frame-src 'self' https://x.cartridge.gg");
   });
 
-  it("report-only connect-src includes the configured RPC origin, Cartridge API and static assets", () => {
-    const connect = securityHeaders("https://starknet-sepolia.example.org/rpc/v0_9")["Content-Security-Policy-Report-Only"]
+  it("the page policy's connect-src includes the configured RPC origin, Cartridge API and static assets", () => {
+    const connect = pageScriptPolicy(NONCE, "https://starknet-sepolia.example.org/rpc/v0_9")
       .split("; ")
       .find((d) => d.startsWith("connect-src "))!
       .split(" ");
@@ -107,7 +109,7 @@ describe("security headers: parity and Cartridge passkey delegation", () => {
     }
   });
 
-  it("keeps the full CSP report-only; only frame-ancestors/base-uri/object-src are enforced", () => {
+  it("the static header enforces only frame-ancestors/base-uri/object-src (the page policy is per request)", () => {
     const enforced = securityHeaders()["Content-Security-Policy"];
     expect(enforced).not.toMatch(/script-src|connect-src|default-src/);
     expect(tomlHeaders()["Content-Security-Policy"]).toBe(enforced);
