@@ -2,6 +2,7 @@ mod common;
 mod exits;
 mod forming;
 mod gas;
+mod invites;
 mod rounds;
 mod savings_common;
 mod savings_forming;
