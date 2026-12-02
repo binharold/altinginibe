@@ -254,6 +254,8 @@ verify_e2e() {
         env DEVNET_PORT="$port" DEPLOY_MANIFEST="$deploy_manifest" DEMO_MANIFEST="$demo_manifest" \
         bash scripts/demo-seed.sh
       export OFFCHAIN_SEED_FILE="$demo_manifest"
+      # scripts/keeper.sh signs with the e2e deployer account file (mode 600, this run only).
+      export KEEPER_ACCOUNTS_FILE="$acct_file"
       run "e2e: app devnet integration" "$ROOT/app" npm run test:devnet
     fi
     if [[ $chromium_missing == 1 ]]; then

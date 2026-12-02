@@ -20,6 +20,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
   - Urduca ve Tagalogca arayüz, şirketler için marka ayarı;
   - sponsorlu işlem kotası;
   - **kilitli birikim modu artık uygulamada** ([PR #22](https://github.com/binharold/altinginibe/pull/22)): "Çember kur" sayfasında "Save together" seçilir; plan, katılım, onay, ödeme, ayrılma ve kilit açılınca geri alma ekranları hazır;
+  - **tur kapatıcı (keeper):** son kişi hiç ödemese de süre dolunca tur kapanır ve toplanan para sırası gelene gider. Uygulamadaki **Close round** düğmesine artık kimsenin basması gerekmez; `scripts/keeper.sh` bunu kendi test hesabıyla yapar, yalnızca kurallardaki alıcıya ödeme yapabilir. Nasıl çalıştırılacağı: [DEPLOY.md → Round keeper](DEPLOY.md#round-keeper-scriptskeepersh);
   - STRK20 gizli mod (beta, varsayılan kapalı).
 - **Birikim kasası:** Sepolia'da 1. aşama bitti; kilit 3 Aralık 15:53'te (Türkiye saati) açılıyor (aşağıda 1. madde).
 - Önceki durum notları kelimesi kelimesine arşivde: [archive/MORNING-history.md](archive/MORNING-history.md).

@@ -136,6 +136,29 @@ scripts/sepolia-savings-e2e.sh --resume  # from unlock_at on
 - **`--resume`:** refuses (exit 1, nothing sent) until the latest block time reaches `unlock_at`. Then the organizer releases both members' savings in one multicall. The script asserts +10 USDC each, `saved_of` and `total_saved` 0, vault balance 0, phase Completed and `current_round` 0.
 - **Declare RPC:** ZAN rejects `declare`, so the one-time declaration uses `SEPOLIA_DECLARE_URL` (default `https://starknet-sepolia.drpc.org`, public, no key). Its chain ID is checked first, and the organizer must hold at least 80 test STRK (`SEPOLIA_DECLARE_MIN_FRI`). The 2026-12-01 declaration cost 36.50 test STRK. Addresses: [STATUS.md](STATUS.md#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending).
 
+## Round keeper (`scripts/keeper.sh`)
+
+When a payer never pays, a round stays open after its deadline + grace until someone calls `settle_round`: time alone cannot send a transaction ([CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#schedule-payment-and-exit-predicates), predicate 6). Any member can press **Close round** in the app. The keeper does the same without anyone pressing a button, and sends only the permissionless calls that pay a party fixed in advance:
+
+- `settle_round(r)` for a round whose `closes_at` has passed;
+- `release_payout(r)` for a settled round that still owes its fixed recipient;
+- `release_savings(member)` for an unlocked savings vault (pays that member their own total).
+
+It never builds a transfer or an approve, never signs for a user and holds no user key. It signs with its own testnet account (only test STRK for fees) from `~/.altinginibe-secrets/` with mode 600. The app and the server hold no keeper key: the security-boundary test forbids account keys in `app/src`, and no hosted scheduler is set up.
+
+```sh
+FACTORY=0x... scripts/keeper.sh             # devnet, dry run: lists the calls, sends nothing
+FACTORY=0x... scripts/keeper.sh --send      # devnet, sends them
+FACTORY=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83 FROM_BLOCK=18866511 \
+  KEEPER_ACCOUNTS_FILE=$HOME/.altinginibe-secrets/sepolia-accounts.json KEEPER_ACCOUNT=circle-f0 \
+  scripts/keeper.sh --sepolia --send
+```
+
+- **Circles:** read from the factories' `CircleCreated` events (`SAVINGS_FACTORY` adds the savings factory). `FROM_BLOCK` is required on Sepolia, so a scan never starts at block 0. A run handles at most 200 circles, oldest first, and `VAULTS=0x..,0x..` limits it to those circles.
+- **Account:** `KEEPER_ACCOUNTS_FILE` (default `~/.altinginibe-secrets/<network>-keeper.json`) and `KEEPER_ACCOUNT` (default `keeper`). The file must be an owned regular file with mode 600, and the chain ID must be `SN_SEPOLIA` (the local devnet runs with that ID).
+- **Order and failures:** rounds are handled oldest first; the vault settles a later round only after the earlier one. The first failed call stops that circle until the next run, and the last line counts the planned, sent and failed calls.
+- **Schedule:** run it from a computer you control, for example hourly from `cron`. The local end-to-end check (`scripts/verify.sh e2e`) runs it on devnet: a dry run sends nothing, then `--send` settles the round and pays the recipient.
+
 ## Netlify (free plan) + free Upstash Redis
 
 Main hosting path for the testnet app; [Vercel](#vercel--free-redis-store-off-chain-metadata) remains an alternative. Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
