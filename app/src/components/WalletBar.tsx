@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { ChainConfig } from "@/lib/chain/config";
+import { configuredRampProvider, type RampDirection } from "@/lib/ramps";
 import { getChainCircleService } from "@/lib/services";
 import {
   connectCartridge,
@@ -44,6 +45,8 @@ function short(address: string): string {
  */
 export function WalletBar() {
   const t = useTranslations("wallet");
+  const tRamps = useTranslations("ramps");
+  const [rampNote, setRampNote] = useState<string | null>(null);
   const wallet = useWallet();
   const [busy, setBusy] = useState(false);
   const [minting, setMinting] = useState(false);
@@ -52,10 +55,35 @@ export function WalletBar() {
   if (wallet.mode === "mock") return null;
 
   const message = wallet.messageKey ? t(wallet.messageKey as "notConfigured") : null;
-  const showTestUsdcButton = shouldShowTestUsdcButton(wallet, getChainConfigOrNull());
+  const ramp = wallet.status === "connected" && wallet.address ? configuredRampProvider() : null;
+  // With a ramp partner configured, "Add money" replaces the testnet faucet button.
+  const showTestUsdcButton = !ramp && shouldShowTestUsdcButton(wallet, getChainConfigOrNull());
+
+  async function handleRamp(direction: RampDirection) {
+    if (!ramp || !wallet.address || minting) return;
+    setRampNote(null);
+    const handoff = ramp.handoff({ direction, walletAddress: wallet.address });
+    if (handoff.kind === "url") {
+      // The partner's own page; noopener so it cannot reach back into this app.
+      window.open(handoff.url, "_blank", "noopener,noreferrer");
+    } else if (handoff.kind === "testFaucet") {
+      // Only where the test token can be minted (testnet MockUSDC), like the faucet button.
+      if (!shouldShowTestUsdcButton(wallet, getChainConfigOrNull())) {
+        setRampNote(tRamps("directionNotSupported"));
+        return;
+      }
+      await mintTestUsdc();
+    } else {
+      setRampNote(tRamps(handoff.reasonKey));
+    }
+  }
 
   async function handleMintTestUsdc() {
     if (minting || !showTestUsdcButton) return;
+    await mintTestUsdc();
+  }
+
+  async function mintTestUsdc() {
     setMinting(true);
     setMintStatus("idle");
     try {
@@ -176,6 +204,43 @@ export function WalletBar() {
         </div>
       )}
       {wallet.kind === "devnet" && message && <p className="mt-1 text-[11px] text-amber-800">{message}</p>}
+      {ramp && (
+        <div className="mt-2 space-y-1 border-t border-slate-200/70 pt-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {ramp.directions.includes("buy") && (
+              <button
+                type="button"
+                disabled={minting || busy}
+                onClick={() => handleRamp("buy")}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-60"
+              >
+                {minting ? <IconSpinner className="h-3.5 w-3.5" /> : <IconCoins className="h-3.5 w-3.5" />}
+                <span>{tRamps("addMoney")}</span>
+              </button>
+            )}
+            {ramp.directions.includes("sell") && (
+              <button
+                type="button"
+                disabled={minting || busy}
+                onClick={() => handleRamp("sell")}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
+              >
+                <span>{tRamps("cashOut")}</span>
+              </button>
+            )}
+            {mintStatus === "done" && (
+              <span role="status" className="text-[11px] font-medium text-emerald-700">{t("gotTestUsdc")}</span>
+            )}
+            {mintStatus === "error" && (
+              <span role="alert" className="text-[11px] font-medium text-rose-700">{t("testUsdcFailed")}</span>
+            )}
+          </div>
+          <p className="text-[11px] text-slate-500">{tRamps("partnerNote", { partner: ramp.displayName })}</p>
+          {rampNote && (
+            <p role="status" className="text-[11px] text-amber-800">{rampNote}</p>
+          )}
+        </div>
+      )}
       {showTestUsdcButton && (
         <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-2">
           <button
