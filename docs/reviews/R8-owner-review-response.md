@@ -55,7 +55,7 @@ Response to the owner's second review `docs/reviews/R8-owner-review.tr.md` (Turk
 | Corridor languages and ramps | Deferred | Only `en.json`; i18n is ready. |
 | STRK20 privacy | Deferred | Later version; the paymaster proxy is kept for it. |
 | White-label infrastructure | Deferred | No SDK/API yet. |
-| App that does not look like crypto | Deferred | Short addresses stay as an anti-impersonation trade-off. |
+| App that does not look like crypto | Partly done (2026-12-02) | Amounts read as dollars ("$25") with one USDC note (1 USDC = $1, test dollars only). Names come first; the short address stays under each name in the member lists as an anti-impersonation trade-off. The test-USDC faucet stays while the app runs on testnet. |
 | Keeper to close partial rounds | Deferred | Last payer's bundle releases the pot; no keeper. |
 | Organizer-signed (SRC-6) invites | Deferred | Contract change. |
 | Contract-level country block | Deferred | IP block only; direct contract access stays open. |
