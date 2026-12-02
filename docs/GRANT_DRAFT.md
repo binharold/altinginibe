@@ -2,7 +2,7 @@
 
 > **Status: DRAFT for the owner to review and edit. The owner submits it personally; agents never do.**
 > Product name: **Crewturn** (chosen 2026-12-01; the repository keeps the working name `altinginibe`). See `docs/PLAN.md` section 9.
-> Facts are as of 2026-11-30 (section 4 lists what changed that day) and come from the status log on `main`, now archived as [docs/archive/STATUS-history.md](archive/STATUS-history.md) (latest checks: "Finish step" and "Round 4 merge" sections). Sources and a full number audit are in [docs/archive/notes/f3-grant.md](archive/notes/f3-grant.md).
+> Facts are as of 2026-11-30, plus the "Added on 2026-12-01" and "Added on 2026-12-02" blocks in section 4 (measured those days) and come from the status log on `main`, now archived as [docs/archive/STATUS-history.md](archive/STATUS-history.md) (latest checks: "Finish step" and "Round 4 merge" sections). Sources and a full number audit are in [docs/archive/notes/f3-grant.md](archive/notes/f3-grant.md).
 > Placeholders: `[OWNER: ...]` must be filled in by the owner before submission.
 
 ## About the program (what this draft is written for)
@@ -126,6 +126,16 @@ Sepolia total is 36 = those 35 + the round-2 transaction pay_round2 (one multica
   - an idempotent organizer join;
   - a single source for the content security policy;
   - a root `SECURITY.md`.
+
+- **Added on 2026-12-02** (all with tests; the V1 `CircleVault` and `SavingsVault` are unchanged). Measured on `main` after pull request #27: `scripts/verify.sh` gave 106 snforge tests, 95 test files and 1154 app unit tests, lint, typecheck and build, all passing, plus 5 browser tests. `scripts/verify.sh e2e` passed for the keeper change (pull request #23). The added items are:
+  - **Savings mode in the app** (pull request #22): create, join, agree on dates, pay, leave and release after the unlock date, in English, Urdu and Tagalog. It is tested on a local devnet with on-time, late and missing payments and exact balances.
+  - **Round keeper** (pull request #23): a round nobody finished is settled and its collected pot is paid to the fixed recipient without anyone pressing a button (`scripts/keeper.sh`, its own testnet account, no user or server key).
+  - **Page script policy with a per-request nonce** (pull request #25). It stays report-only until the phone passkey test passes; one setting then enforces it. A production build with the policy enforced loaded every page with no violation.
+  - **Each signed sponsored transaction is counted exactly once** until it expires (R13-1 residual, pull request #25).
+  - **Amounts in dollars** (pull request #26): "$25" instead of "25 USDC", with one note that USDC is a digital dollar and that the test version uses test dollars.
+  - **Licensed ramp rail and partner client** (pull request #27): a provider-agnostic on/off-ramp hand-off, off by default, with a testnet demo; and a typed client for white-label partners. Neither holds keys or funds. No live ramp partner is connected yet.
+  - **Email sign-in re-checked** (pull request #27): the installed Cartridge Controller offers Google, SMS, password and passkey sign-in, but no email option. Email products that sign on our server stay out.
+  - **Proposed, under review:** a separate `CircleVaultV2` class with organizer-signed, expiring and revocable invite tickets and a rejected list (an open pull request, 8 new contract tests, not deployed). AGENTS.md requires a review by a different account before it can be merged.
 
 ## 5. Architecture
 
@@ -269,5 +279,6 @@ Gas sponsorship on testnet costs only test STRK. No part of the budget is pooled
 - [ ] Generate or record the demo video with `scripts/make-demo-video.sh` (using `docs/DEMO_SCRIPT.md`, or manually with `scripts/demo.sh`), and add the link.
 - [ ] Be ready for KYC/KYB.
 - [ ] Check that every number still matches `docs/STATUS.md` (audit list: `docs/archive/notes/f3-grant.md`).
-- [x] Before describing the savings mode as finished: independent review of pull request #4 by a different account (done: R10, 2026-12-01). Still open: app screens and the Sepolia release step.
+- [x] Before describing the savings mode as finished: independent review of pull request #4 by a different account (done: R10, 2026-12-01) and app screens (pull request #22, 2026-12-02). Still open: the Sepolia release step (`scripts/sepolia-savings-e2e.sh --resume` after 2026-12-03 12:53 UTC).
 - [ ] Native-speaker review of the Urdu and Tagalog texts before a public launch.
+- [ ] Ask a different account to review the open V2 invites pull request before describing it as done.

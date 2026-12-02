@@ -1,47 +1,66 @@
-# Sabah notu · 1 Aralık 2026
+# Sabah notu · 2 Aralık 2026
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
-## Şu anki durum (1 Aralık gece)
+## Şu anki durum (2 Aralık akşam)
 
 - **Ad: Crewturn.** Alan adlarını almak ve marka araştırması sizde (aşağıda **Marka**). Depo adı ve klasörler `altinginibe` olarak kaldı.
-- **`main` güncel, açık PR yok.** 1 Aralık'ta 9 PR birleşti (#12, #13, #15–#21); #11 ve #14 kapatıldı.
-- **Temizlik:**
-  - Belgeler sadeleşti, biten iki not dosyası arşive taşındı.
-  - GitHub'daki 39 eski dalı silme adımı, oturumun güvenlik kontrolüne takıldı; karar sizde.
-  - Hepsinin kodu `main`'de ya da kapatılan PR'larda saklı; liste ve geri getirme komutu: [archive/branches.md](archive/branches.md).
-- **Güvenlik:**
-  - Bugün üç kaynaktan gelen bulguların hepsi kapandı: denetim PDF'leri, R13 incelemesi ve PR #20'deki tüm kod taraması.
-  - Para kaybettiren bir açık yoktu; kontratlara dokunulmadı.
-  - Açık kalanlar aşağıda **Açık kalan işler**'de; inceleme raporları [reviews/README.md](reviews/README.md)'de.
-- **Testler:** 106 kontrat testi, 87 dosyada 1100 uygulama testi ve tarayıcılı uçtan uca test: **RESULT: OK**.
-- **`main`'de olanlar:**
-  - Sepolia'da baştan sona biten çember (2 tur, kasa bakiyesi 0);
-  - Urduca ve Tagalogca arayüz, şirketler için marka ayarı;
-  - sponsorlu işlem kotası;
-  - **kilitli birikim modu artık uygulamada** ([PR #22](https://github.com/binharold/altinginibe/pull/22)): "Çember kur" sayfasında "Save together" seçilir; plan, katılım, onay, ödeme, ayrılma ve kilit açılınca geri alma ekranları hazır;
-  - **tur kapatıcı (keeper):** son kişi hiç ödemese de süre dolunca tur kapanır ve toplanan para sırası gelene gider. Uygulamadaki **Close round** düğmesine artık kimsenin basması gerekmez; `scripts/keeper.sh` bunu kendi test hesabıyla yapar, yalnızca kurallardaki alıcıya ödeme yapabilir. Nasıl çalıştırılacağı: [DEPLOY.md → Round keeper](DEPLOY.md#round-keeper-scriptskeepersh);
-  - **sayfa güvenlik kuralı (CSP):** her sayfa artık her açılışta değişen bir anahtar (nonce) ile geliyor; şimdilik yalnızca "rapor" modunda. Telefon testinde konsolda CSP uyarısı çıkmazsa Netlify'da `CSP_SCRIPT_POLICY` = `enforce` girip **Clear cache and deploy** yapın; sorun olursa değişkeni silip yeniden yayınlayın ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy));
-  - **sponsorlu işlem koruması:** aynı imzalı işlem, süresi bitene kadar tam bir kez sayılıyor (R13-1'in kalan küçük açığı kapandı);
-  - **tutarlar artık dolar olarak görünüyor:** "25 USDC" yerine "$25". Çember kurma ve katılma sayfalarında tek bir not var: tutarlar USDC ile ödenen dolar (1 USDC = $1) ve bu test sürümünde yalnızca test doları kullanılıyor. Üyelerin listesinde önce isim görünüyor; kısa adres, isim taklidine karşı ismin altında küçük olarak kalıyor;
-  - **para yatırma/çekme altyapısı:** lisanslı bir aracı kuruma (ramp) bağlanacak yer hazır; varsayılan kapalı. `NEXT_PUBLIC_RAMP_PROVIDER` = `mock` girilirse test ağında **Add money** test doları yatırır. Gerçek bir aracı için sizin o şirketle hesap açmanız ve avukat görüşü gerekiyor ([RAMPS.md 5. bölüm](RAMPS.md#5-app-integration-applibramps-2026-12-02));
-  - **ortak (white-label) istemcisi:** başka bir şirket kendi uygulamasından çemberleri okuyabilir ve üyelerin imzalayacağı işlemleri hazırlayabilir; anahtar tutmaz, imza atmaz ([PARTNER_SDK.md](PARTNER_SDK.md));
-  - **e-postayla giriş:** kullandığımız Cartridge sürümünde e-posta yok, ama Google, SMS (telefon) ve şifreyle giriş var; anahtarı biz tutmuyoruz. Telefon testinde Cartridge penceresinde hangi seçeneklerin çıktığını not edin;
-  - STRK20 gizli mod (beta, varsayılan kapalı).
-- **Birikim kasası:** Sepolia'da 1. aşama bitti; kilit 3 Aralık 15:53'te (Türkiye saati) açılıyor (aşağıda 1. madde).
+- **Bugün eksik listesinin tamamı ele alındı.** 5 PR birleşti: #22, #23, #25, #26, #27 (#24 README sizin hesabınızdan). Hepsinde GitHub testleri yeşildi.
+- **Yeni gelenler (`main`'de):**
+  - kilitli birikim modunun uygulama ekranları ([PR #22](https://github.com/binharold/altinginibe/pull/22));
+  - son kişi ödemese de turu kapatıp parayı sırası gelene gönderen otomatik kapatıcı ([PR #23](https://github.com/binharold/altinginibe/pull/23); [DEPLOY.md → Round keeper](DEPLOY.md#round-keeper-scriptskeepersh));
+  - her açılışta değişen anahtarlı sayfa güvenlik kuralı (CSP) ve sponsorlu işlemlerin tam bir kez sayılması ([PR #25](https://github.com/binharold/altinginibe/pull/25));
+  - tutarlar "$25" olarak ([PR #26](https://github.com/binharold/altinginibe/pull/26));
+  - lisanslı para yatırma/çekme altyapısı, ortak (white-label) istemcisi ve e-posta girişi kontrolü ([PR #27](https://github.com/binharold/altinginibe/pull/27)).
+- **Açık PR, birleştirilmeyecek:** kontrat V2 önerisi ([PR #28](https://github.com/binharold/altinginibe/pull/28)).
+  - Ne yapıyor: davetler organizatörün imzaladığı, süresi dolan ve iptal edilebilen biletlerle; reddedilen kişi tekrar başvuramıyor.
+  - Eski kontrat hiç değişmedi.
+  - Kural gereği **başka bir hesabın incelemesi** şart (aşağıda 1. madde).
+- **Testler:**
+  - 106 kontrat testi (V2 PR'ında 114);
+  - 95 dosyada 1154 uygulama testi;
+  - 5 tarayıcı testi;
+  - yerel zincirde uçtan uca test: **RESULT: OK**.
+- **Yapamadıklarım:**
+  - Eski dalları silmek oturumun güvenlik kontrolüne ikinci kez takıldı; adımlar aşağıda 2. maddede.
+  - Gerçek cüzdanla STRK20 testi ve telefon testi sizde. Gizli mod için 213 sahte cüzdan testi geçiyor.
+- **Birikim kasası:** Sepolia'da kilit 3 Aralık 15:53'te (Türkiye saati) açılıyor (aşağıda 3. madde).
 - Önceki durum notları kelimesi kelimesine arşivde: [archive/MORNING-history.md](archive/MORNING-history.md).
 
 ## Sabah yapılacaklar
 
-1. **Kilitli birikim kasası Sepolia'da (1. aşama bitti, 1 Aralık):** Test USDC ile yeni bir birikim kasası kuruldu; iki hesap da 10'ar test USDC yatırdı ve kasada 20 test USDC kilitli. Kilit açılmadan çekme denemesinin reddedildiği de görüldü (işlem gönderilmeden denendi). Adresler ve 13 işlem: [STATUS.md](STATUS.md#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending). **Kilit açılışı: 3 Aralık 2026 12:53:36 UTC = Türkiye saatiyle 15:53:36.** Bu saatten sonra (önce `main`'i çekin) Terminal'de şunu çalıştırın: `cd ~/Desktop/altinginibe && scripts/sepolia-savings-e2e.sh --resume`. Ekranda `PASS sepolia-savings-e2e --resume: phase Completed, vault balance 0` görmelisiniz. Erken çalıştırırsanız hiçbir işlem göndermeden "Too early" der. İsterseniz ajana sadece "Birikim --resume adımını çalıştır" deyin. Birikim ekranları (R10-3: katılma isteği sadece Forming aşamasında onaylanabilir görünsün) ayrı, sonraki bir iş.
-   Bağımsız inceleme tamamlandı. Önceden ödeme yapılmış üyeleri de doğru işleyen [R11 düzeltmesi](reviews/R11-sepolia-savings-script-review.md) artık `main`'de; çalıştırmadan önce `git pull` yapmanız yeterli: `cd ~/Desktop/altinginibe && git pull && scripts/sepolia-savings-e2e.sh --resume`.
-2. **Netlify:** kurun (aşağıda 1. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
-3. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** aşağıda 2. madde. Güvenlik düzeltmesi (R9) yüzünden ayrıca bakın: giriş ekranındaki oturum listesinde her çember için "Approve one contribution" (sınırlı izin) görünüyor mu, ödeme yaparken fazladan onay istenmeden ve gas ödemeden geçiyor mu, "Çemberden ayrıl" artık passkey onayı istiyor mu (ücret istiyorsa not edin). Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
-4. **STRK20 gizli mod elle testi (bilgisayar tarayıcısı):** Ready veya Xverse kurun (Sepolia), https://starknet-faucet.vercel.app/ adresinden test STRK alın, cüzdanda biraz STRK'yı **shield** edin ve **viewing key'i dışa aktarıp saklayın**. Sonra [STRK20_PRIVATE_MODE.md → 7. bölüm](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet) adımlarını izleyin. Sonra ajana: "Gizli mod testini <cüzdan adı, sürümü> ile yaptım, sonuç şu: <her adım geçti/kaldı, işlem hash'leri>."
-5. **Çeviriler:** siteyi herkese açmadan önce Urduca ve Tagalogca bilen birine okutun (çeviriler yapay zekâ taslağı).
-6. **Avukat ve dış denetim:** aşağıda 3. ve 4. madde.
-7. **Hibe başvurusu:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki `[OWNER: ...]` alanlarını doldurun (aşağıda 5. madde). Başvuruyu siz gönderirsiniz.
-8. **Alan adları:** `crewturn.com`, `crewturn.app` ve `crewturn.net` alın, sonra marka araştırmasını yapın (aşağıda **Marka**).
+1. **Kontrat V2 incelemesi ([PR #28](https://github.com/binharold/altinginibe/pull/28)):** başka bir hesaba ya da kişiye (bu oturumun hesabı olmayan) inceletin. İnceleme bitmeden birleştirmeyin; Sepolia'ya da kurulmadı. Sonra ajana: "V2 incelemesi şu sonucu verdi: <rapor>."
+2. **Eski dalları silmek (isteğe bağlı, ~5 dakika):**
+   - https://github.com/binharold/altinginibe/branches adresinde `ai-panel/...` ve birleşmiş `feature/...` dallarının yanındaki çöp kutusu simgesine basın. `main` ve açık PR'ın dalı `feature/vault-v2-invites` kalsın.
+   - Hiçbir şey kaybolmaz: liste ve geri getirme komutu [archive/branches.md](archive/branches.md)'de.
+3. **Kilitli birikim kasası Sepolia'da (1. aşama bitti, 1 Aralık):**
+   - **Kilit açılışı: 3 Aralık 2026 12:53:36 UTC = Türkiye saatiyle 15:53:36.**
+   - Bu saatten sonra Terminal'de şunu çalıştırın: `cd ~/Desktop/altinginibe && git pull && scripts/sepolia-savings-e2e.sh --resume`.
+   - Ekranda `PASS sepolia-savings-e2e --resume: phase Completed, vault balance 0` görmelisiniz. Erken çalıştırırsanız hiçbir işlem göndermeden "Too early" der.
+   - Adresler ve işlemler: [STATUS.md](STATUS.md#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending). İsterseniz ajana sadece "Birikim --resume adımını çalıştır" deyin.
+4. **Netlify:** kurun (aşağıda 1. madde), sonra ajana "Netlify adresi şu: <adres>. N-2 için ülke ve IP başlığı taklidini iki kez dene" deyin.
+5. **Telefonda passkey testi (Sepolia, Netlify'dan sonra):** aşağıda 2. madde. Ayrıca şunlara bakın:
+   - Oturum listesinde her çember için "Approve one contribution" görünüyor mu?
+   - Ödeme fazladan onay ve gas istemeden geçiyor mu?
+   - "Çemberden ayrıl" passkey onayı istiyor mu?
+   - Cartridge giriş penceresinde hangi seçenekler var (passkey, Google, SMS, şifre)?
+   - Konsolda CSP uyarısı var mı? Uyarı yoksa Netlify'da `CSP_SCRIPT_POLICY` = `enforce` girip **Clear cache and deploy** yapın ve testi tekrarlayın ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy)).
+   - Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
+6. **STRK20 gizli mod elle testi (bilgisayar tarayıcısı):**
+   - Ready veya Xverse kurun (Sepolia).
+   - https://starknet-faucet.vercel.app/ adresinden test STRK alın.
+   - Cüzdanda biraz STRK'yı **shield** edin; **viewing key'i dışa aktarıp saklayın**.
+   - [STRK20_PRIVATE_MODE.md → 7. bölüm](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet) adımlarını izleyin.
+   - Sonra ajana: "Gizli mod testini <cüzdan adı, sürümü> ile yaptım, sonuç şu: <her adım geçti/kaldı, işlem hash'leri>."
+7. **Lisanslı para yatırma/çekme (ramp):**
+   - Gerçek bir aracı kurum için o şirketle sizin hesap açmanız ve avukat görüşü gerekiyor ([RAMPS.md 5. bölüm](RAMPS.md#5-app-integration-applibramps-2026-12-02)).
+   - Kod hazır, varsayılan kapalı.
+8. **Çeviriler:** siteyi herkese açmadan önce Urduca ve Tagalogca bilen birine okutun (çeviriler yapay zekâ taslağı).
+9. **Avukat ve dış denetim:** aşağıda 3. ve 4. madde.
+10. **Hibe başvurusu:** [GRANT_DRAFT.md](GRANT_DRAFT.md) bugünkü durumla güncellendi (4. bölüm, "Added on 2026-12-02").
+    - `[OWNER: ...]` alanlarını doldurun (aşağıda 5. madde).
+    - Başvuruyu siz gönderirsiniz.
+11. **Alan adları:** `crewturn.com`, `crewturn.app` ve `crewturn.net` alın, sonra marka araştırmasını yapın (aşağıda **Marka**).
 
 > **Hatırlatma:** Bir sohbete GitHub erişim anahtarı (PAT) yapıştırdıysanız https://github.com/settings/tokens adresinden iptal edin. Telefonun saati otomatik (ağdan) ayarlı kalsın.
 
@@ -130,9 +149,9 @@ Yerel test ağını açar, örnek çemberleri kurar ve http://127.0.0.1:3000 adr
 
 ## Açık kalan işler
 Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
-- R8'de istenmeyenler (A-5 tam CSP "rapor" modunda, A-6 artımlı istatistik taraması, F-2, F-4) sonraya kaldı. "Verify my name" düğmesi ve `SECURITY.md` 1 Aralık düzeltmeleriyle geldi (PR #12, `main`'de). A-8 paymaster kotası PR #6 ile `main`'de; site geneli günlük sınır 1 Aralık düzeltmesinde.
-- **Davet iptali ve süresi (G4):** ürün kararı gerekiyor; davet kodu mevcut üyelere isimleri de gösterdiği için iptal onları da keser. Kontrat tarafında "reddedilen tekrar başvurmasın" (Bulgu 9) V2 kontrat ister.
-- **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme kontrat değişikliği ister.
+- R8'de istenmeyenler (A-6 artımlı istatistik taraması, F-2, F-4) sonraya kaldı. A-5 (tam CSP) 2 Aralık'ta anahtarlı (nonce) olarak geldi; telefon testinden sonra tek ayarla zorunlu yapılır (PR #25). "Verify my name" düğmesi ve `SECURITY.md` 1 Aralık düzeltmeleriyle geldi (PR #12, `main`'de). A-8 paymaster kotası PR #6 ile `main`'de; site geneli günlük sınır 1 Aralık düzeltmesinde.
+- **Davet iptali ve süresi (G4), reddedilenin tekrar başvurması (Bulgu 9):** V2 kontrat önerisinde çözüldü ([PR #28](https://github.com/binharold/altinginibe/pull/28), açık); başka hesabın incelemesini bekliyor. Uygulamaya bağlanması inceleme ve Sepolia kurulumundan sonra.
+- **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme V2 önerisinde (PR #28): imzalı bilet olmadan istek gönderilemiyor.
 - **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 1. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
 - **E-posta ile giriş:** Cartridge 0.13.16'da e-posta seçeneği yok; Google, SMS ve şifre var (anahtar Cartridge tarafında, bizde değil). Privy gibi e-posta çözümleri imzayı sunucumuzdan attığı için kapalı kalıyor.
 - CI'daki 4 `npm warn deprecated` uyarısı (Cartridge/ESLint) testleri etkilemez; Starkzap Cartridge 0.14'ü destekleyince ajana "Cartridge 0.14'e geç ve passkey girişini test et" deyin.
