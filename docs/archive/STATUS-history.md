@@ -1157,3 +1157,10 @@ The pointer line below was replaced by a longer version that also points to this
 ```text
 - Older merge and verification notes: PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
 ```
+
+#### Lines replaced in STATUS.md by PR #22 (verbatim)
+
+```text
+  Savings smoke passed 11/11. Deployed on Sepolia (below); savings app support remains pending.
+- R10-1 and R10-2 are closed in the interface spec. R10-3 remains open for the savings UI.
+```

@@ -35,10 +35,12 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   No new error constants. Spec: [CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#date-locked-savings-vault-second-mode-draft).
 - [Independent R10 review](reviews/R10-savings-vault-review.md) approved the reviewed class for
   devnet/Sepolia with MockUSDC. One Low and two Info findings cover view and client behavior.
-  Savings smoke passed 11/11. Deployed on Sepolia (below); savings app support remains pending.
+  Savings smoke passed 11/11. Deployed on Sepolia (below). App support: [PR #22](https://github.com/binharold/altinginibe/pull/22) (create, join,
+  agree, pay, leave and release screens; devnet end to end in `savingsFlow.devnet.test.ts`).
   Author-side evidence (mutation check, devnet smoke detail) moved to
   [archive/STATUS-history.md](archive/STATUS-history.md#appendix-text-removed-from-docsstatusmd-after-2026-11-30).
-- R10-1 and R10-2 are closed in the interface spec. R10-3 remains open for the savings UI.
+- R10-1 and R10-2 are closed in the interface spec. R10-3 is closed in the app (PR #22): join requests are read and
+  actionable only while Forming.
 
 ### Sepolia savings deployment (phase 1 done 2026-12-01; `--resume` pending)
 
@@ -82,6 +84,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **PR #22 (date-locked savings mode in the app), 2026-12-02:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 89 files / 1116 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with the new savings devnet flow passing. `contracts/` unchanged.
 - **PR #20 (full-codebase audit fixes), merged 2026-12-01 as `035b46c`:** reviewed line by line, and its 14 new tests all fail on the code before the fix. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 87 files / 1100 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success. `contracts/` unchanged.
 - Older merge and verification notes: PRs #18 and #19 in [archive/STATUS-history.md](archive/STATUS-history.md#status-trim-after-pr-20-removed-2026-12-01-was-on-main-at-e2d5443); PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
 - Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
