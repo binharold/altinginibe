@@ -92,8 +92,9 @@ describe("page script policy with a per-request nonce", () => {
     const req = page("/");
     const netlify = handleCountryGate(req, { HOSTING_PLATFORM_BUILD_MARKER: "netlify" }, () => withPageScriptPolicy(req));
     expect(nonceOf(netlify.headers.get(REPORT))).toBeTruthy();
-    const blocked = page("/", { "x-vercel-ip-country": "IN" });
-    const res = handleCountryGate(blocked, { NODE_ENV: "production", VERCEL: "1" }, () => withPageScriptPolicy(blocked));
+    // Off Netlify in production there is no trusted country, so the gate fails closed.
+    const blocked = page("/");
+    const res = handleCountryGate(blocked, { NODE_ENV: "production" }, () => withPageScriptPolicy(blocked));
     expect(res.status).toBe(307);
     expect(res.headers.get(REPORT)).toBeNull();
   });

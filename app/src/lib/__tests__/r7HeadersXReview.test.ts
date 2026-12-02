@@ -31,7 +31,7 @@ describe("D-2: country gate exemptions (countryBlock.ts and netlify.toml agree)"
     for (const p of excludedPaths()) expect(ALLOWED_EXEMPT.has(p)).toBe(true);
   });
 
-  it("every netlify.toml exclusion is also exempt in countryBlock.ts (same set on Vercel)", () => {
+  it("every netlify.toml exclusion is also exempt in countryBlock.ts (the Next proxy uses the same set)", () => {
     for (const p of excludedPaths()) {
       expect(isExemptFromCountryBlock(p.replace(/\*$/, "x.js"))).toBe(true);
     }
@@ -52,7 +52,7 @@ describe("D-2: country gate exemptions (countryBlock.ts and netlify.toml agree)"
     "/",
   ])("keeps %s gated for a blocked country", (path) => {
     expect(isExemptFromCountryBlock(path)).toBe(false);
-    expect(shouldBlockRequest(path, "IN", { NODE_ENV: "production", VERCEL: "1" })).toBe(true);
+    expect(shouldBlockRequest(path, "IN", { NODE_ENV: "production" })).toBe(true);
   });
 });
 

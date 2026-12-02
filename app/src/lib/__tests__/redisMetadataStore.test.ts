@@ -343,19 +343,17 @@ describe("RedisRestMetadataStore", () => {
 describe("metadata store selection", () => {
   const log = vi.fn();
 
-  it("uses Redis when the Upstash pair is set, and accepts Vercel KV names", () => {
-    expect(selectMetadataStore({ UPSTASH_REDIS_REST_URL: URL_, UPSTASH_REDIS_REST_TOKEN: TOKEN, VERCEL: "1" })).toEqual({
+  it("uses Redis when the Upstash pair is set; the old Vercel KV names are not read", () => {
+    expect(selectMetadataStore({ UPSTASH_REDIS_REST_URL: URL_, UPSTASH_REDIS_REST_TOKEN: TOKEN })).toEqual({
       kind: "redis",
       source: "UPSTASH_REDIS_REST",
       url: URL_,
       token: TOKEN,
     });
-    expect(selectMetadataStore({ KV_REST_API_URL: URL_, KV_REST_API_TOKEN: TOKEN })).toMatchObject({ kind: "redis", source: "KV_REST_API" });
-    // A complete Upstash pair wins over KV names.
-    expect(
-      selectMetadataStore({ UPSTASH_REDIS_REST_URL: URL_, UPSTASH_REDIS_REST_TOKEN: TOKEN, KV_REST_API_URL: "https://other.example", KV_REST_API_TOKEN: "x" })
-    ).toMatchObject({ source: "UPSTASH_REDIS_REST", url: URL_ });
-    expect(createMetadataStore({ KV_REST_API_URL: URL_, KV_REST_API_TOKEN: TOKEN }, { log })).toBeInstanceOf(RedisRestMetadataStore);
+    expect(createMetadataStore({ UPSTASH_REDIS_REST_URL: URL_, UPSTASH_REDIS_REST_TOKEN: TOKEN }, { log })).toBeInstanceOf(RedisRestMetadataStore);
+    // Vercel support was removed: KV names select nothing (on Netlify the store stays unconfigured).
+    expect(selectMetadataStore({ KV_REST_API_URL: URL_, KV_REST_API_TOKEN: TOKEN }, "/work/app").kind).toBe("file");
+    expect(selectMetadataStore({ KV_REST_API_URL: URL_, KV_REST_API_TOKEN: TOKEN, HOSTING_PLATFORM_BUILD_MARKER: "netlify" }).kind).toBe("unconfigured");
   });
 
   it("keeps the file store (or memory) for local dev, devnet and tests", () => {
@@ -371,7 +369,7 @@ describe("metadata store selection", () => {
     const capture = (m: string) => logs.push(m);
     for (const env of [
       { UPSTASH_REDIS_REST_URL: URL_ },
-      { KV_REST_API_TOKEN: TOKEN },
+      { UPSTASH_REDIS_REST_TOKEN: TOKEN },
       { UPSTASH_REDIS_REST_URL: "http://fake-upstash.example", UPSTASH_REDIS_REST_TOKEN: TOKEN },
       { UPSTASH_REDIS_REST_URL: "not a url", UPSTASH_REDIS_REST_TOKEN: TOKEN },
     ]) {
@@ -384,9 +382,10 @@ describe("metadata store selection", () => {
     expect(logs.join("\n")).not.toContain("fake-upstash");
   });
 
-  it("on Vercel without a store: reads are empty, writes fail with 503 'metadata store not configured'", async () => {
+  it("on Netlify without a store: reads are empty, writes fail with 503 'metadata store not configured'", async () => {
     const logs: string[] = [];
-    for (const env of [{ VERCEL: "1" }, { VERCEL: "1", METADATA_STORE: "memory" }, { VERCEL_ENV: "production" }]) {
+    const netlify = { HOSTING_PLATFORM_BUILD_MARKER: "netlify" };
+    for (const env of [netlify, { ...netlify, METADATA_STORE: "memory" }]) {
       const store = createMetadataStore(env, { log: (m) => logs.push(m) });
       expect(store).toBeInstanceOf(UnconfiguredMetadataStore);
       expect(await store.get("0xabc")).toBeNull();

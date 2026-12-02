@@ -1,6 +1,8 @@
 # Netlify hosting (free plan) — findings and design
 
 Date: 2026-11-29. Scope: `app/` (Next.js 16.4.6, `src/proxy.ts`) hosted on Netlify instead of Vercel.
+
+> **Update 2026-12-02:** the owner cancelled Vercel and Vercel support was removed from the code. Netlify is the only hosting platform. The statements below about Vercel describe the state on 2026-11-29 and are kept as history; off Netlify, no geo or IP header is trusted (`docs/DECISIONS.md`, 2026-12-02 hosting).
 Sources were read on this date. Adapter source was read from the published npm package
 `@netlify/plugin-nextjs@5.16.9` (the OpenNext Netlify adapter, `github.com/opennextjs/opennextjs-netlify`).
 

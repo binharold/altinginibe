@@ -161,7 +161,7 @@ FACTORY=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83 FROM_
 
 ## Netlify (free plan) + free Upstash Redis
 
-Main hosting path for the testnet app; [Vercel](#vercel--free-redis-store-off-chain-metadata) remains an alternative. Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
+The only hosting path for the testnet app (Vercel support was removed on 2026-12-02). Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
 
 The repo-root `netlify.toml` sets the base directory (`base = "app"`), the build command (`npm run build`), the publish directory (`.next`, relative to `app`), Node 22 (`NODE_VERSION = "22"`) and the edge function `country-gate` (`app/netlify/edge-functions/country-gate.ts`) on `/*`, which enforces the country block. Netlify installs the Next.js adapter (OpenNext, automatic for Next.js 13.5+) by itself, so there is no `[[plugins]]` entry. The app detects Netlify by itself; there is no platform variable to set. Do not change the build settings Netlify shows on import.
 
@@ -258,21 +258,11 @@ Every page response carries a script policy with a fresh nonce (`src/proxy.ts`, 
 - **App shows old addresses or mock mode.** A `NEXT_PUBLIC_*` value changed but the build cache was reused. Use **Trigger deploy** → clear cache and deploy.
 - **"history unavailable" for join requests, late flags or payouts.** `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` is missing; add it and clear cache and deploy.
 
-## Vercel + free Redis store (off-chain metadata)
+## Off-chain metadata store (Redis)
 
-Alternative to [Netlify](#netlify-free-plan--free-upstash-redis); the app supports both hosts.
+Circle names, home time zones, invite-code hashes and display names live off-chain. Locally they go to `app/.data/circles.json`. On Netlify that file is not persistent, so the app needs the Upstash Redis REST pair (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`; see [Netlify](#netlify-free-plan--free-upstash-redis)). Without a complete pair, every metadata write there answers HTTP 503 `metadata store not configured`. Design: `docs/notes/metadata-store.md`.
 
-Circle names, home time zones, invite-code hashes and display names live off-chain. Locally they go to `app/.data/circles.json`; on Vercel that file is not persistent, so the app needs a Redis REST store there. Design: `docs/notes/metadata-store.md`.
-
-1. In the Vercel project, open **Storage** (Marketplace), choose **Upstash for Redis**, pick the **Free** plan and connect it to the project. The free plan needs no card; if any step asks for a card or a paid plan, stop and leave it.
-2. Check that the project has these server-only variables (the integration usually adds them):
-   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, **or**
-   - `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Vercel's names; also accepted).
-
-   Never prefix them with `NEXT_PUBLIC_`. The read-only token (`KV_REST_API_READ_ONLY_TOKEN`) is not used.
-3. Redeploy. Registering a circle should then succeed. Without a complete pair, every metadata write on Vercel answers HTTP 503 `metadata store not configured`, and reads return nothing. The app never falls back to an ephemeral file there.
-
-4. **Required for the current Sepolia factory:** set the public variable `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` together with the other `NEXT_PUBLIC_*` chain values (RPC URL, factory, token, vault class hash). Connecting Redis does not replace it, because metadata records only carry this same bound. Without it, organizers may not see pending join requests (R5-C-01). For a new factory deployment, use that factory's deploy block instead.
+**Required for the current Sepolia factory:** set the public variable `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` together with the other `NEXT_PUBLIC_*` chain values (RPC URL, factory, token, vault class hash). Connecting Redis does not replace it, because metadata records only carry this same bound. Without it, organizers may not see pending join requests (R5-C-01). For a new factory deployment, use that factory's deploy block instead.
 
 Local dev, devnet and tests keep the JSON file store unless the two variables are set. The URL must be `https://` (plain `http://` only for `localhost`/`127.0.0.1`).
 
@@ -286,18 +276,15 @@ Server-proxied gasless sponsorship requires server-only variables (never prefix 
 
 **Shared rate limiting (`app/src/lib/rateLimit.ts`):** `/api/circles/**` and `/api/paymaster` enforce fixed-window rate limits (per-client IP, per-vault where applicable, and an overall cap for paymaster) using Redis REST so counts hold across serverless instances. `rateLimit.ts` reads the same server-only Redis pair as the metadata store (never `NEXT_PUBLIC_`):
 
-- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (preferred; wins if both pairs are set), **or**
-- `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Vercel KV integration fallback).
+- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
 
 Without a complete Redis pair (or if a Redis call fails), `rateLimit.ts` falls back to a **per-instance in-memory limit** (logged once per process).
 
-**On Vercel (`VERCEL === "1"`):** `/api/paymaster` trusts a single valid IP from Vercel's overwritten `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent) to enforce a per-client rate limit (30 requests / 60 s) alongside an overall sponsor cap (120 requests / 60 s). Missing, multi-value, or invalid IP headers fall back to a shared bucket.
+**On Netlify (detected automatically):** `/api/paymaster` enforces a per-client rate limit (30 requests / 60 s), keyed on the client IP that our edge function takes from Netlify, alongside an overall sponsor cap (120 requests / 60 s). Client forwarding headers (`x-forwarded-for`, `x-real-ip`) are never trusted. Which data is trusted: [notes/netlify-hosting.md](notes/netlify-hosting.md).
 
-**On Netlify (detected automatically):** `/api/paymaster` also enforces a per-client rate limit, keyed on a client identity that Netlify supplies, alongside the same overall cap. Which data is trusted: [notes/netlify-hosting.md](notes/netlify-hosting.md).
+**Off Netlify (self-hosted / local):** Because all clients there share one process-wide bucket (so one client could exhaust quota for others), `/api/paymaster` refuses sponsorship with HTTP 503 by default and `GET /api/paymaster` reports `{ "sponsored": false }`. Local devnet mode pays fees from predeployed accounts and does not use `/api/paymaster`.
 
-**Off Vercel and Netlify (self-hosted / local):** Because all clients there share one process-wide bucket (so one client could exhaust quota for others), `/api/paymaster` refuses sponsorship with HTTP 503 by default and `GET /api/paymaster` reports `{ "sponsored": false }`. Local devnet mode pays fees from predeployed accounts and does not use `/api/paymaster`.
-
-To test `/api/paymaster` locally off Vercel, set the server-only opt-in (never `NEXT_PUBLIC_`):
+To test `/api/paymaster` locally, set the server-only opt-in (never `NEXT_PUBLIC_`):
 
 ```sh
 PAYMASTER_ALLOW_SELF_HOSTED=1
@@ -305,4 +292,4 @@ PAYMASTER_ALLOW_SELF_HOSTED=1
 
 Never enable `PAYMASTER_ALLOW_SELF_HOSTED=1` on a public self-hosted server without an upstream trusted ingress enforcing per-client rate limits.
 
-Sponsored executions count two budgets in Redis only (no in-memory fallback): 100 per account per UTC day, and `PAYMASTER_DAILY_EXECUTION_BUDGET` (default 500) for the whole deployment. Without Redis they are refused with HTTP 503. The single exception is a local trial: `PAYMASTER_ALLOW_SELF_HOSTED=1` in a non-production build (`npm run dev`), never on Netlify or Vercel, where one process counts in memory.
+Sponsored executions count two budgets in Redis only (no in-memory fallback): 100 per account per UTC day, and `PAYMASTER_DAILY_EXECUTION_BUDGET` (default 500) for the whole deployment. Without Redis they are refused with HTTP 503. The single exception is a local trial: `PAYMASTER_ALLOW_SELF_HOSTED=1` in a non-production build (`npm run dev`), never on Netlify, where one process counts in memory.

@@ -1,9 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 import { config as proxyConfig } from "../../proxy";
-import { handleCountryGate } from "../countryGate";
+import { handleNetlifyEdgeRequest, type NetlifyEdgeContext } from "../netlifyEdgeGate";
 import { createChainPolicyDeps, getDefaultPolicyDeps } from "../paymasterHandler";
 import { validatePaymasterRequest } from "../paymasterPolicy";
 import { getWalletConfig } from "../wallet";
@@ -92,8 +91,18 @@ function appRoutes(): string[] {
 }
 
 describe("country gate covers every page and API route (red line 7)", () => {
-  const env = { VERCEL: "1", BLOCKED_COUNTRIES: "IN,GH,ZA", NODE_ENV: "production" };
+  // Netlify is the only hosting platform: its edge function gates every route the proxy matches.
+  const env: Record<string, string> = { BLOCKED_COUNTRIES: "IN,GH,ZA" };
+  const readEnv = (name: string) => env[name];
   const routes = appRoutes();
+  const gate = (route: string, country: string, read: (name: string) => string | undefined = readEnv) => {
+    const context: NetlifyEdgeContext = {
+      geo: { country: { code: country } },
+      ip: "203.0.113.7",
+      next: async () => new Response("origin", { status: 200 }),
+    };
+    return handleNetlifyEdgeRequest(new Request(`https://circle.example.com${route}`), context, read);
+  };
 
   it("discovers the new routes", () => {
     for (const r of ["/", "/create", "/join/0x7a017", "/api/circles", "/api/circles/0x7a017/view", "/api/circles/0x7a017/claims", "/api/paymaster"]) {
@@ -101,14 +110,11 @@ describe("country gate covers every page and API route (red line 7)", () => {
     }
   });
 
-  it.each(["IN", "GH", "ZA"])("blocks %s on every route except /blocked", (country) => {
+  it.each(["IN", "GH", "ZA"])("blocks %s on every route except /blocked", async (country) => {
     const matcher = new RegExp(`^${proxyConfig.matcher[0]}$`);
     for (const route of routes) {
       expect(matcher.test(route), `proxy matcher skips ${route}`).toBe(true);
-      const req = new NextRequest(`https://circle.example.com${route}`, {
-        headers: { "x-vercel-ip-country": country },
-      });
-      const res = handleCountryGate(req, env);
+      const res = await gate(route, country);
       if (route === "/blocked") {
         expect(res.status).toBe(200);
       } else if (route.startsWith("/api/")) {
@@ -120,16 +126,9 @@ describe("country gate covers every page and API route (red line 7)", () => {
     }
   });
 
-  it("lets other countries through and honours a configured list", () => {
-    const ok = handleCountryGate(
-      new NextRequest("https://circle.example.com/api/circles", { headers: { "x-vercel-ip-country": "MX" } }),
-      env
-    );
-    expect(ok.status).toBe(200);
-    const custom = handleCountryGate(
-      new NextRequest("https://circle.example.com/api/circles", { headers: { "x-vercel-ip-country": "MX" } }),
-      { ...env, BLOCKED_COUNTRIES: "MX" }
-    );
-    expect(custom.status).toBe(451);
+  it("lets other countries through and honours a configured list", async () => {
+    expect((await gate("/api/circles", "MX")).status).toBe(200);
+    const custom = (name: string) => (name === "BLOCKED_COUNTRIES" ? "MX" : undefined);
+    expect((await gate("/api/circles", "MX", custom)).status).toBe(451);
   });
 });

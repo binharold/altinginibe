@@ -1,4 +1,4 @@
-// Server-only module: talks to an Upstash (or Vercel KV) Redis REST endpoint with plain fetch.
+// Server-only module: talks to an Upstash Redis REST endpoint with plain fetch.
 import { normalizeFelt } from "../chain/config";
 import type { MetadataStore, StoreUpdate } from "./store";
 import type { CircleMetadataRecord } from "./types";
