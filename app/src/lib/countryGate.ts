@@ -34,10 +34,12 @@ import { isNetlifyRuntime, isVercelRuntime, runtimeEnv } from "./hostingPlatform
  */
 export function handleCountryGate(
   request: NextRequest,
-  env: GeoEnv = runtimeEnv()
+  env: GeoEnv = runtimeEnv(),
+  /** The response for a request that may continue (the proxy adds the page script policy). */
+  next: () => NextResponse = () => NextResponse.next()
 ): NextResponse {
   if (isNetlifyRuntime(env) && !isVercelRuntime(env)) {
-    return NextResponse.next();
+    return next();
   }
 
   const { pathname } = request.nextUrl;
@@ -59,5 +61,5 @@ export function handleCountryGate(
     return redirect;
   }
 
-  return NextResponse.next();
+  return next();
 }

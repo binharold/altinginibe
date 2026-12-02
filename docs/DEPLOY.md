@@ -236,11 +236,19 @@ Check each item after the first real deploy:
 - **(d) If everyone is redirected to `/blocked`:** check that the deploy is from the latest `main` and that `country-gate` appears in the deploy's Edge Functions list. Do not work around this with `GEO_MISSING_POLICY=allow`.
 - **(e) If gasless (sponsored) transactions return HTTP `429` for everyone:** open **Netlify → Logs → Functions** and look for the text `[paymaster] Netlify edge meta header is not bound to this request`; it means the edge and server request IDs differ — record it as a bug to fix.
 - **(f) Optional API 404 check:** `curl -s -i -X POST -H 'content-type: application/json' --data '{}' https://<name>.netlify.app/api/circles/0x0123abc/view | head -5` returns HTTP `404`. A JSON body (`{"error":"Not found."}`) or the HTML not-found page are both fine: the app reads the status code, so a wrong invite is still handled as "not found" (finding F1 in [notes/netlify-local-smoke.md](notes/netlify-local-smoke.md)). Record which one you saw.
-- **(g) Security headers check (no duplicates):** run `curl -sI https://<site>/` and verify that each security header (`x-frame-options`, `x-content-type-options`, `referrer-policy`, `strict-transport-security`, `permissions-policy`, `content-security-policy`, `content-security-policy-report-only`) appears **exactly once**:
+- **(g) Security headers check (no duplicates):** run `curl -sI https://<site>/` and verify that each security header (`x-frame-options`, `x-content-type-options`, `referrer-policy`, `strict-transport-security`, `permissions-policy`, `content-security-policy`, `content-security-policy-report-only`) appears **exactly once**. The report-only line holds the page script policy with a `'nonce-…'` that changes on every request ([Page script policy](#page-script-policy-csp_script_policy)):
 
   ```sh
   curl -sI https://<site>/ | grep -iE '^(x-frame-options|x-content-type-options|referrer-policy|strict-transport-security|permissions-policy|content-security-policy(-report-only)?):'
   ```
+
+### Page script policy (`CSP_SCRIPT_POLICY`)
+
+Every page response carries a script policy with a fresh nonce (`src/proxy.ts`, `src/lib/securityHeaders.ts`; A-5). Scripts run only with that nonce, which Next.js puts on its own scripts, or when such a script loads them (`'strict-dynamic'`). Inline scripts, inline event handlers and `eval` are not allowed. API responses keep only the static headers.
+
+- **Default: report-only.** The browser applies nothing and writes each would-be block to the console, for example `[Report Only] Refused to execute ...`. There is no report endpoint: read the console during the phone passkey test.
+- **Enforce:** once the phone test (Cartridge sign-in, create, join, pay) shows no such console messages, set `CSP_SCRIPT_POLICY` = `enforce` (server-only, exactly that word) and choose **Trigger deploy** → **Clear cache and deploy**. The value is read at build time. Then `curl -sI https://<site>/` shows `content-security-policy:` with the `'nonce-…'` policy, and no report-only line. Repeat the phone test.
+- **Roll back:** if sign-in or a payment stops working, delete the variable and deploy again with the cache cleared.
 
 ### Troubleshooting
 

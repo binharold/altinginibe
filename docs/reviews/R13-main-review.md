@@ -34,3 +34,5 @@
 ### R13-1 residual
 
 The nonce bucket lives for two days, longer than any `execute_before` the policy accepts. Windows are fixed, so a replay can pass once more only if a window boundary falls inside that execution's validity period (at most 24 h; usually 1 h). That cuts a replay from up to 100 counts to at most 2. Wallets pick a fresh nonce for every execution, and starknet.js does not retry `paymaster_executeTransaction`, so a normal user never sees the `409`.
+
+**Closed on 2026-12-02 (exact once).** The nonce hit now carries the signed `execute_before` (`untilSeconds`). Its bucket has no window index (`...:once`), and lives until `execute_before` plus a 300 s clock-skew margin, capped at the rule's two days. In Redis, `ONCE_SCRIPT` raises a shorter TTL and never lowers one. So no window boundary lets a replay through while the policy still accepts the execution, and after `execute_before` the policy refuses it anyway. Tests: `r13ExactOnce.test.ts`. Its boundary test fails on the fixed-window code (200 instead of 409) and passes with the change.

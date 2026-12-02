@@ -113,8 +113,11 @@ export const PAYMASTER_EXECUTE_PER_ACCOUNT: RateLimitRule = {
  * executed request's typed data and signature are public on-chain, and the account keeps
  * confirming that signature until execute_before. The upstream refuses the used nonce, but each
  * replay would already have used one of the account's daily executions and one of the shared
- * budget. Two days outlast the policy's 24 h execute_before limit, so a replay is refused for as
- * long as the policy accepts it; only a window boundary inside that period lets one more through.
+ * budget. Counted as an exact-once hit (`untilSeconds` = the signed execute_before): one bucket
+ * per account and nonce with no window index, alive until execute_before plus
+ * ONCE_EXPIRY_MARGIN_SECONDS, so no window boundary lets a replay through while the policy still
+ * accepts it. The window (two days, above the policy's 24 h execute_before limit) only caps
+ * the bucket's lifetime.
  */
 export const PAYMASTER_EXECUTE_PER_NONCE: RateLimitRule = {
   scope: "paymaster:execute:nonce",
@@ -126,7 +129,17 @@ export const OVERALL_ID = "__overall__";
 export interface RateLimitHit {
   rule: RateLimitRule;
   id: string;
+  /**
+   * Exact-once hit (R13-1): Unix seconds until which this id's single bucket must live. Its key
+   * has no window index, so a window boundary never resets it; it expires
+   * ONCE_EXPIRY_MARGIN_SECONDS after this time, and never later than rule.windowSeconds from the
+   * latest hit.
+   */
+  untilSeconds?: number;
 }
+
+/** Clock skew allowed between server instances for exact-once buckets. */
+export const ONCE_EXPIRY_MARGIN_SECONDS = 300;
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -173,16 +186,33 @@ export function windowEndsInSeconds(rule: RateLimitRule, nowMs: number): number 
 
 export const RATE_LIMIT_KEY_PREFIX = "altinginibe:v1:rl:";
 
-/** Redis / map key for one bucket in the current window. The id is hashed (no raw IPs). */
+/**
+ * Redis / map key for one bucket in the current window, or the single `once` bucket of an
+ * exact-once hit. The id is hashed (no raw IPs).
+ */
 export function bucketKey(hit: RateLimitHit, nowMs: number): string {
   const digest = createHash("sha256").update(hit.id).digest("hex").slice(0, 32);
-  return `${RATE_LIMIT_KEY_PREFIX}${hit.rule.scope}:${digest}:${windowIndex(hit.rule, nowMs)}`;
+  const window = hit.untilSeconds === undefined ? String(windowIndex(hit.rule, nowMs)) : "once";
+  return `${RATE_LIMIT_KEY_PREFIX}${hit.rule.scope}:${digest}:${window}`;
+}
+
+/**
+ * Seconds a bucket must live from nowMs: one full window (its key changes with the window), or
+ * for an exact-once hit until untilSeconds plus ONCE_EXPIRY_MARGIN_SECONDS, at least 1 and at most
+ * rule.windowSeconds.
+ */
+export function bucketTtlSeconds(hit: RateLimitHit, nowMs: number): number {
+  if (hit.untilSeconds === undefined) return hit.rule.windowSeconds + 1;
+  const remaining = Math.ceil(hit.untilSeconds + ONCE_EXPIRY_MARGIN_SECONDS - nowMs / 1000);
+  return Math.min(hit.rule.windowSeconds, Math.max(1, remaining));
 }
 
 const ALLOWED: RateLimitResult = { allowed: true, retryAfterSeconds: 0 };
 
 function refused(hit: RateLimitHit, nowMs: number): RateLimitResult {
-  return { allowed: false, retryAfterSeconds: windowEndsInSeconds(hit.rule, nowMs) };
+  const retryAfterSeconds =
+    hit.untilSeconds === undefined ? windowEndsInSeconds(hit.rule, nowMs) : bucketTtlSeconds(hit, nowMs);
+  return { allowed: false, retryAfterSeconds };
 }
 
 /**
@@ -263,16 +293,23 @@ export class MemoryRateLimiter implements RateLimiter {
       const key = bucketKey(hit, nowMs);
       const current = this.buckets.get(key);
       let count = 1;
+      const once = hit.untilSeconds !== undefined;
       if (current && current.expiresAt > nowMs) {
         current.count += 1;
         count = current.count;
+        // An exact-once bucket lives as long as the latest hit needs (as ONCE_SCRIPT does).
+        if (once) current.expiresAt = Math.max(current.expiresAt, nowMs + bucketTtlSeconds(hit, nowMs) * 1000);
         // Refresh insertion order so active buckets are not evicted before idle ones.
         this.buckets.delete(key);
         this.buckets.set(key, current);
       } else {
-        const expiresAt = (windowIndex(hit.rule, nowMs) + 1) * hit.rule.windowSeconds * 1000;
+        const expiresAt = once
+          ? nowMs + bucketTtlSeconds(hit, nowMs) * 1000
+          : (windowIndex(hit.rule, nowMs) + 1) * hit.rule.windowSeconds * 1000;
         this.buckets.delete(key);
-        this.buckets.set(key, { count: 1, expiresAt, protected: hit.id === OVERALL_ID });
+        // Exact-once buckets are only created after a confirmed signature, so a flood of other
+        // buckets must not evict them (that would let a replay through).
+        this.buckets.set(key, { count: 1, expiresAt, protected: hit.id === OVERALL_ID || once });
       }
       if (count > effectiveLimit(hit)) return refused(hit, nowMs);
     }
@@ -311,6 +348,15 @@ if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) en
 return c`;
 
 /**
+ * Exact-once buckets (R13-1): INCR, and raise the TTL to ARGV[1] whenever it is shorter (or
+ * missing), so the bucket outlives every execute_before seen for it. ARGV[1] is at most the
+ * rule's window, so no key lives longer than that after its latest hit.
+ */
+export const ONCE_SCRIPT = `local c = redis.call('INCR', KEYS[1])
+if redis.call('TTL', KEYS[1]) < tonumber(ARGV[1]) then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return c`;
+
+/**
  * Redis REST limiter: one EVAL of RATE_LIMIT_SCRIPT per bucket, in order, stopping at the
  * first refusing bucket. The window index is part of the key, so the key disappears by
  * itself after the window. Any Redis failure falls back to the in-memory limiter for that
@@ -333,13 +379,13 @@ export class RedisRateLimiter implements SharedRateLimiter {
     this.log = options.log ?? console.warn;
   }
 
-  private async increment(key: string, ttlSeconds: number): Promise<number> {
+  private async increment(key: string, ttlSeconds: number, script: string): Promise<number> {
     let response: Response;
     try {
       response = await this.fetchImpl(this.url, {
         method: "POST",
         headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
-        body: JSON.stringify(["EVAL", RATE_LIMIT_SCRIPT, "1", key, String(ttlSeconds)]),
+        body: JSON.stringify(["EVAL", script, "1", key, String(ttlSeconds)]),
         cache: "no-store",
         signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
       });
@@ -366,7 +412,8 @@ export class RedisRateLimiter implements SharedRateLimiter {
   /** Counts in Redis only; any store failure throws RateLimitStoreError (no memory fallback). */
   async consumeShared(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<RateLimitResult> {
     for (const hit of hits) {
-      const count = await this.increment(bucketKey(hit, nowMs), hit.rule.windowSeconds + 1);
+      const script = hit.untilSeconds === undefined ? RATE_LIMIT_SCRIPT : ONCE_SCRIPT;
+      const count = await this.increment(bucketKey(hit, nowMs), bucketTtlSeconds(hit, nowMs), script);
       if (count > effectiveLimit(hit)) return refused(hit, nowMs);
     }
     return ALLOWED;

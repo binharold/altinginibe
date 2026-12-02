@@ -341,6 +341,22 @@ export function outsideExecutionNonce(typedData: unknown): string | null {
   return typeof value === "string" && /^0x[0-9a-f]+$/.test(value) ? value : null;
 }
 
+/**
+ * The signed `Execute Before` (typed data revision 1) or `execute_before` (revision 0) of a
+ * validated outside execution, in Unix seconds. The policy already bounded it to at most
+ * PAYMASTER_MAX_EXECUTE_BEFORE_WINDOW_SECONDS from now. Null when there is none.
+ */
+export function outsideExecutionExecuteBefore(typedData: unknown): number | null {
+  const message =
+    typedData && typeof typedData === "object" ? (typedData as { message?: unknown }).message : null;
+  if (!message || typeof message !== "object") return null;
+  const record = message as Record<string, unknown>;
+  const value = record["Execute Before"] ?? record.execute_before;
+  if (typeof value !== "string" || !/^0x[0-9a-f]{1,16}$/.test(value)) return null;
+  const seconds = Number(BigInt(value));
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
+}
+
 /** Sponsored executions per UTC day for the whole deployment when nothing is configured (G3). */
 export const DEFAULT_PAYMASTER_DAILY_EXECUTIONS = 500;
 /** Highest accepted PAYMASTER_DAILY_EXECUTION_BUDGET. */
@@ -436,12 +452,18 @@ async function enforceAccountQuota(
   }
   const limiter = options.accountLimiter ?? getRateLimiter();
   // R13-1: a replayed signed execution (public on-chain once it ran) stops here, before it can
-  // use up the account's quota or the shared budget.
+  // use up the account's quota or the shared budget. Exact once: the bucket lives until the
+  // signed execute_before (plus clock skew), whatever window boundaries fall inside.
   const nonce = outsideExecutionNonce(invoke.typed_data);
-  if (!nonce) return paymasterJson({ error: "Malformed outside execution." }, 400);
+  const executeBefore = outsideExecutionExecuteBefore(invoke.typed_data);
+  if (!nonce || executeBefore === null) return paymasterJson({ error: "Malformed outside execution." }, 400);
   const firstSubmission = await consumeExecutionBudget(
     limiter,
-    { rule: PAYMASTER_EXECUTE_PER_NONCE, id: `${invoke.user_address.toLowerCase()}:${nonce}` },
+    {
+      rule: PAYMASTER_EXECUTE_PER_NONCE,
+      id: `${invoke.user_address.toLowerCase()}:${nonce}`,
+      untilSeconds: executeBefore,
+    },
     env
   );
   if (firstSubmission === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);

@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   // No "X-Powered-By: Next.js" header (R9-4: less fingerprinting).
   poweredByHeader: false,
   async headers() {
-    const values = securityHeaders(process.env.NEXT_PUBLIC_STARKNET_RPC_URL);
+    const values = securityHeaders();
     return [{
       source: "/:path*",
       headers: Object.entries(values).map(([key, value]) => ({ key, value })),
@@ -19,6 +19,9 @@ const nextConfig: NextConfig = {
   // value is inlined here. It is not a secret ("netlify" or "") and no request can change it.
   env: {
     HOSTING_PLATFORM_BUILD_MARKER: process.env.NETLIFY === "true" ? "netlify" : "",
+    // Page script policy mode (src/lib/securityHeaders.ts): "enforce" or report-only. Baked in
+    // at build time so the proxy reads the same value on every platform; not a secret.
+    CSP_SCRIPT_POLICY: process.env.CSP_SCRIPT_POLICY === "enforce" ? "enforce" : "report",
   },
   // Dev-only: hide the Next.js "N" indicator so local demo recordings stay clean.
   devIndicators: false,
