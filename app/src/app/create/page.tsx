@@ -4,11 +4,11 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
-  computePotBaseUnits,
-  formatLocalDateTime,
-  formatUsdcAmount,
   MAX_MEMBER_COUNT,
   MIN_MEMBER_COUNT,
+  computePotBaseUnits,
+  formatLocalDateTime,
+  formatMoney,
   parseUsdcAmount,
 } from "@/lib/dates";
 import { CircleTxError } from "@/lib/chain/errors";
@@ -164,7 +164,7 @@ export default function CreateCirclePage() {
       const baseUnits = parseUsdcAmount(contributionUsdc);
       if (BigInt(baseUnits) <= BigInt(0)) return null;
       const pot = computePotBaseUnits(baseUnits, payers);
-      return { amount: formatUsdcAmount(pot), payers };
+      return { amount: formatMoney(pot), payers };
     } catch {
       return null;
     }
@@ -333,7 +333,7 @@ export default function CreateCirclePage() {
             dir="ltr"
             className="shrink-0 text-lg font-bold tracking-tight text-teal-900 tabular-nums"
           >
-            {estimatedPot.amount} USDC
+            {estimatedPot.amount}
           </p>
         </div>
       )}
@@ -398,6 +398,9 @@ export default function CreateCirclePage() {
               className={`${INPUT_CLASS} tabular-nums`}
               required
             />
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+              {tCommon("moneyNote")} {tCommon("testMoneyNote")}
+            </p>
           </div>
         </div>
 

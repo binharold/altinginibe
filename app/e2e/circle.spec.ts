@@ -104,20 +104,20 @@ test("three members agree a weekly circle and the final payer releases the first
   await organizer.reload();
   await button(organizer, "Start circle").click();
   await expect(organizer.getByText("Round 1 of 3", { exact: true })).toBeVisible();
-  await expect(organizer.getByText(/Sunday Circle · 3 members · 2 USDC\/week/)).toBeVisible();
-  await expect(organizer.getByText("4 USDC", { exact: true })).toBeVisible();
+  await expect(organizer.getByText(/Sunday Circle · 3 members · \$2\/week/)).toBeVisible();
+  await expect(organizer.getByText("$4", { exact: true })).toBeVisible();
   await expect(row(organizer, "Amina").getByText("Recipient")).toBeVisible();
   await expect(inviteTab(organizer)).toHaveCount(0);
   const before = await balance(addresses[0]);
   await b.reload();
-  await button(b, "Pay 2 USDC").click();
+  await button(b, "Pay $2").click();
   // The redesigned home card shows the count twice (progress bar and summary line); check the bar.
   await expect(b.getByText("1 of 2 payers paid", { exact: true })).toBeVisible();
   await expect(row(b, "Ben").getByText("Paid", { exact: true })).toBeVisible();
   await expect(row(b, "Cora").getByText("Unpaid", { exact: true })).toBeVisible();
   expect(await balance(addresses[0])).toBe(before);
   await c.reload();
-  await button(c, "Pay 2 USDC").click();
+  await button(c, "Pay $2").click();
   await expect(c.getByText("Round 2 of 3", { exact: true })).toBeVisible();
 
   const round = decodeRoundInfo(await view(vault, "round_info", ["1"]));

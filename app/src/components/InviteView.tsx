@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import { formatUsdcAmount } from "@/lib/dates";
+import { formatMoney } from "@/lib/dates";
 import { DEFAULT_CIRCLE_ID } from "@/lib/circleRules";
 import { CircleTxError } from "@/lib/chain/errors";
 import { sameAddress } from "@/lib/homeActions";
@@ -170,7 +170,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
     origin
   );
   const joinPath = `/join/${encodeURIComponent(circle.vaultAddress)}#t=${encodeURIComponent(circle.inviteCode)}`;
-  const amountUsdc = formatUsdcAmount(circle.contribution);
+  const amountUsdc = formatMoney(circle.contribution);
   const periodLabel =
     circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
   const safeCircleName = stripHiddenFormatCharacters(circle.name);
@@ -178,7 +178,6 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const shareText = t("shareMessage", {
     circleName: safeCircleName,
     amount: amountUsdc,
-    token: circle.tokenSymbol,
     period: periodLabel,
     count: circle.size,
     url: inviteUrl,
@@ -187,7 +186,6 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const telegramText = t("telegramShareMessage", {
     circleName: safeCircleName,
     amount: amountUsdc,
-    token: circle.tokenSymbol,
     period: periodLabel,
     count: circle.size,
   });
@@ -226,7 +224,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
           <bdi>{circle.name}</bdi>
           <span aria-hidden="true">·</span>
           <span dir="ltr" className="tabular-nums">
-            {amountUsdc} {circle.tokenSymbol}/{periodLabel}
+            {amountUsdc}/{periodLabel}
           </span>
         </span>
         <h1 className="mt-2.5 text-xl font-bold tracking-tight text-slate-900">{t("title")}</h1>

@@ -7,6 +7,7 @@ import {
   formatLocalDateTime,
   formatLocalDateWithZone,
   formatLocalMonth,
+  formatMoney,
   formatUsdcAmount,
   getExplicitRoundDeadline,
   getGraceEndForDeadline,
@@ -155,13 +156,12 @@ describe("contract timing, explicit calendar-month deadlines, and timezone label
       .replace("{circleName}", "Our circle")
       .replace("{memberCount}", "10")
       .replace("{membersLabel}", enMessages.common.members)
-      .replace("{amount}", formatUsdcAmount("100000000"))
-      .replace("{token}", "USDC")
+      .replace("{amount}", formatMoney("100000000"))
       .replace("{period}", enMessages.common.month)
       .replace("{payout}", formatLocalMonth(payoutMarch, "en-US", "UTC"));
 
     expect(rendered).toBe(
-      "Our circle · 10 members · 100 USDC/month · your payout: March"
+      "Our circle · 10 members · $100/month · your payout: March"
     );
   });
 });

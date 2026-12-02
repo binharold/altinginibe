@@ -1,6 +1,6 @@
 import {
   formatLocalDateTime,
-  formatUsdcAmount,
+  formatMoney,
   getExplicitRoundDeadline,
   GRACE_SECONDS,
 } from "./dates";
@@ -260,7 +260,7 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
   const circleName = stripHiddenFormatCharacters(input.circleName);
   const safeTz = resolveSafeTimeZone(homeTimezone);
 
-  const amount = formatUsdcAmount(contributionBaseUnits);
+  const amount = formatMoney(contributionBaseUnits);
   const homeFormatted = formatLocalDateTime(deadline, "en-US", safeTz);
   const graceEndFormatted = formatLocalDateTime(
     deadline + graceSeconds,
@@ -270,12 +270,12 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
   const graceLabel = formatGracePeriodHours(graceSeconds);
   const safeUrl = buildSafeCirclePageUrl(appOrigin, circleId);
 
-  const summary = `${circleName} — Pay ${amount} ${tokenSymbol} (Round ${round} of ${totalRounds})`;
+  const summary = `${circleName} — Pay ${amount} (Round ${round} of ${totalRounds})`;
 
   const descriptionLines = [
     `Circle: ${circleName}`,
     `Round: ${round} of ${totalRounds}`,
-    `Amount due: ${amount} ${tokenSymbol}`,
+    `Amount due: ${amount} (paid in ${tokenSymbol})`,
     `Deadline (${safeTz}): ${homeFormatted}`,
     `Grace period: ${graceLabel} grace period after the deadline (closes ${graceEndFormatted} ${safeTz}).`,
     `Pay only through the ${PRODUCT_NAME} app — never send tokens directly to a contract address.`,
@@ -284,7 +284,7 @@ export function buildRoundReminderIcs(input: RoundReminderInput): string {
     descriptionLines.push(`Open circle: ${safeUrl}`);
   }
 
-  const alarmDescription = `Reminder: ${amount} ${tokenSymbol} due tomorrow for ${circleName} (Round ${round} of ${totalRounds})`;
+  const alarmDescription = `Reminder: ${amount} due tomorrow for ${circleName} (Round ${round} of ${totalRounds})`;
 
   const rawLines = [
     "BEGIN:VCALENDAR",
@@ -355,7 +355,7 @@ export function buildWhatsAppReminderText(input: RoundReminderInput): string {
   } = input;
 
   const safeTz = resolveSafeTimeZone(homeTimezone);
-  const amount = formatUsdcAmount(contributionBaseUnits);
+  const amount = formatMoney(contributionBaseUnits);
   const homeFormatted = formatLocalDateTime(deadline, "en-US", safeTz);
   const graceLabel = formatGracePeriodHours(graceSeconds);
   const safeUrl = buildSafeCirclePageUrl(appOrigin, circleId);
@@ -364,7 +364,7 @@ export function buildWhatsAppReminderText(input: RoundReminderInput): string {
 
   const lines = [
     `Payment reminder — ${circleName}`,
-    `Round ${round} of ${totalRounds}: ${amount} ${tokenSymbol}`,
+    `Round ${round} of ${totalRounds}: ${amount} (paid in ${tokenSymbol})`,
     `Due: ${homeFormatted} (${safeTz})`,
     `${graceLabel} grace period applies after the deadline.`,
   ];

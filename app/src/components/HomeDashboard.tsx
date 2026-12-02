@@ -6,11 +6,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   computeActivePotBaseUnits,
+  formatDeadlineForViewer,
   formatLocalDate,
   formatLocalDateWithZone,
-  formatDeadlineForViewer,
   formatLocalMonth,
-  formatUsdcAmount,
+  formatMoney,
   getExplicitRoundDeadline,
 } from "@/lib/dates";
 import {
@@ -343,7 +343,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const activeMembersCount = members.filter(
     (m) => m.status === "approved"
   ).length;
-  const amountUsdc = formatUsdcAmount(circle.contribution);
+  const amountUsdc = formatMoney(circle.contribution);
   // Contract instants are shown in the VIEWER's local zone (the label says "your
   // local time"); the circle's home-zone wall time is added when it differs (F2-REV).
   const homeTz = circle.homeTimezone;
@@ -366,7 +366,6 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     memberCount: circle.size,
     membersLabel: circle.size === 1 ? tCommon("member") : tCommon("members"),
     amount: amountUsdc,
-    token: circle.tokenSymbol,
     period:
       circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month"),
     payout: userPayoutMonth,
@@ -393,7 +392,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
       ? BigInt(currentRoundState.payoutOwed)
       : BigInt(circle.contribution) * BigInt(currentRoundState.expectedPayers)
     : computeActivePotBaseUnits(circle.contribution, activeMembersCount);
-  const potUsdc = formatUsdcAmount(potBaseUnits);
+  const potUsdc = formatMoney(potBaseUnits);
   // Chain snapshot time (latest block); mock rounds have no closesAt, so no settle button.
   const nowSeconds = circle.chainTime ?? 0;
   const settleableRound = rounds.find((r) =>
@@ -450,9 +449,9 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     wallNowSeconds,
   });
   const leaveImpact = getLeaveImpact(details, user.address, leaveNowSeconds);
-  const forfeitedPaidUsdc = formatUsdcAmount(leaveImpact.forfeitedPaidBaseUnits);
-  const refundUsdc = formatUsdcAmount(leaveImpact.refundBaseUnits);
-  const remainingDebtUsdc = formatUsdcAmount(leaveImpact.remainingDebtBaseUnits);
+  const forfeitedPaidUsdc = formatMoney(leaveImpact.forfeitedPaidBaseUnits);
+  const refundUsdc = formatMoney(leaveImpact.refundBaseUnits);
+  const remainingDebtUsdc = formatMoney(leaveImpact.remainingDebtBaseUnits);
 
   async function handlePayRound(roundNumber: number, arrears = false) {
     if (!details || payingRound !== null || refreshingSession) return;
@@ -621,7 +620,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
             <p className="text-[11px] font-medium text-teal-200">{tHome("potLabel")}</p>
             <p className="mt-1 text-xl font-bold tracking-tight text-white tabular-nums">
               <span dir="ltr">
-                {potUsdc} {circle.tokenSymbol}
+                {potUsdc}
               </span>
             </p>
           </div>
@@ -771,7 +770,6 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                     ? tHome("payingButton")
                     : tHome(isMockMode ? "payButtonSimulated" : "payButton", {
                         amount: amountUsdc,
-                        token: circle.tokenSymbol,
                       })}
                 </span>
               </button>
@@ -887,8 +885,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 className="inline-flex min-h-[40px] items-center rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-60"
               >
                 {tHome("releasePayoutButton", {
-                  amount: formatUsdcAmount(r.payoutOwed),
-                  token: circle.tokenSymbol,
+                  amount: formatMoney(r.payoutOwed),
                 })}
               </button>
             </div>
@@ -1099,8 +1096,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                         </p>
                         <p className="mt-0.5 text-rose-800 tabular-nums">
                           {tHome("arrearsMemberSummary", {
-                            amount: formatUsdcAmount(entry.totalOwedBaseUnits),
-                            token: circle.tokenSymbol,
+                            amount: formatMoney(entry.totalOwedBaseUnits),
                             rounds: entry.unpaidRounds.join(", "),
                           })}
                         </p>
@@ -1117,7 +1113,6 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                           {tHome("payArrearsButton", {
                             round: userArrears.unpaidRounds[0],
                             amount: amountUsdc,
-                            token: circle.tokenSymbol,
                           })}
                         </button>
                       )}
@@ -1178,9 +1173,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 )}
                 {circle.phase === "Forming" ? (
                   <p className="text-xs leading-relaxed text-slate-700">
-                    {tHome("leaveFormingSummary", {
-                      token: circle.tokenSymbol,
-                    })}
+                    {tHome("leaveFormingSummary")}
                   </p>
                 ) : (
                   <>
@@ -1190,7 +1183,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                           {tHome("leaveForfeitLabel")}
                         </dt>
                         <dd dir="ltr" className="font-semibold text-rose-800 tabular-nums">
-                          {forfeitedPaidUsdc} {circle.tokenSymbol}
+                          {forfeitedPaidUsdc}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between gap-2">
@@ -1198,7 +1191,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                           {tHome("leaveRefundLabel")}
                         </dt>
                         <dd dir="ltr" className="font-semibold text-slate-900 tabular-nums">
-                          {refundUsdc} {circle.tokenSymbol}
+                          {refundUsdc}
                         </dd>
                       </div>
                       {leaveImpact.forfeitedSlot > 0 && (
@@ -1222,7 +1215,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                             {tHome("leaveRemainingDebtLabel")}
                           </dt>
                           <dd dir="ltr" className="font-semibold text-rose-800 tabular-nums">
-                            {remainingDebtUsdc} {circle.tokenSymbol}
+                            {remainingDebtUsdc}
                           </dd>
                         </div>
                       )}
@@ -1230,7 +1223,6 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                     <p className="text-xs leading-relaxed text-slate-700">
                       {tHome("leaveConfirmNoRefund", {
                         amount: forfeitedPaidUsdc,
-                        token: circle.tokenSymbol,
                       })}
                     </p>
                     <p className="text-xs text-slate-500">

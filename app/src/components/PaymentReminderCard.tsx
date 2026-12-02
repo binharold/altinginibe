@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDeadlineForViewer, formatUsdcAmount } from "@/lib/dates";
+import { formatDeadlineForViewer, formatMoney } from "@/lib/dates";
 import {
   buildReminderFilename,
   buildRoundReminderIcs,
@@ -22,7 +22,7 @@ export function PaymentReminderCard({
   const locale = useLocale();
   const [downloaded, setDownloaded] = useState(false);
 
-  const amount = formatUsdcAmount(nextDueRound.contributionBaseUnits);
+  const amount = formatMoney(nextDueRound.contributionBaseUnits);
   const deadlineView = formatDeadlineForViewer(
     nextDueRound.deadline,
     nextDueRound.homeTimezone,
@@ -77,7 +77,6 @@ export function PaymentReminderCard({
               round: nextDueRound.round,
               total: nextDueRound.totalRounds,
               amount,
-              token: nextDueRound.tokenSymbol,
               date: deadlineView.local,
             })}
           </p>

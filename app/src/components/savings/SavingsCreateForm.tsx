@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { CircleTxError } from "@/lib/chain/errors";
 import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/circleRules";
-import { formatLocalDateTime, formatUsdcAmount, MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, parseUsdcAmount } from "@/lib/dates";
+import { MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, formatLocalDateTime, formatMoney, parseUsdcAmount } from "@/lib/dates";
 import {
   generateSavingsSchedule,
   MAX_SAVINGS_ROUNDS,
@@ -197,6 +197,9 @@ export function SavingsCreateForm({
             value={contributionUsdc}
             onChange={(e) => setContributionUsdc(e.target.value)}
           />
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+            {tCommon("moneyNote")} {tCommon("testMoneyNote")}
+          </p>
         </div>
       </div>
       <div>
@@ -284,9 +287,9 @@ export function SavingsCreateForm({
         <section className="space-y-1 rounded-2xl border border-teal-200/80 bg-teal-50/75 p-3.5" data-testid="savings-plan-preview">
           <p className="text-xs font-semibold text-teal-950">{t("previewTitle")}</p>
           <p className="text-xs text-teal-900">
-            {t("previewPayments", { rounds: roundCount, amount: formatUsdcAmount(parseUsdcAmount(contributionUsdc)), period: periodText })}
+            {t("previewPayments", { rounds: roundCount, amount: formatMoney(parseUsdcAmount(contributionUsdc)), period: periodText })}
           </p>
-          <p className="text-xs text-teal-900">{t("previewTotal", { amount: formatUsdcAmount(plan.perMember) })}</p>
+          <p className="text-xs text-teal-900">{t("previewTotal", { amount: formatMoney(plan.perMember) })}</p>
           <p className="text-xs font-semibold text-teal-950">
             {t("previewUnlock", { date: formatLocalDateTime(plan.schedule.unlockAt, locale, homeTimezone) })}
           </p>
