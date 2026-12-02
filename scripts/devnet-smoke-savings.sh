@@ -15,6 +15,10 @@ cleanup() {
     local status=$?
     if [[ -n $pid ]]; then
         kill "$pid" 2>/dev/null || true
+        # A TERM that lands between fork and exec is taken by this shell's trap and never
+        # reaches the node, so stop it hard after 5 s instead of waiting forever.
+        for _ in {1..50}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+        kill -9 "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
     fi
     rm -rf -- "$tmp"
@@ -31,6 +35,9 @@ pass
 
 step='Start local devnet and select funded accounts'
 [[ $(starknet-devnet --version) == 'starknet-devnet 0.12.0' ]]
+# Create the log first: sed on a missing log would end the script (set -e) before the node
+# has even started.
+: >"$tmp/node.log"
 RUST_LOG=info starknet-devnet --host 127.0.0.1 --port 0 --seed 42 --chain-id TESTNET --accounts 3 >"$tmp/node.log" 2>&1 &
 pid=$!
 deadline=$((SECONDS + 15))
