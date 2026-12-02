@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-01. Current state only. Finished round notes and the full status history
+Last updated: 2026-12-02. Current state only. Finished round notes and the full status history
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
@@ -15,11 +15,7 @@ Last updated: 2026-12-01. Current state only. Finished round notes and the full 
   Tagalog, with white-label settings, the country gate (IN, GH and ZA blocked by default) and a
   passive AVNU paymaster proxy (per-account quota, shared daily budget, each signed execution
   counted once).
-- **`main`:** no open PRs. Merged on 2026-12-01: PRs #12, #13, #15, #16, #17, #18, #19 and #20; #11 and
-  #14 were closed as superseded. Per-PR notes: [archive/STATUS-history.md](archive/STATUS-history.md).
-  The 39 old branches are still on GitHub: removing them was stopped by the session's safety check and
-  waits for the owner. Each head commit is in `main` or kept by a closed pull request; the list, with
-  restore commands, is [archive/branches.md](archive/branches.md).
+- **`main`:** merged on 2026-12-02: PRs #22, #23, #24 (README, owner), #25, #26 and #27, each with green CI. Open: [PR #28](https://github.com/binharold/altinginibe/pull/28), the V2 invites contract proposal. It must not be merged before a review by a different account (AGENTS.md). The old branches are still on GitHub: removing them was stopped by the session's safety check twice (2026-12-01 and 2026-12-02) and is left to the owner. The list, with restore commands, is [archive/branches.md](archive/branches.md).
 - **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
   `contracts/` unchanged).
@@ -92,8 +88,6 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 - **Page script policy and exact-once replay guard, 2026-12-02:** every page response carries a script policy with a fresh nonce (A-5, R9-3, G5). It is report-only until `CSP_SCRIPT_POLICY=enforce` after the phone test ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy)). The paymaster's per-nonce guard is now exact once until the signed `execute_before` (R13-1 residual closed). `scripts/verify.sh` **RESULT: OK** (106 snforge, 92 files / 1137 vitest, lint, typecheck, build). `scripts/verify.sh browser` **RESULT: OK**: the new `pagePolicy.spec.ts` checks the nonce on every rendered script, with no violation on `/`, `/create` and `/stats`. A production build with `CSP_SCRIPT_POLICY=enforce` (mock mode) loaded `/`, `/create`, `/stats`, `/blocked`, `/invite` and `/join/…` with every script carrying the nonce, no CSP violation, no console error and a working create form. `contracts/` unchanged.
 - **README refresh, 2026-12-02:** the [README](../README.md) now leads with a custom vector hero banner (`docs/assets/banner.svg`), status badges, Sepolia payout evidence, both savings modes, Mermaid lifecycle and architecture diagrams, the 7 RFP red lines, the round keeper and the local demo, with full deployment and review details linked.
 - **Round keeper (`scripts/keeper.sh`), 2026-12-02:** a round nobody finished is settled and its collected pot released to the fixed recipient without anyone pressing a button (dry run by default, `--send` to submit; [DEPLOY.md](DEPLOY.md#round-keeper-scriptskeepersh)). `scripts/verify.sh` **RESULT: OK** (106 snforge, 90 files / 1122 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK**: on devnet the script's dry run sent nothing, then `--send` settled round 1 and paid the recipient exactly the collected 2 USDC. The e2e devnet smoke tests no longer hang when the node log does not exist yet. `contracts/` unchanged.
-- **PR #22 (date-locked savings mode in the app), 2026-12-02:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 89 files / 1116 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with the new savings devnet flow passing. `contracts/` unchanged.
-- **PR #20 (full-codebase audit fixes), merged 2026-12-01 as `035b46c`:** reviewed line by line, and its 14 new tests all fail on the code before the fix. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 87 files / 1100 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success. `contracts/` unchanged.
 - Older merge and verification notes: PRs #18 and #19 in [archive/STATUS-history.md](archive/STATUS-history.md#status-trim-after-pr-20-removed-2026-12-01-was-on-main-at-e2d5443); PRs #9 to #17 in [archive/STATUS-history.md](archive/STATUS-history.md#latest-verified-results-lines-moved); PRs #1 to #8, Sepolia round 2, docs cleanup and R8 in [archive/STATUS-history.md](archive/STATUS-history.md#moved-from-statusmd-2026-12-01).
 - Per-finding status: [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) and [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md). Review index: [reviews/README.md](reviews/README.md).
 
@@ -185,10 +179,10 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Done (PR #12) | `docs/archive/` created in the 2026-11-30 docs cleanup; root `SECURITY.md` added 2026-12-01. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
 | "Verify my name" button | Done (PR #12) | One tap on the forming screen (2026-12-01 audit, Bulgu 1); the background re-claim after `request_join` stays. Check it on the phone. |
-| G4 revocable / expiring invites | Deferred | Product decision first: the invite code also lets existing members read names (DECISIONS 2026-12-01). |
+| G4 revocable / expiring invites | Proposed in V2 ([PR #28](https://github.com/binharold/altinginibe/pull/28), open) | `CircleVaultV2`: organizer-signed tickets with expiry and revocation, plus a rejected list (C-09, XR4-1, Bulgu 9). Needs a review by a different account before merge; not deployed. |
 
 Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9,
-XR4-3..6, organizer-signed invites (needs a contract change), live AVNU test (needs
+XR4-3..6, organizer-signed invites (proposed in PR #28), live AVNU test (needs
 `PAYMASTER_API_KEY`), npm audit `zod` (re-checked in R13: still no upstream fix), the RFP gaps from the owner review section 4 (response doc section 3).
 
 Latent, test/mock only (from the R8 round-5 clock scan, no chain-mode bug):

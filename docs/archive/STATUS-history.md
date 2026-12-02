@@ -1164,3 +1164,17 @@ The pointer line below was replaced by a longer version that also points to this
   Savings smoke passed 11/11. Deployed on Sepolia (below); savings app support remains pending.
 - R10-1 and R10-2 are closed in the interface spec. R10-3 remains open for the savings UI.
 ```
+
+## STATUS trim after PR #27 (removed 2026-12-02)
+
+Moved verbatim when `docs/STATUS.md` was shortened: the old `main` summary line and two older result lines.
+
+```text
+- **`main`:** no open PRs. Merged on 2026-12-01: PRs #12, #13, #15, #16, #17, #18, #19 and #20; #11 and
+  #14 were closed as superseded. Per-PR notes: [archive/STATUS-history.md](archive/STATUS-history.md).
+  The 39 old branches are still on GitHub: removing them was stopped by the session's safety check and
+  waits for the owner. Each head commit is in `main` or kept by a closed pull request; the list, with
+  restore commands, is [archive/branches.md](archive/branches.md).
+- **PR #22 (date-locked savings mode in the app), 2026-12-02:** `scripts/verify.sh` **RESULT: OK** (106 snforge, 89 files / 1116 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK** with the new savings devnet flow passing. `contracts/` unchanged.
+- **PR #20 (full-codebase audit fixes), merged 2026-12-01 as `035b46c`:** reviewed line by line, and its 14 new tests all fail on the code before the fix. On the branch: `scripts/verify.sh` **RESULT: OK** (106 snforge, 87 files / 1100 vitest, lint, typecheck, build) and `scripts/verify.sh e2e` **RESULT: OK**; hosted CI success. `contracts/` unchanged.
+```
