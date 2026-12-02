@@ -14,6 +14,7 @@ import {
   ERC20_ENTRYPOINTS,
   FACTORY_ENTRYPOINTS,
   MOCK_TOKEN_ENTRYPOINTS,
+  SAVINGS_VAULT_WRITE_ENTRYPOINTS,
   VAULT_WRITE_ENTRYPOINTS,
 } from "../contract/names";
 import {
@@ -117,9 +118,12 @@ export function normalizeSessionVaults(
  * they paid, so Cartridge must always ask for the passkey. Everything else either moves no money
  * or moves exactly what the vault's rules allow.
  */
-export const SESSION_VAULT_METHODS: readonly string[] = Object.values(VAULT_WRITE_ENTRYPOINTS).filter(
-  (method) => method !== VAULT_WRITE_ENTRYPOINTS.leave
-);
+export const SESSION_VAULT_METHODS: readonly string[] = [
+  ...Object.values(VAULT_WRITE_ENTRYPOINTS),
+  // Date-locked savings vaults (SavingsVault): a method a vault does not have can never be
+  // called on it, so one list serves both modes. release_savings pays only the member's own total.
+  ...Object.values(SAVINGS_VAULT_WRITE_ENTRYPOINTS),
+].filter((method) => method !== VAULT_WRITE_ENTRYPOINTS.leave);
 
 /**
  * Method-level session policies: factory.create_circle, MockUSDC mint on Sepolia only, and the

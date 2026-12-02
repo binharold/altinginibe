@@ -22,7 +22,26 @@ import {
   TEST_USDC_MINT_AMOUNT,
   type ContractCall,
 } from "../contract/callBuilder";
-import { CONTRACT_EVENTS, ERC20_ENTRYPOINTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
+import {
+  CONTRACT_EVENTS,
+  ERC20_ENTRYPOINTS,
+  SAVINGS_CONTRACT_EVENTS,
+  SAVINGS_VAULT_VIEW_ENTRYPOINTS,
+  VAULT_VIEW_ENTRYPOINTS,
+} from "../contract/names";
+import {
+  buildConfirmScheduleCall,
+  buildReleaseSavingsCall,
+  buildSavingsContributeCalls,
+  buildSetScheduleCall,
+  decodeSavingsRoundInfo,
+  decodeSavingsSchedule,
+} from "../savings/calls";
+import {
+  generateSavingsSchedule,
+  savingsEligible,
+  validateSavingsSchedule,
+} from "../savings/schedule";
 import { canMintTestUsdc } from "../wallets/starkzapWallet";
 import { MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, parseUsdcAmount } from "../dates";
 import { generateInviteCode, validateCircleName } from "../circleRules";
@@ -47,9 +66,11 @@ import type {
   CircleDetails,
   Contribution,
   CreateCircleInput,
+  CreateSavingsCircleInput,
   Member,
   Phase,
   RoundState,
+  SavingsRoundSummary,
 } from "../types";
 import {
   decodeConfig,
@@ -314,6 +335,7 @@ const SEL = {
   contributed: selectorOf(CONTRACT_EVENTS.contributed),
   roundSettled: selectorOf(CONTRACT_EVENTS.roundSettled),
   payoutReleased: selectorOf(CONTRACT_EVENTS.payoutReleased),
+  savingsReleased: selectorOf(SAVINGS_CONTRACT_EVENTS.savingsReleased),
 };
 
 /** is_pending calls per JSON-RPC batch while reading join requests (R8 A-2). */
@@ -644,13 +666,16 @@ export class StarknetCircleService implements CircleService {
    * metadata record's fromBlock. Outside devnet, no bound means "history unavailable",
    * never a silent empty list and never a scan from block 0.
    */
-  private resolveEventFromBlock(metadataFromBlock?: number): {
+  private resolveEventFromBlock(
+    metadataFromBlock?: number,
+    factoryDeployBlock: number | undefined = this.config.deployBlock
+  ): {
     canScan: boolean;
     fromBlock: number | undefined;
   } {
     const positive = (n?: number): number | undefined =>
       typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
-    const candidates = [positive(metadataFromBlock), positive(this.config.deployBlock)].filter(
+    const candidates = [positive(metadataFromBlock), positive(factoryDeployBlock)].filter(
       (n): n is number => n !== undefined
     );
     if (candidates.length > 0) {
@@ -690,6 +715,7 @@ export class StarknetCircleService implements CircleService {
     meta?: CircleMetadataView | null
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(vaultAddress);
+    if ((await this.vaultMode(vault)) === "savings") return this.readSavingsDetails(vault, meta);
     const [metadata, cfg, phase, size, approvedCount, currentRound, startedAt, grace, roster, orderVersion, schedule, now] =
       await Promise.all([
         meta === undefined ? this.loadMetadata(vault) : meta,
@@ -2231,6 +2257,358 @@ export class StarknetCircleService implements CircleService {
     });
     const receipt = await this.send("payArrears", calls, memberAddress);
     return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Date-locked savings mode (SavingsVault, docs/CONTRACT_INTERFACE.md). The Forming calls it shares
+  // with CircleVault (request_join, approve_member, reject_request, remove_member, start, cancel,
+  // leave) go through the methods above; these add what differs.
+  // ---------------------------------------------------------------------------------------------
+
+  private readonly vaultModes = new Map<string, "rotating" | "savings">();
+
+  savingsAvailable(): boolean {
+    return Boolean(this.config.savingsFactoryAddress && this.config.savingsVaultClassHash);
+  }
+
+  /** "savings" when the vault's class is the pinned SavingsVault class (cached per vault). */
+  private async vaultMode(vault: Address): Promise<"rotating" | "savings"> {
+    if (!this.savingsAvailable()) return "rotating";
+    const cached = this.vaultModes.get(vault);
+    if (cached) return cached;
+    const classHash = await this.rpc.getClassHashAt(vault);
+    const mode = sameFelt(classHash, this.config.savingsVaultClassHash) ? "savings" : "rotating";
+    this.vaultModes.set(vault, mode);
+    return mode;
+  }
+
+  private async readSavingsDetails(vault: Address, meta?: CircleMetadataView | null): Promise<CircleDetails> {
+    const SV = SAVINGS_VAULT_VIEW_ENTRYPOINTS;
+    const u256Of = (entrypoint: string, calldata: string[] = []) =>
+      this.view(vault, entrypoint, calldata).then((f) => new FeltReader(f).u256(entrypoint));
+    const [metadata, cfg, phase, approvedCount, currentRound, startedAt, roster, version, schedule, roundCount, totalSaved, now] =
+      await Promise.all([
+        meta === undefined ? this.loadMetadata(vault) : meta,
+        this.readVaultConfig(vault),
+        this.readPhase(vault),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.approvedCount),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.currentRound),
+        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.startedAt),
+        this.view(vault, VAULT_VIEW_ENTRYPOINTS.members).then((f) => new FeltReader(f).addressArray("members")),
+        this.viewInt(vault, SV.scheduleVersion),
+        this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule).then(decodeSavingsSchedule),
+        this.viewInt(vault, SV.roundCount),
+        u256Of(SV.totalSaved),
+        this.rpc.getBlockTimestamp(),
+      ]);
+    const forming = phase === "Forming";
+    const started = phase === "Active" || phase === "Completed";
+    const [confirmed, exitRounds, saved] = await Promise.all([
+      forming
+        ? Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m])))
+        : roster.map(() => false),
+      started
+        ? Promise.all(roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m])))
+        : roster.map(() => 0),
+      Promise.all(roster.map((m) => u256Of(SV.savedOf, [m]))),
+    ]);
+
+    const { canScan, fromBlock } = this.resolveEventFromBlock(metadata?.fromBlock, this.config.savingsDeployBlock);
+    const selectors = forming ? [SEL.joinRequested] : started ? [SEL.contributed, SEL.savingsReleased] : [];
+    const scan =
+      canScan && selectors.length > 0
+        ? await this.rpc.getEvents({ address: vault, keys: [selectors], fromBlock })
+        : { events: [], truncated: false };
+    const historyTruncated = canScan && scan.truncated;
+
+    const claims = new Map((metadata?.claims ?? []).map((c) => [normalizeFelt(c.address), c]));
+    const nameOf = (addr: Address) => claims.get(normalizeFelt(addr))?.displayName ?? shortAddress(addr);
+    const members: Member[] = roster.map((address, i) => {
+      const claim = claims.get(address);
+      return {
+        address,
+        displayName: nameOf(address),
+        status: exitRounds[i] > 0 ? "left" : "approved",
+        confirmedOrderVersion: confirmed[i] ? version : 0,
+        exitEffectiveRound: exitRounds[i],
+        nameVerified: claim?.verified ?? false,
+        nameSource: claim?.source,
+        claimMatched: Boolean(claim),
+      };
+    });
+
+    let pendingTruncated = false;
+    if (forming) {
+      const requested = pendingCheckCandidates(scan.events, roster, claims, vault);
+      pendingTruncated = requested.dropped > 0 || requested.droppedClaimed > 0;
+      const stillPending = await this.readPendingInChunks(vault, requested.candidates);
+      requested.candidates.forEach((address, i) => {
+        if (!stillPending[i]) return;
+        const claim = claims.get(address);
+        members.push({
+          address,
+          displayName: nameOf(address),
+          status: "pending",
+          confirmedOrderVersion: 0,
+          exitEffectiveRound: 0,
+          nameVerified: claim?.verified ?? false,
+          nameSource: claim?.source,
+          claimMatched: Boolean(claim),
+        });
+      });
+    }
+
+    const lateFlags = new Map<string, boolean>();
+    const releasedOf: Record<string, string> = {};
+    for (const e of scan.events) {
+      if (!sameFelt(e.fromAddress, vault)) continue;
+      try {
+        if (sameFelt(e.keys[0], SEL.contributed) && e.keys.length >= 3 && e.data.length >= 2) {
+          lateFlags.set(`${Number(BigInt(e.keys[1]))}:${normalizeFelt(e.keys[2])}`, BigInt(e.data[1]) === BigInt(1));
+        } else if (sameFelt(e.keys[0], SEL.savingsReleased) && e.keys.length >= 2 && e.data.length >= 2) {
+          const member = normalizeFelt(e.keys[1]);
+          const amount = (BigInt(e.data[1]) << BigInt(128)) + BigInt(e.data[0]);
+          releasedOf[member] = (BigInt(releasedOf[member] ?? "0") + amount).toString();
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    // Opened rounds: up to current_round while Active, every round once unlocked (Completed).
+    const lastOpened = phase === "Completed" ? roundCount : phase === "Active" ? currentRound : 0;
+    const roundSummaries: SavingsRoundSummary[] = [];
+    for (let r = 1; r <= lastOpened; r += 20) {
+      const batch = Array.from({ length: Math.min(20, lastOpened - r + 1) }, (_, i) => r + i);
+      const infos = await Promise.all(
+        batch.map((round) =>
+          this.view(vault, VAULT_VIEW_ENTRYPOINTS.roundInfo, [String(round)]).then(decodeSavingsRoundInfo)
+        )
+      );
+      infos.forEach((info, i) =>
+        roundSummaries.push({
+          round: batch[i],
+          opensAt: info.opensAt,
+          deadline: info.deadline,
+          payers: info.payers,
+          totalBaseUnits: info.total.toString(),
+        })
+      );
+    }
+
+    // has_paid stays bounded: every member for the current round, and every opened round for
+    // the connected account (its own unpaid rounds). Others' totals come from saved_of.
+    const contributions: Contribution[] = [];
+    const viewer = this.getSigner()?.address;
+    const viewerIndex = viewer ? roster.findIndex((m) => sameFelt(m, viewer)) : -1;
+    const pairs: Array<{ round: number; member: Address }> = [];
+    if (phase === "Active" && currentRound > 0) {
+      roster.forEach((m, i) => {
+        if (savingsEligible(currentRound, exitRounds[i])) pairs.push({ round: currentRound, member: m });
+      });
+    }
+    if (viewerIndex >= 0) {
+      for (let r = 1; r <= lastOpened; r += 1) {
+        if (r === currentRound && phase === "Active") continue;
+        if (savingsEligible(r, exitRounds[viewerIndex])) pairs.push({ round: r, member: roster[viewerIndex] });
+      }
+    }
+    for (let i = 0; i < pairs.length; i += 20) {
+      const batch = pairs.slice(i, i + 20);
+      const paid = await Promise.all(batch.map((p) => this.hasPaid(vault, p.round, p.member)));
+      batch.forEach((p, j) => {
+        contributions.push({
+          round: p.round,
+          member: p.member,
+          paid: paid[j],
+          late: !paid[j] ? false : canScan ? (lateFlags.get(`${p.round}:${normalizeFelt(p.member)}`) ?? (historyTruncated ? null : false)) : null,
+        });
+      });
+    }
+
+    const savedOf: Record<string, string> = {};
+    roster.forEach((m, i) => {
+      savedOf[normalizeFelt(m)] = saved[i].toString();
+    });
+
+    const circle: Circle = {
+      id: vault,
+      mode: "savings",
+      vaultAddress: vault,
+      inviteCode: this.keyring.get(vault) ?? "",
+      name: metadata?.name ?? `Savings ${shortAddress(vault)}`,
+      organizer: cfg.organizer,
+      token: cfg.token,
+      tokenSymbol: "USDC",
+      memberCapacity: cfg.memberCapacity,
+      size: forming ? approvedCount : roster.length,
+      contribution: cfg.contribution.toString(),
+      periodKind: cfg.periodKind,
+      homeTimezone: metadata?.homeTimezone ?? "UTC",
+      localTime: metadata?.localTime ?? "12:00",
+      startedAt,
+      graceSeconds: 0,
+      phase,
+      currentRound,
+      orderVersion: version,
+      payoutOrder: [],
+      deadlines: schedule.deadlines,
+      chainTime: now,
+      metadataAvailable: Boolean(metadata),
+      eventHistoryAvailable: canScan,
+      eventHistoryTruncated: historyTruncated || pendingTruncated,
+    };
+    return {
+      circle,
+      members,
+      contributions,
+      rounds: [],
+      savings: {
+        unlockAt: schedule.unlockAt,
+        roundCount,
+        scheduleVersion: version,
+        totalSavedBaseUnits: totalSaved.toString(),
+        savedOf,
+        releasedOf,
+        rounds: roundSummaries,
+      },
+    };
+  }
+
+  async createSavingsCircle(input: CreateSavingsCircleInput, organizerAddress: Address): Promise<CircleDetails> {
+    const factory = this.config.savingsFactoryAddress;
+    if (!factory || !this.savingsAvailable()) throw new Error("Savings circles are not available on this network.");
+    const signer = this.requireSigner(organizerAddress);
+    const name = validateCircleName(input.name);
+    const organizerName = validateDisplayName(input.organizerDisplayName);
+    if (
+      !Number.isInteger(input.memberCapacity) ||
+      input.memberCapacity < MIN_MEMBER_COUNT ||
+      input.memberCapacity > MAX_MEMBER_COUNT
+    ) {
+      throw new CircleTxError("INVALID_CONFIG");
+    }
+    const contribution = BigInt(parseUsdcAmount(input.contributionUsdc));
+    const schedule = generateSavingsSchedule({
+      periodKind: input.periodKind,
+      roundCount: input.roundCount,
+      homeTimezone: input.homeTimezone,
+      firstDeadlineDate: input.firstDeadlineDate,
+      localTime: input.localTime,
+      unlockDelayDays: input.unlockDelayDays,
+    });
+    if (validateSavingsSchedule(schedule, input.periodKind)) throw new CircleTxError("BAD_SCHEDULE");
+
+    const receipt = await this.send(
+      "createCircle",
+      [buildCreateCircleCall(factory, input.memberCapacity, contribution, input.periodKind)],
+      organizerAddress
+    );
+    const vault = parseCircleCreated(receipt.events, factory, signer.address);
+    const check = await this.verifyVault(vault);
+    if (!check.ok || check.mode !== "savings") throw new Error("New savings vault failed the pin check.");
+    this.vaultModes.set(vault, "savings");
+
+    const inviteCode = generateInviteCode();
+    this.keyring.set(vault, inviteCode);
+    this.keyring.setLastUsed(vault);
+    const fields = {
+      name,
+      homeTimezone: input.homeTimezone,
+      localTime: input.localTime,
+      inviteCodeHash: await sha256Hex(inviteCode),
+      organizerName,
+    };
+    await this.signedWrite(
+      signer,
+      "register",
+      vault,
+      fields,
+      (signed) => this.metadata.register({ vault, ...fields, address: normalizeFelt(signer.address), ...signed }),
+      organizerAddress
+    );
+    await this.ensureSessionCovers?.(vault);
+    await this.finishSavingsSetup(vault, organizerAddress, schedule);
+    return this.readDetails(vault);
+  }
+
+  /**
+   * The organizer's join, the first schedule and their own consent in one transaction, sending only
+   * what is still missing (safe to repeat after a failure, like ensureOrganizerJoined).
+   */
+  async finishSavingsSetup(
+    vaultAddress: Address,
+    organizerAddress: Address,
+    schedule?: { deadlines: number[]; unlockAt: number }
+  ): Promise<CircleDetails> {
+    const vault = normalizeFelt(vaultAddress);
+    const organizer = normalizeFelt(this.requireSigner(organizerAddress).address);
+    const [isMember, isPending, version] = await Promise.all([
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isMember, [organizer]),
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [organizer]),
+      this.viewInt(vault, SAVINGS_VAULT_VIEW_ENTRYPOINTS.scheduleVersion),
+    ]);
+    const calls: ContractCall[] = [];
+    if (!isMember) {
+      if (!isPending) calls.push(buildRequestJoinCall(vault));
+      calls.push(buildApproveMemberCall(vault, organizer));
+    }
+    let target = version;
+    if (version === 0 && schedule) {
+      calls.push(buildSetScheduleCall(vault, schedule.deadlines, schedule.unlockAt));
+      target = 1;
+    }
+    if (target > 0) calls.push(buildConfirmScheduleCall(vault, target));
+    if (calls.length > 0) await this.send("savingsSetup", calls, organizerAddress);
+    return this.readDetails(vault);
+  }
+
+  async setSavingsSchedule(circleId: string, deadlines: number[], unlockAt: number): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    const organizer = this.requireSigner().address;
+    const [cfg, version, isMember] = await Promise.all([
+      this.readVaultConfig(vault),
+      this.viewInt(vault, SAVINGS_VAULT_VIEW_ENTRYPOINTS.scheduleVersion),
+      this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isMember, [normalizeFelt(organizer)]),
+    ]);
+    if (validateSavingsSchedule({ deadlines, unlockAt }, cfg.periodKind)) throw new CircleTxError("BAD_SCHEDULE");
+    await this.ensureSessionCovers?.(vault);
+    // Proposing is the organizer's consent too, so their confirmation rides in the same transaction.
+    const calls = [buildSetScheduleCall(vault, deadlines, unlockAt)];
+    if (isMember) calls.push(buildConfirmScheduleCall(vault, version + 1));
+    await this.send("setSchedule", calls, organizer);
+    return this.readDetails(vault);
+  }
+
+  async confirmSavingsSchedule(circleId: string, memberAddress: Address, scheduleVersion: number): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    await this.ensureSessionCovers?.(vault);
+    await this.send("confirmSchedule", [buildConfirmScheduleCall(vault, scheduleVersion)], memberAddress);
+    return this.readDetails(vault);
+  }
+
+  async contributeSavings(circleId: string, round: number, memberAddress: Address): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    this.requireSigner(memberAddress);
+    const cfg = await this.readVaultConfig(vault);
+    await this.ensureSessionCovers?.(vault);
+    const calls = buildSavingsContributeCalls({
+      tokenAddress: this.config.tokenAddress,
+      vaultAddress: vault,
+      round,
+      contributionBaseUnits: cfg.contribution,
+    });
+    await this.send("contribute", calls, memberAddress);
+    return this.readDetails(vault);
+  }
+
+  async releaseSavings(circleId: string, memberAddress: Address): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    const caller = this.requireSigner().address;
+    await this.ensureSessionCovers?.(vault);
+    // Anyone may submit it; the vault pays only `memberAddress`, only their own total.
+    await this.send("releaseSavings", [buildReleaseSavingsCall(vault, memberAddress)], caller);
+    return this.readDetails(vault);
   }
 
   buildInviteUrl(vaultAddress: Address, inviteCode: string, origin?: string): string {

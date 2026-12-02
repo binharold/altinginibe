@@ -61,7 +61,7 @@ describe("wallet modes", () => {
     const policies = buildSessionPolicies(TEST_CONFIG, [VAULT, VAULT.toUpperCase().replace("0X", "0x")]);
     expect(policies[0]).toEqual({ target: FACTORY, method: "create_circle" });
     const methods = policies.slice(1).map((p) => p.method);
-    expect(methods).toHaveLength(12);
+    expect(methods).toHaveLength(15); // 12 rotating writes (no leave) + 3 savings writes
     expect(methods).not.toContain("approve");
     expect(methods).not.toContain("leave");
     expect(methods).not.toContain("transfer");

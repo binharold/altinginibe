@@ -188,7 +188,7 @@ export function parseLocalTime(timeStr: string): LocalTime {
   return { hour, minute };
 }
 
-function addCalendarDays(date: CivilDate, days: number): CivilDate {
+export function addCalendarDays(date: CivilDate, days: number): CivilDate {
   const d = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
   return {
     year: d.getUTCFullYear(),
@@ -197,7 +197,7 @@ function addCalendarDays(date: CivilDate, days: number): CivilDate {
   };
 }
 
-function addCalendarMonthsClamped(anchor: CivilDate, months: number): CivilDate {
+export function addCalendarMonthsClamped(anchor: CivilDate, months: number): CivilDate {
   const totalMonths = anchor.month - 1 + months;
   const year = anchor.year + Math.floor(totalMonths / 12);
   const month = ((totalMonths % 12) + 12) % 12 + 1;

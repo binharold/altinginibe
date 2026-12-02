@@ -8,6 +8,8 @@ export default defineConfig({
     testTimeout: 180_000,
     hookTimeout: 180_000,
     fileParallelism: false,
+    // Few, slow tests: name each one in the e2e log so a skip is visible.
+    reporters: ["verbose"],
   },
   resolve: {
     alias: {

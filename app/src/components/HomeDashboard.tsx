@@ -60,6 +60,7 @@ import {
 import { PaymentReminderCard } from "./PaymentReminderCard";
 import { LazyPrivateModePanel } from "./private/LazyPrivateModePanel";
 import { HomeSkeleton } from "./Skeletons";
+import { SavingsDashboard } from "./savings/SavingsDashboard";
 
 const STATUS_STYLE: Record<
   ContributionStatusKey,
@@ -305,6 +306,29 @@ function CircleDashboard({ requestedCircleId, wallet }: {
 
   if (!details) {
     return <HomeSkeleton label={tCommon("loading")} />;
+  }
+
+  // Date-locked savings circles (SavingsVault) have their own screen.
+  if (details.circle.mode === "savings") {
+    return (
+      <div className="animate-fade-in space-y-4">
+        <CircleSwitcher activeCircleId={details.circle.id} activeCircleName={details.circle.name} />
+        {loadState === "network" && (
+          <p
+            role="status"
+            className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900"
+          >
+            <IconAlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <span>{tHome("refreshFailed")}</span>
+          </p>
+        )}
+        <SavingsDashboard
+          details={details}
+          viewerAddress={walletConnected && wallet.address ? wallet.address : isMockMode ? user.address : null}
+          onUpdated={(next) => applyDetails(next)}
+        />
+      </div>
+    );
   }
 
   const { circle, members, contributions, rounds } = details;

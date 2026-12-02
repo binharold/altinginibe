@@ -4,6 +4,7 @@ import type {
   CircleDetails,
   Contribution,
   CreateCircleInput,
+  CreateSavingsCircleInput,
 } from "./types";
 
 export interface InviteLookupResult {
@@ -115,4 +116,35 @@ export interface CircleService {
     inviteCode: string,
     origin?: string
   ): string;
+
+  // Date-locked savings mode (SavingsVault). Forming calls shared with the rotating vault
+  // (requestJoin, approveMember, rejectRequest, removeMember, startCircle, cancelCircle,
+  // leaveCircle) work for both modes.
+
+  /** True when this service can create savings circles (chain mode needs the savings factory). */
+  savingsAvailable(): boolean;
+  createSavingsCircle(
+    input: CreateSavingsCircleInput,
+    organizerAddress: Address
+  ): Promise<CircleDetails>;
+  /** Organizer, Forming: propose deadlines and unlock date (bumps the schedule version). */
+  setSavingsSchedule(
+    circleId: string,
+    deadlines: number[],
+    unlockAt: number
+  ): Promise<CircleDetails>;
+  /** Approved member, Forming: confirm this exact schedule version. */
+  confirmSavingsSchedule(
+    circleId: string,
+    memberAddress: Address,
+    scheduleVersion: number
+  ): Promise<CircleDetails>;
+  /** Eligible member, Active: pay one opened round (late payment allowed until unlock). */
+  contributeSavings(
+    circleId: string,
+    round: number,
+    memberAddress: Address
+  ): Promise<CircleDetails>;
+  /** Anyone, from the unlock date: release `member`'s own savings to that member. */
+  releaseSavings(circleId: string, memberAddress: Address): Promise<CircleDetails>;
 }

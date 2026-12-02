@@ -23,6 +23,7 @@ import type { PeriodKind } from "@/lib/types";
 import { getCurrentUser } from "@/lib/wallet";
 import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
+import { SavingsCreateForm } from "@/components/savings/SavingsCreateForm";
 import {
   IconAlertTriangle,
   IconArrowDown,
@@ -57,6 +58,8 @@ export default function CreateCirclePage() {
   const chainMode = wallet.mode !== "mock";
   const tWallet = useTranslations("wallet");
   const tErr = useTranslations("txErrors");
+  const tSavings = useTranslations("savings");
+  const [circleType, setCircleType] = useState<"rotating" | "savings">("rotating");
   const user = chainMode
     ? { address: wallet.address ?? "", displayName: "" }
     : getCurrentUser();
@@ -271,9 +274,45 @@ export default function CreateCirclePage() {
     <div className="animate-fade-in space-y-4">
       <div className="px-0.5">
         <h1 className="text-xl font-bold tracking-tight text-slate-900">{t("title")}</h1>
-        <p className="mt-1 text-sm text-slate-600">{t("subtitle")}</p>
+        <p className="mt-1 text-sm text-slate-600">
+          {circleType === "savings" ? tSavings("typeSavingsHint") : t("subtitle")}
+        </p>
       </div>
 
+      <div role="radiogroup" aria-label={tSavings("typeLabel")} className="grid grid-cols-2 gap-2">
+        {(["rotating", "savings"] as const).map((type) => (
+          <button
+            key={type}
+            type="button"
+            role="radio"
+            aria-checked={circleType === type}
+            data-testid={`circle-type-${type}`}
+            onClick={() => setCircleType(type)}
+            className={`rounded-2xl border px-3 py-2.5 text-start transition ${
+              circleType === type
+                ? "border-teal-600 bg-teal-50 ring-2 ring-teal-500/20"
+                : "border-slate-200 bg-white hover:border-slate-300"
+            }`}
+          >
+            <span className="block text-sm font-semibold text-slate-900">
+              {type === "rotating" ? tSavings("typeRotating") : tSavings("typeSavings")}
+            </span>
+            <span className="mt-0.5 block text-[11px] leading-snug text-slate-600">
+              {type === "rotating" ? tSavings("typeRotatingHint") : tSavings("typeSavingsHint")}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {circleType === "savings" ? (
+        <SavingsCreateForm
+          chainMode={chainMode}
+          organizerAddress={chainMode ? (wallet.address ?? null) : user.address}
+          privateWallet={wallet.kind === "private"}
+          onCreated={(id) => router.push(`/invite/${encodeURIComponent(id)}`)}
+        />
+      ) : (
+      <>
       {estimatedPot && (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-teal-200/80 bg-teal-50/75 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -641,6 +680,8 @@ export default function CreateCirclePage() {
           <span>{submitting && chainMode ? t("creating") : t("submitButton")}</span>
         </button>
       </form>
+      </>
+      )}
     </div>
   );
 }

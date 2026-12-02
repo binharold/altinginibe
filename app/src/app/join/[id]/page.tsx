@@ -42,6 +42,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
   const t = useTranslations("join");
   const locale = useLocale();
   const tCommon = useTranslations("common");
+  const tSavings = useTranslations("savings");
   const tNav = useTranslations("nav");
   const tErr = useTranslations("txErrors");
   const wallet = useWallet();
@@ -238,7 +239,17 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
               <h1 className="text-xl font-bold tracking-tight text-slate-900">
                 {t("invitedTitle", { circleName: circle.name })}
               </h1>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">{t("invitedSubtitle")}</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                {lookup.details.savings && lookup.details.savings.roundCount > 0
+                  ? tSavings("joinSummary", {
+                      amount: amountUsdc,
+                      period:
+                        circle.periodKind === "Weekly" ? tCommon("weekly") : tCommon("monthly"),
+                      rounds: lookup.details.savings.roundCount,
+                      date: formatLocalDateWithZone(lookup.details.savings.unlockAt, locale),
+                    })
+                  : t("invitedSubtitle")}
+              </p>
             </div>
           </div>
 
