@@ -134,4 +134,16 @@ assert_class "$circle" "$vault_class"
 assert_call "$factory" is_circle 0x1 --calldata "$circle"
 save circle "$circle"
 echo "Verified factory.token()=$token and factory.is_circle($circle)=true"
+
+# Date-locked savings mode (docs/CONTRACT_INTERFACE.md): the SavingsVault class and a second,
+# unchanged CircleFactory that deploys it. Local devnet only: Sepolia already has its savings
+# factory (docs/STATUS.md), and a second one there would only cost test STRK.
+if [[ $network == devnet ]]; then
+    savings_class=$(class savings_vault_class SavingsVault)
+    savings_factory=$(submit savings_factory contract_address deploy --class-hash "$factory_class" --constructor-calldata "$savings_class" "$token")
+    assert_class "$savings_factory" "$factory_class"
+    assert_call "$savings_factory" token "$token"
+    assert_call "$savings_factory" vault_class_hash "$savings_class"
+    echo "Verified savings factory $savings_factory (SavingsVault class $savings_class)."
+fi
 echo "Factory $factory. Deployment saved in contracts/$state."

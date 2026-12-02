@@ -6,6 +6,13 @@ export type PeriodKind = "Weekly" | "Monthly";
 /** Matches contract ABI enum Phase: Forming (0), Active (1), Completed (2), Cancelled (3). */
 export type Phase = "Forming" | "Active" | "Completed" | "Cancelled";
 
+/**
+ * "rotating": CircleVault, each round's pot goes to one member in the agreed order.
+ * "savings": SavingsVault (date-locked mode), everyone's own savings stay locked until one
+ * unlock date and then go back to their owner only.
+ */
+export type CircleMode = "rotating" | "savings";
+
 export type MembershipStatus =
   | "pending"
   | "approved"
@@ -15,6 +22,8 @@ export type MembershipStatus =
 
 export interface Circle {
   id: string;
+  /** Absent means "rotating" (every circle created before the savings mode existed). */
+  mode?: CircleMode;
   /** On-chain CircleVault contract address, verified against factory.is_circle(). */
   vaultAddress: Address;
   /** Off-chain invite code carried alongside vaultAddress in invite links. */
@@ -147,6 +156,55 @@ export interface CircleDetails {
   members: Member[];
   contributions: Contribution[];
   rounds: RoundState[];
+  /** Date-locked savings state; set only when circle.mode is "savings" (rounds is then empty). */
+  savings?: SavingsState;
+}
+
+/** One savings round as the vault reports it (round_info). */
+export interface SavingsRoundSummary {
+  round: number;
+  opensAt: number;
+  deadline: number;
+  /** Members who paid this round so far. */
+  payers: number;
+  /** Collected in this round, 6-decimal base units. */
+  totalBaseUnits: string;
+}
+
+export interface SavingsState {
+  /** Unlock date (Unix seconds) every member confirmed; 0 while no schedule is proposed. */
+  unlockAt: number;
+  /** Rounds in the proposed (Forming) or frozen (after start) schedule; 0 without a proposal. */
+  roundCount: number;
+  /** schedule_version: bumped by every set_schedule; members confirm this exact version. */
+  scheduleVersion: number;
+  /** Sum of every member's collected, unreleased savings (base units). */
+  totalSavedBaseUnits: string;
+  /** Per member address (normalized lowercase hex): collected, unreleased savings (base units). */
+  savedOf: Record<string, string>;
+  /** Per member address: amount already released to that member (mock and event history). */
+  releasedOf: Record<string, string>;
+  /** Opened rounds, oldest first. */
+  rounds: SavingsRoundSummary[];
+}
+
+export interface CreateSavingsCircleInput {
+  name: string;
+  /** Maximum member capacity (2..30). */
+  memberCapacity: number;
+  /** Human-readable USDC amount per period (e.g. "50"), parsed strictly without floats. */
+  contributionUsdc: string;
+  periodKind: PeriodKind;
+  homeTimezone: string;
+  localTime: string;
+  /** First deadline civil date (YYYY-MM-DD) in homeTimezone. */
+  firstDeadlineDate: string;
+  /** Number of contribution rounds (1..60). */
+  roundCount: number;
+  /** Whole days from the last deadline to the unlock date (1..7 weekly, 1..31 monthly). */
+  unlockDelayDays: number;
+  /** Organizer's display name (also their name inside the circle). */
+  organizerDisplayName: string;
 }
 
 export interface CreateCircleInput {

@@ -577,7 +577,9 @@ describe("R7 cross-review: policy allowlist, full vault-write session coverage, 
     const policies = buildSessionPolicies(SEPOLIA_CONFIG, ["0xabc"]);
     const expectedVaultMethods = SESSION_VAULT_METHODS;
     expect(Object.values(VAULT_WRITE_ENTRYPOINTS)).toHaveLength(13);
-    expect(expectedVaultMethods).toHaveLength(12);
+    // 12 rotating writes (all but leave) + the 3 savings writes (set_schedule, confirm_schedule,
+    // release_savings); one list serves both vault classes.
+    expect(expectedVaultMethods).toHaveLength(15);
     expect(expectedVaultMethods).not.toContain(VAULT_WRITE_ENTRYPOINTS.leave);
 
     expect(policies).toHaveLength(2 + expectedVaultMethods.length);

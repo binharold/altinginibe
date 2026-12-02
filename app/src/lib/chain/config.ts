@@ -22,6 +22,15 @@ export interface ChainConfig {
    * so event scans without a recorded creation block start here instead of block 0.
    */
   deployBlock?: number;
+  /**
+   * Optional date-locked savings mode: a second CircleFactory deployment whose vaults are the
+   * pinned SavingsVault class (docs/CONTRACT_INTERFACE.md). Both are set or neither; without them
+   * savings circles are not offered in chain mode.
+   */
+  savingsFactoryAddress?: Address;
+  savingsVaultClassHash?: string;
+  /** Optional block of the savings factory deployment (event-scan lower bound). */
+  savingsDeployBlock?: number;
 }
 
 const HEX = /^0x[0-9a-fA-F]{1,64}$/;
@@ -42,6 +51,12 @@ export const KNOWN_FACTORY_DEPLOYMENTS: ReadonlyArray<{
     network: "sepolia",
     factoryAddress: "0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83",
     deployBlock: 18866511,
+  },
+  {
+    // Savings factory (second CircleFactory deployment for SavingsVault), 2026-12-01.
+    network: "sepolia",
+    factoryAddress: "0x018cc8f19f95f33706721087951827e68e00d1fb872e7b6c2e4c37340c0c89fd",
+    deployBlock: 18970285,
   },
 ];
 
@@ -139,6 +154,8 @@ export function readChainConfig(
     }
   }
 
+  const savings = readSavingsConfig(env, network);
+
   return {
     network,
     rpcUrl,
@@ -146,6 +163,45 @@ export function readChainConfig(
     tokenAddress: normalizeFelt(tokenAddress),
     vaultClassHash: normalizeFelt(vaultClassHash),
     ...(deployBlock === undefined ? {} : { deployBlock }),
+    ...savings,
+  };
+}
+
+/** The optional savings factory pair (both or neither), validated like the rotating one. */
+function readSavingsConfig(
+  env: Record<string, string | undefined>,
+  network: SupportedNetwork
+): Pick<ChainConfig, "savingsFactoryAddress" | "savingsVaultClassHash" | "savingsDeployBlock"> {
+  const factory = env.NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS?.trim();
+  const classHash = env.NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH?.trim();
+  const blockRaw = env.NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK?.trim();
+  if (!factory && !classHash) return {};
+  if (!factory || !classHash) {
+    throw new Error(
+      "NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS and NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH must be set together."
+    );
+  }
+  for (const [label, value] of [
+    ["NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS", factory],
+    ["NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH", classHash],
+  ] as const) {
+    if (!HEX.test(value)) throw new Error(`${label} must be a 0x-prefixed hex felt.`);
+  }
+  let block: number | undefined;
+  if (blockRaw) {
+    if (!/^\d{1,15}$/.test(blockRaw)) {
+      throw new Error("NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK must be a non-negative block number.");
+    }
+    block = Number(blockRaw);
+  }
+  if (network !== "devnet") {
+    const known = knownFactoryDeployBlock(network, factory);
+    if (known !== undefined) block = block !== undefined && block > 0 ? Math.min(block, known) : known;
+  }
+  return {
+    savingsFactoryAddress: normalizeFelt(factory),
+    savingsVaultClassHash: normalizeFelt(classHash),
+    ...(block === undefined ? {} : { savingsDeployBlock: block }),
   };
 }
 
@@ -165,6 +221,9 @@ export function publicEnv(): Record<string, string | undefined> {
     NEXT_PUBLIC_USDC_TOKEN_ADDRESS: process.env.NEXT_PUBLIC_USDC_TOKEN_ADDRESS,
     NEXT_PUBLIC_VAULT_CLASS_HASH: process.env.NEXT_PUBLIC_VAULT_CLASS_HASH,
     NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK: process.env.NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK,
+    NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS: process.env.NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS,
+    NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH: process.env.NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH,
+    NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK: process.env.NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK,
     NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION:
       process.env.NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,

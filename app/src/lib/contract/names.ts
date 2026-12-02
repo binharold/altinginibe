@@ -80,6 +80,28 @@ export const VAULT_ENTRYPOINTS = {
   ...VAULT_VIEW_ENTRYPOINTS,
 } as const;
 
+/**
+ * SavingsVault (date-locked mode) entrypoints that differ from CircleVault. request_join,
+ * approve_member, reject_request, remove_member, start, leave, cancel and contribute keep the
+ * CircleVault names and arguments. Kept apart from VAULT_WRITE_ENTRYPOINTS so the paymaster
+ * allowlist, which is derived from it, does not change.
+ */
+export const SAVINGS_VAULT_WRITE_ENTRYPOINTS = {
+  setSchedule: "set_schedule",
+  confirmSchedule: "confirm_schedule",
+  releaseSavings: "release_savings",
+} as const;
+
+export const SAVINGS_VAULT_VIEW_ENTRYPOINTS = {
+  scheduleVersion: "schedule_version",
+  scheduleHash: "schedule_hash",
+  roundCount: "round_count",
+  unlockAt: "unlock_at",
+  isEligible: "is_eligible",
+  savedOf: "saved_of",
+  totalSaved: "total_saved",
+} as const;
+
 export const CONTRACT_EVENTS = {
   circleCreated: "CircleCreated",
   joinRequested: "JoinRequested",
@@ -98,6 +120,13 @@ export const CONTRACT_EVENTS = {
   payoutReleased: "PayoutReleased",
   arrearsPaid: "ArrearsPaid",
   roundSkipped: "RoundSkipped",
+} as const;
+
+/** SavingsVault-only events (date-locked mode); the shared ones keep their CircleVault names. */
+export const SAVINGS_CONTRACT_EVENTS = {
+  scheduleSet: "ScheduleSet",
+  scheduleConfirmed: "ScheduleConfirmed",
+  savingsReleased: "SavingsReleased",
 } as const;
 
 export const CONTRACT_ERRORS = {

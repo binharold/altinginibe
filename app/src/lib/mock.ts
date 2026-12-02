@@ -35,12 +35,28 @@ import {
   SECONDS_PER_DAY,
 } from "./dates";
 import { generateDeadlines } from "./schedule";
+import {
+  newSavingsCircle,
+  refreshSavings,
+  savingsApprove,
+  savingsCancel,
+  savingsConfirm,
+  savingsContribute,
+  savingsDrop,
+  savingsLeave,
+  savingsRelease,
+  savingsSetSchedule,
+  savingsStart,
+} from "./savings/mockSavings";
+import { generateSavingsSchedule } from "./savings/schedule";
+import { validateDisplayName } from "./metadata/typedData";
 import type {
   Address,
   Circle,
   CircleDetails,
   Contribution,
   CreateCircleInput,
+  CreateSavingsCircleInput,
   Member,
   Phase,
   RoundState,
@@ -354,6 +370,24 @@ function resetConfirmations(members: Member[]): Member[] {
   return members.map((m) => ({ ...m, confirmedOrderVersion: 0 }));
 }
 
+function mockNowSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+/** Stores a savings circle and returns it with fresh time-derived fields. */
+function saveSavings(details: CircleDetails): CircleDetails {
+  const store = readStore();
+  writeStore({ ...store, [details.circle.id]: details });
+  return refreshSavings(details, mockNowSeconds());
+}
+
+function findSavings(circleId: string): CircleDetails {
+  const existing = findInStore(readStore(), circleId);
+  if (!existing) throw new Error("Circle not found");
+  if (existing.circle.mode !== "savings") throw new Error("Not a savings circle");
+  return existing;
+}
+
 export class MockCircleService implements CircleService {
   /** Resets the in-memory mock store (useful for tests). */
   reset(): void {
@@ -378,7 +412,9 @@ export class MockCircleService implements CircleService {
 
   async getCircle(circleIdOrVault: string): Promise<CircleDetails | null> {
     const store = readStore();
-    return findInStore(store, circleIdOrVault);
+    const found = findInStore(store, circleIdOrVault);
+    if (found?.circle.mode === "savings") return refreshSavings(found, mockNowSeconds());
+    return found;
   }
 
   async getCircleByInvite(
@@ -583,6 +619,7 @@ export class MockCircleService implements CircleService {
     const store = readStore();
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
+    if (existing.circle.mode === "savings") return saveSavings(savingsApprove(existing, memberAddress));
     if (existing.circle.phase !== "Forming") {
       throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Members can only be approved during Forming`);
     }
@@ -633,6 +670,7 @@ export class MockCircleService implements CircleService {
     const store = readStore();
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
+    if (existing.circle.mode === "savings") return saveSavings(savingsDrop(existing, memberAddress, "rejected"));
     if (existing.circle.phase !== "Forming") {
       throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Requests can only be rejected during Forming`);
     }
@@ -662,6 +700,7 @@ export class MockCircleService implements CircleService {
     const store = readStore();
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
+    if (existing.circle.mode === "savings") return saveSavings(savingsDrop(existing, memberAddress, "removed"));
     if (existing.circle.phase !== "Forming") {
       throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Members can only be removed during Forming`);
     }
@@ -797,6 +836,7 @@ export class MockCircleService implements CircleService {
     const store = readStore();
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
+    if (existing.circle.mode === "savings") return saveSavings(savingsStart(existing, mockNowSeconds()));
 
     const readiness = canStartCircle(existing);
     if (!readiness.canStart) {
@@ -1024,6 +1064,7 @@ export class MockCircleService implements CircleService {
     const store = readStore();
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
+    if (existing.circle.mode === "savings") return saveSavings(savingsCancel(existing));
     if (existing.circle.phase !== "Forming") {
       throw new Error(`${CONTRACT_ERRORS.WRONG_PHASE}: Circle can only be cancelled during Forming`);
     }
@@ -1160,6 +1201,7 @@ export class MockCircleService implements CircleService {
     const store = readStore();
     const existing = findInStore(store, circleId);
     if (!existing) throw new Error("Circle not found");
+    if (existing.circle.mode === "savings") return saveSavings(savingsLeave(existing, memberAddress, mockNowSeconds()));
 
     const impact = getLeaveImpact(existing, memberAddress);
     if (!impact.allowed) {
@@ -1235,6 +1277,74 @@ export class MockCircleService implements CircleService {
     };
     writeStore({ ...store, [existing.circle.id]: updated });
     return updated;
+  }
+
+  savingsAvailable(): boolean {
+    return true;
+  }
+
+  async createSavingsCircle(
+    input: CreateSavingsCircleInput,
+    organizerAddress: Address
+  ): Promise<CircleDetails> {
+    if (
+      !Number.isInteger(input.memberCapacity) ||
+      input.memberCapacity < MIN_MEMBER_COUNT ||
+      input.memberCapacity > MAX_MEMBER_COUNT
+    ) {
+      throw new Error(
+        `${CONTRACT_ERRORS.INVALID_CONFIG}: memberCapacity must be between ${MIN_MEMBER_COUNT} and ${MAX_MEMBER_COUNT}`
+      );
+    }
+    const store = readStore();
+    const nowMs = Date.now();
+    const id = `savings-${nowMs.toString(36)}`;
+    const schedule = generateSavingsSchedule({
+      periodKind: input.periodKind,
+      roundCount: input.roundCount,
+      homeTimezone: input.homeTimezone,
+      firstDeadlineDate: input.firstDeadlineDate,
+      localTime: input.localTime,
+      unlockDelayDays: input.unlockDelayDays,
+    });
+    resolveFactoryAddress();
+    const details = newSavingsCircle({
+      id,
+      vaultAddress: makeMockVaultAddress(nowMs + Object.keys(store).length + 11),
+      inviteCode: generateInviteCode(),
+      name: validateCircleName(input.name),
+      organizer: organizerAddress,
+      organizerName: validateDisplayName(input.organizerDisplayName),
+      token: resolveTestnetUsdcAddress(),
+      memberCapacity: input.memberCapacity,
+      contributionBaseUnits: parseUsdcAmount(input.contributionUsdc),
+      periodKind: input.periodKind,
+      homeTimezone: input.homeTimezone,
+      localTime: input.localTime,
+      deadlines: schedule.deadlines,
+      unlockAt: schedule.unlockAt,
+    });
+    return saveSavings(details);
+  }
+
+  async setSavingsSchedule(circleId: string, deadlines: number[], unlockAt: number): Promise<CircleDetails> {
+    return saveSavings(savingsSetSchedule(findSavings(circleId), deadlines, unlockAt));
+  }
+
+  async confirmSavingsSchedule(
+    circleId: string,
+    memberAddress: Address,
+    scheduleVersion: number
+  ): Promise<CircleDetails> {
+    return saveSavings(savingsConfirm(findSavings(circleId), memberAddress, scheduleVersion));
+  }
+
+  async contributeSavings(circleId: string, round: number, memberAddress: Address): Promise<CircleDetails> {
+    return saveSavings(savingsContribute(findSavings(circleId), round, memberAddress, mockNowSeconds()));
+  }
+
+  async releaseSavings(circleId: string, memberAddress: Address): Promise<CircleDetails> {
+    return saveSavings(savingsRelease(findSavings(circleId), memberAddress, mockNowSeconds()));
   }
 
   buildInviteUrl(

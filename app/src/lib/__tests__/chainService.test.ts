@@ -98,7 +98,7 @@ describe("invite pin checks", () => {
 
   it("accepts a pinned, registered vault of our factory and token", async () => {
     const { service } = makeService(chain, null);
-    expect(await service.verifyVault(VAULT)).toEqual({ ok: true });
+    expect(await service.verifyVault(VAULT)).toEqual({ ok: true, mode: "rotating" });
   });
 
   it.each([

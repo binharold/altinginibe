@@ -4,8 +4,11 @@ import { decodeConfig, FeltReader } from "./codec";
 import { normalizeFelt, sameFelt, type ChainConfig } from "./config";
 import { isContractNotFoundError, type ChainRpc } from "./rpc";
 
+/** Which pinned class a verified vault is: the rotating CircleVault or the date-locked SavingsVault. */
+export type VaultMode = "rotating" | "savings";
+
 export type VaultCheck =
-  | { ok: true }
+  | { ok: true; mode: VaultMode }
   | {
       ok: false;
       reason:
@@ -46,11 +49,22 @@ export async function isRegisteredCircle(
   return readBool(rpc, config.factoryAddress, FACTORY_ENTRYPOINTS.isCircle, [normalizeFelt(vault)]);
 }
 
+/** True when the configured savings factory registered `vault` (false when savings is not configured). */
+export async function isRegisteredSavings(
+  rpc: ChainRpc,
+  config: ChainConfig,
+  vault: Address
+): Promise<boolean> {
+  if (!config.savingsFactoryAddress || !isHexAddress(vault)) return false;
+  return readBool(rpc, config.savingsFactoryAddress, FACTORY_ENTRYPOINTS.isCircle, [normalizeFelt(vault)]);
+}
+
 /**
- * Invite acceptance pin check: the deployed class must be the pinned vault class,
- * the configured factory must have registered the vault, and the vault must point
- * back at that factory and at the configured token. Checks run cheapest-first and
- * stop at the first failure.
+ * Invite acceptance pin check: the deployed class must be a pinned vault class (the rotating
+ * CircleVault, or the SavingsVault when the savings factory is configured), that class's own
+ * factory must have registered the vault, and the vault must point back at that factory and at
+ * the configured token. A savings vault is never accepted through the rotating factory or the
+ * other way round. Checks run cheapest-first and stop at the first failure.
  */
 export async function verifyVaultPin(
   rpc: ChainRpc,
@@ -66,15 +80,30 @@ export async function verifyVaultPin(
     if (isContractNotFoundError(err)) return { ok: false, reason: "NOT_DEPLOYED" };
     throw err;
   }
-  if (!sameFelt(classHash, config.vaultClassHash)) return { ok: false, reason: "CLASS_MISMATCH" };
-  if (!(await isRegisteredCircle(rpc, config, vault))) return { ok: false, reason: "NOT_REGISTERED" };
+  let mode: VaultMode;
+  let expectedFactory: Address;
+  if (sameFelt(classHash, config.vaultClassHash)) {
+    mode = "rotating";
+    expectedFactory = config.factoryAddress;
+  } else if (
+    config.savingsVaultClassHash &&
+    config.savingsFactoryAddress &&
+    sameFelt(classHash, config.savingsVaultClassHash)
+  ) {
+    mode = "savings";
+    expectedFactory = config.savingsFactoryAddress;
+  } else {
+    return { ok: false, reason: "CLASS_MISMATCH" };
+  }
+  const registered = await readBool(rpc, expectedFactory, FACTORY_ENTRYPOINTS.isCircle, [vault]);
+  if (!registered) return { ok: false, reason: "NOT_REGISTERED" };
   const [factory, token] = await Promise.all([
     readAddress(rpc, vault, VAULT_VIEW_ENTRYPOINTS.factory),
     readAddress(rpc, vault, VAULT_VIEW_ENTRYPOINTS.token),
   ]);
-  if (!sameFelt(factory, config.factoryAddress)) return { ok: false, reason: "FACTORY_MISMATCH" };
+  if (!sameFelt(factory, expectedFactory)) return { ok: false, reason: "FACTORY_MISMATCH" };
   if (!sameFelt(token, config.tokenAddress)) return { ok: false, reason: "TOKEN_MISMATCH" };
-  return { ok: true };
+  return { ok: true, mode };
 }
 
 export async function readVaultOrganizer(rpc: ChainRpc, vault: Address): Promise<Address> {

@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { hash } from "starknet";
-import { ERC20_ENTRYPOINTS, VAULT_WRITE_ENTRYPOINTS } from "../contract/names";
+import { ERC20_ENTRYPOINTS, SAVINGS_VAULT_WRITE_ENTRYPOINTS,
+  VAULT_WRITE_ENTRYPOINTS } from "../contract/names";
 import {
   buildControllerSessionPolicies,
   buildSessionPolicies,
@@ -43,7 +44,9 @@ describe("R9 security review", () => {
     expect(policies.some((p) => p.method === ERC20_ENTRYPOINTS.approve)).toBe(false);
     expect(policies.some((p) => p.method === VAULT_WRITE_ENTRYPOINTS.leave)).toBe(false);
     expect(SESSION_VAULT_METHODS).not.toContain(VAULT_WRITE_ENTRYPOINTS.leave);
-    expect(SESSION_VAULT_METHODS).toHaveLength(Object.values(VAULT_WRITE_ENTRYPOINTS).length - 1);
+    expect(SESSION_VAULT_METHODS).toHaveLength(
+      Object.values(VAULT_WRITE_ENTRYPOINTS).length - 1 + Object.values(SAVINGS_VAULT_WRITE_ENTRYPOINTS).length
+    );
   });
 
   it("R9-1: every approval is bounded to one vault and its contribution", () => {
