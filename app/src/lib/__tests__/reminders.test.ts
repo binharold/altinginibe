@@ -185,11 +185,11 @@ describe("8a reminders: RFC 5545 formatting, folding, escaping, UTC, UID, VALARM
 
     // Escaped SUMMARY with amount and round number
     expect(unfolded).toContain(
-      "SUMMARY:Family\\, Friends\\; & Co\\\\London — Pay 125.5 USDC (Round 2 of 6)\r\n"
+      "SUMMARY:Family\\, Friends\\; & Co\\\\London — Pay $125.50 (Round 2 of 6)\r\n"
     );
     // DESCRIPTION includes circle timezone, round, amount, grace period, and safe URL
     expect(unfolded).toContain("Round: 2 of 6");
-    expect(unfolded).toContain("Amount due: 125.5 USDC");
+    expect(unfolded).toContain("Amount due: $125.50 (paid in USDC)");
     expect(unfolded).toContain("Deadline (Europe/London):");
     expect(unfolded).toContain("24-hour grace period");
     expect(unfolded).toContain(`https://circle.example.org/?circle=${encodeURIComponent(VAULT)}`);
@@ -268,7 +268,7 @@ describe("8a reminders: WhatsApp URL encoding & no invite/member leaks", () => {
     expect(url.startsWith("https://wa.me/?text=")).toBe(true);
     const decoded = decodeURIComponent(url.slice("https://wa.me/?text=".length));
     expect(decoded).toContain("A & B Savings? 100%");
-    expect(decoded).toContain("Round 3 of 5: 100 USDC");
+    expect(decoded).toContain("Round 3 of 5: $100 (paid in USDC)");
     expect(decoded).toContain("Asia/Karachi");
     expect(decoded).toContain(`https://circle.example.org/?circle=${encodeURIComponent(VAULT)}`);
     expect(decoded).not.toContain("#t=");

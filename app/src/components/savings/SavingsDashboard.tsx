@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { toCircleTxError } from "@/lib/chain/errors";
 import { sameAddr } from "@/lib/circleRules";
-import { formatLocalDateTime, formatUsdcAmount } from "@/lib/dates";
+import { formatLocalDateTime, formatMoney } from "@/lib/dates";
 import { savedOfMember } from "@/lib/savings/mockSavings";
 import {
   generateSavingsSchedule,
@@ -54,7 +54,7 @@ export function SavingsDashboard({
   const now = circle.chainTime ?? mountedAt;
   const me: Member | undefined = viewerAddress ? members.find((m) => sameAddr(m.address, viewerAddress)) : undefined;
   const isOrganizer = viewerAddress ? sameAddr(circle.organizer, viewerAddress) : false;
-  const amount = formatUsdcAmount(circle.contribution);
+  const amount = formatMoney(circle.contribution);
   const dateOf = (s: number) => formatLocalDateTime(s, locale);
   const periodText = circle.periodKind === "Weekly" ? tCommon("weekly") : tCommon("monthly");
   const approved = members.filter((m) => m.status === "approved");
@@ -135,11 +135,11 @@ export function SavingsDashboard({
         <div className="mt-4 grid grid-cols-2 gap-3">
           <div>
             <p className="text-[11px] text-teal-50/80">{t("mySaved")}</p>
-            <p dir="ltr" className="text-lg font-bold tabular-nums">{formatUsdcAmount(mySaved)} USDC</p>
+            <p dir="ltr" className="text-lg font-bold tabular-nums">{formatMoney(mySaved)}</p>
           </div>
           <div>
             <p className="text-[11px] text-teal-50/80">{t("groupSaved")}</p>
-            <p dir="ltr" className="text-lg font-bold tabular-nums">{formatUsdcAmount(savings.totalSavedBaseUnits)} USDC</p>
+            <p dir="ltr" className="text-lg font-bold tabular-nums">{formatMoney(savings.totalSavedBaseUnits)}</p>
           </div>
         </div>
         {savings.unlockAt > 0 && (
@@ -333,7 +333,7 @@ export function SavingsDashboard({
             .filter((m) => savedOfMember(details, m.address) > BigInt(0))
             .map((m) => {
               const mine = viewerAddress ? sameAddr(m.address, viewerAddress) : false;
-              const value = formatUsdcAmount(savedOfMember(details, m.address));
+              const value = formatMoney(savedOfMember(details, m.address));
               return (
                 <button
                   key={m.address}

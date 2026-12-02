@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { CircleTxError } from "@/lib/chain/errors";
 import type { InviteLookupResult } from "@/lib/circleService";
-import { formatLocalDateWithZone, formatUsdcAmount } from "@/lib/dates";
+import { formatLocalDateWithZone, formatMoney } from "@/lib/dates";
 import { sameAddress } from "@/lib/homeActions";
 import { MetadataError } from "@/lib/metadata/types";
 import { extractInviteCodeFromHash } from "@/lib/circleRules";
@@ -146,7 +146,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
 
   const { circle, members } = lookup.details;
   const approvedCount = members.filter((m) => m.status === "approved").length;
-  const amountUsdc = formatUsdcAmount(circle.contribution);
+  const amountUsdc = formatMoney(circle.contribution);
   const periodLabel =
     circle.periodKind === "Weekly" ? tCommon("week") : tCommon("month");
   const startOrFirstDeadline =
@@ -271,7 +271,6 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                 <span>
                   {t("summaryContribution", {
                     amount: amountUsdc,
-                    token: circle.tokenSymbol,
                     period: periodLabel,
                   })}
                 </span>
@@ -293,6 +292,9 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
           </dl>
 
           <p className="mt-3 text-xs leading-relaxed text-slate-500">{t("privacyNote")}</p>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+            {tCommon("moneyNote")} {tCommon("testMoneyNote")}
+          </p>
           <p className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-950">
             <IconAlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <span>{t("noDirectTransferWarning")}</span>

@@ -185,6 +185,16 @@ export function formatUsdcAmount(rawSixDecimals: bigint | string): string {
 }
 
 /**
+ * A USDC amount as dollars for display: "$25", "$1.25", "$25.50" (a single decimal digit is
+ * padded to cents; more precise amounts keep their digits). USDC is a digital US dollar
+ * (1 USDC = $1); the app runs on test networks only, so these are test dollars.
+ */
+export function formatMoney(rawSixDecimals: bigint | string): string {
+  const amount = formatUsdcAmount(rawSixDecimals);
+  return `$${/\.\d$/.test(amount) ? `${amount}0` : amount}`;
+}
+
+/**
  * Converts a human-readable USDC string (e.g. "100" or "25.5") into 6-decimal integer base units
  * without floating-point arithmetic.
  */

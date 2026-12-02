@@ -89,7 +89,7 @@ for (const timeZone of ["Europe/Istanbul", "America/Mexico_City"] as const) {
 
     test("forming demo circle", async ({ page }) => {
       const summary = await openCircle(page, CIRCLES.forming);
-      expect(summary).toContain("1 member · 50 USDC/month");
+      expect(summary).toContain("1 member · $50/month");
       await expect(page.getByText("1 of 4 capacity")).toBeVisible();
       await expect(page.getByText(/Forming/).first()).toBeVisible();
       await expectNoWalletActions(page);
@@ -100,7 +100,7 @@ for (const timeZone of ["Europe/Istanbul", "America/Mexico_City"] as const) {
 
     test("active demo circle", async ({ page }) => {
       const summary = await openCircle(page, CIRCLES.active);
-      expect(summary).toContain("2 members · 25 USDC/week");
+      expect(summary).toContain("2 members · $25/week");
       await expect(page.getByText(/^Round \d of 2$/)).toBeVisible();
       await expect(page.getByText(/\d of 1 payers paid/)).toBeVisible();
       await expect(page.getByText(/^Payout #1 · /)).toBeVisible();
@@ -116,7 +116,7 @@ for (const timeZone of ["Europe/Istanbul", "America/Mexico_City"] as const) {
 
     test("on-chain E2E circle", async ({ page }) => {
       const summary = await openCircle(page, CIRCLES.e2e);
-      expect(summary).toContain("2 members · 10 USDC/week");
+      expect(summary).toContain("2 members · $10/week");
       await expect(page.getByText(/\d of 1 payers paid/)).toBeVisible();
       // Payout dates are contract instants rendered in the browser's zone: round 1 is
       // 2026-11-30 05:42 UTC, i.e. Nov 30 in Istanbul but Nov 29 in Mexico City.

@@ -163,8 +163,8 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
   // Scene 5: Contributions & Automatic Pot Release (1:35-2:05)
   await expect(page.getByText("Round 1 of 3", { exact: true })).toBeVisible();
   markScene(5);
-  await expect(page.getByText(/Family Tanda · 3 members · 50 USDC\/month/)).toBeVisible();
-  await expect(page.getByText("100 USDC", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Family Tanda · 3 members · \$50\/month/)).toBeVisible();
+  await expect(page.getByText("$100", { exact: true })).toBeVisible();
   await expect(row(page, "Amina").getByText("Recipient")).toBeVisible();
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "smooth" }));
   await pause(2500);
@@ -172,7 +172,7 @@ test("record silent mobile demo following DEMO_SCRIPT scenes on local devnet", a
   const beforeBalance = await balance(addresses[0]);
 
   await page.getByLabel("Acting as").selectOption("1");
-  const payBtn = button(page, "Pay 50 USDC");
+  const payBtn = button(page, "Pay $50");
   await expect(payBtn).toBeVisible();
   await payBtn.scrollIntoViewIfNeeded();
   await pause(1000);
