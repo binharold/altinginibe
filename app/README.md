@@ -33,7 +33,7 @@ Email sign-in is shown as "coming soon": no provider was confirmed where neither
 
 ## Off-chain metadata (`/api/circles`)
 
-Circle name, home timezone, deadline time, a SHA-256 of the invite code and member display names. Never money or keys. No list or search endpoint. Every read needs the invite code (sent in the POST body; the link keeps it in the `#t=` fragment). Organizer writes and member join claims are SNIP-12 typed-data signatures checked server-side with the account's `is_valid_signature`; organizer writes must come from `vault.organizer()`. Store: Upstash Redis REST when a complete URL + token pair is set; otherwise the JSON file `app/.data/circles.json` (gitignored) or memory. On Vercel and Netlify (ephemeral filesystems) Redis is **required**: without it writes return 503 "metadata store not configured".
+Circle name, home timezone, deadline time, a SHA-256 of the invite code and member display names. Never money or keys. No list or search endpoint. Every read needs the invite code (sent in the POST body; the link keeps it in the `#t=` fragment). Organizer writes and member join claims are SNIP-12 typed-data signatures checked server-side with the account's `is_valid_signature`; organizer writes must come from `vault.organizer()`. Store: Upstash Redis REST when a complete URL + token pair is set; otherwise the JSON file `app/.data/circles.json` (gitignored) or memory. On Netlify (ephemeral filesystem) Redis is **required**: without it writes return 503 "metadata store not configured".
 
 ## Environment Variables
 
@@ -58,19 +58,17 @@ Copy `.env.example` to `.env.local` for local configuration. Never commit `.env*
 - `BLOCKED_COUNTRIES` — Comma-separated ISO 3166-1 alpha-2 country codes blocked by `src/proxy.ts` (defaults to `IN,GH,ZA`).
 - `GEO_MISSING_POLICY` — Behaviour when the geo-IP header is missing or untrusted (`block` or `allow`). Defaults to `block` (fail-closed) in production and `allow` in local development.
 - `ALLOW_MOCK_IN_PRODUCTION` — Set to `1` only for staging/preview deployments on `devnet`/`sepolia` that intentionally run in simulated mock mode.
-- `TRUST_GEO_HEADER_IN_DEV` — Set to `1` in local development to test `x-vercel-ip-country` without `VERCEL=1`.
 - `METADATA_STORE` (`memory` or unset for the JSON file), `METADATA_FILE` (file path override).
-- `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) — persistent metadata store. Required on Vercel and Netlify.
-- No platform variable has to be set by hand: Vercel is detected by `VERCEL=1`; Netlify by a marker baked at build time from Netlify's build-only `NETLIFY=true` (`next.config.ts` → `src/lib/hostingPlatform.ts`).
+- `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — persistent metadata store. Required on Netlify.
+- No platform variable has to be set by hand: Netlify (the only hosting platform) is detected by a marker baked at build time from Netlify's build-only `NETLIFY=true` (`next.config.ts` → `src/lib/hostingPlatform.ts`).
 - `OFFCHAIN_SEED_FILE` — Devnet only, optional: absolute path to the scripts' demo manifest; seeds demo names marked "demo" (never "verified").
 
 ## Regional Access Control (`src/proxy.ts`)
 
 Regional blocking runs in Next.js 16 `src/proxy.ts`:
 
-- **Trusted geo, Vercel**: `x-vercel-ip-country` is trusted **only** when running on Vercel (`process.env.VERCEL === "1"`), where the platform sets and overwrites the header at the edge.
 - **Trusted geo, Netlify**: Netlify documents geo only as the edge `context.geo` object, and the adapter runs `src/proxy.ts` before user edge functions without geo. So `netlify/edge-functions/country-gate.ts` (declared in the repo-root `netlify.toml`) applies the same rules with `context.geo.country.code` and is the authoritative gate on Netlify. It passes the country and `context.ip` to the server in `x-altinginibe-netlify-edge`, bound to the platform's `x-nf-request-id`. Undocumented headers (`x-nf-geo`, `x-country`, `x-nf-client-connection-ip`) are never trusted. Details: `docs/notes/netlify-hosting.md`.
-- **Elsewhere**: every geo header is client-controlled and ignored.
+- **Elsewhere** (self-hosted, local): every geo header, including other hosts' (such as `x-vercel-ip-country`), is client-controlled and ignored.
 - **Fail-closed in production**: When `NODE_ENV === "production"` and the trusted geo value is missing, malformed or invalid, requests are blocked by default (`GEO_MISSING_POLICY=block`). Local development defaults to `GEO_MISSING_POLICY=allow`.
 - **Responses**: Page requests from blocked regions redirect to `/blocked`. API requests (`/api/*`) return HTTP `451` JSON (`{ "error": "Service unavailable in your region." }`).
 - **Scope**: Geo-IP blocking is a compliance gate and not a substitute for legal advice or VPN-proof enforcement.
@@ -81,5 +79,5 @@ The repo-root `netlify.toml` sets `base = "app"`, `command = "npm run build"`, `
 
 - Set the Upstash Redis pair in the site's environment variables (Netlify UI/CLI) or circle metadata writes return 503. Never put secrets in `netlify.toml` (its variables are not visible to functions anyway).
 - `BLOCKED_COUNTRIES` / `GEO_MISSING_POLICY` (optional) go in the same place. On the free plan variables apply to all scopes; scope selection exists only on Pro and above, where the scope must include **Functions** so the edge function sees them. Changes need a new deploy.
-- Paymaster sponsorship works like on Vercel (per-IP limit from Netlify's `context.ip` + overall cap) once `PAYMASTER_URL` / `PAYMASTER_API_KEY` are set.
+- Paymaster sponsorship (per-IP limit from Netlify's `context.ip` + overall cap) works once `PAYMASTER_URL` / `PAYMASTER_API_KEY` are set.
 - Local check without an account: `npx -y netlify-cli build --offline` from the repo root. `.netlify/` is gitignored.

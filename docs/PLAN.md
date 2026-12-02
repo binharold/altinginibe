@@ -72,7 +72,7 @@ Text summary:
   - Login and gasless transactions via Starkzap SDK with an AVNU or Cartridge paymaster. Keys are read from env vars; with no key the app falls back to a local test wallet (devnet).
   - Times stored on-chain as UTC unix seconds. The app computes the deadline schedule in the circle's home timezone and renders dates in each user's local timezone.
   - Trust boundary: neither we, our backend nor any API key can sign for a user's account; the paymaster only sponsors calls the user signed (signer: Cartridge Controller passkey first; email login stays open until a non-custodial option is cleared, see DECISIONS.md D11 and the 2026-11-29 signer line).
-- **Edge**: Next.js middleware reads the IP country header from the host (e.g. Vercel) and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`).
+- **Edge**: Netlify's edge function reads the platform's country (`context.geo`) and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`); off Netlify, production fails closed.
 - **Off-chain store**: invite codes, display names and the circle's home timezone only. It never holds money or keys.
 - **Keeper (Phase 3+)**: an app-run job may call the permissionless `settle_round` / `release_payout`; it has no special rights, anyone can do the same.
 - **Networks**: starknet-devnet first (end-to-end), then Sepolia. Never mainnet.
@@ -198,7 +198,7 @@ Rejected options: credit lines, loans, insurance products, interest, collateral 
 | **1. Contracts + review** | `CircleFactory`, `CircleVault`, mock USDC; full snforge test suite; independent review by a different account than the author | Tests cover: late payment, never paying, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal, reentrancy, rounding, closing the last round. Review findings resolved |
 | **2. App + Starkzap** | Real contract calls; Starkzap email/passkey login; AVNU or Cartridge paymaster behind env vars; local test wallet fallback; country gate middleware | Lint, build and app tests pass; works with fallback wallet without any API key |
 | **3. Devnet e2e** | Full circle lifecycle on starknet-devnet: create, invite, join, approve, order + confirm, start, contribute, release, late, settle, exit, complete; optional keeper | Automated e2e script passes in `verify.sh e2e` (a Phase 0 smoke test already runs there) |
-| **4. Sepolia + PWA polish** | Deploy to Sepolia with a deployer account (keys only in `~/.altinginibe-secrets`, chmod 600); e2e on Sepolia; PWA install, offline shell, timezone checks, accessibility; Vercel preview | Addresses in STATUS.md; Sepolia e2e passes |
+| **4. Sepolia + PWA polish** | Deploy to Sepolia with a deployer account (keys only in `~/.altinginibe-secrets`, chmod 600); e2e on Sepolia; PWA install, offline shell, timezone checks, accessibility; Netlify deploy preview | Addresses in STATUS.md; Sepolia e2e passes |
 | **5. Grant application** | Starknet Foundation Seed Grant draft: problem, RFP mapping, demo, roadmap (date-locked mode, STRK20 privacy, non-debt recipient protections), budget | Draft ready for the owner to review and submit personally |
 
 Never mainnet in any phase. No real money, no paid services.

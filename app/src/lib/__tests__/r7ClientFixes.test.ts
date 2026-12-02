@@ -38,6 +38,7 @@ import {
   TEST_CONFIG,
   VAULT,
 } from "./fakeChain";
+import { NETLIFY_ENV, netlifyEdgeHeaders } from "./fixtures/netlify";
 
 const ORG = "0xa11ce";
 const ORG_KEY = "0x1111";
@@ -481,15 +482,13 @@ describe("R7 X-3: paymaster per-instance limiter buckets", () => {
     isCircle: async () => false,
     getVaultContribution: async () => null,
   };
-  const vercel = { VERCEL: "1" };
-
   async function post(limiter: InMemoryRateLimiter, ip: string) {
     const req = new Request("http://localhost/api/paymaster", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": ip },
+      headers: { "content-type": "application/json", ...netlifyEdgeHeaders({ ip }) },
       body: "{}",
     });
-    return handlePaymasterPost(req, deps, limiter, vercel, new InMemoryRateLimiter(1_000));
+    return handlePaymasterPost(req, deps, limiter, NETLIFY_ENV, new InMemoryRateLimiter(1_000));
   }
 
   it("keys IPv6 clients per /64", async () => {

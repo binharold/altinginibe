@@ -79,7 +79,8 @@ describe("country gate on Netlify", () => {
     const headers = netlifyHeaders({ country: "gb" });
     expect(extractTrustedCountryHeader(headers, NETLIFY_PROD)).toBe("GB");
     expect(extractTrustedCountryHeader(headers, OFF_PLATFORM_PROD)).toBeNull();
-    expect(extractTrustedCountryHeader(headers, { NODE_ENV: "production", VERCEL: "1" })).toBeNull();
+    const oldVercel: Record<string, string> = { NODE_ENV: "production", VERCEL: "1" };
+    expect(extractTrustedCountryHeader(headers, oldVercel)).toBeNull();
   });
 
   it("ignores spoofed Netlify and Vercel headers off-platform (fail closed in production)", () => {
@@ -286,9 +287,6 @@ describe("metadata store on Netlify", () => {
     expect(
       selectMetadataStore({ ...NETLIFY_PROD, UPSTASH_REDIS_REST_URL: URL_, UPSTASH_REDIS_REST_TOKEN: "t" })
     ).toMatchObject({ kind: "redis", source: "UPSTASH_REDIS_REST" });
-    expect(
-      selectMetadataStore({ ...NETLIFY_PROD, KV_REST_API_URL: URL_, KV_REST_API_TOKEN: "t" })
-    ).toMatchObject({ kind: "redis", source: "KV_REST_API" });
   });
 
   it("a runtime NETLIFY variable alone does not change the local file store", () => {
@@ -438,40 +436,37 @@ describe("independent review: extra threat cases", () => {
     expect(forwarded[0].headers.get("content-type")).toBe("application/json");
   });
 
-  it("keeps Vercel behavior: trusts x-vercel-ip-country and x-forwarded-for, ignores Netlify meta", () => {
-    const vercel = { NODE_ENV: "production", VERCEL: "1" };
+  it("Vercel support is gone: its markers and headers are ignored everywhere", () => {
+    // The old Vercel switch changes nothing off Netlify: no trusted country, no trusted IP,
+    // production fails closed and sponsorship stays off.
+    const oldVercel: Record<string, string> = { NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production" };
     const headers = netlifyHeaders({ country: "GB", ip: "203.0.113.7" });
-    headers.set("x-vercel-ip-country", "IN");
+    headers.set("x-vercel-ip-country", "GB");
     headers.set("x-forwarded-for", "198.51.100.1");
-    expect(extractTrustedCountryHeader(headers, vercel)).toBe("IN");
-    expect(handleCountryGate(nextReq("/", headers), vercel).status).toBe(307);
-    expect(handleCountryGate(nextReq("/api/paymaster", headers), vercel).status).toBe(451);
-    expect(handleCountryGate(nextReq("/", new Headers()), vercel).status).toBe(307);
-    expect(getPaymasterClientKey(paymasterRequest(headers), vercel)).toBe("198.51.100.1");
-    expect(selectMetadataStore({ VERCEL: "1" }).kind).toBe("unconfigured");
+    headers.set("x-real-ip", "198.51.100.2");
+    expect(extractTrustedCountryHeader(headers, oldVercel)).toBeNull();
+    expect(handleCountryGate(nextReq("/", headers), oldVercel).status).toBe(307);
+    expect(handleCountryGate(nextReq("/api/paymaster", headers), oldVercel).status).toBe(451);
+    expect(getPaymasterClientKey(paymasterRequest(headers), oldVercel)).toBe(SHARED_RATE_LIMIT_KEY);
+    expect(isPaymasterSponsorshipAllowed(oldVercel)).toBe(false);
+    expect(selectMetadataStore(oldVercel).kind).toBe("file");
+    // On Netlify the old switch does not change the platform: the proxy defers to the edge gate
+    // and the edge-bound IP is used, never x-forwarded-for.
+    const both: Record<string, string> = { ...NETLIFY_PROD, VERCEL: "1" };
+    expect(handleCountryGate(nextReq("/", headersWith({ "x-vercel-ip-country": "IN" })), both).status).toBe(200);
+    expect(getPaymasterClientKey(paymasterRequest(headers), both)).toBe("203.0.113.7");
+    // Vercel KV names no longer select Redis.
+    expect(selectMetadataStore({ ...NETLIFY_PROD, KV_REST_API_URL: "https://kv.example", KV_REST_API_TOKEN: "t" }).kind).toBe("unconfigured");
   });
 
-  it("R4 fix: VERCEL=1 plus the Netlify marker runs the Vercel gate instead of deferring", () => {
-    const both = { ...NETLIFY_PROD, VERCEL: "1" };
-    const blocked = headersWith({ "x-vercel-ip-country": "IN" });
-    expect(handleCountryGate(nextReq("/", blocked), both).status).toBe(307);
-    expect(handleCountryGate(nextReq("/api/circles", blocked), both).status).toBe(451);
-    // Missing Vercel geo still fails closed; a Netlify meta header is not trusted here.
-    expect(handleCountryGate(nextReq("/", netlifyHeaders({ country: "GB" })), both).status).toBe(307);
-    const allowed = headersWith({ "x-vercel-ip-country": "GB", "x-forwarded-for": "198.51.100.1" });
-    expect(handleCountryGate(nextReq("/", allowed), both).status).toBe(200);
-    // Same precedence in the paymaster: the Vercel platform IP, not the Netlify meta.
-    expect(getPaymasterClientKey(paymasterRequest(allowed), both)).toBe("198.51.100.1");
-  });
-
-  it("keeps local dev behavior: no marker, missing geo allowed, dev header opt-in only", () => {
+  it("keeps local dev behavior: no marker, missing geo allowed, no geo header trusted", () => {
     const dev = { NODE_ENV: "development" };
     expect(handleCountryGate(nextReq("/"), dev).status).toBe(200);
     const spoof = headersWith({ "x-vercel-ip-country": "IN" });
     expect(handleCountryGate(nextReq("/", spoof), dev).status).toBe(200);
-    expect(
-      handleCountryGate(nextReq("/", spoof), { ...dev, TRUST_GEO_HEADER_IN_DEV: "1" }).status
-    ).toBe(307);
+    // The old dev switch for the Vercel header is gone too.
+    const oldDevSwitch: Record<string, string> = { ...dev, TRUST_GEO_HEADER_IN_DEV: "1" };
+    expect(handleCountryGate(nextReq("/", spoof), oldDevSwitch).status).toBe(200);
     // Netlify meta is never trusted without the build marker.
     expect(extractTrustedCountryHeader(netlifyHeaders({ country: "GB" }), dev)).toBeNull();
     expect(getPaymasterClientKey(paymasterRequest(netlifyHeaders({ ip: "203.0.113.7" })), dev)).toBe(

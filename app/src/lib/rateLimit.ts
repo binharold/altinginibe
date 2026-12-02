@@ -11,7 +11,7 @@ import { selectMetadataStore } from "./metadata/storeConfig";
  * IP (getPaymasterClientKey), a normalized vault address or a constant for an overall cap.
  * The id is hashed before it is used as a key, so raw IPs never reach Redis or logs.
  *
- * Limits are counted in Redis (Upstash / Vercel KV REST, the same pair the metadata store
+ * Limits are counted in Redis (Upstash REST, the same pair the metadata store
  * uses) so they hold across serverless instances. Without Redis, or when a Redis call
  * fails, an in-memory limiter of the same shape takes over (per instance; logged once).
  */

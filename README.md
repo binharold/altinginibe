@@ -66,7 +66,7 @@ Crewturn enforces all seven non-negotiable RFP red lines on-chain, at the edge p
 | 4 | **Invite-only** — no public listing, search, or matching | The app verifies the invite code; on-chain vaults accept public pending requests, and only the organizer approves membership (factory events remain public on-chain). Off-chain invite codes stay in URL fragments (`#t=...`, never sent in page URLs, query strings, or `Referer` headers; the client sends the code in the JSON POST body to `/api/circles/[vault]/view`, `/claims`, and `/claims/release`, and the server stores only its SHA-256 hash). `/api/circles` has no list or search endpoint. | [`route.ts`](app/src/app/api/circles/route.ts), [`InviteView.tsx`](app/src/components/InviteView.tsx), [`join/[id]/page.tsx`](app/src/app/join/[id]/page.tsx) |
 | 5 | **No bidding / auction** for early payout | Absent by design: no bidding, auction, or dynamic slot-reordering function exists in any contract or screen. | [`CONTRACT_INTERFACE.md`](docs/CONTRACT_INTERFACE.md), [`circle_vault.cairo`](contracts/src/circle_vault.cairo) |
 | 6 | **No yield or interest** (no Vesu, Endur, or convertible points) | Absent by design: vaults hold only the circle's fixed ERC-20 token and never interact with DeFi yield protocols or issue points/credit. | [`circle_vault.cairo`](contracts/src/circle_vault.cairo), [`common.cairo`](contracts/tests/common.cairo) |
-| 7 | **Country blocking** — `IN`, `GH`, `ZA` blocked by default | App/edge proxy only (contracts are permissionless on-chain). Blocks `IN`, `GH`, `ZA` by default (`BLOCKED_COUNTRIES` configurable), redirects pages to `/blocked`, returns HTTP `451` on `/api/*`, trusts only platform geo data on Netlify ([`country-gate.ts`](app/netlify/edge-functions/country-gate.ts)) or Vercel (`x-vercel-ip-country`), and fails closed in production when geo data is missing. | [`countryBlock.ts`](app/src/lib/countryBlock.ts), [`countryGate.ts`](app/src/lib/countryGate.ts), [`proxy.ts`](app/src/proxy.ts), [`blocked/page.tsx`](app/src/app/blocked/page.tsx) |
+| 7 | **Country blocking** — `IN`, `GH`, `ZA` blocked by default | App/edge proxy only (contracts are permissionless on-chain). Blocks `IN`, `GH`, `ZA` by default (`BLOCKED_COUNTRIES` configurable), redirects pages to `/blocked`, returns HTTP `451` on `/api/*`, trusts only platform geo data on Netlify ([`country-gate.ts`](app/netlify/edge-functions/country-gate.ts)), and fails closed in production when geo data is missing. | [`countryBlock.ts`](app/src/lib/countryBlock.ts), [`countryGate.ts`](app/src/lib/countryGate.ts), [`proxy.ts`](app/src/proxy.ts), [`blocked/page.tsx`](app/src/app/blocked/page.tsx) |
 
 ---
 
@@ -173,7 +173,7 @@ flowchart TB
     Wallet["Starkzap + Cartridge Passkey (Sepolia)<br/>Local Persona Wallet (Devnet)"]
   end
 
-  subgraph Edge["Edge & App Server (Netlify / Vercel Free Tier)"]
+  subgraph Edge["Edge & App Server (Netlify Free Tier)"]
     Geo["Country Gate (IN, GH, ZA default)<br/>307 /blocked · 451 /api/*"]
     Meta["Off-Chain Metadata API + Redis<br/>Names (SNIP-12) · Invite Hashes · Timezone"]
     PM["Passive Paymaster Proxy (/api/paymaster)<br/>Chain Allowlist · Per-Account & Daily Quotas"]
@@ -240,7 +240,7 @@ Full index with scope and verdicts: [`docs/reviews/README.md`](docs/reviews/READ
 | **Core** | [`docs/CONTRACT_INTERFACE.md`](docs/CONTRACT_INTERFACE.md) | Single source of truth for contract entrypoints, views, events, and errors |
 | **Core** | [`docs/STATUS.md`](docs/STATUS.md) | Verified milestones, Sepolia deployment evidence, and open items |
 | **Core** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) | Phased delivery plan, brand naming, and architecture decision log |
-| **Operations** | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Local devnet, Sepolia, round keeper (`keeper.sh`), and free Netlify / Vercel hosting |
+| **Operations** | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Local devnet, Sepolia, round keeper (`keeper.sh`), and free Netlify hosting |
 | **Operations** | [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) · [`docs/notes/demo-recording.md`](docs/notes/demo-recording.md) | Automated demo recording and walkthrough script |
 | **Features** | [`docs/WHITE_LABEL.md`](docs/WHITE_LABEL.md) · [`docs/STRK20_PRIVATE_MODE.md`](docs/STRK20_PRIVATE_MODE.md) | Partner white-label branding and optional STRK20 private mode (beta) |
 | **Grant & Compliance** | [`docs/GRANT_DRAFT.md`](docs/GRANT_DRAFT.md) | Starknet Foundation Seed Grant application draft |

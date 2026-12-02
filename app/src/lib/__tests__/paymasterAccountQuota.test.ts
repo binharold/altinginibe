@@ -278,9 +278,10 @@ describe("Codex finding 3: the sponsorship quota never falls back to per-instanc
     expect(
       (await sendOn(local, executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: new MemoryRateLimiter(), verifySignature: valid() })).status
     ).toBe(200);
-    const vercel = { ...local, VERCEL: "1" };
+    // On the hosting platform a per-instance memory count is never accepted.
+    const onNetlify = { ...local, HOSTING_PLATFORM_BUILD_MARKER: "netlify" };
     expect(
-      (await sendOn(vercel, executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: new MemoryRateLimiter(), verifySignature: valid() })).status
+      (await sendOn(onNetlify, executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: new MemoryRateLimiter(), verifySignature: valid() })).status
     ).toBe(503);
   });
 });

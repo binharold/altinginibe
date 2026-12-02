@@ -80,6 +80,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **Vercel removed, 2026-12-02:** the owner cancelled Vercel; Netlify is the only hosting platform (DECISIONS 2026-12-02 hosting). Off Netlify no geo or IP header is trusted, and the old Vercel markers, headers and KV names are ignored, with tests pinning that. `scripts/verify.sh` **RESULT: OK** (106 snforge, 95 files / 1153 vitest, lint, typecheck, build) and `scripts/verify.sh browser` **RESULT: OK** (5 tests). `contracts/` unchanged.
 - **Ramp rail, partner client and sign-in check, 2026-12-02:** `scripts/verify.sh app` **RESULT: OK** (95 files / 1154 vitest, lint, typecheck, build) and `scripts/verify.sh browser` **RESULT: OK** (5 tests; with the testnet `mock` ramp, **Add money** minted exactly 1,000 test USDC to the member's own wallet and **Cash out** showed the partner note). `contracts/` unchanged. In short:
   - provider-agnostic ramp rail behind `NEXT_PUBLIC_RAMP_PROVIDER`, off by default, with a testnet `mock` ([RAMPS.md section 5](RAMPS.md#5-app-integration-applibramps-2026-12-02));
   - white-label partner client v1 ([PARTNER_SDK.md](PARTNER_SDK.md));
@@ -175,7 +176,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | Fixed behind a flag | Nonce policy on every page since 2026-12-02, report-only until `CSP_SCRIPT_POLICY=enforce` after the phone passkey test; `127.0.0.1` only on a local devnet build. |
 | A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Partly addressed in draft PR #2 | Shared Redis cache and bounded scan range implemented. Incremental indexing remains open. The API exposes contributions and arrears counts separately. |
 | A-8 paymaster quota, upstream timeout, and `no-store` | Fixed | Timeout and no-store (PR #2); per-account quota (PR #6); shared daily budget and early exit when passive (PR #12); each signed execution counted once (R13-1, PR #18), exactly once until its `execute_before` since 2026-12-02. The proxy stays passive. |
-| F-2 Vercel and Netlify both supported | Deferred | Not in scope yet. |
+| F-2 Vercel and Netlify both supported | Closed (2026-12-02) | The owner cancelled Vercel; Vercel support was removed and Netlify is the only hosting platform. |
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Done (PR #12) | `docs/archive/` created in the 2026-11-30 docs cleanup; root `SECURITY.md` added 2026-12-01. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
 | "Verify my name" button | Done (PR #12) | One tap on the forming screen (2026-12-01 audit, Bulgu 1); the background re-claim after `request_join` stays. Check it on the phone. |
@@ -196,7 +197,7 @@ real-clock `late` in `MockCircleService.contribute`.
 - Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages. With none, set `CSP_SCRIPT_POLICY=enforce`, redeploy with the cache cleared and repeat the test ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy)).
 - STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed by PR #12, Bulgu 5).
-- First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`).
+- First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*`).
 - Before ever enabling `PAYMASTER_API_KEY`: set `PAYMASTER_FORWARDER_ADDRESS` from AVNU and a spending cap in the provider's dashboard (the per-account quota and the shared daily budget are in place).
 - If the repository is made public: enable GitHub private vulnerability reporting (`SECURITY.md` points to it; agents may not change GitHub settings).
 - Revoke the GitHub PAT at https://github.com/settings/tokens if it was ever pasted into a chat.

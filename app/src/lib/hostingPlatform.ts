@@ -40,11 +40,6 @@ export function isNetlifyRuntime(env: { readonly [HOSTING_PLATFORM_ENV]?: string
   return env[HOSTING_PLATFORM_ENV] === NETLIFY_PLATFORM;
 }
 
-/** Same Vercel marker as before: exactly `VERCEL === "1"`. */
-export function isVercelRuntime(env: { readonly VERCEL?: string }): boolean {
-  return env.VERCEL === "1";
-}
-
 /**
  * Header our own Netlify edge function (`app/netlify/edge-functions/country-gate.ts`) sets for
  * the server functions. It carries Netlify's documented `context.geo.country.code` and

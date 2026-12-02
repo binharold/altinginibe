@@ -1,6 +1,6 @@
 # Persistent off-chain metadata store (Redis REST)
 
-Closes the storage part of open item F2R-12: on Vercel the JSON file store is not persistent.
+Closes the storage part of open item F2R-12: on the hosting platform (Netlify) the JSON file store is not persistent.
 
 ## What is stored
 
@@ -47,13 +47,14 @@ overwritten by an in-flight update.
 ## Selection (`storeConfig.ts`)
 
 1. Complete `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` → Redis.
-2. Else complete `KV_REST_API_URL` + `KV_REST_API_TOKEN` (Vercel names) → Redis.
-3. Half a pair or an unsafe URL (not `https`, except `http://localhost`/`127.0.0.1`, or with
+2. Half a pair or an unsafe URL (not `https`, except `http://localhost`/`127.0.0.1`, or with
    credentials) → "unconfigured", everywhere. Safest: a typo must not silently fall back to a file.
-4. `VERCEL` set → "unconfigured": reads return null (the view endpoint answers 404 as for an
-   unknown circle), writes return 503 `metadata store not configured`. This also overrides
-   `METADATA_STORE=memory`, which would be just as ephemeral on Vercel.
-5. Else `METADATA_STORE=memory` → memory; otherwise the JSON file store (local dev, devnet, tests).
+3. Netlify (build-time marker) without a complete pair → "unconfigured": reads return null (the view
+   endpoint answers 404 as for an unknown circle), writes return 503 `metadata store not configured`.
+   This also overrides `METADATA_STORE=memory`, which would be just as ephemeral there.
+4. Else `METADATA_STORE=memory` → memory; otherwise the JSON file store (local dev, devnet, tests).
+
+Vercel support (with its `KV_REST_API_*` names) was removed on 2026-12-02; those names are not read.
 
 Only the reason (variable names) is logged, never values. All variables are server-only.
 
