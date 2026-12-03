@@ -127,6 +127,15 @@ export interface CircleService {
     input: CreateSavingsCircleInput,
     organizerAddress: Address
   ): Promise<CircleDetails>;
+  /**
+   * Organizer's join, initial schedule and confirmation after creating a savings vault,
+   * safe to repeat after a SessionRefreshError without deploying a second vault.
+   */
+  finishSavingsSetup(
+    circleId: string,
+    organizerAddress: Address,
+    schedule?: { deadlines: number[]; unlockAt: number }
+  ): Promise<CircleDetails>;
   /** Organizer, Forming: propose deadlines and unlock date (bumps the schedule version). */
   setSavingsSchedule(
     circleId: string,

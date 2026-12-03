@@ -5,9 +5,9 @@
 // names stay behind the invite code, in the app's metadata store).
 import { normalizeFelt, type ChainConfig } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
-import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
+import { createGuardedChainRpc, withChainGuard, type ChainRpc } from "../chain/rpc";
 import { StarknetCircleService } from "../chain/starknetCircleService";
-import { verifyVaultPin } from "../chain/vaultPin";
+import { isHexAddress, verifyVaultPin } from "../chain/vaultPin";
 import {
   buildApproveMemberCall,
   buildCancelCall,
@@ -24,7 +24,7 @@ import {
   buildStartCall,
   type ContractCall,
 } from "../contract/callBuilder";
-import { isMainnetIdentifier } from "../contract/network";
+import { isForbiddenMainnetToken, isMainnetIdentifier } from "../contract/network";
 import { formatMoney, parseUsdcAmount } from "../dates";
 import type { CircleMetadataClient } from "../metadata/types";
 import type { Address, PeriodKind, Phase } from "../types";
@@ -114,23 +114,64 @@ const NO_METADATA: CircleMetadataClient = {
   },
 };
 
+const FELT_PRIME =
+  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+
+function assertClassHashHex(value: string): string {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^0x[0-9a-fA-F]{1,64}$/.test(trimmed)) {
+    throw new Error("vaultClassHash must be a valid hex felt.");
+  }
+  const parsed = BigInt(trimmed);
+  if (parsed === BigInt(0) || parsed >= FELT_PRIME) {
+    throw new Error("vaultClassHash must be a non-zero felt.");
+  }
+  return normalizeFelt(trimmed);
+}
+
 function toChainConfig(config: PartnerConfig): ChainConfig {
   if (isMainnetIdentifier(config.network) || (config.network !== "devnet" && config.network !== "sepolia")) {
     throw new Error("The partner client runs on devnet or Sepolia only.");
+  }
+  let rpcUrl: URL;
+  try {
+    rpcUrl = new URL(config.rpcUrl);
+  } catch {
+    throw new Error("rpcUrl must be a valid URL.");
+  }
+  if (config.network === "sepolia") {
+    if (rpcUrl.protocol !== "https:") throw new Error("Sepolia rpcUrl must use https.");
+  } else if (rpcUrl.protocol !== "http:" && rpcUrl.protocol !== "https:") {
+    throw new Error("rpcUrl must use http or https.");
+  }
+  if (!isHexAddress(config.factoryAddress)) {
+    throw new Error("factoryAddress must be a valid non-zero Starknet contract address.");
+  }
+  if (!isHexAddress(config.usdcAddress)) {
+    throw new Error("usdcAddress must be a valid non-zero Starknet contract address.");
+  }
+  if (isForbiddenMainnetToken(config.usdcAddress)) {
+    throw new Error("Mainnet USDC address is forbidden in the partner client.");
+  }
+  if (
+    config.factoryDeployBlock !== undefined &&
+    (!Number.isSafeInteger(config.factoryDeployBlock) || config.factoryDeployBlock < 0)
+  ) {
+    throw new Error("factoryDeployBlock must be a non-negative integer.");
   }
   return {
     network: config.network,
     rpcUrl: config.rpcUrl,
     factoryAddress: normalizeFelt(config.factoryAddress),
     tokenAddress: normalizeFelt(config.usdcAddress),
-    vaultClassHash: normalizeFelt(config.vaultClassHash),
+    vaultClassHash: assertClassHashHex(config.vaultClassHash),
     deployBlock: config.factoryDeployBlock,
   };
 }
 
 export function createPartnerClient(config: PartnerConfig, options: { rpc?: ChainRpc } = {}): PartnerClient {
   const chain = toChainConfig(config);
-  const rpc = options.rpc ?? createGuardedChainRpc(chain);
+  const rpc = options.rpc ? withChainGuard(options.rpc, chain.network) : createGuardedChainRpc(chain);
   const service = new StarknetCircleService({
     config: chain,
     rpc,

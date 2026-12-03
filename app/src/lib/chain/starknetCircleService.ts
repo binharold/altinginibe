@@ -333,6 +333,7 @@ const SEL = {
   circleCreated: selectorOf(CONTRACT_EVENTS.circleCreated),
   joinRequested: selectorOf(CONTRACT_EVENTS.joinRequested),
   contributed: selectorOf(CONTRACT_EVENTS.contributed),
+  arrearsPaid: selectorOf(CONTRACT_EVENTS.arrearsPaid),
   roundSettled: selectorOf(CONTRACT_EVENTS.roundSettled),
   payoutReleased: selectorOf(CONTRACT_EVENTS.payoutReleased),
   savingsReleased: selectorOf(SAVINGS_CONTRACT_EVENTS.savingsReleased),
@@ -546,8 +547,8 @@ export class StarknetCircleService implements CircleService {
   private backgroundPrivateClaim: Promise<PrivateClaimOutcome | null> | null = null;
   /** Detached release of a stale name (G1); resolves true once released, never rejects. */
   private backgroundRelease: Promise<boolean> | null = null;
-  /** "vault|address" of private claims being sent right now (the UI hides its retry). */
-  private readonly privateClaimsInFlight = new Set<string>();
+  /** Ref-count of "vault|address" private claims being sent right now (the UI hides its retry). */
+  private readonly privateClaimsInFlight = new Map<string, number>();
   private chainIdCache: string | null = null;
   /** Last issued_at per server replay slot (organizer per vault, claim per vault+member). */
   private readonly lastIssuedAt = new Map<string, number>();
@@ -744,7 +745,7 @@ export class StarknetCircleService implements CircleService {
         ? [SEL.joinRequested]
         : phase === "Cancelled"
           ? []
-          : [SEL.contributed, SEL.payoutReleased];
+          : [SEL.contributed, SEL.arrearsPaid, SEL.payoutReleased];
     const [scan, confirmed, exitRounds, infos] = await Promise.all([
       canScan && eventSelectors.length > 0
         ? this.rpc.getEvents({
@@ -834,18 +835,19 @@ export class StarknetCircleService implements CircleService {
 
     const lateFlags = new Map<string, boolean>();
     for (const e of events) {
-      if (
-        !sameFelt(e.fromAddress, vault) ||
-        !sameFelt(e.keys[0], SEL.contributed) ||
-        e.keys.length < 3 ||
-        e.data.length < 2
-      ) {
+      if (!sameFelt(e.fromAddress, vault) || e.keys.length < 3) {
         continue;
       }
       try {
-        const round = Number(BigInt(e.keys[1]));
-        const member = normalizeFelt(e.keys[2]);
-        lateFlags.set(`${round}:${member}`, BigInt(e.data[1]) === BigInt(1));
+        if (sameFelt(e.keys[0], SEL.contributed) && e.data.length >= 2) {
+          const round = Number(BigInt(e.keys[1]));
+          const member = normalizeFelt(e.keys[2]);
+          lateFlags.set(`${round}:${member}`, BigInt(e.data[1]) === BigInt(1));
+        } else if (sameFelt(e.keys[0], SEL.arrearsPaid)) {
+          const round = Number(BigInt(e.keys[1]));
+          const member = normalizeFelt(e.keys[2]);
+          lateFlags.set(`${round}:${member}`, true);
+        }
       } catch {
         continue;
       }
@@ -1386,6 +1388,12 @@ export class StarknetCircleService implements CircleService {
         message: "The private identity belongs to another circle",
       });
     }
+    const pin = await this.verifyVault(vault);
+    if (!pin.ok || pin.mode !== "rotating") {
+      throw new CircleTxError("PRIVATE_CALL_REJECTED", {
+        message: "Private mode is only available for rotating circles.",
+      });
+    }
     const code = this.keyring.get(vault);
     if (!code) throw new Error("Invite code missing for this circle");
     const clean = validateDisplayName(displayName);
@@ -1525,7 +1533,8 @@ export class StarknetCircleService implements CircleService {
     try {
       const entry = this.privateClaims.get(normalizeFelt(vaultAddress), normalizeFelt(address));
       if (!entry) return null;
-      const inFlight = this.privateClaimsInFlight.has(StarknetCircleService.claimKey(vaultAddress, address));
+      const inFlight =
+        (this.privateClaimsInFlight.get(StarknetCircleService.claimKey(vaultAddress, address)) ?? 0) > 0;
       return { displayName: entry.displayName, inFlight };
     } catch {
       return null;
@@ -1573,11 +1582,16 @@ export class StarknetCircleService implements CircleService {
     const vault = normalizeFelt(vaultAddress);
     const address = normalizeFelt(addressRaw);
     const key = StarknetCircleService.claimKey(vault, address);
-    this.privateClaimsInFlight.add(key);
+    this.privateClaimsInFlight.set(key, (this.privateClaimsInFlight.get(key) ?? 0) + 1);
     try {
       return await this.sendPendingPrivateClaim(vault, address, commitment, delaysMs);
     } finally {
-      this.privateClaimsInFlight.delete(key);
+      const remaining = (this.privateClaimsInFlight.get(key) ?? 1) - 1;
+      if (remaining <= 0) {
+        this.privateClaimsInFlight.delete(key);
+      } else {
+        this.privateClaimsInFlight.set(key, remaining);
+      }
     }
   }
 
@@ -1739,6 +1753,12 @@ export class StarknetCircleService implements CircleService {
     if (!shadow || !sameFelt(shadow.vault, vault)) {
       throw new CircleTxError("WRONG_ACCOUNT", {
         message: "Return to private balance needs this circle's private identity",
+      });
+    }
+    const pin = await this.verifyVault(vault);
+    if (!pin.ok || pin.mode !== "rotating") {
+      throw new CircleTxError("PRIVATE_CALL_REJECTED", {
+        message: "Private mode is only available for rotating circles.",
       });
     }
     // PR1 review O1: the payout order is fixed (proposed_schedule stays frozen after start
@@ -2367,7 +2387,7 @@ export class StarknetCircleService implements CircleService {
           lateFlags.set(`${Number(BigInt(e.keys[1]))}:${normalizeFelt(e.keys[2])}`, BigInt(e.data[1]) === BigInt(1));
         } else if (sameFelt(e.keys[0], SEL.savingsReleased) && e.keys.length >= 2 && e.data.length >= 2) {
           const member = normalizeFelt(e.keys[1]);
-          const amount = (BigInt(e.data[1]) << BigInt(128)) + BigInt(e.data[0]);
+          const amount = new FeltReader(e.data).u256("amount");
           releasedOf[member] = (BigInt(releasedOf[member] ?? "0") + amount).toString();
         }
       } catch {
@@ -2489,6 +2509,9 @@ export class StarknetCircleService implements CircleService {
       throw new CircleTxError("INVALID_CONFIG");
     }
     const contribution = BigInt(parseUsdcAmount(input.contributionUsdc));
+    if (contribution <= BigInt(0)) {
+      throw new CircleTxError("INVALID_CONFIG");
+    }
     const schedule = generateSavingsSchedule({
       periodKind: input.periodKind,
       roundCount: input.roundCount,

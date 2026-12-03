@@ -6,6 +6,7 @@
  * mock.ts; mock.ts re-exports them so existing imports keep working.
  */
 import { computePotBaseUnits, MIN_MEMBER_COUNT } from "./dates";
+import { displayNameKey } from "./metadata/displayNameKey";
 import type { Address, Circle, CircleDetails, MemberArrears, Phase } from "./types";
 import { hasHiddenFormatCharacters } from "./textSafety";
 
@@ -49,8 +50,8 @@ export function extractInviteCodeFromHash(hash: string): string | null {
  * - Rejects direction controls and invisible format characters (Bulgu 4, textSafety.ts)
  */
 export function validateCircleName(rawName: string): string {
-  // C0 and C1 control characters (R12 F-08) become a space.
-  const cleaned = rawName.replace(/[\r\n\t\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+  // C0, C1 control characters and Unicode line/paragraph separators become a space.
+  const cleaned = rawName.replace(/[\r\n\t\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ").trim();
   if (cleaned.length === 0) {
     throw new Error("Circle name cannot be empty");
   }
@@ -59,10 +60,14 @@ export function validateCircleName(rawName: string): string {
       `Circle name must be at most ${MAX_CIRCLE_NAME_LENGTH} characters`
     );
   }
-  if (/https?:\/\/|www\./i.test(cleaned)) {
+  const visible = displayNameKey(cleaned);
+  if (visible.length === 0) {
+    throw new Error("Circle name cannot be empty");
+  }
+  if (/https?:\/\/|www\./i.test(cleaned) || /https?:\/\/|www\./i.test(visible)) {
     throw new Error("Circle name cannot contain URLs");
   }
-  if (/0x[0-9a-fA-F]{6,}/.test(cleaned)) {
+  if (/0x[0-9a-fA-F]{6,}/.test(cleaned) || /0x[0-9a-f]{6,}/.test(visible)) {
     throw new Error("Circle name cannot contain contract addresses");
   }
   if (/[<>]/.test(cleaned)) {

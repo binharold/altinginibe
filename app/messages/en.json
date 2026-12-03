@@ -352,6 +352,10 @@
       "settleRound": "Close round",
       "releasePayout": "Send pot",
       "mint": "Test tokens",
+      "savingsSetup": "Set up savings plan",
+      "setSchedule": "Propose new dates",
+      "confirmSchedule": "Agree to schedule",
+      "releaseSavings": "Release savings",
       "returnToPrivate": "Return to private balance",
       "privateMint": "Test tokens (private wallet)",
       "privateShield": "Shield test tokens"

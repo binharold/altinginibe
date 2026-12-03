@@ -639,7 +639,7 @@ describe("Red Team: phase-scoped event scan, account-binding races, network retr
     expect(seenKeys.at(-1)).toEqual([[selector("JoinRequested")]]);
     expect(seenViews).not.toContain("exit_round");
 
-    // Active: only Contributed + PayoutReleased (never JoinRequested), and reads exit_round.
+    // Active: only Contributed + ArrearsPaid + PayoutReleased (never JoinRequested), and reads exit_round.
     seenKeys.length = 0;
     seenViews.length = 0;
     const active = new SpyChain();
@@ -647,7 +647,7 @@ describe("Red Team: phase-scoped event scan, account-binding races, network retr
     active.setView(VAULT, "round_info", roundInfoFelts({ recipient: ORG, requiredPayers: 1, payers: 0, total: BigInt(0) }));
     active.setView(VAULT, "has_paid", ["0x0"]);
     await mkSvc(active).readDetails(VAULT, null);
-    expect(seenKeys.at(-1)).toEqual([[selector("Contributed"), selector("PayoutReleased")]]);
+    expect(seenKeys.at(-1)).toEqual([[selector("Contributed"), selector("ArrearsPaid"), selector("PayoutReleased")]]);
     expect(seenViews).toContain("exit_round");
 
     // Cancelled: skips both getEvents and exit_round.

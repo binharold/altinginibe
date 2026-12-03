@@ -61,9 +61,11 @@ export async function handleNetlifyEdgeRequest(
   // to equal the header, because that check adds no security (the binding only matters if the edge
   // function is bypassed, and this function always strips client copies) and a format difference
   // would silently push every client into the shared paymaster bucket.
+  const headerRequestID = request.headers.get(NETLIFY_REQUEST_ID_HEADER)?.trim() ?? "";
+  const contextRequestID = typeof context.requestId === "string" ? context.requestId.trim() : "";
   const requestID =
-    request.headers.get(NETLIFY_REQUEST_ID_HEADER)?.trim() ||
-    (typeof context.requestId === "string" ? context.requestId.trim() : "");
+    (headerRequestID && headerRequestID.length <= 128 ? headerRequestID : "") ||
+    (contextRequestID && contextRequestID.length <= 128 ? contextRequestID : "");
   if (requestID) {
     const meta: NetlifyEdgeMeta = {
       requestID,

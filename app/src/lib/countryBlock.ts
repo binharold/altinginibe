@@ -129,6 +129,23 @@ export function shouldBlockRequest(
   return isCountryBlocked(countryCode, env.BLOCKED_COUNTRIES, missingPolicy);
 }
 
+/**
+ * True when `pathname` targets an `/api/*` route, including percent-encoded variants such as
+ * `/api%2fstats` or `/%61pi/paymaster` that Next.js 16 decodes during static route matching.
+ */
+export function isApiPathname(pathname: string): boolean {
+  const matchesApi = (p: string) => {
+    const collapsed = p.replace(/^\/+/, "/");
+    return collapsed === "/api" || collapsed.startsWith("/api/");
+  };
+  if (matchesApi(pathname)) return true;
+  try {
+    return matchesApi(decodeURIComponent(pathname));
+  } catch {
+    return false;
+  }
+}
+
 export const BLOCKED_API_ERROR = "Service unavailable in your region.";
 
 /**
@@ -137,7 +154,7 @@ export const BLOCKED_API_ERROR = "Service unavailable in your region.";
  */
 export function blockedWebResponse(requestUrl: string): Response {
   const url = new URL(requestUrl);
-  if (url.pathname.startsWith("/api/")) {
+  if (isApiPathname(url.pathname)) {
     return new Response(JSON.stringify({ error: BLOCKED_API_ERROR }), {
       status: 451,
       headers: {

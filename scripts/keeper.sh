@@ -36,44 +36,62 @@ cd "$(dirname "$0")/../contracts"
 
 if [[ $network == devnet ]]; then
     port=${DEVNET_PORT:-5050}
-    [[ $port =~ ^[0-9]{1,5}$ ]] || die "Invalid DEVNET_PORT"
+    [[ $port =~ ^[0-9]{1,5}$ ]] && ((port >= 1 && port <= 65535)) || die "Invalid DEVNET_PORT"
     url="http://127.0.0.1:$port/rpc"
+    curl_proto=(--proto '=http')
     export NO_PROXY="127.0.0.1,${NO_PROXY:-}" no_proxy="127.0.0.1,${no_proxy:-}"
 else
     url=${SEPOLIA_RPC_URL:-https://api.zan.top/public/starknet-sepolia/rpc/v0_10}
+    [[ $url == https://* ]] || die "SEPOLIA_RPC_URL must use https://"
+    curl_proto=(--proto '=https' --tlsv1.2)
 fi
 
 rpc() {
     jq -cn --arg m "$1" --argjson p "$2" '{jsonrpc:"2.0",id:1,method:$m,params:$p}' |
-        curl -q -fsS --max-time 30 -H 'Content-Type: application/json' --data-binary @- "$url" |
+        curl -q -fsS --max-time 30 "${curl_proto[@]}" -H 'Content-Type: application/json' --data-binary @- -- "$url" |
         jq -ce 'if .error then error(.error|tostring) else .result end'
 }
-chain=$(rpc starknet_chainId '[]' | jq -er '.')
+chain=$(rpc starknet_chainId '[]' | jq -er 'select(type=="string")')
 [[ $chain == 0x534e5f5345504f4c4941 ]] || die "Refusing chain ID $chain (expected SN_SEPOLIA)"
+if [[ $network == devnet ]]; then
+    rpc devnet_getConfig '{}' | jq -e '.chain_id == "SN_SEPOLIA" and (.fork_config | has("url") and .url == null)' >/dev/null ||
+        die "Expected a standalone local devnet with --chain-id TESTNET"
+fi
 
 hex='^0x[0-9a-fA-F]{1,64}$'
+uint='^[0-9]{1,15}$'
 factory=${FACTORY:-}
 savings_factory=${SAVINGS_FACTORY:-}
 from_block=${FROM_BLOCK:-}
 [[ $factory =~ $hex ]] || die "Set FACTORY to the rotating circle factory address (0x...)"
 [[ -z $savings_factory || $savings_factory =~ $hex ]] || die "SAVINGS_FACTORY must be a 0x hex address"
-[[ -z $from_block || $from_block =~ ^[0-9]{1,15}$ ]] || die "FROM_BLOCK must be a block number"
+[[ -z $from_block || $from_block =~ $uint ]] || die "FROM_BLOCK must be a block number"
 [[ $network == devnet || -n $from_block ]] || die "Set FROM_BLOCK (the factory deploy block) on Sepolia"
+if [[ -n ${VAULTS:-} ]]; then
+    IFS=',' read -r -a _vault_filter <<<"$VAULTS"
+    for _v in "${_vault_filter[@]}"; do
+        [[ -z $_v || $_v =~ $hex ]] || die "VAULTS contains invalid address: $_v"
+    done
+fi
 
 if [[ $send == 1 ]]; then
     directory=$HOME/.altinginibe-secrets
     account=${KEEPER_ACCOUNTS_FILE:-$directory/$network-keeper.json}
     name=${KEEPER_ACCOUNT:-keeper}
     acct_dir=$(dirname "$account")
-    [[ ! -L $acct_dir && ! -L $account && -f $account && -O $account ]] || die "Expected an owned regular file at $account"
+    [[ ! -L $directory && ! -L $acct_dir && ! -L $account && -f $account && -O $account ]] ||
+        die "Expected an owned regular file at $account"
     mode=$(python3 -c 'import os,stat,sys; print(format(stat.S_IMODE(os.stat(sys.argv[1]).st_mode),"o"))' "$account")
     [[ $mode == 600 ]] || die "Account file must have permissions 600"
-    jq -e --arg n "$name" '."alpha-sepolia"[$n].address | test("^0x[0-9a-fA-F]{1,64}$")' "$account" >/dev/null ||
+    jq -e --arg n "$name" '."alpha-sepolia"[$n].address | select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))' "$account" >/dev/null ||
         die "No account named $name in $account"
 fi
 
 selector() { sncast --json utils selector "$1" | jq -er 'select(.type=="response") | .selector'; }
 SEL_CREATED=$(selector CircleCreated)
+SEL_IS_CIRCLE=$(selector is_circle)
+SEL_VAULT_CLASS_HASH=$(selector vault_class_hash)
+SEL_FACTORY=$(selector factory)
 SEL_PHASE=$(selector phase)
 SEL_SIZE=$(selector size)
 SEL_ROUND_INFO=$(selector round_info)
@@ -88,8 +106,36 @@ call() {
     rpc starknet_call "$(jq -cn --arg c "$to" --arg s "$sel" --argjson d "$data" \
         '[{contract_address:$c,entry_point_selector:$s,calldata:$d},"latest"]')"
 }
-num() { python3 -c 'import sys; print(int(sys.argv[1], 16))' "$1"; }
-nonzero_u256() { python3 -c 'import sys; sys.exit(0 if int(sys.argv[1],16)+int(sys.argv[2],16) > 0 else 1)' "$1" "$2"; }
+num() {
+    [[ $1 =~ $hex ]] || die "Expected hex felt from RPC, got: $1"
+    python3 -c 'import sys; print(int(sys.argv[1], 16))' "$1"
+}
+equal_felt() {
+    [[ $1 =~ $hex && $2 =~ $hex ]] || return 1
+    python3 -c 'import sys; sys.exit(int(sys.argv[1], 16) != int(sys.argv[2], 16))' "$1" "$2"
+}
+nonzero_u256() {
+    [[ $1 =~ $hex && $2 =~ $hex ]] || die "Expected hex u256 limbs from RPC"
+    python3 -c 'import sys; sys.exit(0 if int(sys.argv[1],16)+int(sys.argv[2],16) > 0 else 1)' "$1" "$2"
+}
+
+factory_class_of() {
+    local cls
+    cls=$(call "$1" "$SEL_VAULT_CLASS_HASH" | jq -er '.[0] | select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))')
+    echo "$cls"
+}
+
+verify_vault() {
+    local vault=$1 expected_factory=$2 expected_class=$3 is_c actual_class back_factory
+    [[ $vault =~ $hex ]] || return 1
+    is_c=$(num "$(call "$expected_factory" "$SEL_IS_CIRCLE" "$vault" | jq -er '.[0]')") || return 1
+    [[ $is_c == 1 ]] || return 1
+    actual_class=$(rpc starknet_getClassHashAt "$(jq -cn --arg v "$vault" '["latest",$v]')" |
+        jq -er 'select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))') || return 1
+    equal_felt "$actual_class" "$expected_class" || return 1
+    back_factory=$(call "$vault" "$SEL_FACTORY" | jq -er '.[0] | select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))') || return 1
+    equal_felt "$back_factory" "$expected_factory" || return 1
+}
 
 sent=0
 failed=0
@@ -97,6 +143,8 @@ planned=0
 # act <vault> <function> <argument>: dry run prints the call; --send submits it.
 act() {
     local vault=$1 fn=$2 arg=$3
+    [[ $vault =~ $hex ]] || die "Refusing invalid vault address: $vault"
+    [[ $arg =~ $uint || $arg =~ $hex ]] || die "Refusing invalid calldata argument: $arg"
     planned=$((planned + 1))
     if [[ $send == 0 ]]; then
         echo "DRY RUN $vault $fn($arg)"
@@ -123,50 +171,79 @@ circles_of() {
               + (if $t == "" then {} else {continuation_token:$t} end))}')
         result=$(rpc starknet_getEvents "$filter")
         jq -r --arg f "$f" 'def norm: ascii_downcase | sub("^0x0*"; "0x");
-            .events[] | select((.from_address|norm)==($f|norm) and (.keys|length)==3) | .keys[2]' <<<"$result"
+            .events[] | select((.from_address|type=="string") and (.from_address|norm)==($f|norm) and (.keys|length)==3)
+            | .keys[2] | select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))' <<<"$result"
         token=$(jq -r '.continuation_token // empty' <<<"$result")
         [[ -n $token ]] || break
         page=$((page + 1))
     done
+    if [[ -n $token ]]; then
+        echo "WARN: event scan for factory $f hit the 50-page limit; newer circles may not be scanned" >&2
+    fi
 }
 
-now=$(rpc starknet_getBlockWithTxHashes '["latest"]' | jq -er '.timestamp')
+now=$(rpc starknet_getBlockWithTxHashes '["latest"]' |
+    jq -er '.timestamp | select(type == "number" and . >= 0 and . == floor) | tostring')
+[[ $now =~ $uint ]] || die "Invalid latest block timestamp from RPC"
+
+rotating_class=$(factory_class_of "$factory")
+savings_class=''
+if [[ -n $savings_factory ]]; then
+    savings_class=$(factory_class_of "$savings_factory")
+fi
 
 process_rotating() {
-    local vault=$1 phase size r info closes settled
-    phase=$(num "$(call "$vault" "$SEL_PHASE" | jq -er '.[0]')")
+    local vault=$1 phase size r prev info prev_info closes settled
+    verify_vault "$vault" "$factory" "$rotating_class" || {
+        echo "SKIP unverified rotating vault $vault" >&2
+        return 1
+    }
+    phase=$(num "$(call "$vault" "$SEL_PHASE" | jq -er '.[0]')") || return 1
     [[ $phase == 1 || $phase == 2 ]] || return 0
-    size=$(num "$(call "$vault" "$SEL_SIZE" | jq -er '.[0]')")
-    ((size >= 1 && size <= 30)) || return 0
+    size=$(num "$(call "$vault" "$SEL_SIZE" | jq -er '.[0]')") || return 1
+    [[ $size =~ $uint ]] && ((size >= 1 && size <= 30)) || return 0
     for ((r = 1; r <= size; r++)); do
         # RoundInfo: opens_at, deadline, closes_at, recipient, required_payers, payers,
         # total (low, high), settled, forfeited, payout_owed (low, high).
-        info=$(call "$vault" "$SEL_ROUND_INFO" "$(printf '0x%x' "$r")")
-        settled=$(num "$(jq -er '.[8]' <<<"$info")")
+        info=$(call "$vault" "$SEL_ROUND_INFO" "$(printf '0x%x' "$r")") || return 1
+        settled=$(num "$(jq -er '.[8]' <<<"$info")") || return 1
         if [[ $settled == 0 ]]; then
-            closes=$(num "$(jq -er '.[2]' <<<"$info")")
+            closes=$(num "$(jq -er '.[2]' <<<"$info")") || return 1
+            [[ $closes =~ $uint ]] || return 1
             ((now >= closes)) || return 0
             act "$vault" settle_round "$r" || return 0
             [[ $send == 1 ]] || return 0
-            info=$(call "$vault" "$SEL_ROUND_INFO" "$(printf '0x%x' "$r")")
+            info=$(call "$vault" "$SEL_ROUND_INFO" "$(printf '0x%x' "$r")") || return 1
+            # Settling round r can net recipient arrears into earlier rounds (C-01).
+            for ((prev = 1; prev < r; prev++)); do
+                prev_info=$(call "$vault" "$SEL_ROUND_INFO" "$(printf '0x%x' "$prev")") || break
+                if nonzero_u256 "$(jq -er '.[10]' <<<"$prev_info")" "$(jq -er '.[11]' <<<"$prev_info")"; then
+                    act "$vault" release_payout "$prev" || true
+                fi
+            done
         fi
         if nonzero_u256 "$(jq -er '.[10]' <<<"$info")" "$(jq -er '.[11]' <<<"$info")"; then
-            act "$vault" release_payout "$r" || return 0
+            # A reverting recipient must never block settling or releasing later rounds.
+            act "$vault" release_payout "$r" || true
         fi
     done
 }
 
 process_savings() {
     local vault=$1 phase members n i m saved
+    verify_vault "$vault" "$savings_factory" "$savings_class" || {
+        echo "SKIP unverified savings vault $vault" >&2
+        return 1
+    }
     # A stored Active savings vault reads as Completed (2) from its unlock date on.
-    phase=$(num "$(call "$vault" "$SEL_PHASE" | jq -er '.[0]')")
+    phase=$(num "$(call "$vault" "$SEL_PHASE" | jq -er '.[0]')") || return 1
     [[ $phase == 2 ]] || return 0
-    members=$(call "$vault" "$SEL_MEMBERS")
-    n=$(num "$(jq -er '.[0]' <<<"$members")")
-    ((n <= 30)) || return 0
+    members=$(call "$vault" "$SEL_MEMBERS") || return 1
+    n=$(num "$(jq -er '.[0]' <<<"$members")") || return 1
+    [[ $n =~ $uint ]] && ((n <= 30)) || return 0
     for ((i = 1; i <= n; i++)); do
-        m=$(jq -er ".[$i]" <<<"$members")
-        saved=$(call "$vault" "$SEL_SAVED_OF" "$m")
+        m=$(jq -er ".[$i] | select(type==\"string\" and test(\"^0x[0-9a-fA-F]{1,64}\$\"))" <<<"$members") || return 1
+        saved=$(call "$vault" "$SEL_SAVED_OF" "$m") || return 1
         if nonzero_u256 "$(jq -er '.[0]' <<<"$saved")" "$(jq -er '.[1]' <<<"$saved")"; then
             act "$vault" release_savings "$m" || true
         fi
@@ -178,23 +255,35 @@ wanted() {
     python3 -c 'import sys; v=int(sys.argv[1],16); sys.exit(0 if any(int(x,16)==v for x in sys.argv[2].split(",") if x) else 1)' "$1" "$VAULTS"
 }
 
-count=0
-while read -r vault; do
+rot_vaults=$(circles_of "$factory")
+rot_count=0
+while IFS= read -r vault; do
     [[ -n $vault ]] || continue
     wanted "$vault" || continue
-    ((count < 200)) || break
-    count=$((count + 1))
-    process_rotating "$vault"
-done < <(circles_of "$factory")
+    ((rot_count < 200)) || break
+    rot_count=$((rot_count + 1))
+    if ! process_rotating "$vault"; then
+        echo "FAILED processing rotating vault $vault" >&2
+        failed=$((failed + 1))
+    fi
+done <<<"$rot_vaults"
+
+sav_count=0
 if [[ -n $savings_factory ]]; then
-    while read -r vault; do
+    sav_vaults=$(circles_of "$savings_factory")
+    while IFS= read -r vault; do
         [[ -n $vault ]] || continue
         wanted "$vault" || continue
-        ((count < 200)) || break
-        count=$((count + 1))
-        process_savings "$vault"
-    done < <(circles_of "$savings_factory")
+        ((sav_count < 200)) || break
+        sav_count=$((sav_count + 1))
+        if ! process_savings "$vault"; then
+            echo "FAILED processing savings vault $vault" >&2
+            failed=$((failed + 1))
+        fi
+    done <<<"$sav_vaults"
 fi
 
+count=$((rot_count + sav_count))
 mode=$([[ $send == 1 ]] && echo send || echo "dry run")
 echo "keeper ($network, $mode): $count circles, $planned calls planned, $sent sent, $failed failed"
+((failed == 0)) || exit 1

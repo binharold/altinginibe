@@ -59,6 +59,18 @@ export interface NewSavingsCircle {
 
 /** A new savings circle: the organizer is approved and has confirmed the first schedule. */
 export function newSavingsCircle(input: NewSavingsCircle): CircleDetails {
+  if (!Number.isInteger(input.memberCapacity) || input.memberCapacity < 2 || input.memberCapacity > 30) {
+    fail("INVALID_CONFIG", "Member capacity must be an integer between 2 and 30");
+  }
+  let contribution: bigint;
+  try {
+    contribution = BigInt(input.contributionBaseUnits);
+  } catch {
+    fail("INVALID_CONFIG", "Invalid contribution amount");
+  }
+  if (contribution <= ZERO) {
+    fail("INVALID_CONFIG", "Contribution must be greater than zero");
+  }
   const issue = validateSavingsSchedule({ deadlines: input.deadlines, unlockAt: input.unlockAt }, input.periodKind);
   if (issue) fail("BAD_SCHEDULE", `Savings schedule refused (${issue})`);
   return {
@@ -223,7 +235,13 @@ export function savingsContribute(
     fail("TOO_EARLY", "This round has not opened yet");
   }
   const target = fresh.members.find((m) => same(m.address, member));
-  if (!target || target.status === "pending" || target.status === "rejected" || target.status === "removed") {
+  if (
+    !target ||
+    target.status === "pending" ||
+    target.status === "rejected" ||
+    target.status === "removed" ||
+    (target.status === "left" && target.exitEffectiveRound === 0)
+  ) {
     fail("BAD_MEMBER", "Only members save in this circle");
   }
   if (!savingsEligible(round, target.exitEffectiveRound)) fail("BAD_MEMBER", "You left before this round");

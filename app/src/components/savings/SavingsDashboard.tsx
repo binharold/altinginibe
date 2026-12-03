@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { toCircleTxError } from "@/lib/chain/errors";
-import { sameAddr } from "@/lib/circleRules";
+import {
+  eventHistoryNotice,
+  eventHistoryNoticeBodyKey,
+  sameAddr,
+} from "@/lib/circleRules";
 import { formatLocalDateTime, formatMoney } from "@/lib/dates";
 import { savedOfMember } from "@/lib/savings/mockSavings";
 import {
@@ -15,10 +19,15 @@ import {
   savingsStartTimingOk,
   savingsUnpaidRounds,
 } from "@/lib/savings/schedule";
-import { getCircleService } from "@/lib/services";
+import { getCircleService, isChainMode } from "@/lib/services";
+import type { ActionErrorUi } from "@/lib/txErrorUi";
 import type { CircleDetails, Member } from "@/lib/types";
+import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
+import { useWallet } from "@/lib/wallets/useWallet";
 import { CancelCircleDialog } from "@/components/forming/CancelCircleDialog";
-import { IconShield, IconSpinner } from "@/components/Icons";
+import { MemberIdentityBadge } from "@/components/forming/MemberIdentityBadge";
+import { needsNameVerification, VerifyMyName } from "@/components/forming/VerifyMyName";
+import { IconAlertTriangle, IconCheckCircle, IconShield, IconSpinner } from "@/components/Icons";
 
 const BUTTON =
   "flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60";
@@ -42,12 +51,24 @@ export function SavingsDashboard({
   const t = useTranslations("savings");
   const tCommon = useTranslations("common");
   const tErr = useTranslations("txErrors");
+  const tForming = useTranslations("forming");
+  const tHome = useTranslations("home");
+  const tJoin = useTranslations("join");
+  const tWallet = useTranslations("wallet");
   const locale = useLocale();
+  const wallet = useWallet();
+  const chainMode = isChainMode();
+
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<ActionErrorUi | null>(null);
+  const [refreshingSession, setRefreshingSession] = useState(false);
+  const [sessionRefreshed, setSessionRefreshed] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const [newFirstDate, setNewFirstDate] = useState(() => isoDate(Math.floor(Date.now() / 1000) + 14 * 86_400));
   const [mountedAt] = useState(() => Math.floor(Date.now() / 1000));
+  const [newFirstDate, setNewFirstDate] = useState(() => {
+    const defaultDays = details.circle.periodKind === "Weekly" ? 3 : 14;
+    return isoDate(Math.floor(Date.now() / 1000) + defaultDays * 86_400);
+  });
 
   const { circle, members, contributions, savings } = details;
   if (!savings) return null;
@@ -58,21 +79,52 @@ export function SavingsDashboard({
   const dateOf = (s: number) => formatLocalDateTime(s, locale);
   const periodText = circle.periodKind === "Weekly" ? tCommon("weekly") : tCommon("monthly");
   const approved = members.filter((m) => m.status === "approved");
-  const pending = members.filter((m) => m.status === "pending");
+  // Red Line 4 (invite-only): in chain mode only requests matched to an issued invite claim
+  // are surfaced with Approve; unmatched addresses collapse under Reject-only.
+  const pendingAll = members.filter((m) => m.status === "pending");
+  const pendingMembers = chainMode ? pendingAll.filter((m) => m.claimMatched) : pendingAll;
+  const unknownPending = chainMode ? pendingAll.filter((m) => !m.claimMatched) : [];
+  const ownNameToVerify =
+    chainMode && wallet.kind !== "private" && needsNameVerification(me) ? me : null;
+  const historyNotice = eventHistoryNotice(circle);
+  const actionBusy = busy !== null || refreshingSession;
   const service = getCircleService();
 
   async function run(label: string, action: () => Promise<CircleDetails>) {
-    if (busy) return;
+    if (busy || refreshingSession) return;
     setBusy(label);
-    setError(null);
+    setActionError(null);
+    setSessionRefreshed(false);
     try {
       onUpdated(await action());
       setConfirmLeave(false);
     } catch (err) {
-      const key = toCircleTxError(err).key;
-      setError(tErr.has(key as "UNKNOWN") ? tErr(key as "UNKNOWN") : t("error"));
+      if (err instanceof SessionRefreshError) {
+        setActionError({ kind: "session", vault: err.vault });
+      } else {
+        setActionError({ kind: "tx", key: toCircleTxError(err).key });
+      }
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function handleRefreshSession() {
+    if (actionError?.kind !== "session" || refreshingSession) return;
+    const vault = actionError.vault;
+    setRefreshingSession(true);
+    setSessionRefreshed(false);
+    try {
+      await ensureSessionCovers(vault);
+      setActionError(null);
+      setSessionRefreshed(true);
+    } catch (err) {
+      setActionError({
+        kind: "session",
+        vault: err instanceof SessionRefreshError ? err.vault : vault,
+      });
+    } finally {
+      setRefreshingSession(false);
     }
   }
 
@@ -84,20 +136,26 @@ export function SavingsDashboard({
   }[circle.phase];
 
   const mySaved = viewerAddress ? savedOfMember(details, viewerAddress) : BigInt(0);
-  const agreedCount = approved.filter((m) => m.confirmedOrderVersion === savings.scheduleVersion).length;
+  const hasSchedule = savings.scheduleVersion > 0 && savings.roundCount > 0 && circle.deadlines.length > 0;
+  const agreedCount = hasSchedule
+    ? approved.filter((m) => m.confirmedOrderVersion === savings.scheduleVersion).length
+    : 0;
   const canStart =
     approved.length >= 2 &&
-    savings.roundCount > 0 &&
+    hasSchedule &&
     agreedCount === approved.length &&
-    circle.deadlines.length > 0 &&
     savingsStartTimingOk(circle.deadlines[0], now, circle.periodKind);
-  const timingBad = circle.deadlines.length > 0 && !savingsStartTimingOk(circle.deadlines[0], now, circle.periodKind);
+  const timingBad = hasSchedule && !savingsStartTimingOk(circle.deadlines[0], now, circle.periodKind);
 
   const myPaid = new Set(
     contributions.filter((c) => viewerAddress && sameAddr(c.member, viewerAddress) && c.paid).map((c) => c.round)
   );
+  // Active-phase leavers (exitEffectiveRound > 0) can still catch up on earlier eligible rounds
+  // (< exitEffectiveRound) until unlock; forming leavers (exitEffectiveRound === 0) cannot pay.
+  const canPaySavings =
+    Boolean(me) && (me!.status === "approved" || (me!.status === "left" && me!.exitEffectiveRound > 0));
   const myUnpaid =
-    circle.phase === "Active" && me && me.status === "approved"
+    circle.phase === "Active" && canPaySavings && me
       ? savingsUnpaidRounds(circle.currentRound, me.exitEffectiveRound, myPaid)
       : [];
   const canLeaveNow =
@@ -107,19 +165,29 @@ export function SavingsDashboard({
       (circle.phase === "Active" && me.exitEffectiveRound === 0 && savingsCanLeaveActive(circle.currentRound, savings.roundCount)));
 
   function proposeNewDates() {
-    const delayDays = Math.min(
-      maxUnlockDelayDays(circle.periodKind),
-      Math.max(1, Math.round((savings!.unlockAt - circle.deadlines[circle.deadlines.length - 1]) / 86_400))
-    );
-    const schedule = generateSavingsSchedule({
-      periodKind: circle.periodKind,
-      roundCount: savings!.roundCount,
-      homeTimezone: circle.homeTimezone,
-      firstDeadlineDate: newFirstDate,
-      localTime: circle.localTime,
-      unlockDelayDays: delayDays,
-    });
-    return run("schedule", () => service.setSavingsSchedule(circle.id, schedule.deadlines, schedule.unlockAt));
+    if (!hasSchedule) {
+      setActionError({ kind: "tx", key: "BAD_SCHEDULE" });
+      return;
+    }
+    try {
+      const lastDeadline = circle.deadlines[circle.deadlines.length - 1];
+      const delayDays = Math.min(
+        maxUnlockDelayDays(circle.periodKind),
+        Math.max(1, Math.round((savings!.unlockAt - lastDeadline) / 86_400))
+      );
+      const schedule = generateSavingsSchedule({
+        periodKind: circle.periodKind,
+        roundCount: savings!.roundCount,
+        homeTimezone: circle.homeTimezone,
+        firstDeadlineDate: newFirstDate,
+        localTime: circle.localTime,
+        unlockDelayDays: delayDays,
+      });
+      return run("schedule", () => service.setSavingsSchedule(circle.id, schedule.deadlines, schedule.unlockAt));
+    } catch {
+      setActionError({ kind: "tx", key: "BAD_SCHEDULE" });
+      return;
+    }
   }
 
   return (
@@ -157,10 +225,68 @@ export function SavingsDashboard({
         <span>{t("noEarlyExit")}</span>
       </p>
 
-      {error && (
-        <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
-          {error}
-        </p>
+      {ownNameToVerify && (
+        <VerifyMyName vault={circle.vaultAddress} member={ownNameToVerify} onUpdated={onUpdated} />
+      )}
+
+      {historyNotice && (
+        <div
+          role="status"
+          data-testid={`event-history-${historyNotice}`}
+          className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+        >
+          <p className="font-semibold">
+            {historyNotice === "unavailable"
+              ? tHome("historyUnavailableTitle")
+              : tHome("historyTruncatedTitle")}
+          </p>
+          <p className="mt-1 leading-relaxed text-amber-900">
+            {tHome(eventHistoryNoticeBodyKey(historyNotice, circle.phase))}
+          </p>
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+        >
+          <p className="flex items-start gap-2">
+            <IconAlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <span>
+              {actionError.kind === "session"
+                ? tJoin("sessionApprovalRequired")
+                : tErr.has(actionError.key as "UNKNOWN")
+                  ? tErr(actionError.key as "UNKNOWN")
+                  : t("error")}
+            </span>
+          </p>
+          {actionError.kind === "session" && (
+            <button
+              type="button"
+              disabled={refreshingSession}
+              onClick={() => void handleRefreshSession()}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+            >
+              {refreshingSession && <IconSpinner className="h-3.5 w-3.5" />}
+              <span>
+                {refreshingSession
+                  ? tWallet("refreshingSession")
+                  : tWallet("refreshSessionButton")}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {sessionRefreshed && !actionError && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
+        >
+          <IconCheckCircle className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{tWallet("sessionRefreshedNotice")}</span>
+        </div>
       )}
 
       {circle.phase === "Cancelled" && (
@@ -171,7 +297,7 @@ export function SavingsDashboard({
         <>
           <section className="surface-card space-y-3 p-4" data-testid="savings-plan">
             <h2 className="text-sm font-semibold text-slate-900">{t("planTitle")}</h2>
-            {savings.roundCount > 0 && (
+            {hasSchedule && (
               <>
                 <p className="text-xs text-slate-700">
                   {t("previewPayments", { rounds: savings.roundCount, amount, period: periodText })}
@@ -183,11 +309,11 @@ export function SavingsDashboard({
                 <p className="text-xs text-slate-600">{t("agreedCount", { agreed: agreedCount, total: approved.length })}</p>
               </>
             )}
-            {me?.status === "approved" && savings.roundCount > 0 && me.confirmedOrderVersion !== savings.scheduleVersion && (
+            {me?.status === "approved" && hasSchedule && me.confirmedOrderVersion !== savings.scheduleVersion && (
               <button
                 type="button"
                 className={BUTTON}
-                disabled={busy !== null}
+                disabled={actionBusy}
                 onClick={() =>
                   run("agree", () => service.confirmSavingsSchedule(circle.id, me.address, savings.scheduleVersion))
                 }
@@ -197,20 +323,36 @@ export function SavingsDashboard({
               </button>
             )}
             <ul className="divide-y divide-slate-100">
-              {approved.map((m) => (
-                <li key={m.address} className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <bdi className="truncate text-slate-900">{m.displayName}</bdi>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                      m.confirmedOrderVersion === savings.scheduleVersion
-                        ? "bg-emerald-50 text-emerald-800"
-                        : "bg-amber-50 text-amber-800"
-                    }`}
-                  >
-                    {m.confirmedOrderVersion === savings.scheduleVersion ? t("agreed") : t("notAgreed")}
-                  </span>
-                </li>
-              ))}
+              {approved.map((m) => {
+                const agreed = hasSchedule && m.confirmedOrderVersion === savings.scheduleVersion;
+                const canRemove = isOrganizer && !sameAddr(m.address, circle.organizer);
+                return (
+                  <li key={m.address} className="flex items-start justify-between gap-2 py-2 text-sm">
+                    <MemberIdentityBadge member={m} />
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          agreed
+                            ? "bg-emerald-50 text-emerald-800"
+                            : "bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {agreed ? t("agreed") : t("notAgreed")}
+                      </span>
+                      {canRemove && (
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => run(`remove:${m.address}`, () => service.removeMember(circle.id, m.address))}
+                          className="inline-flex min-h-[30px] items-center rounded-lg border border-rose-200 px-2 py-0.5 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          {tForming("removeButton")}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </section>
 
@@ -219,17 +361,40 @@ export function SavingsDashboard({
               <Link href={`/invite/${encodeURIComponent(circle.id)}`} className={SECONDARY}>
                 {t("inviteButton")}
               </Link>
-              {pending.length > 0 && (
+              {historyNotice === "unavailable" && (
+                <p
+                  data-testid="pending-requests-unavailable"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700"
+                >
+                  {tForming("pendingRequestsUnavailable")}
+                </p>
+              )}
+              {historyNotice === "truncated" && (
+                <p
+                  data-testid="pending-requests-truncated"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700"
+                >
+                  {tForming("pendingRequestsTruncated")}
+                </p>
+              )}
+              {pendingMembers.length > 0 && (
                 <div className="space-y-2">
                   <h2 className="text-sm font-semibold text-slate-900">{t("requestsTitle")}</h2>
-                  {pending.map((m) => (
-                    <div key={m.address} className="flex items-center justify-between gap-2">
-                      <bdi className="truncate text-sm text-slate-900">{m.displayName}</bdi>
-                      <div className="flex gap-2">
+                  <p
+                    role="note"
+                    data-testid="approval-identity-warning"
+                    className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+                  >
+                    {tForming("approvalIdentityWarning")}
+                  </p>
+                  {pendingMembers.map((m) => (
+                    <div key={m.address} className="flex items-start justify-between gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 p-2.5">
+                      <MemberIdentityBadge member={m} />
+                      <div className="flex shrink-0 gap-2">
                         <button
                           type="button"
                           className={SECONDARY}
-                          disabled={busy !== null}
+                          disabled={actionBusy}
                           onClick={() => run(`approve:${m.address}`, () => service.approveMember(circle.id, m.address))}
                         >
                           {t("approve")}
@@ -237,7 +402,7 @@ export function SavingsDashboard({
                         <button
                           type="button"
                           className={SECONDARY}
-                          disabled={busy !== null}
+                          disabled={actionBusy}
                           onClick={() => run(`reject:${m.address}`, () => service.rejectRequest(circle.id, m.address))}
                         >
                           {t("reject")}
@@ -247,31 +412,60 @@ export function SavingsDashboard({
                   ))}
                 </div>
               )}
+              {unknownPending.length > 0 && (
+                <details className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-xs">
+                  <summary className="cursor-pointer font-semibold text-slate-700">
+                    {tForming("unknownRequestsTitle", { count: unknownPending.length })}
+                  </summary>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {tForming("unknownRequestsHint")}
+                  </p>
+                  <ul className="mt-2 space-y-1.5">
+                    {unknownPending.map((pending) => (
+                      <li key={pending.address} className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-[11px] text-slate-600">
+                          {tForming("unknownAddress", { address: pending.address })}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => run(`reject:${pending.address}`, () => service.rejectRequest(circle.id, pending.address))}
+                          className={SECONDARY}
+                        >
+                          {t("reject")}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               <button
                 type="button"
                 className={BUTTON}
-                disabled={busy !== null || !canStart}
+                disabled={actionBusy || !canStart}
                 onClick={() => run("start", () => service.startCircle(circle.id))}
               >
                 {busy === "start" && <IconSpinner className="h-4 w-4 animate-spin" />}
                 {t("startButton")}
               </button>
               {!canStart && <p className="text-xs text-slate-600">{timingBad ? t("startTiming") : t("startNeeds")}</p>}
-              <div className="space-y-2 rounded-xl bg-slate-50 p-3">
-                <p className="text-xs font-semibold text-slate-800">{t("newDatesTitle")}</p>
-                <p className="text-[11px] text-slate-600">{t("newDatesHint")}</p>
-                <input
-                  type="date"
-                  aria-label={t("firstDeadlineLabel")}
-                  className="min-h-[40px] w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
-                  value={newFirstDate}
-                  onChange={(e) => setNewFirstDate(e.target.value)}
-                />
-                <button type="button" className={SECONDARY} disabled={busy !== null} onClick={() => void proposeNewDates()}>
-                  {t("newDatesButton")}
-                </button>
-              </div>
-              <CancelCircleDialog busy={busy !== null} onConfirmCancel={() => run("cancel", () => service.cancelCircle(circle.id))} />
+              {hasSchedule && (
+                <div className="space-y-2 rounded-xl bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-800">{t("newDatesTitle")}</p>
+                  <p className="text-[11px] text-slate-600">{t("newDatesHint")}</p>
+                  <input
+                    type="date"
+                    aria-label={t("firstDeadlineLabel")}
+                    className="min-h-[40px] w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+                    value={newFirstDate}
+                    onChange={(e) => setNewFirstDate(e.target.value)}
+                  />
+                  <button type="button" className={SECONDARY} disabled={actionBusy} onClick={() => void proposeNewDates()}>
+                    {t("newDatesButton")}
+                  </button>
+                </div>
+              )}
+              <CancelCircleDialog busy={actionBusy} onConfirmCancel={() => run("cancel", () => service.cancelCircle(circle.id))} />
             </section>
           )}
         </>
@@ -280,7 +474,7 @@ export function SavingsDashboard({
       {circle.phase === "Active" && (
         <section className="surface-card space-y-3 p-4" data-testid="savings-payments">
           <h2 className="text-sm font-semibold text-slate-900">{t("payTitle")}</h2>
-          {!me || me.status === "pending" ? (
+          {!canPaySavings || !me ? (
             <p className="text-xs text-slate-600">{t("notMember")}</p>
           ) : myUnpaid.length === 0 ? (
             <p className="text-xs text-emerald-800">{t("upToDate")}</p>
@@ -290,7 +484,7 @@ export function SavingsDashboard({
                 key={round}
                 type="button"
                 className={BUTTON}
-                disabled={busy !== null}
+                disabled={actionBusy}
                 onClick={() => run(`pay:${round}`, () => service.contributeSavings(circle.id, round, me.address))}
               >
                 {busy === `pay:${round}` && <IconSpinner className="h-4 w-4 animate-spin" />}
@@ -311,7 +505,15 @@ export function SavingsDashboard({
                   .map((m) => {
                     const c = contributions.find((x) => x.round === circle.currentRound && sameAddr(x.member, m.address));
                     const eligible = savingsEligible(circle.currentRound, m.exitEffectiveRound);
-                    const label = !eligible ? t("left") : c?.paid ? (c.late ? t("late") : t("paid")) : t("unpaid");
+                    const label = !eligible
+                      ? t("left")
+                      : c?.paid
+                        ? c.late === true
+                          ? t("late")
+                          : c.late === false
+                            ? t("paid")
+                            : tHome("statusPaidLateUnknown")
+                        : t("unpaid");
                     return (
                       <li key={m.address} className="flex items-center justify-between gap-2 py-1.5 text-sm">
                         <bdi className="truncate text-slate-900">{m.displayName}</bdi>
@@ -339,7 +541,7 @@ export function SavingsDashboard({
                   key={m.address}
                   type="button"
                   className={mine ? BUTTON : SECONDARY}
-                  disabled={busy !== null || !viewerAddress}
+                  disabled={actionBusy || !viewerAddress}
                   onClick={() => run(`release:${m.address}`, () => service.releaseSavings(circle.id, m.address))}
                 >
                   {busy === `release:${m.address}` && <IconSpinner className="h-4 w-4 animate-spin" />}
@@ -367,7 +569,7 @@ export function SavingsDashboard({
                 <button
                   type="button"
                   className={SECONDARY}
-                  disabled={busy !== null}
+                  disabled={actionBusy}
                   onClick={() => run("leave", () => service.leaveCircle(circle.id, me.address))}
                 >
                   {t("leaveConfirm")}

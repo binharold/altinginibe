@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isApiPathname } from "./lib/countryBlock";
 import { handleCountryGate } from "./lib/countryGate";
+import { NETLIFY_EDGE_META_HEADER } from "./lib/hostingPlatform";
 import {
   createCspNonce,
   pageScriptPolicy,
@@ -21,12 +23,13 @@ export function proxy(request: NextRequest) {
  * scripts (every page renders per request). API responses carry only the static headers.
  */
 export function withPageScriptPolicy(request: NextRequest): NextResponse {
-  if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
+  if (isApiPathname(request.nextUrl.pathname)) return NextResponse.next();
   const policy = pageScriptPolicy(createCspNonce(), process.env.NEXT_PUBLIC_STARKNET_RPC_URL, {
     dev: process.env.NODE_ENV === "development",
   });
   const headers = new Headers(request.headers);
   headers.delete("content-security-policy-report-only");
+  headers.delete(NETLIFY_EDGE_META_HEADER);
   headers.set("content-security-policy", policy);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set(scriptCspHeaderName(readScriptCspMode()), policy);

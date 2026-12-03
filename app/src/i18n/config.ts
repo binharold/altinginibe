@@ -18,12 +18,12 @@ export const LOCALE_LABELS: Record<Locale, string> = {
 const RTL_LOCALES: readonly Locale[] = ["ur"];
 
 /** Accept-Language primary subtags that map to a supported locale ("fil" is Filipino). */
-const LANGUAGE_ALIASES: Record<string, Locale> = {
-  en: "en",
-  ur: "ur",
-  tl: "tl",
-  fil: "tl",
-};
+const LANGUAGE_ALIASES = new Map<string, Locale>([
+  ["en", "en"],
+  ["ur", "ur"],
+  ["tl", "tl"],
+  ["fil", "tl"],
+]);
 
 export function isSupportedLocale(value: string): value is Locale {
   return (SUPPORTED_LOCALES as readonly string[]).includes(value);
@@ -39,7 +39,7 @@ function localesFromAcceptLanguage(header: string): Locale[] {
   header.split(",").forEach((part, index) => {
     const [tag, ...params] = part.trim().split(";");
     const primary = tag.trim().toLowerCase().split("-")[0];
-    const locale = LANGUAGE_ALIASES[primary];
+    const locale = LANGUAGE_ALIASES.get(primary);
     if (!locale) return;
     let q = 1;
     for (const param of params) {
@@ -81,7 +81,8 @@ type MessageTree = { [key: string]: string | MessageTree };
 export function withEnglishFallback(english: MessageTree, localized: MessageTree): MessageTree {
   const merged: MessageTree = { ...english };
   for (const [key, value] of Object.entries(localized)) {
-    const base = english[key];
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+    const base = Object.prototype.hasOwnProperty.call(english, key) ? english[key] : undefined;
     if (typeof value === "string") {
       if (typeof base === "string" || base === undefined) merged[key] = value;
     } else if (base !== undefined && typeof base !== "string") {

@@ -40,7 +40,16 @@ function normalizeHex(address: string): string {
 
 export function isMainnetIdentifier(networkOrChainId?: string | null): boolean {
   if (!networkOrChainId) return false;
-  return FORBIDDEN_MAINNET_IDENTIFIERS.has(networkOrChainId.trim().toLowerCase());
+  const trimmed = networkOrChainId.trim().toLowerCase();
+  if (FORBIDDEN_MAINNET_IDENTIFIERS.has(trimmed)) return true;
+  if (/^0x[0-9a-f]{1,64}$/.test(trimmed)) {
+    try {
+      return BigInt(trimmed) === BigInt(SN_MAIN_CHAIN_ID);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export function isForbiddenMainnetToken(address?: string | null): boolean {

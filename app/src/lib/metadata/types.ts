@@ -21,6 +21,8 @@ export interface MemberClaim {
   claimedAt: number;
   /** issued_at of the accepted signature; later claims must be strictly newer (replay guard). */
   issuedAt?: number;
+  /** True when the account's on-chain is_valid_signature accepted this claim's signature. */
+  signatureConfirmed?: boolean;
   /**
    * Private claims only: the join transaction that carried the claim proof (PR1 review A1).
    * Public on-chain anyway; never part of the view. Lets a re-sent identical claim answer 200.
@@ -48,6 +50,16 @@ export interface CircleMetadataRecord {
   /** Lowest block worth scanning for this vault's events (optional optimisation). */
   fromBlock?: number;
   claims: Record<string, MemberClaim>;
+  /**
+   * Pruned per-member issued_at watermark retained briefly when a claim is released, so an
+   * old signature still inside the 10-minute freshness window cannot be replayed right after release.
+   */
+  lastClaimIssuedAt?: Record<string, number>;
+  /**
+   * Join transaction hashes whose private claim was released; blocks replaying a spent
+   * join proof while allowing a fresh re-join transaction to claim again.
+   */
+  spentPrivateProofTxs?: Record<string, number>;
 }
 
 /** What a holder of the invite code may read. */

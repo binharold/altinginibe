@@ -35,14 +35,16 @@ if [[ $network == devnet ]]; then
         die "Invalid DEVNET_PORT: $port"
     fi
     url="http://127.0.0.1:$port/rpc"
+    curl_proto=(--proto '=http')
     export NO_PROXY="127.0.0.1,${NO_PROXY:-}" no_proxy="127.0.0.1,${no_proxy:-}"
 else
     url="https://api.zan.top/public/starknet-sepolia/rpc/v0_10"
+    curl_proto=(--proto '=https' --tlsv1.2)
 fi
 
 rpc() {
     jq -cn --arg m "$1" --argjson p "$2" '{jsonrpc:"2.0",id:1,method:$m,params:$p}' |
-        curl -q -fsS --max-time 30 -H 'Content-Type: application/json' --data-binary @- "$url" |
+        curl -q -fsS --max-time 30 "${curl_proto[@]}" -H 'Content-Type: application/json' --data-binary @- -- "$url" |
         jq -ce 'if .error then error(.error|tostring) else .result end'
 }
 
@@ -61,7 +63,7 @@ selector() {
 # A completed manifest is verified read-only and the rerun submits nothing.
 # shellcheck disable=SC2016 # jq filters below are intentionally single-quoted
 if [[ $network == sepolia ]]; then
-    chain=$(rpc starknet_chainId '[]' | jq -er '.')
+    chain=$(rpc starknet_chainId '[]' | jq -er 'select(type=="string")')
     [[ $chain == 0x534e5f5345504f4c4941 ]] || die "Refusing chain ID $chain (expected SN_SEPOLIA)"
 
     directory=$HOME/.altinginibe-secrets
@@ -93,7 +95,7 @@ if [[ $network == sepolia ]]; then
     deploy_manifest=${DEPLOY_MANIFEST:-$ROOT/contracts/target/deployments/sepolia.json}
     demo_manifest=${DEMO_MANIFEST:-$ROOT/contracts/target/deployments/demo-sepolia.json}
     [[ -f $deploy_manifest ]] || die "Deployment manifest not found: $deploy_manifest (run scripts/deploy-testnet.sh --sepolia first)"
-    git check-ignore -q -- "$demo_manifest" || die "Demo manifest path must be gitignored: $demo_manifest"
+    git -C "$ROOT" check-ignore -q -- "$demo_manifest" || die "Demo manifest path must be gitignored: $demo_manifest"
 
     factory=$(jq -er '.factory' "$deploy_manifest")
     token=$(jq -er '.token' "$deploy_manifest")
@@ -190,7 +192,7 @@ PY
             die "Organizer balance $bal fri is below the $min_fri fri minimum. No transaction sent for $key."
         mset '.pending=$k' --arg k "$key"
         tx=$(sepolia_cast "$who" invoke "$@" | field transaction_hash) || die "Step $key failed; inspect its receipt before retrying."
-        rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -e '.execution_status=="SUCCEEDED"' >/dev/null ||
+        rpc starknet_getTransactionReceipt "$(jq -cn --arg t "$tx" '[$t]')" | jq -e '.execution_status=="SUCCEEDED"' >/dev/null ||
             die "Step $key transaction $tx did not succeed; inspect it before retrying."
         mset '.steps[$k]=$v | del(.pending)' --arg k "$key" --arg v "$tx"
         echo "  $key: $tx"
@@ -204,7 +206,7 @@ PY
         step "create_$key" "$name" --contract-address "$factory" --function create_circle --calldata "$2" "$3" "$4"
         tx=$(jq -er --arg k "create_$key" '.steps[$k]' "$demo_manifest")
         ev=$(selector CircleCreated)
-        vault=$(rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -er --arg f "$factory" --arg a "$address" --arg e "$ev" '
+        vault=$(rpc starknet_getTransactionReceipt "$(jq -cn --arg t "$tx" '[$t]')" | jq -er --arg f "$factory" --arg a "$address" --arg e "$ev" '
             def norm: ascii_downcase | sub("^0x0*"; "0x");
             select(.execution_status=="SUCCEEDED") | [.events[] | select((.from_address|norm)==($f|norm)
             and (.keys|length)==3 and (.keys[0]|norm)==($e|norm) and (.keys[1]|norm)==($a|norm)) | .keys[2]]
@@ -237,8 +239,9 @@ PY
             sd1=$(($(date +%s) + 2 * 86400))
             mset '.deadlines.active=[$a,$b]' --argjson a "$sd1" --argjson b "$((sd1 + 7 * 86400))"
         fi
-        sd1=$(jq -er '.deadlines.active[0]' "$demo_manifest")
-        sd2=$(jq -er '.deadlines.active[1]' "$demo_manifest")
+        sd1=$(jq -er '.deadlines.active[0] | select(type == "number" and . >= 0 and . == floor) | tostring' "$demo_manifest")
+        sd2=$(jq -er '.deadlines.active[1] | select(type == "number" and . >= 0 and . == floor) | tostring' "$demo_manifest")
+        [[ $sd1 =~ ^[0-9]{1,15}$ && $sd2 =~ ^[0-9]{1,15}$ ]] || die "Invalid active deadlines in $demo_manifest"
         step active_set_order "$name" --contract-address "$active_vault" --function set_payout_order \
             --calldata 2 "$address" "$second_addr" 2 "$sd1" "$sd2"
         ver=$(s_call "$active_vault" order_version | jq -er '.[0]')
@@ -261,7 +264,7 @@ PY
 fi
 
 # ------------------------------------------------------------------- Devnet path
-chain=$(rpc starknet_chainId '[]' | jq -er '.')
+chain=$(rpc starknet_chainId '[]' | jq -er 'select(type=="string")')
 [[ $chain == 0x534e5f5345504f4c4941 ]] || die "Refusing chain ID $chain (expected SN_SEPOLIA)"
 rpc devnet_getConfig '{}' | jq -e '.chain_id == "SN_SEPOLIA" and (.fork_config | has("url") and .url == null)' >/dev/null ||
     die "Expected a standalone local devnet with --chain-id TESTNET"
@@ -270,7 +273,7 @@ deploy_manifest=${DEPLOY_MANIFEST:-$ROOT/contracts/target/deployments/devnet.jso
 demo_manifest=${DEMO_MANIFEST:-$ROOT/contracts/target/deployments/demo-devnet.json}
 
 [[ -f $deploy_manifest ]] || die "Deployment manifest not found: $deploy_manifest (run scripts/deploy-testnet.sh first)"
-git check-ignore -q -- "$demo_manifest" || die "Demo manifest path must be gitignored: $demo_manifest"
+git -C "$ROOT" check-ignore -q -- "$demo_manifest" || die "Demo manifest path must be gitignored: $demo_manifest"
 
 factory=$(jq -er '.factory' "$deploy_manifest")
 token=$(jq -er '.token' "$deploy_manifest")
@@ -278,6 +281,7 @@ vault_class=$(jq -er '.vault_class' "$deploy_manifest")
 
 [[ ! -L $HOME/.altinginibe-secrets ]] || die "Refusing symlinked secrets directory"
 mkdir -p "$HOME/.altinginibe-secrets"
+chmod 700 "$HOME/.altinginibe-secrets"
 tmp=$(mktemp -d "$HOME/.altinginibe-secrets/demo-seed.XXXXXXXX")
 cleanup() {
     rm -rf -- "$tmp"
@@ -333,11 +337,16 @@ PY
 }
 
 get_block_ts() {
-    rpc starknet_getBlockWithTxHashes '["latest"]' | jq -er '.timestamp'
+    local ts
+    ts=$(rpc starknet_getBlockWithTxHashes '["latest"]' |
+        jq -er '.timestamp | select(type == "number" and . >= 0 and . == floor) | tostring')
+    [[ $ts =~ ^[0-9]{1,15}$ ]] || die "Invalid block timestamp from RPC"
+    echo "$ts"
 }
 
 set_time() {
-    rpc devnet_setTime "{\"time\": $1, \"generate_block\": true}" >/dev/null
+    [[ $1 =~ ^[0-9]{1,15}$ ]] || die "Invalid timestamp for devnet_setTime: $1"
+    rpc devnet_setTime "$(jq -cn --argjson t "$1" '{time:$t,generate_block:true}')" >/dev/null
 }
 
 create_circle() {
@@ -345,7 +354,7 @@ create_circle() {
     tx=$(cast_as a0 invoke --contract-address "$factory" --function create_circle \
         --calldata "$cap" "$contrib" "$kind" | field transaction_hash)
     ev=$(selector CircleCreated)
-    rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -er --arg f "$factory" --arg a "$a0" --arg e "$ev" '
+    rpc starknet_getTransactionReceipt "$(jq -cn --arg t "$tx" '[$t]')" | jq -er --arg f "$factory" --arg a "$a0" --arg e "$ev" '
         def norm: ascii_downcase | sub("^0x0*"; "0x");
         select(.execution_status=="SUCCEEDED") | [.events[] | select((.from_address|norm)==($f|norm)
         and (.keys|length)==3 and (.keys[0]|norm)==($e|norm) and (.keys[1]|norm)==($a|norm)) | .keys[2]]

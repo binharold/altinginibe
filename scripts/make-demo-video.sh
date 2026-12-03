@@ -238,9 +238,9 @@ elif [ "$HAS_SAY" -eq 1 ]; then
   for i in $(seq 1 "$SCENE_COUNT"); do
     text="$(node -e 'const d=require(process.argv[1]); console.log(d.scenes[Number(process.argv[2])-1].voiceover);' "$PARSED_JSON" "$i")"
     out_aiff="$TMP_DIR/audio/scene-${i}.aiff"
-    if ! say -v "$DEMO_VOICE" -r "$DEMO_RATE" -o "$out_aiff" "$text" 2>/dev/null; then
+    if ! say -v "$DEMO_VOICE" -r "$DEMO_RATE" -o "$out_aiff" -- "$text" 2>/dev/null; then
       echo "WARN: Voice '$DEMO_VOICE' unavailable; falling back to default macOS 'say' voice" >&2
-      say -r "$DEMO_RATE" -o "$out_aiff" "$text"
+      say -r "$DEMO_RATE" -o "$out_aiff" -- "$text"
     fi
   done
 fi

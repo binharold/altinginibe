@@ -144,9 +144,21 @@ function toChainReceipt(transactionHash: string, raw: unknown): ChainReceipt {
   };
 }
 
+/** Upper bound on a single Starknet JSON-RPC HTTP request so stalled nodes fail closed. */
+export const RPC_REQUEST_TIMEOUT_MS = 15_000;
+
+function rpcFetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const timeout = AbortSignal.timeout(RPC_REQUEST_TIMEOUT_MS);
+  const signal =
+    init?.signal && typeof AbortSignal.any === "function"
+      ? AbortSignal.any([init.signal, timeout])
+      : init?.signal ?? timeout;
+  return fetch(input, { ...init, signal });
+}
+
 export function createRpcProvider(rpcUrl: string): RpcProvider {
   // batch: 0 merges concurrent reads into one JSON-RPC batch request.
-  return new RpcProvider({ nodeUrl: rpcUrl, batch: 0 });
+  return new RpcProvider({ nodeUrl: rpcUrl, batch: 0, baseFetch: rpcFetchWithTimeout });
 }
 
 export function createChainRpc(provider: RpcProvider): ChainRpc {
