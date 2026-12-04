@@ -28,16 +28,18 @@ const client = createPartnerClient({
   factoryDeployBlock: 18866511,
 });
 
-if (await client.verifyCircle(vault)) {
-  const circle = await client.readCircle(vault); // phase, rounds, "$25" contribution, ...
-  const calls = client.calls.contribute(vault, circle.currentRound, circle.contributionBaseUnits);
-  await memberWallet.execute(calls); // the member signs: exact approve + contribute
-}
+const circle = await client.readCircle(vault); // throws unless the vault is pinned
+// Pin check, current round and the vault's own contribution, all read from the chain:
+const calls = await client.verifiedContribution(vault);
+await memberWallet.execute(calls); // the member signs: exact approve + contribute
 ```
+
+`client.calls.*` are plain builders: they check that addresses are well formed, not that the vault is pinned or that the amount is right. Call `verifyCircle` first and take amounts and rounds from `readCircle`, or use `verifiedContribution`, which does both.
 
 | Read | Returns |
 |---|---|
 | `verifyCircle(vault)` | `true` only for a pinned circle of the configured factory |
+| `verifiedContribution(vault)` | exact approve + contribute for the current round, amount read from the vault; throws for an unpinned vault or a circle that is not Active |
 | `readCircle(vault)` | `phase`, `memberCapacity`, `size`, `contributionBaseUnits`, `contribution` ("$25"), `periodKind`, `currentRound`, `orderVersion`, `payoutOrder`, `deadlines` and per-round `recipient`, `deadline`, `closesAt`, `settled`, `payoutOwedBaseUnits`, `paidCount`, `expectedPayers` |
 
 | Unsigned calls (`client.calls.*`) | Signed by |

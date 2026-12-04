@@ -31,6 +31,12 @@ export interface ChainConfig {
   savingsVaultClassHash?: string;
   /** Optional block of the savings factory deployment (event-scan lower bound). */
   savingsDeployBlock?: number;
+  /**
+   * NEXT_PUBLIC_INVITE_TICKETS=1 (off by default): the pinned rotating class is CircleVaultV2,
+   * so members join with an invite ticket the organizer signed (docs/CONTRACT_INTERFACE.md,
+   * "Proposed V2"). The factory and class variables then name the V2 deployment.
+   */
+  inviteTickets?: boolean;
 }
 
 const HEX = /^0x[0-9a-fA-F]{1,64}$/;
@@ -164,6 +170,7 @@ export function readChainConfig(
     vaultClassHash: normalizeFelt(vaultClassHash),
     ...(deployBlock === undefined ? {} : { deployBlock }),
     ...savings,
+    ...(env.NEXT_PUBLIC_INVITE_TICKETS?.trim() === "1" ? { inviteTickets: true } : {}),
   };
 }
 
@@ -224,6 +231,8 @@ export function publicEnv(): Record<string, string | undefined> {
     NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS: process.env.NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS,
     NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH: process.env.NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH,
     NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK: process.env.NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK,
+    // V2 invite tickets (off unless exactly "1"; ChainConfig.inviteTickets).
+    NEXT_PUBLIC_INVITE_TICKETS: process.env.NEXT_PUBLIC_INVITE_TICKETS,
     NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION:
       process.env.NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,

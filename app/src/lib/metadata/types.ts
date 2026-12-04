@@ -1,3 +1,4 @@
+import type { SignedInviteTicket } from "../contract/inviteTicket";
 /**
  * Off-chain circle metadata. Only presentation data lives here: circle name, home
  * timezone, local deadline time, a SHA-256 of the invite code and member display
@@ -62,6 +63,11 @@ export interface CircleMetadataRecord {
    * join proof while allowing a fresh re-join transaction to claim again.
    */
   spentPrivateProofTxs?: Record<string, number>;
+  /**
+   * V2 vaults (NEXT_PUBLIC_INVITE_TICKETS): the organizer's signed invite ticket for this vault,
+   * shown with the invite code. The vault checks the signature itself; the server only stores it.
+   */
+  inviteTicket?: SignedInviteTicket;
 }
 
 /** What a holder of the invite code may read. */
@@ -73,6 +79,8 @@ export interface CircleMetadataView {
   organizer: string;
   fromBlock?: number;
   claims: Array<Pick<MemberClaim, "address" | "displayName" | "verified" | "source">>;
+  /** V2 vaults only: the organizer's signed ticket, omitted once it expired. */
+  inviteTicket?: SignedInviteTicket;
 }
 
 export interface SignedEnvelope {
@@ -90,6 +98,8 @@ export interface RegisterCircleBody extends SignedEnvelope {
   localTime: string;
   inviteCodeHash: string;
   organizerName: string;
+  /** Optional V2 invite ticket in encodeSignedInviteTicket form; part of the signed fields. */
+  inviteTicket?: string;
 }
 
 /** Organizer adds one more invite code (e.g. on a second device). The code itself never leaves the device. */

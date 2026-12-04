@@ -6,9 +6,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildRequestJoinWithTicketCall,
+  encodeSignedInviteTicket,
   INVITE_DOMAIN_VERSION,
   inviteTicketMessageHash,
   inviteTicketTypedData,
+  MAX_INVITE_SIGNATURE_LEN,
+  parseSignedInviteTicket,
 } from "../contract/inviteTicket";
 
 // Same vector as `the_ticket_hash_is_the_snip12_hash_starknet_js_computes` in invites.cairo.
@@ -49,5 +52,28 @@ describe("V2 invite tickets", () => {
     expect(call.calldata).toEqual(["4660", "7", "1700086400", "2", "170", "187"]);
     expect(() => buildRequestJoinWithTicketCall(VECTOR, [])).toThrow();
     expect(() => buildRequestJoinWithTicketCall(VECTOR, Array(129).fill("0x1"))).toThrow();
+  });
+
+  it("stores a signed ticket in one canonical string form and refuses anything else", () => {
+    const encoded = encodeSignedInviteTicket({ epoch: 3, expiresAt: 1_900_000_000, signature: ["0x0AB", "12"] });
+    expect(encoded).toBe("v1:3:1900000000:0xab,0xc");
+    expect(parseSignedInviteTicket(encoded)).toEqual({ epoch: 3, expiresAt: 1_900_000_000, signature: ["0xab", "0xc"] });
+    const max = Array.from({ length: MAX_INVITE_SIGNATURE_LEN }, () => "0x1").join(",");
+    expect(parseSignedInviteTicket(`v1:0:1:${max}`)?.signature).toHaveLength(MAX_INVITE_SIGNATURE_LEN);
+    for (const bad of [
+      `v1:0:1:${max},0x1`, // 129 felts
+      "v1:0:1:", // no signature
+      "v1:0:0:0x1", // no expiry
+      "v1:4294967296:1:0x1", // epoch beyond u32
+      "v1:0:1:0x01", // not canonical
+      "v1:0:1:0xAB", // upper case
+      "v2:0:1:0x1",
+      `v1:0:1:0x${"f".repeat(64)}`, // not a felt
+      42,
+      null,
+    ]) {
+      expect(parseSignedInviteTicket(bad)).toBeNull();
+    }
+    expect(() => encodeSignedInviteTicket({ epoch: 0, expiresAt: 1, signature: [] })).toThrow();
   });
 });

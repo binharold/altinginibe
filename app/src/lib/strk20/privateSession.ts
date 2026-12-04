@@ -354,14 +354,15 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
     }
     await assertPrivateWalletNetwork(conn);
     if (connection !== conn) return;
-    if (config.savingsFactoryAddress && config.savingsVaultClassHash) {
-      const pin = await verifyVaultPin(rpc, config, vault);
-      if (connection !== conn) return;
-      if (!pin.ok || pin.mode !== "rotating") {
-        throw new CircleTxError("PRIVATE_CALL_REJECTED", {
-          message: "Private mode is only available for rotating circles.",
-        });
-      }
+    // Every bind checks the full vault pin (class hash, factory registry, factory(), token()),
+    // not only when a savings factory is configured (2026-12-04 review): a shadow account is
+    // never bound to, or funded for, a contract that is not one of our rotating circles.
+    const pin = await verifyVaultPin(rpc, config, vault);
+    if (connection !== conn) return;
+    if (!pin.ok || pin.mode !== "rotating") {
+      throw new CircleTxError("PRIVATE_CALL_REJECTED", {
+        message: "Private mode is only available for verified rotating circles.",
+      });
     }
     await ensureInfra(rpc, infra);
     if (connection !== conn) return;

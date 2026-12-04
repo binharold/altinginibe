@@ -9,6 +9,7 @@ import {
   handleAddInviteCode,
   handleClaim,
   handleRegister,
+  handleReleaseClaim,
   handleView,
   INVITE_CODE_TTL_SECONDS,
   type MetadataDeps,
@@ -17,7 +18,7 @@ import {
 import { limitVault, toResponse } from "../metadata/server";
 import { MemoryMetadataStore } from "../metadata/store";
 import { buildCircleActionTypedData, sha256Hex } from "../metadata/typedData";
-import { MemoryRateLimiter, METADATA_WRITE_PER_VAULT } from "../rateLimit";
+import { MemoryRateLimiter, METADATA_RELEASE_PER_ACCOUNT, METADATA_WRITE_PER_ACCOUNT, METADATA_WRITE_PER_VAULT } from "../rateLimit";
 import { CHAIN_ID, FakeChain, installVault, signTyped, TEST_CONFIG, VAULT } from "./fakeChain";
 
 const ORG = "0xa11ce";
@@ -57,9 +58,9 @@ async function claimBody(address: string, key: string, displayName: string, issu
 /** Wires the real per-vault limiter (server.ts limitVault) on a private in-memory limiter. */
 function withVaultLimit(deps: MetadataDeps, limiter = new MemoryRateLimiter()) {
   const calls: VaultLimitKind[] = [];
-  deps.limitVault = (kind, vault) => {
+  deps.limitVault = (kind, vault, subject) => {
     calls.push(kind);
-    return limitVault(kind, vault, { limiter, nowMs: NOW * 1000 });
+    return limitVault(kind, vault, { limiter, nowMs: NOW * 1000, subject });
   };
   return calls;
 }
@@ -126,20 +127,71 @@ describe("X-1: per-vault limits are counted only after cheap checks, in separate
     expect((await handleView(VAULT, { inviteCode: replacement }, deps)).status).toBe(404);
   });
 
-  it("refuses over the per-vault claim limit with 429 + Retry-After before any RPC work", async () => {
+  it("counts verified claims per (vault, account): over the limit gives 429 + Retry-After", async () => {
     const limiter = new MemoryRateLimiter();
-    withVaultLimit(deps, limiter);
-    for (let i = 0; i < METADATA_WRITE_PER_VAULT.limit; i += 1) {
-      await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW + i), deps);
+    const calls = withVaultLimit(deps, limiter);
+    for (let i = 0; i < METADATA_WRITE_PER_ACCOUNT.limit; i += 1) {
+      expect((await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW - 300 + i), deps)).status).toBe(200);
     }
-    const readsBefore = chain.reads.length;
-    const res = await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW + 500), deps);
+    const res = await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW), deps);
     expect(res.status).toBe(429);
-    expect(chain.reads.length).toBe(readsBefore);
+    expect(calls.every((kind) => kind === "claimAccount")).toBe(true);
     const http = toResponse(res);
     expect(http.status).toBe(429);
     expect(Number(http.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(http.headers.get("cache-control")).toBe("no-store");
+    // Another member of the same circle is not affected by Bob's bucket.
+    chain.addAccount(CAROL, CAROL_KEY);
+    expect(await handleClaim(VAULT, await claimBody(CAROL, CAROL_KEY, "Carol", NOW), deps)).toEqual({
+      status: 200,
+      body: { verified: true },
+    });
+  });
+
+  it("keeps the verified claim quota available when the cleanup quota is full", async () => {
+    const limiter = new MemoryRateLimiter();
+    withVaultLimit(deps, limiter);
+    expect((await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW - 1), deps)).status).toBe(200);
+
+    for (let i = 0; i < METADATA_RELEASE_PER_ACCOUNT.limit; i += 1) {
+      await limitVault("releaseAccount", VAULT, { limiter, subject: normalizeFelt(BOB), nowMs: NOW * 1000 });
+    }
+
+    const release = await handleReleaseClaim(VAULT, { inviteCode: CODE, address: BOB }, deps);
+    expect(release.status).toBe(429);
+    expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bobby"), deps)).toEqual({
+      status: 200,
+      body: { verified: true },
+    });
+  });
+
+  it("audit #4: an invite holder flooding unverified claims cannot block a member's verified claim", async () => {
+    const limiter = new MemoryRateLimiter();
+    withVaultLimit(deps, limiter);
+    let capped: Awaited<ReturnType<typeof handleClaim>> | undefined;
+    for (let i = 0; i < METADATA_WRITE_PER_VAULT.limit * 2; i += 1) {
+      // Undeployed random addresses: accepted as unverified without a checkable signature.
+      const ghost = `0x${(0x9000 + i).toString(16)}`;
+      const res = await handleClaim(VAULT, await claimBody(ghost, "0x1234", `G${i}`, NOW), deps);
+      if (res.status === 429) capped = res;
+    }
+    expect(capped?.status).toBe(429);
+    expect((capped?.body as { code?: string }).code).toBe("UNVERIFIED_CAP");
+    // The real member's verified claim uses its own (vault, account) bucket.
+    expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW), deps)).toEqual({
+      status: 200,
+      body: { verified: true },
+    });
+  });
+
+  it("counts views per (vault, client): one client cannot use up another client's view budget", async () => {
+    withVaultLimit(deps);
+    let last = 200;
+    for (let i = 0; i < 1000 && last === 200; i += 1) {
+      last = (await handleView(VAULT, { inviteCode: CODE }, deps, "client-a")).status;
+    }
+    expect(last).toBe(429);
+    expect((await handleView(VAULT, { inviteCode: CODE }, deps, "client-b")).status).toBe(200);
   });
 });
 

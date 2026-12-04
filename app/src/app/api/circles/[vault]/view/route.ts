@@ -3,6 +3,7 @@ import {
   decodeVaultParam,
   getMetadataDeps,
   limitMetadataRequest,
+  metadataClientId,
   methodNotAllowed,
   notConfigured,
   readJsonBody,
@@ -28,5 +29,6 @@ export async function POST(
   if (!deps) return notConfigured();
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
-  return respond(() => handleView(decoded, body, deps));
+  const clientId = metadataClientId(request);
+  return respond(() => handleView(decoded, body, deps, clientId));
 }

@@ -1,18 +1,22 @@
-# Sabah notu · 2 Aralık 2026
+# Sabah notu · 4 Aralık 2026
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
-## Yeni: 4 Aralık güvenlik düzeltmeleri (PR #33 açık, birleştirilmedi)
+## Yeni: 4 Aralık takip PR'ı (açık, birleştirilmedi)
 
-- 14 bulguluk incelemenin kalan düzeltmeleri PR #33'te. Bir kısmını (otomatik kapatıcı, istatistik, organizatör kotası, davet yenileme) zaten birleşmiş olan PR #32 çözmüştü; PR #33 onunla uyumlu hale getirildi. Para kaybı riski olan bulgu yoktu; kontratlara dokunulmadı.
-- PR #33'ün düzelttikleri:
-  - çöp isteklerin herkesin gazsız işlemini durdurması;
-  - kayıt hatasında çemberin isimsiz kalması (artık "Kurulumu tamamla" düğmesi var);
-  - sahte isimlerin yeni katılımları kilitlemesi;
-  - hesap başına günde en fazla 5 sponsorlu çember;
-  - sağlayıcı işlemi açıkça reddederse sponsor kotasının geri verilmesi.
-- Değiştirilmeyen 2 madde ve nedenleri: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
-- İsterseniz PR'ı GitHub'da inceleyip birleştirin.
+- **PR #33 birleşti** (14 bulguluk incelemenin düzeltmeleri).
+- **Bu PR'da:**
+  - Davet linki olan biri, bir çemberdeki isim kaydı ve görüntüleme sınırını doldurup diğer üyeleri engelleyemiyor (bulgu 4).
+  - Sayfa güvenlik kuralı (CSP) artık varsayılan olarak **zorunlu** (bulgu 14). Telefonda giriş/ödeme bozulursa Netlify'da `CSP_SCRIPT_POLICY` = `report` girip **Clear cache and deploy** yapın ve ajana söyleyin.
+  - Cüzdan, gizli mod (STRK20) ve ortak (partner) kodu baştan sona okundu:
+    - gizli mod artık her çemberi bağlamadan önce kasayı tam doğruluyor;
+    - ortak istemciye tutarı zincirden okuyan güvenli ödeme fonksiyonu eklendi.
+  - **V2 davet biletleri uygulamaya bağlandı**, ama varsayılan kapalı (`NEXT_PUBLIC_INVITE_TICKETS`). Yerel zincirde uçtan uca çalışıyor.
+- **Yapamadıklarım:**
+  - V2'yi Sepolia'ya kurmak: deployer anahtarınız burada yok.
+  - Cartridge passkey imzasının 128 alan sınırına sığdığını gerçek cüzdan olmadan doğrulamak. Tarayıcıya göre imza uzayabiliyor; sığmazsa uygulama bileti kaydetmiyor.
+  - 50 eski dalı silmek: oturumun GitHub erişimi silmeyi reddetti (403). Dalları https://github.com/binharold/altinginibe/branches adresinden siz silin; liste [archive/branches.md](archive/branches.md)'de.
+- Ayrıntılar: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
 
 ## Şu anki durum (2 Aralık akşam)
 
@@ -41,9 +45,9 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Sabah yapılacaklar
 
-1. **Kontrat V2 ([PR #28](https://github.com/binharold/altinginibe/pull/28), birleşti):** Sepolia'ya kurmadan önce gerçek bir Cartridge passkey imzasının 128 alan sınırına sığdığı ve organizatör hesabının `'VALID'` döndürdüğü denenmeli. Sonra ajana: "V2'yi Sepolia'ya kur ve uygulamaya bağla."
+1. **Kontrat V2:** uygulamaya bağlandı (varsayılan kapalı). Sepolia'ya kurmadan önce gerçek bir Cartridge passkey ile denenmeli: imza 128 alana sığıyor mu, organizatör hesabı `'VALID'` döndürüyor mu? Sonra ajana: "V2'yi Sepolia'ya kur".
 2. **Eski dalları silmek (isteğe bağlı, ~5 dakika):**
-   - https://github.com/binharold/altinginibe/branches adresinde `ai-panel/...` ve birleşmiş `feature/...` dallarının yanındaki çöp kutusu simgesine basın. `main` ve açık PR'ın dalı `feature/vault-v2-invites` kalsın.
+   - https://github.com/binharold/altinginibe/branches adresinde [archive/branches.md](archive/branches.md) tablosundaki 50 dalın yanındaki çöp kutusu simgesine basın. `main` ve açık PR'ın dalı `claude/friendly-heisenberg-ogufcr` kalsın.
    - Hiçbir şey kaybolmaz: liste ve geri getirme komutu [archive/branches.md](archive/branches.md)'de.
 3. **Kilitli birikim kasası Sepolia'da (1. aşama bitti, 1 Aralık):**
    - **Kilit açılışı: 3 Aralık 2026 12:53:36 UTC = Türkiye saatiyle 15:53:36.**
@@ -56,7 +60,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
    - Ödeme fazladan onay ve gas istemeden geçiyor mu?
    - "Çemberden ayrıl" passkey onayı istiyor mu?
    - Cartridge giriş penceresinde hangi seçenekler var (passkey, Google, SMS, şifre)?
-   - Konsolda CSP uyarısı var mı? Uyarı yoksa Netlify'da `CSP_SCRIPT_POLICY` = `enforce` girip **Clear cache and deploy** yapın ve testi tekrarlayın ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy)).
+   - Konsolda `Refused to ...` uyarısı var mı? CSP artık zorunlu. Giriş veya ödeme bozulursa Netlify'da `CSP_SCRIPT_POLICY` = `report` girip **Clear cache and deploy** yapın ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy)).
    - Sonra ajana: "Passkey testini yaptım, sonuç şu: <ne gördünüz>."
 6. **STRK20 gizli mod elle testi (bilgisayar tarayıcısı):**
    - Ready veya Xverse kurun (Sepolia).

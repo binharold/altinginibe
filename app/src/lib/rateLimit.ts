@@ -39,11 +39,24 @@ export const METADATA_WRITE_PER_IP: RateLimitRule = {
   windowSeconds: 60,
   sharedLimit: 2_000,
 };
+/** Verified name claims per (vault, account) per minute. Ten covers the re-claim backoff. */
+export const METADATA_WRITE_PER_ACCOUNT: RateLimitRule = {
+  scope: "circles:write:account",
+  limit: 10,
+  windowSeconds: 60,
+};
+/** Unsigned cleanup of a stale claim has a separate per-vault and per-address quota. */
+export const METADATA_RELEASE_PER_ACCOUNT: RateLimitRule = {
+  scope: "circles:release:account",
+  limit: 10,
+  windowSeconds: 60,
+};
 /**
- * Member claims per vault per minute. A 30-member circle joining at once needs about two
- * writes per member (unverified claim, then the verified re-claim after request_join).
- * Counted only AFTER the invite code matched (handlers.ts), so someone who merely knows the
- * public vault address cannot use up a circle's budget (R7 cross-review X-1).
+ * Unverified member claims per vault per minute (a 30-member circle joining at once writes one
+ * each before request_join). Counted only after the invite code matched and the signature was
+ * checked (handlers.ts), so neither someone who merely knows the public vault address (R7
+ * cross-review X-1) nor an invite holder's flood (2026-12-04 audit) can block verified names:
+ * those count per account (METADATA_WRITE_PER_ACCOUNT).
  */
 export const METADATA_WRITE_PER_VAULT: RateLimitRule = {
   scope: "circles:write:vault",

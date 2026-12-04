@@ -63,3 +63,53 @@ export function buildRequestJoinWithTicketCall(ticket: InviteTicket, signature: 
     calldata: CallData.compile([ticket.vault, ticket.epoch, ticket.expiresAt, signature.length, ...signature]),
   };
 }
+
+/** A signed ticket as the metadata store keeps it; the vault is the record's own vault. */
+export interface SignedInviteTicket {
+  epoch: number;
+  expiresAt: number;
+  signature: string[];
+}
+
+const FELT_HEX = /^0x[0-9a-f]{1,64}$/;
+const FELT_PRIME = (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+
+function canonicalFelt(raw: string): string | null {
+  const trimmed = raw.trim().toLowerCase();
+  if (!/^(0x[0-9a-f]{1,64}|\d{1,78})$/.test(trimmed)) return null;
+  const value = BigInt(trimmed);
+  return value < FELT_PRIME ? `0x${value.toString(16)}` : null;
+}
+
+/**
+ * The one string form of a signed ticket inside the organizer's signed register fields:
+ * `v1:<epoch>:<expiresAt>:<felt>,<felt>,...` with canonical lowercase hex felts.
+ */
+export function encodeSignedInviteTicket(ticket: SignedInviteTicket): string {
+  const parsed = parseSignedInviteTicket(
+    `v1:${ticket.epoch}:${ticket.expiresAt}:${ticket.signature.map((f) => canonicalFelt(String(f)) ?? "x").join(",")}`
+  );
+  if (!parsed) throw new RangeError("Invalid signed invite ticket.");
+  return `v1:${parsed.epoch}:${parsed.expiresAt}:${parsed.signature.join(",")}`;
+}
+
+/** Parses the string form; null for anything malformed (the server answers 400). */
+export function parseSignedInviteTicket(raw: unknown): SignedInviteTicket | null {
+  if (typeof raw !== "string" || raw.length > 12_000) return null;
+  const match = /^v1:(\d{1,10}):(\d{1,15}):([0-9a-fx,]+)$/.exec(raw);
+  if (!match) return null;
+  const epoch = Number(match[1]);
+  const expiresAt = Number(match[2]);
+  if (epoch > 0xffffffff || !Number.isSafeInteger(expiresAt) || expiresAt <= 0) return null;
+  const parts = match[3].split(",");
+  if (parts.length < 1 || parts.length > MAX_INVITE_SIGNATURE_LEN) return null;
+  const signature: string[] = [];
+  for (const part of parts) {
+    if (!FELT_HEX.test(part) || canonicalFelt(part) !== part) return null;
+    signature.push(part);
+  }
+  return { epoch, expiresAt, signature };
+}
+
+/** A ticket is valid as long as the invite link (30 days); the organizer signs a new one after. */
+export const INVITE_TICKET_TTL_SECONDS = 30 * 24 * 60 * 60;

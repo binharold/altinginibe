@@ -48,6 +48,19 @@ export const VAULT_WRITE_ENTRYPOINTS = {
   payArrears: "pay_arrears",
 } as const;
 
+/**
+ * CircleVaultV2 invites (IInvites). Kept out of VAULT_WRITE_ENTRYPOINTS on purpose: the passkey
+ * session policies and the sponsored-call allowlist stay as they are, so a ticket join asks for
+ * the passkey (docs/DECISIONS.md, 2026-12-04).
+ */
+export const INVITE_ENTRYPOINTS = {
+  requestJoinWithTicket: "request_join_with_ticket",
+  revokeInvites: "revoke_invites",
+  inviteEpoch: "invite_epoch",
+  inviteHash: "invite_hash",
+  isRejected: "is_rejected",
+} as const;
+
 export const VAULT_VIEW_ENTRYPOINTS = {
   config: "config",
   organizer: "organizer",

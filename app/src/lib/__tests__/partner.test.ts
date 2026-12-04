@@ -51,7 +51,7 @@ describe("partner client", () => {
   it("has no way to take a key or sign: reads plus unsigned call builders only", () => {
     const client = createPartnerClient(CONFIG, { rpc: new FakeChain() });
     expect(client.version).toBe(PARTNER_API_VERSION);
-    expect(Object.keys(client).sort()).toEqual(["calls", "config", "readCircle", "verifyCircle", "version"]);
+    expect(Object.keys(client).sort()).toEqual(["calls", "config", "readCircle", "verifiedContribution", "verifyCircle", "version"]);
     expect(Object.keys(client.calls).sort()).toEqual([
       "approveMember", "cancel", "confirmOrder", "contribute", "createCircle", "leave", "payArrears",
       "rejectRequest", "releasePayout", "requestJoin", "setPayoutOrder", "settleRound", "start",
@@ -90,5 +90,19 @@ describe("partner client", () => {
 
     expect(await client.verifyCircle("0xdead")).toBe(false);
     await expect(client.readCircle("0xdead")).rejects.toThrow(/Not a circle/);
+  });
+
+  it("verifiedContribution takes the round and the amount from the chain and refuses unpinned vaults", async () => {
+    const client = createPartnerClient(CONFIG, { rpc: activeChain() });
+    const calls = await client.verifiedContribution(VAULT);
+    expect(calls.map((c) => c.entrypoint)).toEqual(["approve", "contribute"]);
+    expect(calls[0].calldata.slice(1)).toEqual(["25000000", "0"]);
+    expect(normalizeFelt(calls[0].calldata[0])).toBe(normalizeFelt(VAULT));
+    await expect(client.verifiedContribution("0xdead")).rejects.toThrow(/Not a circle/);
+    const forming = new FakeChain();
+    installVault(forming, { organizer: ORG });
+    await expect(
+      createPartnerClient(CONFIG, { rpc: forming }).verifiedContribution(VAULT)
+    ).rejects.toThrow(/not taking contributions/);
   });
 });

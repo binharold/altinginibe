@@ -25,9 +25,18 @@ import {
 import {
   CONTRACT_EVENTS,
   ERC20_ENTRYPOINTS,
+  INVITE_ENTRYPOINTS,
   SAVINGS_VAULT_VIEW_ENTRYPOINTS,
   VAULT_VIEW_ENTRYPOINTS,
 } from "../contract/names";
+import {
+  buildRequestJoinWithTicketCall,
+  encodeSignedInviteTicket,
+  INVITE_TICKET_TTL_SECONDS,
+  inviteTicketMessageHash,
+  inviteTicketTypedData,
+  MAX_INVITE_SIGNATURE_LEN,
+} from "../contract/inviteTicket";
 import {
   buildConfirmScheduleCall,
   buildReleaseSavingsCall,
@@ -95,9 +104,11 @@ import { txStatusBus, type CircleSigner } from "./signer";
 import {
   isHexAddress,
   isRegisteredCircle,
+  readVaultOrganizer,
   verifyVaultPin,
   type VaultCheck,
 } from "./vaultPin";
+import { shortString } from "starknet";
 
 import {
   MAX_CLAIMED_PENDING_CHECKS,
@@ -314,6 +325,8 @@ interface PendingSetup {
     localTime: string;
     inviteCodeHash: string;
     organizerName: string;
+    /** V2 (NEXT_PUBLIC_INVITE_TICKETS): the signed ticket, encodeSignedInviteTicket form. */
+    inviteTicket?: string;
   };
   mode: "rotating" | "savings";
   /** Rotating circles: the organizer also joins (CreateCircleInput.organizerIsMember). */
@@ -595,6 +608,63 @@ export class StarknetCircleService implements CircleService {
 
   async getChainTime(): Promise<number> {
     return this.rpc.getBlockTimestamp();
+  }
+
+  /**
+   * V2 invite ticket for `vault`, signed by the organizer's own wallet: the vault's current
+   * invite_epoch, valid for INVITE_TICKET_TTL_SECONDS. The vault's invite_hash must equal the
+   * app's SNIP-12 hash, and the signature must fit MAX_INVITE_SIGNATURE_LEN, or nothing is
+   * stored (a ticket the vault would refuse is never shared).
+   */
+  private async signInviteTicket(signer: CircleSigner, vault: Address): Promise<string> {
+    const [epoch, now, chainHex] = await Promise.all([
+      this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
+      this.getChainTime(),
+      this.rpc.getChainId(),
+    ]);
+    const ticket = { vault: normalizeFelt(vault), epoch, expiresAt: now + INVITE_TICKET_TTL_SECONDS };
+    const chainId = shortString.decodeShortString(chainHex);
+    const onChainHash = (
+      await this.view(vault, INVITE_ENTRYPOINTS.inviteHash, [ticket.vault, String(epoch), String(ticket.expiresAt)])
+    )[0];
+    if (!sameFelt(onChainHash, inviteTicketMessageHash(ticket, signer.address, chainId))) {
+      throw new Error("The vault's invite_hash differs from the app's ticket hash.");
+    }
+    const signature = (await signer.signTypedData(inviteTicketTypedData(ticket, chainId))).map((f) =>
+      normalizeFelt(f)
+    );
+    if (signature.length < 1 || signature.length > MAX_INVITE_SIGNATURE_LEN) {
+      throw new CircleTxError("BAD_TICKET", {
+        message: `The wallet's signature has ${signature.length} felts; an invite ticket allows 1 to ${MAX_INVITE_SIGNATURE_LEN}.`,
+      });
+    }
+    return encodeSignedInviteTicket({ epoch, expiresAt: ticket.expiresAt, signature });
+  }
+
+  /**
+   * The join call for `account`: request_join on V1 and savings vaults, and for V2 organizers.
+   * Other V2 members use request_join_with_ticket with the organizer's stored ticket. A missing,
+   * expired or revoked ticket throws BAD_TICKET before anything is signed.
+   */
+  private async joinCallFor(vault: Address, account: Address): Promise<ContractCall> {
+    if (!this.config.inviteTickets || (await this.vaultMode(vault)) === "savings") {
+      return buildRequestJoinCall(vault);
+    }
+    const organizer = await readVaultOrganizer(this.rpc, vault);
+    if (sameFelt(organizer, account)) return buildRequestJoinCall(vault);
+    const code = this.keyring.get(vault);
+    const view = code ? await this.metadata.view(vault, code) : null;
+    const ticket = view?.inviteTicket;
+    if (!ticket) throw new CircleTxError("BAD_TICKET");
+    const [epoch, now] = await Promise.all([
+      this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
+      this.getChainTime(),
+    ]);
+    if (ticket.epoch !== epoch || ticket.expiresAt < now) throw new CircleTxError("BAD_TICKET");
+    return buildRequestJoinWithTicketCall(
+      { vault: normalizeFelt(vault), epoch: ticket.epoch, expiresAt: ticket.expiresAt },
+      ticket.signature
+    );
   }
 
   async readVaultConfig(vault: Address): Promise<VaultConfig> {
@@ -1272,12 +1342,16 @@ export class StarknetCircleService implements CircleService {
     this.keyring.set(vault, inviteCode);
     this.keyring.setLastUsed(vault);
 
+    // V2: the organizer signs the invite ticket once; it travels with the circle's details and
+    // members send it with request_join_with_ticket.
+    const inviteTicket = this.config.inviteTickets ? await this.signInviteTicket(signer, vault) : undefined;
     const fields = {
       name,
       homeTimezone: input.homeTimezone,
       localTime: input.localTime,
       inviteCodeHash: await sha256Hex(inviteCode),
       organizerName,
+      ...(inviteTicket ? { inviteTicket } : {}),
     };
     await this.registerNewVault(signer, vault, organizerAddress, {
       organizer: normalizeFelt(signer.address),
@@ -1413,6 +1487,9 @@ export class StarknetCircleService implements CircleService {
     }
     const expectedAccount = normalizeFelt(joiningSigner.address);
     const vault = normalizeFelt(circleId);
+    // V2: find the organizer's ticket before anything is signed, so a missing or stale ticket
+    // stops the join early with BAD_TICKET instead of after the name claim.
+    const joinCall = await this.joinCallFor(vault, expectedAccount);
     await this.ensureSessionCovers?.(vault);
     let first: { verified: boolean };
     try {
@@ -1437,7 +1514,7 @@ export class StarknetCircleService implements CircleService {
       }
       first = { verified: false };
     }
-    await this.send("requestJoin", [buildRequestJoinCall(vault)], member.address);
+    await this.send("requestJoin", [joinCall], member.address);
     this.keyring.setLastUsed(vault);
     if (!first.verified) {
       // A counterfactual (not yet deployed) account can only leave an "unverified"
@@ -1467,6 +1544,13 @@ export class StarknetCircleService implements CircleService {
     displayName: string,
     signer: CircleSigner
   ): Promise<CircleDetails> {
+    if (this.config.inviteTickets) {
+      // A shadow account may not call request_join_with_ticket (lib/strk20/actions.ts), and
+      // request_join is organizer-only on V2: refuse before anything is sent.
+      throw new CircleTxError("PRIVATE_CALL_REJECTED", {
+        message: "Private mode does not support invite-ticket circles yet.",
+      });
+    }
     const shadow = signer.privateShadow;
     if (!shadow || !sameFelt(shadow.vault, vault)) {
       throw new CircleTxError("WRONG_ACCOUNT", {

@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 // A-5: every page response carries the script policy with a fresh nonce, every script tag the
-// server renders carries that nonce, and the browser refuses nothing. The policy is report-only by default;
-// CSP_SCRIPT_POLICY=enforce applies the same policy (docs/DEPLOY.md, "Page script policy").
+// server renders carries that nonce, and the browser refuses nothing. The policy is enforced by default;
+// CSP_SCRIPT_POLICY=report sends the same policy as report-only (docs/DEPLOY.md, "Page script policy").
 type WithViolations = Window & { __cspViolations?: string[] };
 
 for (const path of ["/", "/create", "/stats"]) {
