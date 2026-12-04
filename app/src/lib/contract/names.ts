@@ -146,6 +146,9 @@ export const CONTRACT_ERRORS = {
   NOTHING_OWED: "NOTHING_OWED",
   TOKEN_FAILED: "TOKEN_FAILED",
   BAD_AMOUNT: "BAD_AMOUNT",
+  // V2 invites (CircleVaultV2, under review).
+  BAD_TICKET: "BAD_TICKET",
+  REJECTED: "REJECTED",
 } as const;
 
 export const PERIOD_KIND_ENUM = {

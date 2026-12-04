@@ -121,6 +121,8 @@ const CONTRACT_INTERFACE_FIXTURE = {
     "NOTHING_OWED",
     "TOKEN_FAILED",
     "BAD_AMOUNT",
+    "BAD_TICKET",
+    "REJECTED",
   ],
 } as const;
 

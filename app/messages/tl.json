@@ -393,7 +393,9 @@
     "PRIVATE_IDENTITY_MISMATCH": "Hindi makumpirma on-chain ang pribadong pagkakakilanlan mo para sa paluwagang ito. Walang naipadala. Ikonekta ulit ang wallet mo at subukan ulit.",
     "PRIVATE_WRONG_NETWORK": "Ilipat ang wallet mo sa Starknet Sepolia at kumonekta ulit. Walang naipadala.",
     "PRIVATE_INFRA_CHANGED": "Nagbago ang mga pribadong contract ng STRK20. Naka-pause ang private mode hanggang ma-update ang app. Walang naipadala.",
-    "PRIVATE_CALL_REJECTED": "Hindi pinapayagan ang aksyong ito para sa pribadong pagkakakilanlan (sa sarili nitong paluwagan lang ito puwedeng kumilos). Walang naipadala."
+    "PRIVATE_CALL_REJECTED": "Hindi pinapayagan ang aksyong ito para sa pribadong pagkakakilanlan (sa sarili nitong paluwagan lang ito puwedeng kumilos). Walang naipadala.",
+    "BAD_TICKET": "Hindi na balido ang invite link na ito. Humingi ng bago sa organizer.",
+    "REJECTED": "Tinanggihan ng organizer ang hiling mo para sa paluwagang ito."
   },
   "reminders": {
     "title": "Mga paalala sa bayad",

@@ -93,6 +93,30 @@ pub trait ICircleVault<T> {
     fn pay_arrears(ref self: T, round: u16);
 }
 
+// ------------------------------------------------------------ V2 invites (proposal)
+// Spec: docs/CONTRACT_INTERFACE.md, "Proposed V2". CircleVaultV2 embeds ICircleVault (with
+// request_join limited to the organizer) and IInvites.
+
+/// Longest signature the vault forwards to the organizer's account (felts).
+pub const MAX_INVITE_SIGNATURE_LEN: u32 = 128;
+
+/// An invite signed by the organizer (SNIP-12 revision 1).
+#[derive(Copy, Drop, Debug, PartialEq, Serde)]
+pub struct InviteTicket {
+    pub vault: ContractAddress,
+    pub epoch: u32,
+    pub expires_at: u64,
+}
+
+#[starknet::interface]
+pub trait IInvites<T> {
+    fn invite_epoch(self: @T) -> u32;
+    fn is_rejected(self: @T, member: ContractAddress) -> bool;
+    fn invite_hash(self: @T, ticket: InviteTicket) -> felt252;
+    fn request_join_with_ticket(ref self: T, ticket: InviteTicket, signature: Span<felt252>);
+    fn revoke_invites(ref self: T);
+}
+
 // ------------------------------------------------------------ date-locked savings mode
 // Spec: docs/CONTRACT_INTERFACE.md, "Date-locked savings vault". Deployed through the
 // unchanged CircleFactory (constructed with the SavingsVault class hash).
