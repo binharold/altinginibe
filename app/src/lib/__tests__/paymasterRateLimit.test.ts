@@ -17,6 +17,7 @@ import {
   InMemoryRateLimiter,
   type PaymasterPolicyDeps,
 } from "../paymasterPolicy";
+import { MemoryRateLimiter } from "../rateLimit";
 import { NETLIFY_ENV, netlifyEdgeHeaders } from "./fixtures/netlify";
 import { buildBody, CREATE_CIRCLE } from "./fixtures/snip29";
 
@@ -153,6 +154,14 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
   });
 
   it("R5-C-05: enforces the overall sponsor cap across distinct valid IPs on Netlify", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }), { status: 200 })
+    );
+    const configured = {
+      ...NETLIFY_ENV,
+      PAYMASTER_API_KEY: "test-secret-key-xyz",
+      PAYMASTER_URL: "https://paymaster.example.invalid/rpc",
+    };
     const perIpLimiter = new InMemoryRateLimiter(5, 60_000);
     const overallLimiter = new InMemoryRateLimiter(2, 60_000);
     const send = async (ip: string) =>
@@ -161,14 +170,53 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
           makeValidRequest(netlifyEdgeHeaders({ ip })),
           deps,
           perIpLimiter,
-          NETLIFY_ENV,
-          overallLimiter
+          configured,
+          overallLimiter,
+          { overallLimiter: new MemoryRateLimiter() }
         )
       ).status;
 
-    expect(await send("198.51.100.1")).toBe(501);
-    expect(await send("198.51.100.2")).toBe(501);
+    expect(await send("198.51.100.1")).toBe(200);
+    expect(await send("198.51.100.2")).toBe(200);
     expect(await send("198.51.100.3")).toBe(429);
+  });
+
+  it("2026-12-04 F-A: refused or unconfigured requests never use up the overall cap", async () => {
+    const perIpLimiter = new InMemoryRateLimiter(1_000, 60_000);
+    const overallLimiter = new InMemoryRateLimiter(2, 60_000);
+    const shared = new MemoryRateLimiter();
+    const junk = (ip: string) =>
+      new Request("http://localhost:3000/api/paymaster", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...netlifyEdgeHeaders({ ip }) },
+        body: "{not json",
+      });
+    // Many distinct IPs flood the proxy with malformed and unconfigured requests ...
+    for (let i = 0; i < 50; i += 1) {
+      const ip = `198.51.100.${i + 1}`;
+      expect((await handlePaymasterPost(junk(ip), deps, perIpLimiter, NETLIFY_ENV, overallLimiter, { overallLimiter: shared })).status).toBe(400);
+      expect(
+        (await handlePaymasterPost(makeValidRequest(netlifyEdgeHeaders({ ip })), deps, perIpLimiter, NETLIFY_ENV, overallLimiter, { overallLimiter: shared })).status
+      ).toBe(501);
+    }
+    // ... yet a real, policy-valid quote still gets through.
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }), { status: 200 })
+    );
+    const configured = {
+      ...NETLIFY_ENV,
+      PAYMASTER_API_KEY: "test-secret-key-xyz",
+      PAYMASTER_URL: "https://paymaster.example.invalid/rpc",
+    };
+    const ok = await handlePaymasterPost(
+      makeValidRequest(netlifyEdgeHeaders({ ip: "203.0.113.7" })),
+      deps,
+      perIpLimiter,
+      configured,
+      overallLimiter,
+      { overallLimiter: shared }
+    );
+    expect(ok.status).toBe(200);
   });
 
   it("test-runner flags alone cannot enable sponsorship", () => {

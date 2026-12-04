@@ -221,9 +221,9 @@ From the independent round-3 review [reviews/F0-contract-review-r3.md](reviews/F
 - **C-11 (medium)** applied as real tests instead of ignored placeholders, plus the reentrant mock token.
 - C-05, C-09 (invite-only on-chain, request spam), C-10 (client start window), C-12..C-14 stay open as client or process items.
 
-## Proposed V2: organizer-signed invites and a rejected list (CircleVaultV2, under review)
+## Proposed V2: organizer-signed invites and a rejected list (CircleVaultV2, merged, not deployed)
 
-Status: on branch `feature/vault-v2-invites`, **not merged and not deployed**. AGENTS.md requires a review by a different account than the author before merge.
+Status: merged into `main` on 2026-12-04 ([PR #28](https://github.com/binharold/altinginibe/pull/28)). **Not deployed**, and the app does not use it yet.
 
 - `CircleVaultV2` (`contracts/src/circle_vault_v2.cairo`) is a separate class. It is `CircleVault` with only the join path changed, so `diff src/circle_vault.cairo src/circle_vault_v2.cairo` shows the whole change.
 - `CircleVault` (V1) is byte-for-byte unchanged, and so are its deployed vaults and the app's V1 flows.

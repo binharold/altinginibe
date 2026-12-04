@@ -343,6 +343,53 @@ describe("4. /api/stats hang timeout recovery", () => {
   });
 });
 
+describe("4b. /api/stats late scan", () => {
+  it("2026-12-04: a scan that finishes after its timeout never overwrites a newer cached result", async () => {
+    resetStatsCacheForTests();
+    vi.useFakeTimers();
+    try {
+      const base = {
+        status: "ok" as const,
+        network: "sepolia" as const,
+        asOfTimestamp: 1_000,
+        circlesStarted: 0,
+        circlesCompleted: 0,
+        paymentsMade: 0,
+        contributionsCount: 0,
+        arrearsPaymentsCount: 0,
+        potsPaidOut: 0,
+        totalPaidOutBaseUnits: "0",
+        totalPaidOutUsdc: "0.000000",
+        partial: false,
+      };
+      let finishSlow: (v: typeof base & { asOfBlock: number; circlesCreated: number }) => void = () => {};
+      const slow = new Promise<typeof base & { asOfBlock: number; circlesCreated: number }>((r) => (finishSlow = r));
+      const stale = getCachedOnChainStats("late-key", () => slow, { nowMs: 1_000, timeoutMs: 50, ttlMs: 60_000 });
+      const rejection = expect(stale).rejects.toThrow(/timed out/i);
+      await vi.advanceTimersByTimeAsync(60);
+      await rejection;
+
+      const fresh = await getCachedOnChainStats(
+        "late-key",
+        async () => ({ ...base, asOfBlock: 200, circlesCreated: 2 }),
+        { nowMs: 2_000, timeoutMs: 50, ttlMs: 60_000 }
+      );
+      expect(fresh.asOfBlock).toBe(200);
+
+      finishSlow({ ...base, asOfBlock: 100, circlesCreated: 1 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      const loader = vi.fn(async () => ({ ...base, asOfBlock: 999, circlesCreated: 9 }));
+      const cached = await getCachedOnChainStats("late-key", loader, { nowMs: 3_000, timeoutMs: 50, ttlMs: 60_000 });
+      expect(cached.asOfBlock).toBe(200);
+      expect(loader).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      resetStatsCacheForTests();
+    }
+  });
+});
+
 describe("5. /api/paymaster SavingsVault mode isolation", () => {
   it("allows pinned rotating CircleVaults and rejects pinned SavingsVaults in createChainPolicyDeps.isCircle", async () => {
     const chain = new FakeChain();

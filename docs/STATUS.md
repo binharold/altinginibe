@@ -15,10 +15,11 @@ Last updated: 2026-12-04. Current state only. Finished round notes and the full 
   Tagalog, with white-label settings, the country gate (IN, GH and ZA blocked by default) and a
   passive AVNU paymaster proxy (per-account quota, shared daily budget, each signed execution
   counted once).
-- **`main`:** merged on 2026-12-02: PRs #22, #23, #24 (README, owner), #25, #26 and #27, each with green CI. Open: [PR #28](https://github.com/binharold/altinginibe/pull/28), the V2 invites contract proposal. It must not be merged before a review by a different account (AGENTS.md). The old branches are still on GitHub: removing them was stopped by the session's safety check twice (2026-12-01 and 2026-12-02) and is left to the owner. The list, with restore commands, is [archive/branches.md](archive/branches.md).
+- **`main`:** merged on 2026-12-02: PRs #22, #23, #24 (README, owner), #25, #26 and #27, each with green CI. On 2026-12-04: PR #32 (audit fixes) and [PR #28](https://github.com/binharold/altinginibe/pull/28) (`CircleVaultV2`, the V2 invites contract, at the owner's request; not deployed, not used by the app yet). The old branches are still on GitHub: removing them was stopped by the session's safety check twice (2026-12-01 and 2026-12-02) and is left to the owner. The list, with restore commands, is [archive/branches.md](archive/branches.md).
 - **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
-  `contracts/` unchanged).
+  `contracts/` unchanged). Newest: the [2026-12-04 audit](reviews/audit-2026-12-04-response.md)
+  (14 findings on `6eb3454`, none with funds at risk; fixes in PR #32 (merged) and PR #33 (open)).
 
 - **Audit follow-up:** new metadata
   invite links expire after 30 days and organizers can replace individual links, revoking the
@@ -87,6 +88,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
+- **2026-12-04 audit fixes (`claude/friendly-heisenberg-ogufcr`, PR #33 open, merged with `main` after PR #32):** the paymaster's overall cap counts only valid requests (junk can no longer stop sponsored calls); sponsored quota is handed back when the upstream definitely refuses (4xx or JSON-RPC error; never the nonce); 5 sponsored new circles per account per day; a failed register after `create_circle` is retried and then finished with a "Finish setup" button instead of a second vault; a full unverified-name cap no longer blocks joins. Keeper, stats, organizer-bucket and invite-rotation findings are covered by PR #32. Details: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
 - **Deep security audit hardening (`fix/security-audit-hardening`), 2026-12-02:** closed verified issues across shell scripts (RPC arithmetic injection, TLS enforcement, keeper vault pinning & head-of-line isolation), STRK20 private mode (`WalletAccountV6` account-switch detection, immutable shadow recipient, SavingsVault rejection, spent private-claim replay), server/geo/rate-limit (`Accept-Language` prototype DoS, percent-encoded `/api` path consistency, Netlify edge-meta length & `sharedLimit` downgrade, `/api/stats` RPC hang timeout, `/api/paymaster` SavingsVault isolation, metadata `savingsDeployBlock` & claim replay/rollback), Wallet/Cartridge/Partner SDK (hide fiat ramp for shadow accounts, Cartridge savings factory policy & <8 KB 4-vault policy URL, Partner mainnet USDC & custom-RPC guards), and `SavingsDashboard`/`SavingsCreateForm` (invite-only `claimMatched` filtering, identity badges, `VerifyMyName`, `eventHistoryNotice`, `SessionRefreshError` recovery). `scripts/verify.sh` **RESULT: OK** (106 snforge, 96 files / 1185 vitest, lint, typecheck, build, 22 enable-ci tests). `contracts/` audited clean and unchanged.
 - **Vercel removed, 2026-12-02:** the owner cancelled Vercel; Netlify is the only hosting platform (DECISIONS 2026-12-02 hosting). Off Netlify no geo or IP header is trusted, and the old Vercel markers, headers and KV names are ignored, with tests pinning that. `scripts/verify.sh` **RESULT: OK** (106 snforge, 95 files / 1153 vitest, lint, typecheck, build) and `scripts/verify.sh browser` **RESULT: OK** (5 tests). `contracts/` unchanged.
 - **Ramp rail, partner client and sign-in check, 2026-12-02:** `scripts/verify.sh app` **RESULT: OK** (95 files / 1154 vitest, lint, typecheck, build) and `scripts/verify.sh browser` **RESULT: OK** (5 tests; with the testnet `mock` ramp, **Add money** minted exactly 1,000 test USDC to the member's own wallet and **Cash out** showed the partner note). `contracts/` unchanged. In short:
@@ -188,10 +190,10 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Done (PR #12) | `docs/archive/` created in the 2026-11-30 docs cleanup; root `SECURITY.md` added 2026-12-01. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
 | "Verify my name" button | Done (PR #12) | One tap on the forming screen (2026-12-01 audit, Bulgu 1); the background re-claim after `request_join` stays. Check it on the phone. |
-| G4 revocable / expiring invites | Proposed in V2 ([PR #28](https://github.com/binharold/altinginibe/pull/28), open) | `CircleVaultV2`: organizer-signed tickets with expiry and revocation, plus a rejected list (C-09, XR4-1, Bulgu 9). Needs a review by a different account before merge; not deployed. |
+| G4 revocable / expiring invites | In V2 on `main` ([PR #28](https://github.com/binharold/altinginibe/pull/28), merged 2026-12-04) | `CircleVaultV2`: organizer-signed tickets with expiry and revocation, plus a rejected list (C-09, XR4-1, Bulgu 9). Not deployed; the app is not wired to it yet. Before deploying: check `MAX_INVITE_SIGNATURE_LEN` (128 felts) against a real Cartridge passkey signature and that the organizer's account answers `'VALID'`. |
 
 Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9,
-XR4-3..6, organizer-signed invites (proposed in PR #28), live AVNU test (needs
+XR4-3..6, organizer-signed invites in the app (the V2 class from PR #28 is on `main`, not deployed), live AVNU test (needs
 `PAYMASTER_API_KEY`), npm audit `zod` (re-checked in R13: still no upstream fix), the RFP gaps from the owner review section 4 (response doc section 3).
 
 Latent, test/mock only (from the R8 round-5 clock scan, no chain-mode bug):

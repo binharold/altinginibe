@@ -908,7 +908,10 @@ export async function handleClaim(
     if (!verified && !replacesOwnUnverified) {
       const unverified = Object.values(current.claims).filter(isUnverifiedClaim).length;
       if (unverified >= MAX_UNVERIFIED_CLAIMS_PER_CIRCLE) {
-        return { record: null, result: fail(429, "Too many pending unverified claims for this circle.") };
+        return {
+          record: null,
+          result: fail(429, "Too many pending unverified claims for this circle.", "UNVERIFIED_CAP"),
+        };
       }
     }
     current.claims[address] = {

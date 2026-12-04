@@ -12,8 +12,9 @@ import {
   parseUsdcAmount,
 } from "@/lib/dates";
 import { CircleTxError } from "@/lib/chain/errors";
+import { RegistrationPendingError } from "@/lib/chain/starknetCircleService";
 import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/circleRules";
-import { getCircleService } from "@/lib/services";
+import { getChainCircleService, getCircleService } from "@/lib/services";
 import {
   COMMON_TIMEZONES,
   generateDeadlines,
@@ -90,6 +91,9 @@ export default function CreateCirclePage() {
   const [submitting, setSubmitting] = useState(false);
   const [pendingSessionVault, setPendingSessionVault] = useState<string | null>(null);
   const [approvingSession, setApprovingSession] = useState(false);
+  // 2026-12-04 audit F-B: the vault exists but its register write failed; finish from here.
+  const [pendingSetupVault, setPendingSetupVault] = useState<string | null>(null);
+  const [finishingSetup, setFinishingSetup] = useState(false);
 
   function handleCapacityChange(nextCapacity: number) {
     if (!Number.isFinite(nextCapacity)) return;
@@ -237,7 +241,10 @@ export default function CreateCirclePage() {
       );
       router.push(`/invite/${encodeURIComponent(created.circle.id)}`);
     } catch (err) {
-      if (err instanceof SessionRefreshError) {
+      if (err instanceof RegistrationPendingError) {
+        setPendingSetupVault(err.vault);
+        setError(tErr("METADATA_PENDING"));
+      } else if (err instanceof SessionRefreshError) {
         setPendingSessionVault(err.vault);
         setError(t("sessionApprovalRequired"));
       } else {
@@ -246,6 +253,31 @@ export default function CreateCirclePage() {
         );
       }
       setSubmitting(false);
+    }
+  }
+
+  async function handleFinishSetup() {
+    if (!pendingSetupVault || finishingSetup) return;
+    const vault = pendingSetupVault;
+    setFinishingSetup(true);
+    setError(null);
+    try {
+      await getChainCircleService().finishPendingSetup(vault);
+      router.push(`/invite/${encodeURIComponent(vault)}`);
+    } catch (err) {
+      if (err instanceof RegistrationPendingError) {
+        setError(tErr("METADATA_PENDING"));
+      } else if (err instanceof SessionRefreshError) {
+        // Details are saved; only the organizer's own join still needs the session.
+        setPendingSetupVault(null);
+        setPendingSessionVault(err.vault);
+        setError(t("sessionApprovalRequired"));
+      } else {
+        setError(
+          err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("validationError")
+        );
+      }
+      setFinishingSetup(false);
     }
   }
 
@@ -647,6 +679,21 @@ export default function CreateCirclePage() {
           </p>
         )}
 
+        {pendingSetupVault && (
+          <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+            <p className="leading-relaxed">{t("setupPendingHint")}</p>
+            <button
+              type="button"
+              disabled={finishingSetup}
+              onClick={handleFinishSetup}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+            >
+              {finishingSetup && <IconSpinner className="h-3.5 w-3.5" />}
+              <span>{finishingSetup ? t("finishingSetup") : t("finishSetupButton")}</span>
+            </button>
+          </div>
+        )}
+
         {pendingSessionVault && (
           <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
             <p className="leading-relaxed">{t("sessionApprovalHint")}</p>
@@ -676,7 +723,7 @@ export default function CreateCirclePage() {
 
         <button
           type="submit"
-          disabled={submitting || Boolean(pendingSessionVault)}
+          disabled={submitting || Boolean(pendingSessionVault) || Boolean(pendingSetupVault)}
           className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.985] disabled:opacity-60"
         >
           {submitting && <IconSpinner className="h-4 w-4" />}

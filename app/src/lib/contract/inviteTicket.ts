@@ -1,4 +1,4 @@
-// V2 invite tickets (docs/CONTRACT_INTERFACE.md, "Proposed V2"; not deployed, under review).
+// V2 invite tickets (docs/CONTRACT_INTERFACE.md, "Proposed V2"; merged, not deployed).
 // The organizer's wallet signs this SNIP-12 typed data; an applicant sends the ticket and the
 // signature with request_join. The vault recomputes the same hash (invite_hash) and asks the
 // organizer's account to check the signature. These names are identifiers: never change them.

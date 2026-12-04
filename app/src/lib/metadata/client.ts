@@ -34,7 +34,7 @@ export function metadataErrorMessage(status: number, json: unknown, fallback: st
   return STATUS_MESSAGES[status] ?? fallback;
 }
 
-const KNOWN_CODES: ReadonlySet<string> = new Set<MetadataErrorCode>(["NAME_TAKEN"]);
+const KNOWN_CODES: ReadonlySet<string> = new Set<MetadataErrorCode>(["NAME_TAKEN", "UNVERIFIED_CAP"]);
 
 /** The server's machine-readable `code`, only if it is one the app knows. */
 export function metadataErrorCode(json: unknown): MetadataErrorCode | undefined {

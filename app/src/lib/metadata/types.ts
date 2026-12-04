@@ -155,7 +155,14 @@ export interface CircleMetadataClient {
 }
 
 /** Machine-readable error codes the server may attach to an error response. */
-export type MetadataErrorCode = "NAME_TAKEN";
+/**
+ * Machine-readable error codes the metadata routes send with `error`:
+ * - NAME_TAKEN: another address holds this display name in the circle;
+ * - UNVERIFIED_CAP: the circle already holds MAX_UNVERIFIED_CLAIMS_PER_CIRCLE live unverified
+ *   claims. Only undeployed accounts write unverified claims, and the verified re-claim after
+ *   request_join does not count against this cap, so a joining client may continue on it.
+ */
+export type MetadataErrorCode = "NAME_TAKEN" | "UNVERIFIED_CAP";
 
 /** 409 body when a display name is already used in the circle (O-2). */
 export const NAME_TAKEN_ERROR = "Name already taken in this circle.";

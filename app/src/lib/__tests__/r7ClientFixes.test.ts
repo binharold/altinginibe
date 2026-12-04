@@ -222,6 +222,32 @@ describe("R7 X-7: verified re-claim after request_join retries with backoff", ()
     }
   });
 
+  it("2026-12-04 F-C: a full unverified-claim cap does not block the join; the verified name follows", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG, roster: [ORG] });
+    chain.addAccount(ORG, ORG_KEY);
+    const signer = new FakeSigner(BOB, chain, BOB_KEY, () => chain.addAccount(BOB, BOB_KEY));
+    const capFull = new MetadataError(429, "Too many pending unverified claims for this circle.", "UNVERIFIED_CAP");
+    const { service, metadata } = stubService(scripted(capFull, { verified: true }), { chain, signer });
+    (metadata as unknown as { view: () => Promise<null> }).view = async () => null;
+    const result = await service.requestJoin(VAULT, { address: BOB, displayName: "Bob" });
+    expect(result.circle.vaultAddress).toBe(normalizeFelt(VAULT));
+    await service.pendingNameReclaimForTests();
+    expect(metadata.claim).toHaveBeenCalledTimes(2);
+  });
+
+  it("2026-12-04 F-C: an ordinary 429 (rate limit, no code) still stops the join", async () => {
+    const chain = new FakeChain();
+    installVault(chain, { organizer: ORG, roster: [ORG] });
+    chain.addAccount(ORG, ORG_KEY);
+    const signer = new FakeSigner(BOB, chain, BOB_KEY, () => chain.addAccount(BOB, BOB_KEY));
+    const limited = new MetadataError(429, "Too many requests.", undefined, 30);
+    const { service, metadata } = stubService(scripted(limited), { chain, signer });
+    (metadata as unknown as { view: () => Promise<null> }).view = async () => null;
+    await expect(service.requestJoin(VAULT, { address: BOB, displayName: "Bob" })).rejects.toBe(limited);
+    expect(signer.executed).toHaveLength(0);
+  });
+
   it("the default logger is console.warn and also leaves the invite code out", async () => {
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const keyring = new MemoryInviteKeyring();

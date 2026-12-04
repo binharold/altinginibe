@@ -53,6 +53,8 @@ export const METADATA_WRITE_PER_VAULT: RateLimitRule = {
 /**
  * Organizer writes (register, add invite code) per vault per minute. Separate bucket, so
  * register spam against a known vault address can never block member claims or views.
+ * Counted only after the organizer's signature checked out (2026-12-04 audit), so junk
+ * requests cannot block the organizer either.
  */
 export const METADATA_ORGANIZER_PER_VAULT: RateLimitRule = {
   scope: "circles:org:vault",
@@ -124,6 +126,17 @@ export const PAYMASTER_EXECUTE_PER_NONCE: RateLimitRule = {
   limit: 1,
   windowSeconds: 2 * 86_400,
 };
+/**
+ * Sponsored circle creations (factory.create_circle) per user account per UTC day (2026-12-04
+ * audit). Each one deploys a vault, the most expensive call the sponsor pays for, so one
+ * account cannot spend its whole daily execution quota on new vaults. Counted, like the other
+ * execution quotas, only after the account confirmed the signature.
+ */
+export const PAYMASTER_CREATE_CIRCLE_PER_ACCOUNT: RateLimitRule = {
+  scope: "paymaster:execute:create",
+  limit: 5,
+  windowSeconds: 86_400,
+};
 export const OVERALL_ID = "__overall__";
 
 export interface RateLimitHit {
@@ -170,6 +183,20 @@ export interface SharedRateLimiter extends RateLimiter {
 
 export function isSharedRateLimiter(limiter: RateLimiter): limiter is SharedRateLimiter {
   return typeof (limiter as Partial<SharedRateLimiter>).consumeShared === "function";
+}
+
+/**
+ * A limiter that can hand back hits it counted (2026-12-04 audit). The paymaster uses it when
+ * the upstream definitely refused a sponsored execution, so a failure the user did not cause
+ * does not use up the account's quota, the shared daily budget or the nonce. Best effort: a
+ * bucket whose window already ended, or that is at zero, is left alone.
+ */
+export interface ReleasableRateLimiter extends RateLimiter {
+  release(hits: readonly RateLimitHit[], nowMs?: number): Promise<void>;
+}
+
+export function isReleasableRateLimiter(limiter: RateLimiter): limiter is ReleasableRateLimiter {
+  return typeof (limiter as Partial<ReleasableRateLimiter>).release === "function";
 }
 
 export function effectiveLimit(hit: RateLimitHit, env: Record<string, string | undefined> = runtimeEnv()): number {
@@ -257,7 +284,7 @@ export function clientBucketId(id: string): string {
 export const MEMORY_MAX_BUCKETS = 50_000;
 
 /** Per-instance fixed-window limiter. Expired buckets are pruned as it goes. */
-export class MemoryRateLimiter implements RateLimiter {
+export class MemoryRateLimiter implements ReleasableRateLimiter {
   private readonly buckets = new Map<
     string,
     { count: number; expiresAt: number; protected: boolean; onceValue?: string }
@@ -331,6 +358,13 @@ export class MemoryRateLimiter implements RateLimiter {
     }
     return ALLOWED;
   }
+
+  async release(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<void> {
+    for (const hit of hits) {
+      const bucket = this.buckets.get(bucketKey(hit, nowMs));
+      if (bucket && bucket.expiresAt > nowMs && bucket.count > 0) bucket.count -= 1;
+    }
+  }
 }
 
 const REDIS_TIMEOUT_MS = 2_000;
@@ -373,13 +407,21 @@ if redis.call('TTL', KEYS[1]) < tonumber(ARGV[1]) then redis.call('EXPIRE', KEYS
 return c`;
 
 /**
+ * Hands one hit back: DECR only an existing bucket above zero (DECR keeps its TTL), so a
+ * release never creates a key and never goes below zero.
+ */
+export const RELEASE_SCRIPT = `local c = tonumber(redis.call('GET', KEYS[1]) or '0')
+if c > 0 then return redis.call('DECR', KEYS[1]) end
+return 0`;
+
+/**
  * Redis REST limiter: one EVAL of RATE_LIMIT_SCRIPT per bucket, in order, stopping at the
  * first refusing bucket. The window index is part of the key, so the key disappears by
  * itself after the window. Any Redis failure falls back to the in-memory limiter for that
  * request (never fail-open); the warning is logged once per process and never contains
  * the URL, token or response.
  */
-export class RedisRateLimiter implements SharedRateLimiter {
+export class RedisRateLimiter implements SharedRateLimiter, ReleasableRateLimiter {
   private readonly url: string;
   private readonly token: string;
   private readonly fetchImpl: typeof fetch;
@@ -393,6 +435,17 @@ export class RedisRateLimiter implements SharedRateLimiter {
     this.fetchImpl = options.fetch ?? fetch;
     this.fallback = options.fallback ?? new MemoryRateLimiter();
     this.log = options.log ?? console.warn;
+  }
+
+  /** Best effort: a store failure keeps the count (never fails the request). */
+  async release(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<void> {
+    for (const hit of hits) {
+      try {
+        await this.increment(bucketKey(hit, nowMs), bucketTtlSeconds(hit, nowMs), RELEASE_SCRIPT, 0);
+      } catch {
+        // Keeping a count after a failed release only errs on the strict side.
+      }
+    }
   }
 
   private async redisCommand(args: string[]): Promise<unknown> {
@@ -433,9 +486,9 @@ export class RedisRateLimiter implements SharedRateLimiter {
     ]);
   }
 
-  private async increment(key: string, ttlSeconds: number, script: string): Promise<number> {
+  private async increment(key: string, ttlSeconds: number, script: string, minResult = 1): Promise<number> {
     const value = Number(await this.redisCommand(["EVAL", script, "1", key, String(ttlSeconds)]));
-    if (!Number.isInteger(value) || value < 1) {
+    if (!Number.isInteger(value) || value < minResult) {
       throw new RateLimitStoreError("rate limit INCR returned an unexpected value");
     }
     return value;
