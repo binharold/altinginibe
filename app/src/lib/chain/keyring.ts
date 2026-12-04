@@ -1,3 +1,4 @@
+import { BrowserEntries } from "../browserEntries";
 import type { Address } from "../types";
 import { normalizeFelt, type ChainConfig } from "./config";
 
@@ -79,7 +80,6 @@ export class MemoryInviteKeyring implements InviteKeyring {
     this.state.codes[norm] = inviteCode;
     this.touchRecent(norm);
     this.pruneCodes();
-    this.persist();
   }
 
   lastUsed(): Address | null {
@@ -95,7 +95,6 @@ export class MemoryInviteKeyring implements InviteKeyring {
       this.state.codes[norm] = code;
     }
     this.touchRecent(norm);
-    this.persist();
   }
 
   listVaults(limit: number = DEFAULT_MAX_KNOWN_VAULTS): Address[] {
@@ -131,61 +130,121 @@ export class MemoryInviteKeyring implements InviteKeyring {
     }
   }
 
-  protected persist(): void {}
 }
 
 const STORAGE_KEY = "savings-circle-invites-v1";
 
+type StoredInvite = { code: string | null; touched: number };
+
 export class LocalStorageInviteKeyring extends MemoryInviteKeyring {
-  constructor(private readonly namespace: string) {
+  private readonly entries: BrowserEntries;
+  private readonly legacy = new Map<string, StoredInvite>();
+  private legacyLast: Address | null = null;
+
+  constructor(namespace: string) {
     super();
+    const key = `${STORAGE_KEY}:${namespace}`;
+    this.entries = new BrowserEntries(`${key}:entry:`);
     try {
-      const raw = window.localStorage.getItem(this.key());
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<KeyringState>;
-        const codes: Record<string, string> = {};
-        if (parsed.codes && typeof parsed.codes === "object" && !Array.isArray(parsed.codes)) {
-          for (const [key, value] of Object.entries(parsed.codes)) {
-            if (
-              key !== "__proto__" &&
-              key !== "constructor" &&
-              key !== "prototype" &&
-              typeof value === "string"
-            ) {
-              codes[key] = value;
-            }
-          }
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Partial<KeyringState>;
+      const codes = new Map<string, string>();
+      if (saved.codes && typeof saved.codes === "object" && !Array.isArray(saved.codes)) {
+        for (const [address, code] of Object.entries(saved.codes)) {
+          const [vault] = dedupeNormalized([address]);
+          if (vault && typeof code === "string") codes.set(vault, code);
         }
-        const last = typeof parsed.last === "string" ? parsed.last : null;
-        const storedRecent = Array.isArray(parsed.recent)
-          ? parsed.recent.filter((v): v is string => typeof v === "string")
-          : [];
-        this.state = {
-          codes,
-          last,
-          recent: dedupeNormalized([last, ...storedRecent, ...Object.keys(codes)]).slice(
-            0,
-            DEFAULT_MAX_KNOWN_VAULTS
-          ),
-        };
-        // Storage written before the cap may hold more codes; trimmed on the next write.
-        this.pruneCodes();
       }
+      this.legacyLast = dedupeNormalized([typeof saved.last === "string" ? saved.last : null])[0] ?? null;
+      const recent = Array.isArray(saved.recent) ? saved.recent.filter((v) => typeof v === "string") : [];
+      const newestFirst = dedupeNormalized([this.legacyLast, ...recent, ...Array.from(codes.keys()).reverse()]);
+      newestFirst.forEach((vault, index) => {
+        this.legacy.set(vault, { code: codes.get(vault) ?? null, touched: newestFirst.length - index });
+      });
     } catch {
-      // Corrupt or unavailable storage: start empty.
+      // Ignore unavailable or invalid legacy data.
     }
   }
 
-  private key(): string {
-    return `${STORAGE_KEY}:${this.namespace}`;
+  private refresh(): Map<string, StoredInvite> {
+    const data = new Map(this.legacy);
+    const stored = this.entries.read();
+    for (const [key, raw] of stored) {
+      if (key === "last" || key.startsWith("touch:")) continue;
+      if (raw === "null") {
+        data.delete(key);
+        continue;
+      }
+      try {
+        const entry = JSON.parse(raw) as StoredInvite | null;
+        if (entry && (entry.code === null || typeof entry.code === "string") && Number.isFinite(entry.touched)) {
+          data.set(key, entry);
+        }
+      } catch {
+        // Ignore an invalid record.
+      }
+    }
+    for (const [key, value] of stored) {
+      if (!key.startsWith("touch:")) continue;
+      const address = key.slice("touch:".length);
+      const current = data.get(address);
+      const touched = Number(value);
+      if (Number.isFinite(touched) && touched > (current?.touched ?? 0)) {
+        data.set(address, { code: current?.code ?? null, touched });
+      }
+    }
+    const sorted = [...data].sort(([, a], [, b]) => a.touched - b.touched);
+    this.state = {
+      codes: Object.fromEntries(sorted.flatMap(([vault, entry]) => entry.code === null ? [] : [[vault, entry.code]])),
+      last: dedupeNormalized([stored.get("last") ?? this.legacyLast])[0] ?? null,
+      recent: sorted.slice(-DEFAULT_MAX_KNOWN_VAULTS).reverse().map(([vault]) => vault),
+    };
+    return data;
   }
 
-  protected persist(): void {
-    try {
-      window.localStorage.setItem(this.key(), JSON.stringify(this.state));
-    } catch {
-      // Storage full or disabled: keep the in-memory copy.
+  override get(vault: Address): string | null {
+    this.refresh();
+    return super.get(vault);
+  }
+
+  override lastUsed(): Address | null {
+    this.refresh();
+    return super.lastUsed();
+  }
+
+  override listVaults(limit?: number): Address[] {
+    this.refresh();
+    return super.listVaults(limit);
+  }
+
+  private save(vault: Address, code: string | undefined, markLast: boolean): void {
+    const known = this.refresh();
+    const key = normalizeFelt(vault);
+    const touched = Math.max(Date.now(), ...Array.from(known.values(), (entry) => entry.touched + 1));
+    if (markLast) {
+      this.entries.write(`touch:${key}`, String(touched));
+      this.entries.write("last", key);
+    } else {
+      this.entries.write(key, JSON.stringify({ code, touched }));
     }
+    const current = this.refresh();
+    this.pruneCodes();
+    for (const [address, entry] of current) {
+      if (this.state.last === address || this.state.recent.includes(address)) continue;
+      if (entry.code !== null && this.state.codes[address] !== undefined) continue;
+      // A tombstone prevents a pruned legacy value from coming back.
+      this.entries.write(address, this.legacy.has(address) ? "null" : null);
+      this.entries.write(`touch:${address}`, null);
+    }
+  }
+
+  override set(vault: Address, code: string): void {
+    this.save(vault, code, false);
+  }
+
+  override setLastUsed(vault: Address): void {
+    this.save(vault, undefined, true);
   }
 }
 

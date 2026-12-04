@@ -117,6 +117,8 @@ import {
 function installMemoryLocalStorage() {
   const map = new Map<string, string>();
   const storage = {
+    get length() { return map.size; },
+    key: (i: number) => [...map.keys()][i] ?? null,
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => {
       map.set(k, v);
@@ -178,6 +180,19 @@ describe("R7 U-1: InviteKeyring.listVaults and session policy merging", () => {
     expect(keyring.listVaults()).toEqual(["0x1", "0x3", "0x2"]);
     expect(keyring.listVaults(2)).toEqual(["0x1", "0x3"]);
     expect(keyring.listVaults(0)).toEqual([]);
+  });
+
+  it("merges separate tab writes and does not restore an earlier code when touching a vault", () => {
+    const tabA = new LocalStorageInviteKeyring("race");
+    const tabB = new LocalStorageInviteKeyring("race");
+    tabA.set("0x1", "old");
+    tabB.set("0x2", "other");
+    tabA.set("0x1", "replacement");
+    tabB.setLastUsed("0x1");
+    const reloaded = new LocalStorageInviteKeyring("race");
+    expect(reloaded.listVaults()).toEqual(["0x1", "0x2"]);
+    expect(reloaded.get("0x1")).toBe("replacement");
+    expect(reloaded.get("0x2")).toBe("other");
   });
 
   it("connectCartridge merges every known vault for the current network+factory with extra", async () => {

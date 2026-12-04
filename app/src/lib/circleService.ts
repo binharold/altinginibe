@@ -1,3 +1,4 @@
+import type { SignedInviteTicket } from "./contract/inviteTicket";
 import type { ContractCall } from "./contract/callBuilder";
 import type {
   Address,
@@ -61,7 +62,7 @@ export interface CircleService {
   // Forming phase
   requestJoin(
     circleId: string,
-    member: { address: Address; displayName: string }
+    member: { address: Address; displayName: string; ticket?: SignedInviteTicket }
   ): Promise<CircleDetails>;
   approveMember(
     circleId: string,

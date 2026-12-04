@@ -104,6 +104,7 @@ pub const MAX_INVITE_SIGNATURE_LEN: u32 = 128;
 #[derive(Copy, Drop, Debug, PartialEq, Serde)]
 pub struct InviteTicket {
     pub vault: ContractAddress,
+    pub applicant: ContractAddress,
     pub epoch: u32,
     pub expires_at: u64,
 }

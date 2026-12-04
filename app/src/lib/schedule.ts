@@ -157,8 +157,16 @@ export function zonedDateTimeToUnixSeconds(
     return Math.floor(guess2 / 1000);
   }
 
-  // Nonexistent spring-forward local time: use guess1 (shifted forward past the DST gap).
-  return Math.floor(guess1 / 1000);
+  const check1 = getZonedParts(guess1, timeZone);
+  if (
+    check1.year === date.year && check1.month === date.month && check1.day === date.day &&
+    check1.hour === time.hour && check1.minute === time.minute
+  ) {
+    return Math.floor(guess1 / 1000);
+  }
+  // For a forward gap the pre-transition offset gives the later UTC candidate.
+  // Which guess uses that offset depends on the zone's position relative to UTC.
+  return Math.floor(Math.max(guess1, guess2) / 1000);
 }
 
 export function parseCivilDate(isoDate: string): CivilDate {

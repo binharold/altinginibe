@@ -41,7 +41,7 @@ pub mod CircleVaultV2 {
     const STARKNET_DOMAIN_TYPE_HASH: felt252 =
         0x1ff2f602e42168014d405a94f75e8a93d640751d71d16311266e140d8b0a210;
     const INVITE_TICKET_TYPE_HASH: felt252 = selector!(
-        "\"InviteTicket\"(\"vault\":\"ContractAddress\",\"epoch\":\"u128\",\"expires_at\":\"timestamp\")",
+        "\"InviteTicket\"(\"vault\":\"ContractAddress\",\"applicant\":\"ContractAddress\",\"epoch\":\"u128\",\"expires_at\":\"timestamp\")",
     );
     const INVITE_DOMAIN_NAME: felt252 = 'Circle Invite';
     // 'v1', not '1': some SNIP-12 libraries read a numeric-looking shortstring as a number.
@@ -227,8 +227,8 @@ pub mod CircleVaultV2 {
         );
         let ticket_hash = poseidon_hash_span(
             array![
-                INVITE_TICKET_TYPE_HASH, ticket.vault.into(), ticket.epoch.into(),
-                ticket.expires_at.into(),
+                INVITE_TICKET_TYPE_HASH, ticket.vault.into(), ticket.applicant.into(),
+                ticket.epoch.into(), ticket.expires_at.into(),
             ]
                 .span(),
         );
@@ -239,6 +239,7 @@ pub mod CircleVaultV2 {
     // The organizer's account must accept the signature over this vault's current ticket.
     fn assert_valid_ticket(self: @ContractState, ticket: InviteTicket, signature: Span<felt252>) {
         assert(ticket.vault == get_contract_address(), BAD_TICKET);
+        assert(ticket.applicant == get_caller_address(), BAD_TICKET);
         assert(ticket.epoch == self.invite_epoch.read(), BAD_TICKET);
         assert(get_block_timestamp() <= ticket.expires_at, BAD_TICKET);
         let len = signature.len();

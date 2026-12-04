@@ -7,6 +7,7 @@ export interface ReadCall {
   contractAddress: Address;
   entrypoint: string;
   calldata?: string[];
+  blockHash?: string;
 }
 
 export interface ChainEvent {
@@ -55,6 +56,7 @@ export interface ChainRpc {
   getTransactionReceipt(transactionHash: string): Promise<ChainReceipt | null>;
   /** Timestamp (UNIX seconds) of the latest block: the clock the contract uses. */
   getBlockTimestamp(): Promise<number>;
+  getLatestBlockHash?(): Promise<string>;
   getEvents(filter: {
     address: Address;
     keys: string[][];
@@ -170,7 +172,7 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
           entrypoint: call.entrypoint,
           calldata: call.calldata ?? [],
         },
-        "latest"
+        call.blockHash ?? "latest"
       );
     },
     async getClassHashAt(address) {
@@ -189,6 +191,11 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
         if (isTxNotFoundError(err)) return null;
         throw err;
       }
+    },
+    async getLatestBlockHash() {
+      const block = await provider.getBlock("latest");
+      if (!("block_hash" in block) || !block.block_hash) throw new Error("Latest block has no hash.");
+      return block.block_hash;
     },
     async getBlockTimestamp() {
       const block = await provider.getBlock("latest");
@@ -266,6 +273,12 @@ export function withChainGuard(rpc: ChainRpc, network: SupportedNetwork): ChainR
       await ensure();
       return rpc.getTransactionReceipt(transactionHash);
     },
+    ...(rpc.getLatestBlockHash ? {
+      async getLatestBlockHash() {
+        await ensure();
+        return rpc.getLatestBlockHash!();
+      },
+    } : {}),
     async getBlockTimestamp() {
       await ensure();
       return rpc.getBlockTimestamp();

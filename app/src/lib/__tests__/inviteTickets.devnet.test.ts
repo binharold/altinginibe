@@ -11,6 +11,7 @@ import { MemoryInviteKeyring } from "../chain/keyring";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
 import type { CircleSigner } from "../chain/signer";
 import { StarknetCircleService } from "../chain/starknetCircleService";
+import { parseSignedInviteTicket } from "../contract/inviteTicket";
 import { buildRequestJoinCall } from "../contract/callBuilder";
 import { InProcessMetadataClient } from "../metadata/inProcessClient";
 import { MemoryMetadataStore } from "../metadata/store";
@@ -87,18 +88,23 @@ describe.skipIf(!config)("V2 invite tickets on starknet-devnet", () => {
     // The organizer joined with plain request_join (V2 allows only the organizer).
     expect(created.members.some((m) => sameFelt(m.address, organizer.address) && m.status === "approved")).toBe(true);
 
-    // The member opened the invite link: same code, then joins with the stored ticket.
+    // An organizer signs a ticket for the invitee after creation.
     const code = organizerKeyring.get(vault);
     expect(code).toBeTruthy();
     memberKeyring.set(vault, code!);
-    const joined = await memberService.requestJoin(vault, { address: member.address, displayName: "Member" });
+    const ticket = parseSignedInviteTicket(await organizerService.signInviteTicket(vault, member.address));
+    expect(ticket && sameFelt(ticket.applicant, member.address)).toBe(true);
+    await expect(strangerService.requestJoin(vault, {
+      address: stranger.address, displayName: "Stranger", ticket: ticket!,
+    })).rejects.toMatchObject({ key: "BAD_TICKET" });
+    const joined = await memberService.requestJoin(vault, { address: member.address, displayName: "Member", ticket: ticket! });
     expect(joined.members.some((m) => sameFelt(m.address, member.address) && m.status === "pending")).toBe(true);
 
     // Without a ticket the V2 vault refuses a plain request_join from anyone but the organizer.
     await expect(
       strangerService.send("requestJoin", [buildRequestJoinCall(vault)], stranger.address)
     ).rejects.toMatchObject({ key: "BAD_TICKET" });
-    // Without the invite code the app finds no ticket and stops before signing anything.
+    // Without a ticket the app stops before signing anything.
     await expect(
       strangerService.requestJoin(vault, { address: stranger.address, displayName: "Stranger" })
     ).rejects.toMatchObject({ key: "BAD_TICKET" });

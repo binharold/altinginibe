@@ -36,6 +36,7 @@ import {
   inviteTicketMessageHash,
   inviteTicketTypedData,
   MAX_INVITE_SIGNATURE_LEN,
+  type SignedInviteTicket,
 } from "../contract/inviteTicket";
 import {
   buildConfirmScheduleCall,
@@ -108,7 +109,7 @@ import {
   verifyVaultPin,
   type VaultCheck,
 } from "./vaultPin";
-import { shortString } from "starknet";
+import { hash, shortString } from "starknet";
 
 import {
   MAX_CLAIMED_PENDING_CHECKS,
@@ -325,8 +326,6 @@ interface PendingSetup {
     localTime: string;
     inviteCodeHash: string;
     organizerName: string;
-    /** V2 (NEXT_PUBLIC_INVITE_TICKETS): the signed ticket, encodeSignedInviteTicket form. */
-    inviteTicket?: string;
   };
   mode: "rotating" | "savings";
   /** Rotating circles: the organizer also joins (CreateCircleInput.organizerIsMember). */
@@ -597,6 +596,33 @@ export class StarknetCircleService implements CircleService {
     );
   }
 
+  /** Pairs the displayed schedule with exactly the version the member can confirm. */
+  private async readProposal(vault: Address, versionEntry: string, hashEntry: string) {
+    const blockHash = await this.rpc.getLatestBlockHash?.();
+    const read = (entrypoint: string) => this.rpc.callContract({
+      contractAddress: vault,
+      entrypoint,
+      ...(blockHash ? { blockHash } : {}),
+    });
+    const readVersion = async () => new FeltReader(await read(versionEntry)).int(versionEntry);
+
+    if (!blockHash) {
+      // Custom adapters may only support latest reads. A monotonic version brackets the read.
+      const version = await readVersion();
+      const schedule = await read(VAULT_VIEW_ENTRYPOINTS.proposedSchedule);
+      if (version !== await readVersion()) throw new CircleTxError("STALE_VERSION");
+      return { version, schedule };
+    }
+
+    const [version, schedule, [storedHash]] = await Promise.all([
+      readVersion(), read(VAULT_VIEW_ENTRYPOINTS.proposedSchedule), read(hashEntry),
+    ]);
+    const empty = schedule.length === 2 && schedule.every((value) => sameFelt(value, "0x0"));
+    const displayedHash = empty ? "0x0" : hash.computePoseidonHashOnElements(schedule);
+    if (!sameFelt(storedHash, displayedHash)) throw new CircleTxError("STALE_VERSION");
+    return { version, schedule };
+  }
+
   async isCircle(vaultAddress: Address): Promise<boolean> {
     return isRegisteredCircle(this.rpc, this.config, vaultAddress);
   }
@@ -613,23 +639,32 @@ export class StarknetCircleService implements CircleService {
   /**
    * V2 invite ticket for `vault`, signed by the organizer's own wallet: the vault's current
    * invite_epoch, valid for INVITE_TICKET_TTL_SECONDS. The vault's invite_hash must equal the
-   * app's SNIP-12 hash, and the signature must fit MAX_INVITE_SIGNATURE_LEN, or nothing is
-   * stored (a ticket the vault would refuse is never shared).
+   * app's SNIP-12 hash, and the signature must fit MAX_INVITE_SIGNATURE_LEN before the
+   * ticket can be shared.
    */
-  private async signInviteTicket(signer: CircleSigner, vault: Address): Promise<string> {
+  async signInviteTicket(vaultAddress: Address, applicantAddress: Address): Promise<string> {
+    const vault = normalizeFelt(vaultAddress);
+    const pin = await this.verifyVault(vault);
+    if (!this.config.inviteTickets || !pin.ok || pin.mode !== "rotating" || !isHexAddress(applicantAddress)) {
+      throw new CircleTxError("BAD_TICKET");
+    }
+    const organizer = await readVaultOrganizer(this.rpc, vault);
+    const signer = this.requireSigner(organizer);
+    const applicant = normalizeFelt(applicantAddress);
     const [epoch, now, chainHex] = await Promise.all([
       this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
       this.getChainTime(),
       this.rpc.getChainId(),
     ]);
-    const ticket = { vault: normalizeFelt(vault), epoch, expiresAt: now + INVITE_TICKET_TTL_SECONDS };
+    const ticket = { vault, applicant, epoch, expiresAt: now + INVITE_TICKET_TTL_SECONDS };
     const chainId = shortString.decodeShortString(chainHex);
     const onChainHash = (
-      await this.view(vault, INVITE_ENTRYPOINTS.inviteHash, [ticket.vault, String(epoch), String(ticket.expiresAt)])
+      await this.view(vault, INVITE_ENTRYPOINTS.inviteHash, [vault, applicant, String(epoch), String(ticket.expiresAt)])
     )[0];
     if (!sameFelt(onChainHash, inviteTicketMessageHash(ticket, signer.address, chainId))) {
       throw new Error("The vault's invite_hash differs from the app's ticket hash.");
     }
+    this.assertStillAccount(signer, organizer);
     const signature = (await signer.signTypedData(inviteTicketTypedData(ticket, chainId))).map((f) =>
       normalizeFelt(f)
     );
@@ -638,31 +673,29 @@ export class StarknetCircleService implements CircleService {
         message: `The wallet's signature has ${signature.length} felts; an invite ticket allows 1 to ${MAX_INVITE_SIGNATURE_LEN}.`,
       });
     }
-    return encodeSignedInviteTicket({ epoch, expiresAt: ticket.expiresAt, signature });
+    this.assertStillAccount(signer, organizer);
+    return encodeSignedInviteTicket({ applicant, epoch, expiresAt: ticket.expiresAt, signature });
   }
 
   /**
    * The join call for `account`: request_join on V1 and savings vaults, and for V2 organizers.
-   * Other V2 members use request_join_with_ticket with the organizer's stored ticket. A missing,
+   * Other V2 members use request_join_with_ticket with the applicant's signed ticket. A missing,
    * expired or revoked ticket throws BAD_TICKET before anything is signed.
    */
-  private async joinCallFor(vault: Address, account: Address): Promise<ContractCall> {
+  private async joinCallFor(vault: Address, account: Address, ticket?: SignedInviteTicket): Promise<ContractCall> {
     if (!this.config.inviteTickets || (await this.vaultMode(vault)) === "savings") {
       return buildRequestJoinCall(vault);
     }
     const organizer = await readVaultOrganizer(this.rpc, vault);
     if (sameFelt(organizer, account)) return buildRequestJoinCall(vault);
-    const code = this.keyring.get(vault);
-    const view = code ? await this.metadata.view(vault, code) : null;
-    const ticket = view?.inviteTicket;
-    if (!ticket) throw new CircleTxError("BAD_TICKET");
+    if (!ticket || !sameFelt(ticket.applicant, account)) throw new CircleTxError("BAD_TICKET");
     const [epoch, now] = await Promise.all([
       this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
       this.getChainTime(),
     ]);
     if (ticket.epoch !== epoch || ticket.expiresAt < now) throw new CircleTxError("BAD_TICKET");
     return buildRequestJoinWithTicketCall(
-      { vault: normalizeFelt(vault), epoch: ticket.epoch, expiresAt: ticket.expiresAt },
+      { vault, applicant: ticket.applicant, epoch: ticket.epoch, expiresAt: ticket.expiresAt },
       ticket.signature
     );
   }
@@ -762,7 +795,7 @@ export class StarknetCircleService implements CircleService {
   ): Promise<CircleDetails> {
     const vault = normalizeFelt(vaultAddress);
     if ((await this.vaultMode(vault)) === "savings") return this.readSavingsDetails(vault, meta);
-    const [metadata, cfg, phase, size, approvedCount, currentRound, startedAt, grace, roster, orderVersion, schedule, now] =
+    const [metadata, cfg, phase, size, approvedCount, currentRound, startedAt, grace, roster, proposal, now] =
       await Promise.all([
         meta === undefined ? this.loadMetadata(vault) : meta,
         this.readVaultConfig(vault),
@@ -775,10 +808,12 @@ export class StarknetCircleService implements CircleService {
         this.view(vault, VAULT_VIEW_ENTRYPOINTS.members).then((f) =>
           new FeltReader(f).addressArray("members")
         ),
-        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.orderVersion),
-        this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule).then(decodeSchedule),
+        this.readProposal(vault, VAULT_VIEW_ENTRYPOINTS.orderVersion, VAULT_VIEW_ENTRYPOINTS.orderHash),
         this.rpc.getBlockTimestamp(),
       ]);
+
+    const orderVersion = proposal.version;
+    const schedule = decodeSchedule(proposal.schedule);
 
     // Scope event selectors by phase so JoinRequested spam during Forming cannot push
     // Contributed / PayoutReleased events past the 50x500 page cap once Active/Completed
@@ -960,6 +995,7 @@ export class StarknetCircleService implements CircleService {
       id: vault,
       vaultAddress: vault,
       inviteCode: this.keyring.get(vault) ?? "",
+      ...(this.config.inviteTickets ? { requiresInviteTicket: true } : {}),
       name: metadata?.name ?? `Circle ${shortAddress(vault)}`,
       organizer: cfg.organizer,
       token: cfg.token,
@@ -1342,16 +1378,12 @@ export class StarknetCircleService implements CircleService {
     this.keyring.set(vault, inviteCode);
     this.keyring.setLastUsed(vault);
 
-    // V2: the organizer signs the invite ticket once; it travels with the circle's details and
-    // members send it with request_join_with_ticket.
-    const inviteTicket = this.config.inviteTickets ? await this.signInviteTicket(signer, vault) : undefined;
     const fields = {
       name,
       homeTimezone: input.homeTimezone,
       localTime: input.localTime,
       inviteCodeHash: await sha256Hex(inviteCode),
       organizerName,
-      ...(inviteTicket ? { inviteTicket } : {}),
     };
     await this.registerNewVault(signer, vault, organizerAddress, {
       organizer: normalizeFelt(signer.address),
@@ -1478,7 +1510,7 @@ export class StarknetCircleService implements CircleService {
 
   async requestJoin(
     circleId: string,
-    member: { address: Address; displayName: string }
+    member: { address: Address; displayName: string; ticket?: SignedInviteTicket }
   ): Promise<CircleDetails> {
     // XCF-4: the account that starts the join is the only one that may claim the name.
     const joiningSigner = this.requireSigner(member.address);
@@ -1489,7 +1521,7 @@ export class StarknetCircleService implements CircleService {
     const vault = normalizeFelt(circleId);
     // V2: find the organizer's ticket before anything is signed, so a missing or stale ticket
     // stops the join early with BAD_TICKET instead of after the name claim.
-    const joinCall = await this.joinCallFor(vault, expectedAccount);
+    const joinCall = await this.joinCallFor(vault, expectedAccount, member.ticket);
     await this.ensureSessionCovers?.(vault);
     let first: { verified: boolean };
     try {
@@ -2429,6 +2461,9 @@ export class StarknetCircleService implements CircleService {
       viewBool: (entrypoint, calldata) => this.viewBool(vault, entrypoint, calldata),
       eventBounds: (fromBlock) => this.resolveEventFromBlock(fromBlock, this.config.savingsDeployBlock),
       readPending: (candidates) => this.readPendingInChunks(vault, candidates),
+      readProposal: () => this.readProposal(
+        vault, SAVINGS_VAULT_VIEW_ENTRYPOINTS.scheduleVersion, SAVINGS_VAULT_VIEW_ENTRYPOINTS.scheduleHash,
+      ),
       viewerAddress: () => this.getSigner()?.address,
       inviteCode: () => this.keyring.get(vault) ?? "",
       hasPaid: (round, member) => this.hasPaid(vault, round, member),

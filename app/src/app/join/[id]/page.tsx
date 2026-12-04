@@ -9,6 +9,7 @@ import type { InviteLookupResult } from "@/lib/circleService";
 import { formatLocalDateWithZone, formatMoney } from "@/lib/dates";
 import { sameAddress } from "@/lib/homeActions";
 import { MetadataError } from "@/lib/metadata/types";
+import { inviteTicketFromHash } from "@/lib/contract/inviteTicket";
 import { extractInviteCodeFromHash } from "@/lib/circleRules";
 import { getCircleService } from "@/lib/services";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
@@ -205,6 +206,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
         await getCircleService().requestJoin(circle.id, {
           address: signer.address,
           displayName: joinName,
+          ticket: inviteTicketFromHash(window.location.hash) ?? undefined,
         });
       }
       router.push(`/?circle=${encodeURIComponent(circle.id)}`);
@@ -349,7 +351,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                 </p>
               )}
               <p className="text-center text-xs text-slate-500">{t("passkeyNote")}</p>
-              {circle.mode !== "savings" && (
+              {circle.mode !== "savings" && !circle.requiresInviteTicket && (
                 <LazyPrivateModePanel
                   vault={circle.id}
                   mode="join"
