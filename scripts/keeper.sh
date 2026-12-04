@@ -36,7 +36,9 @@ cd "$(dirname "$0")/../contracts"
 
 if [[ $network == devnet ]]; then
     port=${DEVNET_PORT:-5050}
-    [[ $port =~ ^[0-9]{1,5}$ ]] && ((port >= 1 && port <= 65535)) || die "Invalid DEVNET_PORT"
+    if ! [[ $port =~ ^[0-9]{1,5}$ ]] || ((10#$port < 1 || 10#$port > 65535)); then
+        die "Invalid DEVNET_PORT"
+    fi
     url="http://127.0.0.1:$port/rpc"
     curl_proto=(--proto '=http')
     export NO_PROXY="127.0.0.1,${NO_PROXY:-}" no_proxy="127.0.0.1,${no_proxy:-}"
