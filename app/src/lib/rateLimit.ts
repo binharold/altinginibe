@@ -348,13 +348,21 @@ export class MemoryRateLimiter implements ReleasableRateLimiter {
     for (const hit of hits) {
       const key = bucketKey(hit, nowMs);
       const current = this.buckets.get(key);
-      let count = 1;
       const once = hit.untilSeconds !== undefined;
+      const limit = effectiveLimit(hit);
+      if (limit <= 0) return refused(hit, nowMs);
+      let count = 1;
       if (current && current.expiresAt > nowMs) {
-        current.count += 1;
-        count = current.count;
         // An exact-once bucket lives as long as the latest hit needs (as ONCE_SCRIPT does).
         if (once) current.expiresAt = Math.max(current.expiresAt, nowMs + bucketTtlSeconds(hit, nowMs) * 1000);
+        if (current.count >= limit) {
+          // Keep active buckets warm without pushing count above limit so release() refunds are not swallowed.
+          this.buckets.delete(key);
+          this.buckets.set(key, current);
+          return refused(hit, nowMs);
+        }
+        current.count += 1;
+        count = current.count;
         // Refresh insertion order so active buckets are not evicted before idle ones.
         this.buckets.delete(key);
         this.buckets.set(key, current);
@@ -367,7 +375,7 @@ export class MemoryRateLimiter implements ReleasableRateLimiter {
         // buckets must not evict them (that would let a replay through).
         this.buckets.set(key, { count: 1, expiresAt, protected: hit.id === OVERALL_ID || once });
       }
-      if (count > effectiveLimit(hit)) return refused(hit, nowMs);
+      if (count > limit) return refused(hit, nowMs);
     }
     return ALLOWED;
   }
@@ -402,20 +410,33 @@ export const REDIS_FALLBACK_WARNING =
   "[rateLimit] Redis rate limit unavailable; using per-instance in-memory limits";
 
 /**
- * One atomic step per bucket: INCR, and give the key a TTL whenever it has none. A Lua
- * script runs atomically, so no key can ever exist without a TTL (also repairs a key that
- * lost it). Plain EXPIRE (no NX flag), so it also works on Redis < 7.
+ * One atomic step per bucket: if ARGV[2] (limit) is already reached, refuse without incrementing
+ * so later release() refunds are not swallowed by refused requests (still repairing a missing
+ * TTL); otherwise INCR, and give the key a TTL whenever it has none. Plain EXPIRE (no NX flag),
+ * so it also works on Redis < 7.
  */
-export const RATE_LIMIT_SCRIPT = `local c = redis.call('INCR', KEYS[1])
+export const RATE_LIMIT_SCRIPT = `local c = tonumber(redis.call('GET', KEYS[1]) or '0')
+local limit = tonumber(ARGV[2])
+if limit and c >= limit then
+  if c > 0 and redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+  return c + 1
+end
+c = redis.call('INCR', KEYS[1])
 if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
 return c`;
 
 /**
- * Exact-once buckets (R13-1): INCR, and raise the TTL to ARGV[1] whenever it is shorter (or
- * missing), so the bucket outlives every execute_before seen for it. ARGV[1] is at most the
- * rule's window, so no key lives longer than that after its latest hit.
+ * Exact-once buckets (R13-1): cap at 1 so concurrent replays cannot swallow a release() refund on
+ * transient upstream failure, and raise the TTL to ARGV[1] whenever it is shorter (or missing),
+ * so the bucket outlives every execute_before seen for it. ARGV[1] is at most the rule's window,
+ * so no key lives longer than that after its latest hit.
  */
-export const ONCE_SCRIPT = `local c = redis.call('INCR', KEYS[1])
+export const ONCE_SCRIPT = `local c = tonumber(redis.call('GET', KEYS[1]) or '0')
+if c >= 1 then
+  if redis.call('TTL', KEYS[1]) < tonumber(ARGV[1]) then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+  return c + 1
+end
+c = redis.call('INCR', KEYS[1])
 if redis.call('TTL', KEYS[1]) < tonumber(ARGV[1]) then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
 return c`;
 
@@ -469,6 +490,7 @@ export class RedisRateLimiter implements SharedRateLimiter, ReleasableRateLimite
         headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
         body: JSON.stringify(args),
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
       });
     } catch {
@@ -499,8 +521,16 @@ export class RedisRateLimiter implements SharedRateLimiter, ReleasableRateLimite
     ]);
   }
 
-  private async increment(key: string, ttlSeconds: number, script: string, minResult = 1): Promise<number> {
-    const value = Number(await this.redisCommand(["EVAL", script, "1", key, String(ttlSeconds)]));
+  private async increment(
+    key: string,
+    ttlSeconds: number,
+    script: string,
+    minResult = 1,
+    limit?: number
+  ): Promise<number> {
+    const args = ["EVAL", script, "1", key, String(ttlSeconds)];
+    if (limit !== undefined) args.push(String(limit));
+    const value = Number(await this.redisCommand(args));
     if (!Number.isInteger(value) || value < minResult) {
       throw new RateLimitStoreError("rate limit INCR returned an unexpected value");
     }
@@ -510,9 +540,17 @@ export class RedisRateLimiter implements SharedRateLimiter, ReleasableRateLimite
   /** Counts in Redis only; any store failure throws RateLimitStoreError (no memory fallback). */
   async consumeShared(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<RateLimitResult> {
     for (const hit of hits) {
-      const script = hit.untilSeconds === undefined ? RATE_LIMIT_SCRIPT : ONCE_SCRIPT;
-      const count = await this.increment(bucketKey(hit, nowMs), bucketTtlSeconds(hit, nowMs), script);
-      if (count > effectiveLimit(hit)) return refused(hit, nowMs);
+      const once = hit.untilSeconds !== undefined;
+      const limit = effectiveLimit(hit);
+      const script = once ? ONCE_SCRIPT : RATE_LIMIT_SCRIPT;
+      const count = await this.increment(
+        bucketKey(hit, nowMs),
+        bucketTtlSeconds(hit, nowMs),
+        script,
+        1,
+        once ? undefined : limit
+      );
+      if (count > limit) return refused(hit, nowMs);
     }
     return ALLOWED;
   }

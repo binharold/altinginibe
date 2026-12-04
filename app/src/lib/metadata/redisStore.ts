@@ -97,6 +97,7 @@ export class RedisRestMetadataStore implements MetadataStore {
         },
         body: JSON.stringify(args),
         cache: "no-store",
+        redirect: "error",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {

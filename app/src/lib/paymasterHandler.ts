@@ -619,21 +619,62 @@ const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
 /** Cap on upstream JSON-RPC replies so a malfunctioning paymaster cannot exhaust memory. */
 const PAYMASTER_MAX_RESPONSE_BYTES = 128 * 1024;
 
-/** Removes the API key and upstream URL from every string in an upstream JSON reply. */
+/** Removes the API key and upstream URL from every string in an upstream JSON reply (iterative). */
 function redactJsonStrings(
   value: unknown,
   secrets: readonly (string | null | undefined)[]
 ): unknown {
   if (typeof value === "string") return redactSecrets(value, secrets);
-  if (Array.isArray(value)) return value.map((item) => redactJsonStrings(item, secrets));
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[k] = redactJsonStrings(v, secrets);
+  if (!value || typeof value !== "object") return value;
+  const root: Record<string, unknown> | unknown[] = Array.isArray(value)
+    ? new Array(value.length)
+    : {};
+  const stack: Array<{ src: unknown; dst: Record<string, unknown> | unknown[] }> = [
+    { src: value, dst: root },
+  ];
+  while (stack.length > 0) {
+    const { src, dst } = stack.pop()!;
+    if (Array.isArray(src)) {
+      const target = dst as unknown[];
+      for (let i = 0; i < src.length; i += 1) {
+        const item = src[i];
+        if (typeof item === "string") {
+          target[i] = redactSecrets(item, secrets);
+        } else if (item && typeof item === "object") {
+          const child: Record<string, unknown> | unknown[] = Array.isArray(item)
+            ? new Array(item.length)
+            : {};
+          target[i] = child;
+          stack.push({ src: item, dst: child });
+        } else {
+          target[i] = item;
+        }
+      }
+    } else {
+      const target = dst as Record<string, unknown>;
+      for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
+        let nextVal: unknown;
+        if (typeof v === "string") {
+          nextVal = redactSecrets(v, secrets);
+        } else if (v && typeof v === "object") {
+          const child: Record<string, unknown> | unknown[] = Array.isArray(v)
+            ? new Array(v.length)
+            : {};
+          nextVal = child;
+          stack.push({ src: v, dst: child });
+        } else {
+          nextVal = v;
+        }
+        Object.defineProperty(target, k, {
+          value: nextVal,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
     }
-    return out;
   }
-  return value;
+  return root;
 }
 
 function paymasterJson(body: unknown, status: number): NextResponse {

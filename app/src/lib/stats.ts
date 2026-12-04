@@ -340,6 +340,7 @@ async function redisStatsCommand(store: RedisStatsStore, args: string[], signal?
       headers: { authorization: `Bearer ${store.token}`, "content-type": "application/json" },
       body: JSON.stringify(args),
       cache: "no-store",
+      redirect: "error",
       signal: signal ? AbortSignal.any([signal, requestTimeout]) : requestTimeout,
     });
     if (!response.ok) return null;

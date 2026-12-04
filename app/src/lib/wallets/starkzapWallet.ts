@@ -346,7 +346,7 @@ export async function buildControllerSessionPolicies(
 ): Promise<{ policies: ControllerSessionPolicies; coveredVaults: string[] }> {
   const requested = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
   const { approvals, modes } = await readApprovalsWithTimeout(config, requested);
-  const verified = new Set(approvals.map((approval) => approval.spender));
+  const verified = new Set(approvals.map((approval) => normalizeFelt(approval.spender)));
   const coveredVaults = requested.filter((vault) => verified.has(vault));
   return {
     policies: toControllerSessionPolicies(
