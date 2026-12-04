@@ -7,6 +7,10 @@ import type { Address, PeriodKind, Phase } from "../types";
 import { normalizeFelt } from "./config";
 
 const U128_BOUND = BigInt(1) << BigInt(128);
+const ADDRESS_BOUND = BigInt(1) << BigInt(251);
+const FELT_PRIME =
+  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+const FELT_LITERAL = /^(?:0x[0-9a-fA-F]{1,64}|[0-9]{1,78})$/;
 
 export class FeltReader {
   private index = 0;
@@ -19,9 +23,19 @@ export class FeltReader {
     }
     const raw = this.felts[this.index];
     this.index += 1;
-    const value = BigInt(raw);
-    if (value < BigInt(0)) {
+    if (typeof raw !== "string") {
+      throw new Error(`Malformed contract response: ${label} is not a string`);
+    }
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("-")) {
       throw new Error(`Malformed contract response: ${label} is negative`);
+    }
+    if (!FELT_LITERAL.test(trimmed)) {
+      throw new Error(`Malformed contract response: ${label} is not a felt`);
+    }
+    const value = BigInt(trimmed);
+    if (value >= FELT_PRIME) {
+      throw new Error(`Malformed contract response: ${label} is out of felt range`);
     }
     return value;
   }
@@ -31,7 +45,11 @@ export class FeltReader {
   }
 
   address(label = "address"): Address {
-    return normalizeFelt(this.next(label));
+    const value = this.next(label);
+    if (value >= ADDRESS_BOUND) {
+      throw new Error(`Malformed contract response: ${label} exceeds contract address range`);
+    }
+    return normalizeFelt(value);
   }
 
   bool(label = "bool"): boolean {

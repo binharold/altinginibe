@@ -54,15 +54,16 @@ min_organizer_fri=${SEPOLIA_MIN_FRI:-20000000000000000000}           # 20 test S
 min_declare_fri=${SEPOLIA_DECLARE_MIN_FRI:-80000000000000000000}     # 80 test STRK
 min_member_fri=200000000000000000                                    # 0.2 test STRK
 
+[[ $declare_url == https://* ]] || die "SEPOLIA_DECLARE_URL must use https://"
 rpc_at() {
     jq -cn --arg m "$2" --argjson p "$3" '{jsonrpc:"2.0",id:1,method:$m,params:$p}' |
-        curl -q -fsS --max-time 60 -H 'Content-Type: application/json' --data-binary @- "$1" |
+        curl -q -fsS --max-time 60 --proto '=https' --tlsv1.2 -H 'Content-Type: application/json' --data-binary @- -- "$1" |
         jq -ce 'if .error then error(.error|tostring) else .result end'
 }
 rpc() { rpc_at "$url" "$@"; }
 check_chain() {
     local c
-    c=$(rpc_at "$1" starknet_chainId '[]' | jq -er '.')
+    c=$(rpc_at "$1" starknet_chainId '[]' | jq -er 'select(type=="string")')
     [[ $c == "$sepolia_chain" ]] || die "Refusing chain ID $c from $1 (expected SN_SEPOLIA)"
 }
 field() { jq -er --arg k "$1" 'if .error then error(.error) else select(.type=="response") | .[$k] end'; }
@@ -114,7 +115,20 @@ strk_balance() {
         '[{contract_address:$t,entry_point_selector:$s,calldata:[$a]},"latest"]')
     rpc starknet_call "$params" | python3 -c 'import sys,json; lo,hi=map(lambda x:int(x,16),json.load(sys.stdin)); print(lo+(hi<<128))'
 }
-block_ts() { rpc starknet_getBlockWithTxHashes '["latest"]' | jq -er '.timestamp'; }
+block_ts() {
+    local ts
+    ts=$(rpc starknet_getBlockWithTxHashes '["latest"]' |
+        jq -er '.timestamp | select(type == "number" and . >= 0 and . == floor) | tostring')
+    [[ $ts =~ ^[0-9]{1,15}$ ]] || die "Invalid block timestamp from RPC"
+    echo "$ts"
+}
+state_uint() {
+    local val
+    val=$(jq -er "$1 | select(type == \"number\" and . >= 0 and . == floor) | tostring" "$state")
+    [[ $val =~ ^[0-9]{1,15}$ ]] || die "Invalid integer for $1 in $state"
+    echo "$val"
+}
+big_add() { python3 -c 'import sys; print(int(sys.argv[1]) + int(sys.argv[2]))' "$1" "$2"; }
 equal_felt() { python3 -c 'import sys; sys.exit(int(sys.argv[1],16)!=int(sys.argv[2],16))' "$1" "$2"; }
 fmt_time() {
     python3 - "$1" <<'PY'
@@ -124,11 +138,11 @@ ist = t.astimezone(zoneinfo.ZoneInfo("Europe/Istanbul"))
 print(f"{t:%Y-%m-%d %H:%M:%S} UTC = {ist:%Y-%m-%d %H:%M:%S} Europe/Istanbul")
 PY
 }
-class_at() { rpc starknet_getClassHashAt "[\"latest\",\"$1\"]" | jq -er '.'; }
+class_at() { rpc starknet_getClassHashAt "$(jq -cn --arg a "$1" '["latest",$a]')" | jq -er 'select(type=="string")'; }
 assert_class() { equal_felt "$(class_at "$1")" "$2" || die "Unexpected class at $1"; }
 assert_eq() { [[ $2 == "$3" ]] || die "$1: expected $3, got $2"; }
 assert_felt() { equal_felt "$2" "$3" || die "$1: expected $3, got $2"; }
-is_declared() { rpc starknet_getClass "[\"latest\",\"$1\"]" >/dev/null 2>&1; }
+is_declared() { rpc starknet_getClass "$(jq -cn --arg c "$1" '["latest",$c]')" >/dev/null 2>&1; }
 local_class() { sncast --json --scarb-profile dev utils class-hash --contract-name "$1" | field class_hash; }
 
 lock="$state.lock"
@@ -168,7 +182,7 @@ check_fee_balance() {
             die "$organizer_name holds $bal fri, below the $min_organizer_fri fri minimum. Nothing sent."
     fi
 }
-receipt() { rpc starknet_getTransactionReceipt "[\"$1\"]"; }
+receipt() { rpc starknet_getTransactionReceipt "$(jq -cn --arg t "$1" '[$t]')"; }
 # send <key> <who> <sncast subcommand and args...>: send once, require success, record the hash.
 # The full sncast reply is left in $reply for callers that need more than the hash.
 reply=''
@@ -196,7 +210,7 @@ send() {
 assert_saved() { # assert_saved <organizer saved> <member saved> <vault balance>
     assert_eq "saved_of(organizer)" "$(read_int "$vault" saved_of --calldata "$organizer")" "$1"
     assert_eq "saved_of(member)" "$(read_int "$vault" saved_of --calldata "$member")" "$2"
-    assert_eq "total_saved" "$(read_int "$vault" total_saved)" "$(($1 + $2))"
+    assert_eq "total_saved" "$(read_int "$vault" total_saved)" "$(big_add "$1" "$2")"
     assert_eq "vault MockUSDC balance" "$(token_balance "$vault")" "$3"
 }
 # release_savings before unlock must fail with TOO_EARLY. Simulated with starknet_call only:
@@ -206,7 +220,7 @@ assert_release_too_early() {
     params=$(jq -cn --arg v "$vault" --arg s "$(selector release_savings)" --arg m "$organizer" \
         '[{contract_address:$v,entry_point_selector:$s,calldata:[$m]},"latest"]')
     out=$(jq -cn --argjson p "$params" '{jsonrpc:"2.0",id:1,method:"starknet_call",params:$p}' |
-        curl -q -fsS --max-time 60 -H 'Content-Type: application/json' --data-binary @- "$url")
+        curl -q -fsS --max-time 60 --proto '=https' --tlsv1.2 -H 'Content-Type: application/json' --data-binary @- -- "$url")
     jq -e '.error != null' <<<"$out" >/dev/null || die "release_savings before unlock did not fail: $out"
     # 'TOO_EARLY' as a short string felt
     grep -qiE 'TOO_EARLY|544f4f5f4541524c59' <<<"$out" || die "release_savings failed without TOO_EARLY: $out"
@@ -220,7 +234,7 @@ if [[ $mode == phase1 ]]; then
         savings_class=$(jq -er '.savings_class' "$state")
         assert_class "$factory" "$factory_class"
         assert_class "$vault" "$savings_class"
-        unlock=$(jq -er '.unlock_at' "$state")
+        unlock=$(state_uint '.unlock_at')
         if (($(block_ts) < unlock)); then
             assert_saved "$contribution" "$contribution" "$((2 * contribution))"
             assert_release_too_early
@@ -289,10 +303,10 @@ if [[ $mode == phase1 ]]; then
     echo "Savings factory $factory (deploy block $(jq -er '.factory_block' "$state"))"
 
     # Mint only what is missing for one contribution each, and only before that member has paid.
-    if ! done_step pay_organizer && (($(token_balance "$organizer") < contribution)); then
+    if ! done_step pay_organizer && ! at_least "$(token_balance "$organizer")" "$contribution"; then
         send mint_organizer "$organizer_name" invoke --contract-address "$token" --function mint --calldata "$organizer" "$contribution" 0
     fi
-    if ! done_step pay_member && (($(token_balance "$member") < contribution)); then
+    if ! done_step pay_member && ! at_least "$(token_balance "$member")" "$contribution"; then
         send mint_member "$organizer_name" invoke --contract-address "$token" --function mint --calldata "$member" "$contribution" 0
     fi
 
@@ -329,8 +343,8 @@ if [[ $mode == phase1 ]]; then
             u=$((d + day + unlock_margin))
             sset '.schedule_attempt=$n | .deadline=$d | .unlock_at=$u' --argjson n "$n" --argjson d "$d" --argjson u "$u"
         fi
-        d=$(jq -er '.deadline' "$state")
-        u=$(jq -er '.unlock_at' "$state")
+        d=$(state_uint '.deadline')
+        u=$(state_uint '.unlock_at')
         send "set_schedule_$n" "$organizer_name" invoke --contract-address "$vault" --function set_schedule \
             --calldata 1 "$d" "$u"
         version=$(read_int "$vault" schedule_version)
@@ -341,21 +355,21 @@ sys.exit(v != [1, int(sys.argv[1]), int(sys.argv[2])])' "$d" "$u" || die "propos
         send "confirm_organizer_$n" "$organizer_name" invoke --contract-address "$vault" --function confirm_schedule --calldata "$version"
         send "confirm_member_$n" "$member_name" invoke --contract-address "$vault" --function confirm_schedule --calldata "$version"
     }
-    attempt=$(jq -er '.schedule_attempt // 1' "$state")
+    attempt=$(state_uint '(.schedule_attempt // 1)')
     schedule_round "$attempt"
     if ! done_step start; then
-        lead=$(($(jq -er '.deadline' "$state") - $(block_ts)))
+        lead=$(($(state_uint '.deadline') - $(block_ts)))
         if ((lead < day + 300 || lead > max_weekly)); then
             echo "Deadline is ${lead}s ahead; start would fail. Proposing a fresh schedule."
             attempt=$((attempt + 1))
             schedule_round "$attempt"
-            lead=$(($(jq -er '.deadline' "$state") - $(block_ts)))
+            lead=$(($(state_uint '.deadline') - $(block_ts)))
             ((lead >= day + 300 && lead <= max_weekly)) || die "Fresh deadline is ${lead}s ahead; not starting."
         fi
     fi
     send start "$organizer_name" invoke --contract-address "$vault" --function start
-    deadline=$(jq -er '.deadline' "$state")
-    unlock=$(jq -er '.unlock_at' "$state")
+    deadline=$(state_uint '.deadline')
+    unlock=$(state_uint '.unlock_at')
     assert_eq "phase after start" "$(read_int "$vault" phase)" 1
     assert_eq "round_count" "$(read_int "$vault" round_count)" 1
     assert_eq "unlock_at" "$(read_int "$vault" unlock_at)" "$unlock"
@@ -389,7 +403,7 @@ fi
 jq -e '.phase1_complete == true' "$state" >/dev/null || die "Phase 1 is not complete. Run $0 without --resume first."
 vault=$(jq -er '.vault' "$state")
 assert_class "$vault" "$(jq -er '.savings_class' "$state")"
-unlock=$(jq -er '.unlock_at' "$state")
+unlock=$(state_uint '.unlock_at')
 assert_eq "unlock_at" "$(read_int "$vault" unlock_at)" "$unlock"
 check_final() {
     assert_saved 0 0 0

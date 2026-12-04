@@ -105,7 +105,7 @@ export function toResponse(result: HandlerResult): Response {
 }
 
 /**
- * Runs a handler and maps store failures to 503. Unconfigured store (Vercel
+ * Runs a handler and maps store failures to 503. Unconfigured store (Netlify
  * without Redis) -> "metadata store not configured"; Redis errors -> generic
  * "metadata store unavailable". Store error messages never hold the token.
  */
@@ -134,7 +134,7 @@ export function notConfigured(): Response {
 /**
  * Per-IP part of the shared rate limit for every POST under /api/circles/** (R7 O-1).
  * Runs before any body, RPC or store work. The IP is the platform's trusted value
- * (getPaymasterClientKey: Netlify edge-bound IP, Vercel IP, else the shared bucket);
+ * (getPaymasterClientKey: Netlify edge-bound IP, else the shared bucket);
  * IPv6 clients are bucketed per /64. Returns a 429 response or null.
  */
 export async function limitMetadataRequest(

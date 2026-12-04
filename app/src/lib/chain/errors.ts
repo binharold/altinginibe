@@ -59,10 +59,16 @@ const ERROR_PATTERNS: Array<{ name: ContractErrorName; nameRe: RegExp; hexRe: Re
  * hex felt (0x57524f4e475f5048415345, optionally zero-padded); both forms are recognised.
  */
 export function mapTxError(error: unknown): TxErrorKey {
-  const message =
-    error instanceof Error
-      ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}`
-      : String(error ?? "");
+  let message: string;
+  if (error instanceof Error) {
+    message = `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}`;
+  } else if (error && typeof error === "object") {
+    const rec = error as { message?: unknown; cause?: unknown; data?: unknown };
+    const parts = [rec.message, rec.cause, rec.data].filter((p) => p !== undefined && p !== null);
+    message = parts.length > 0 ? parts.map(String).join(" ") : String(error);
+  } else {
+    message = String(error ?? "");
+  }
   const lower = message.toLowerCase();
 
   for (const { name, nameRe, hexRe } of ERROR_PATTERNS) {
@@ -80,7 +86,7 @@ export function mapTxError(error: unknown): TxErrorKey {
     return "INSUFFICIENT_BALANCE";
   }
   if (/WRONG_ACCOUNT/.test(message)) return "WRONG_ACCOUNT";
-  if (/fetch failed|network|ECONNREFUSED|Failed to fetch|timeout/i.test(message)) {
+  if (/fetch failed|network|ECONNREFUSED|Failed to fetch|time(?:d[\s-]?)?out/i.test(message)) {
     return "NETWORK";
   }
   return "UNKNOWN";

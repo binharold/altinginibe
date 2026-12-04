@@ -19,6 +19,7 @@
  */
 import { normalizeFelt, publicEnv, readChainConfig, sameFelt, type ChainConfig } from "../chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
+import { verifyVaultPin } from "../chain/vaultPin";
 import { CircleTxError } from "../chain/errors";
 import {
   beginPrivateWalletSelection,
@@ -347,6 +348,21 @@ export async function bindPrivateCircle(vaultAddress: string): Promise<void> {
 async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<void> {
   try {
     const { config, rpc, infra } = chainContext();
+    if (!sameFelt(conn.account.address, conn.address)) {
+      await teardown("PRIVATE_WALLET_CHANGED");
+      return;
+    }
+    await assertPrivateWalletNetwork(conn);
+    if (connection !== conn) return;
+    if (config.savingsFactoryAddress && config.savingsVaultClassHash) {
+      const pin = await verifyVaultPin(rpc, config, vault);
+      if (connection !== conn) return;
+      if (!pin.ok || pin.mode !== "rotating") {
+        throw new CircleTxError("PRIVATE_CALL_REJECTED", {
+          message: "Private mode is only available for rotating circles.",
+        });
+      }
+    }
     await ensureInfra(rpc, infra);
     if (connection !== conn) return;
     const nonce = shadowNonceForVault(vault);
@@ -364,6 +380,10 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
       throw new Strk20InfrastructureError("Shadow address mismatch.");
     }
     const assertActive = () => {
+      if (!sameFelt(conn.account.address, conn.address)) {
+        if (connection === conn) void teardown("PRIVATE_WALLET_CHANGED");
+        throw new CircleTxError("WRONG_ACCOUNT", { message: "The private identity changed." });
+      }
       if (connection !== conn || getActiveSigner() !== shadowSigner || snapshot.binding) {
         throw new CircleTxError("WRONG_ACCOUNT", { message: "The private identity changed." });
       }
@@ -371,6 +391,7 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
     const boundCommitment = commitment;
     const shadowSigner = createShadowSigner({
       account: conn.account,
+      recipientAddress: conn.address,
       binding: {
         vault,
         token: config.tokenAddress,
@@ -437,6 +458,11 @@ export function currentPrivateAccount(): PrivateWalletAccount | null {
   return connection?.account ?? null;
 }
 
+/** The immutable normalized main-wallet address captured at connect time, or null. */
+export function currentPrivateAddress(): string | null {
+  return connection?.address ?? null;
+}
+
 /** Submits a testnet tool action against the wallet identity captured by its UI action. */
 export async function submitPrivateWalletTool<T>(
   account: PrivateWalletAccount,
@@ -445,6 +471,10 @@ export async function submitPrivateWalletTool<T>(
 ): Promise<T> {
   const conn = connection;
   if (!conn || conn.account !== account) throw new CircleTxError("WRONG_ACCOUNT");
+  if (!sameFelt(conn.account.address, conn.address)) {
+    void teardown("PRIVATE_WALLET_CHANGED");
+    throw new CircleTxError("WRONG_ACCOUNT");
+  }
   if (verifyPool) {
     const { rpc, infra } = chainContext();
     try {
@@ -456,9 +486,13 @@ export async function submitPrivateWalletTool<T>(
       throw toPrivateTxError(err);
     }
   }
-  if (connection !== conn) throw new CircleTxError("WRONG_ACCOUNT");
+  if (connection !== conn || !sameFelt(conn.account.address, conn.address)) {
+    throw new CircleTxError("WRONG_ACCOUNT");
+  }
   await assertPrivateWalletNetwork(conn);
-  if (connection !== conn) throw new CircleTxError("WRONG_ACCOUNT");
+  if (connection !== conn || !sameFelt(conn.account.address, conn.address)) {
+    throw new CircleTxError("WRONG_ACCOUNT");
+  }
   return submit();
 }
 

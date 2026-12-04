@@ -12,8 +12,6 @@ const ENV_EXAMPLE_PATH = path.join(APP_DIR, ".env.example");
 const RUNTIME_INJECTED_VARS = new Set([
   "NODE_ENV",
   "NEXT_PHASE",
-  "VERCEL",
-  "VERCEL_ENV",
   "HOSTING_PLATFORM_BUILD_MARKER",
 ]);
 
@@ -99,8 +97,6 @@ describe("app/.env.example and server env discipline", () => {
       "PAYMASTER_URL",
       "UPSTASH_REDIS_REST_URL",
       "UPSTASH_REDIS_REST_TOKEN",
-      "KV_REST_API_URL",
-      "KV_REST_API_TOKEN",
     ]) {
       expect(serverVars.has(required), `scanner should find ${required}`).toBe(true);
     }

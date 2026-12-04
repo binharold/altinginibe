@@ -393,6 +393,9 @@ function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
 const statsCache = new Map<string, CacheEntry>();
 const statsInFlight = new Map<string, Promise<OnChainStatsOk>>();
 
+/** Upper bound on one full /api/stats scan so statsInFlight can never wedge permanently. */
+export const STATS_SCAN_TIMEOUT_MS = 20_000;
+
 /** Test-only: clears the in-memory stats cache and in-flight map. */
 export function resetStatsCacheForTests(): void {
   statsCache.clear();
@@ -402,10 +405,11 @@ export function resetStatsCacheForTests(): void {
 export async function getCachedOnChainStats(
   cacheKey: string,
   loader: () => Promise<OnChainStatsOk>,
-  options: { nowMs?: number; ttlMs?: number; sharedStore?: RedisStatsStore } = {}
+  options: { nowMs?: number; ttlMs?: number; timeoutMs?: number; sharedStore?: RedisStatsStore } = {}
 ): Promise<OnChainStatsOk> {
   const nowMs = options.nowMs ?? Date.now();
   const ttlMs = options.ttlMs ?? STATS_CACHE_TTL_MS;
+  const timeoutMs = options.timeoutMs ?? STATS_SCAN_TIMEOUT_MS;
 
   const hit = statsCache.get(cacheKey);
   if (hit && nowMs < hit.expiresAt) {
@@ -419,7 +423,11 @@ export async function getCachedOnChainStats(
 
   const sharedStore = options.sharedStore;
   const redisKey = `altinginibe:stats:v1:${cacheKey}`;
-  const promise = (async () => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("On-chain stats scan timed out.")), timeoutMs);
+  });
+  const work = (async () => {
     if (sharedStore) {
       const shared = parseStatsCacheEntry(await redisStatsCommand(sharedStore, ["GET", redisKey]), nowMs);
       if (shared) {
@@ -434,7 +442,13 @@ export async function getCachedOnChainStats(
       await redisStatsCommand(sharedStore, ["SET", redisKey, JSON.stringify(entry), "PX", String(ttlMs)]);
     }
     return value;
-  })().finally(() => statsInFlight.delete(cacheKey));
+  })();
+  const promise = Promise.race([work, deadline]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+    statsInFlight.delete(cacheKey);
+  });
+  // Suppress unhandled rejection if work settles after the timeout already rejected callers.
+  void work.catch(() => undefined);
   statsInFlight.set(cacheKey, promise);
   return promise;
 }

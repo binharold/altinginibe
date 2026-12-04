@@ -8,6 +8,7 @@ import {
   shouldBlockRequest,
 } from "../countryBlock";
 import { handleCountryGate } from "../countryGate";
+import { handleNetlifyEdgeRequest, type NetlifyEdgeContext } from "../netlifyEdgeGate";
 
 function makeNextReq(
   path: string,
@@ -39,38 +40,37 @@ describe("countryBlock & proxy.ts regional gate (A-06, A-17)", () => {
     warnSpy.mockRestore();
   });
 
-  it("blocks IN, gh, and ' ZA ' and allows GB, PK, AE, PH on Vercel", () => {
-    const vercelProd = { NODE_ENV: "production", VERCEL: "1" };
+  // Netlify is the only hosting platform: its edge function applies the country rules.
+  function edgeGate(path: string, code: string) {
+    const context: NetlifyEdgeContext = {
+      geo: { country: { code } },
+      ip: "203.0.113.7",
+      next: async () => new Response("origin", { status: 200 }),
+    };
+    return handleNetlifyEdgeRequest(new Request(`https://circle.example.com${path}`), context, () => undefined);
+  }
 
+  it("blocks IN, gh, and ' ZA ' and allows GB, PK, AE, PH on the Netlify edge", async () => {
     for (const code of ["IN", "gh", " ZA "]) {
-      const res = handleCountryGate(makeNextReq("/", code), vercelProd);
+      const res = await edgeGate("/", code);
       expect(res.status).toBe(307);
       expect(res.headers.get("location")).toContain("/blocked");
     }
 
     for (const code of ["GB", "PK", "AE", "PH"]) {
-      const res = handleCountryGate(makeNextReq("/", code), vercelProd);
+      const res = await edgeGate("/", code);
       expect(res.status).toBe(200);
     }
   });
 
   it("returns 451 JSON for /api/paymaster from a blocked country and blocks /join/x and /invite/x", async () => {
-    const vercelProd = { NODE_ENV: "production", VERCEL: "1" };
-
-    const apiRes = handleCountryGate(
-      makeNextReq("/api/paymaster", "IN"),
-      vercelProd
-    );
+    const apiRes = await edgeGate("/api/paymaster", "IN");
     expect(apiRes.status).toBe(451);
     const body = await apiRes.json();
     expect(body.error).toMatch(/unavailable in your region/i);
 
-    expect(
-      handleCountryGate(makeNextReq("/join/0x123", "GH"), vercelProd).status
-    ).toBe(307);
-    expect(
-      handleCountryGate(makeNextReq("/invite/abc", "ZA"), vercelProd).status
-    ).toBe(307);
+    expect((await edgeGate("/join/0x123", "GH")).status).toBe(307);
+    expect((await edgeGate("/invite/abc", "ZA")).status).toBe(307);
   });
 
   it.each(["/_next/data/x", "/_next/other", "/_nextish", "/_next/staticity", "/_next/image-extra"])(
@@ -78,8 +78,9 @@ describe("countryBlock & proxy.ts regional gate (A-06, A-17)", () => {
     (path) => expect(shouldBlockRequest(path, "IN")).toBe(true)
   );
 
-  it("never redirects /blocked, /sw.js, /manifest.webmanifest, or /icons/*", () => {
-    const vercelProd = { NODE_ENV: "production", VERCEL: "1" };
+  it("never redirects /blocked, /sw.js, /manifest.webmanifest, or /icons/*", async () => {
+    // Production with no trusted country fails closed everywhere except these exempt paths.
+    const offPlatformProd = { NODE_ENV: "production" };
 
     for (const exemptPath of [
       "/blocked",
@@ -89,8 +90,9 @@ describe("countryBlock & proxy.ts regional gate (A-06, A-17)", () => {
       "/manifest.webmanifest",
       "/icons/icon-192.svg",
     ]) {
-      const res = handleCountryGate(makeNextReq(exemptPath, "IN"), vercelProd);
+      const res = handleCountryGate(makeNextReq(exemptPath, "IN"), offPlatformProd);
       expect(res.status).toBe(200);
+      expect((await edgeGate(exemptPath, "IN")).status).toBe(200);
     }
   });
 
@@ -101,14 +103,12 @@ describe("countryBlock & proxy.ts regional gate (A-06, A-17)", () => {
     // Production without header -> blocked (fail closed)
     const prodBlocked = handleCountryGate(makeNextReq("/"), {
       NODE_ENV: "production",
-      VERCEL: "1",
     });
     expect(prodBlocked.status).toBe(307);
 
     // Production with explicit GEO_MISSING_POLICY=allow -> allowed
     const prodAllowed = handleCountryGate(makeNextReq("/"), {
       NODE_ENV: "production",
-      VERCEL: "1",
       GEO_MISSING_POLICY: "allow",
     });
     expect(prodAllowed.status).toBe(200);
@@ -120,24 +120,20 @@ describe("countryBlock & proxy.ts regional gate (A-06, A-17)", () => {
     expect(devAllowed.status).toBe(200);
   });
 
-  it("trusts x-vercel-ip-country ONLY when VERCEL=1 (ignores spoofed client header off Vercel)", () => {
+  it("never trusts another host's geo header (Vercel support was removed; Netlify only)", () => {
     const spoofedHeaders = new Headers({ "x-vercel-ip-country": "GB" });
-    // Off Vercel in production: spoofed GB header is ignored -> treated as missing -> fail closed (blocked)
-    expect(
-      extractTrustedCountryHeader(spoofedHeaders, { NODE_ENV: "production" })
-    ).toBeNull();
-    const res = handleCountryGate(makeNextReq("/", "GB"), {
-      NODE_ENV: "production",
-    });
-    expect(res.status).toBe(307);
-
-    // On Vercel: header is trusted
-    expect(
-      extractTrustedCountryHeader(spoofedHeaders, {
-        NODE_ENV: "production",
-        VERCEL: "1",
-      })
-    ).toBe("GB");
+    // Old Vercel markers and the old dev switch no longer turn any client header into a country.
+    const envs: Array<Record<string, string>> = [
+      { NODE_ENV: "production" },
+      { NODE_ENV: "production", VERCEL: "1" },
+      { NODE_ENV: "production", VERCEL_ENV: "production" },
+      { NODE_ENV: "development", TRUST_GEO_HEADER_IN_DEV: "1" },
+    ];
+    for (const env of envs) {
+      expect(extractTrustedCountryHeader(spoofedHeaders, env)).toBeNull();
+    }
+    // In production the spoofed GB header is treated as missing -> fail closed (blocked).
+    expect(handleCountryGate(makeNextReq("/", "GB"), { NODE_ENV: "production", VERCEL: "1" } as Record<string, string>).status).toBe(307);
   });
 
   it("respects custom BLOCKED_COUNTRIES env var", () => {

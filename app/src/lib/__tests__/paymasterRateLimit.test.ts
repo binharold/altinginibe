@@ -9,7 +9,7 @@ import {
   handlePaymasterGet,
   handlePaymasterPost,
   isPaymasterSponsorshipAllowed,
-  isRunningOnVercel,
+  isRunningOnNetlify,
   resetPaymasterRateLimiter,
   SHARED_RATE_LIMIT_KEY,
 } from "../paymasterHandler";
@@ -17,6 +17,7 @@ import {
   InMemoryRateLimiter,
   type PaymasterPolicyDeps,
 } from "../paymasterPolicy";
+import { NETLIFY_ENV, netlifyEdgeHeaders } from "./fixtures/netlify";
 import { buildBody, CREATE_CIRCLE } from "./fixtures/snip29";
 
 const deps: PaymasterPolicyDeps = {
@@ -58,131 +59,77 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
     else process.env.PAYMASTER_URL = originalUrl;
   });
 
-  it("R5-C-04: detects Vercel ONLY when VERCEL === '1' exactly (matching country gate)", () => {
-    expect(isRunningOnVercel({ VERCEL: "1" })).toBe(true);
-    expect(isRunningOnVercel({})).toBe(false);
-    expect(isRunningOnVercel({ VERCEL: "0" })).toBe(false);
-    expect(isRunningOnVercel({ VERCEL: "true" })).toBe(false);
-    expect(isRunningOnVercel({ VERCEL: " 1 " })).toBe(false);
-    expect(isRunningOnVercel({ VERCEL: "" })).toBe(false);
-    expect(isRunningOnVercel({ VERCEL_ENV: "preview" })).toBe(false);
-    expect(isRunningOnVercel({ VERCEL_ENV: "production" })).toBe(false);
-    expect(
-      isRunningOnVercel({ VERCEL: "0", VERCEL_ENV: "production" })
-    ).toBe(false);
+  it("R5-C-04: Netlify (build-time marker) is the only trusted platform; old Vercel variables enable nothing", () => {
+    expect(isRunningOnNetlify(NETLIFY_ENV)).toBe(true);
+    const others: Array<Record<string, string>> = [
+      {},
+      { VERCEL: "1" },
+      { VERCEL_ENV: "production" },
+      { NETLIFY: "true" },
+    ];
+    for (const env of others) {
+      expect(isRunningOnNetlify(env)).toBe(false);
+      expect(isPaymasterSponsorshipAllowed(env)).toBe(false);
+    }
   });
 
-  it("R5-C-04: ignores forwarding headers when VERCEL='0' or only VERCEL_ENV=preview is set", () => {
+  it("R5-C-04: ignores client forwarding headers everywhere, including under the old VERCEL=1", () => {
     const req = makeValidRequest({
       "x-forwarded-for": "198.51.100.1",
       "x-real-ip": "203.0.113.99",
+      "x-vercel-forwarded-for": "192.0.2.5",
     });
-
-    expect(getPaymasterClientKey(req, {})).toBe(SHARED_RATE_LIMIT_KEY);
-    expect(getPaymasterClientKey(req, { VERCEL: "0" })).toBe(
-      SHARED_RATE_LIMIT_KEY
-    );
-    expect(getPaymasterClientKey(req, { VERCEL_ENV: "preview" })).toBe(
-      SHARED_RATE_LIMIT_KEY
-    );
-    expect(getPaymasterClientKey(req, { VERCEL_ENV: "production" })).toBe(
-      SHARED_RATE_LIMIT_KEY
-    );
-    expect(
-      getPaymasterClientKey(
-        makeValidRequest({ "x-vercel-forwarded-for": "192.0.2.5" }),
-        { VERCEL: "0" }
-      )
-    ).toBe(SHARED_RATE_LIMIT_KEY);
+    const envs: Array<Record<string, string>> = [
+      {},
+      { VERCEL: "1" },
+      { VERCEL_ENV: "production" },
+      { ...NETLIFY_ENV },
+    ];
+    for (const env of envs) {
+      expect(getPaymasterClientKey(req, env)).toBe(SHARED_RATE_LIMIT_KEY);
+    }
   });
 
-  it("R5-C-04: on VERCEL='1', accepts only a single valid IPv4/IPv6; rejects multi-value and invalid IPs", () => {
-    const vercelEnv = { VERCEL: "1" };
-
-    // Valid single IPv4 & IPv6 via x-forwarded-for
-    expect(
-      getPaymasterClientKey(
-        makeValidRequest({ "x-forwarded-for": "198.51.100.10" }),
-        vercelEnv
-      )
-    ).toBe("198.51.100.10");
-
-    expect(
-      getPaymasterClientKey(
-        makeValidRequest({ "x-forwarded-for": "2001:db8::1" }),
-        vercelEnv
-      )
-    ).toBe("2001:db8::1");
-
-    // Valid single IP via x-real-ip when x-forwarded-for is absent
-    expect(
-      getPaymasterClientKey(
-        makeValidRequest({ "x-real-ip": "203.0.113.42" }),
-        vercelEnv
-      )
-    ).toBe("203.0.113.42");
-
-    // Multi-value x-forwarded-for falls back to shared bucket (even if x-real-ip is set)
-    expect(
-      getPaymasterClientKey(
-        makeValidRequest({
-          "x-forwarded-for": "198.51.100.10, 10.0.0.1",
-          "x-real-ip": "198.51.100.10",
-        }),
-        vercelEnv
-      )
-    ).toBe(SHARED_RATE_LIMIT_KEY);
-
-    // Invalid IPs fall back to shared bucket
+  it("R5-C-04: on Netlify, accepts only a single valid IPv4/IPv6 from the edge-bound meta", () => {
+    const keyFor = (ip: string) =>
+      getPaymasterClientKey(makeValidRequest(netlifyEdgeHeaders({ ip })), NETLIFY_ENV);
+    expect(keyFor("198.51.100.10")).toBe("198.51.100.10");
+    expect(keyFor("2001:db8::1")).toBe("2001:db8::1");
     for (const badIp of [
       "",
       "not-an-ip",
       "999.999.999.999",
       "198.51.100.10:8080",
       "198.51.100.10,",
+      "198.51.100.10, 10.0.0.1",
     ]) {
-      expect(
-        getPaymasterClientKey(
-          makeValidRequest({ "x-forwarded-for": badIp, "x-real-ip": "203.0.113.42" }),
-          vercelEnv
-        )
-      ).toBe(SHARED_RATE_LIMIT_KEY);
-
-      expect(
-        getPaymasterClientKey(
-          makeValidRequest({ "x-real-ip": badIp }),
-          vercelEnv
-        )
-      ).toBe(SHARED_RATE_LIMIT_KEY);
+      expect(keyFor(badIp)).toBe(SHARED_RATE_LIMIT_KEY);
     }
-
-    // Missing headers fall back to shared bucket
-    expect(
-      getPaymasterClientKey(makeValidRequest({}), vercelEnv)
-    ).toBe(SHARED_RATE_LIMIT_KEY);
+    // Missing meta falls back to the shared bucket.
+    expect(getPaymasterClientKey(makeValidRequest({}), NETLIFY_ENV)).toBe(SHARED_RATE_LIMIT_KEY);
   });
 
-  it("R5-C-04: off Vercel, rotating spoofed IP headers shares one bucket and triggers 429", async () => {
+  it("R5-C-04: off Netlify, rotating spoofed IP headers share one bucket and trigger 429", async () => {
     const limiter = new InMemoryRateLimiter(2, 60_000);
-    const offVercelEnv = { VERCEL: "0", VERCEL_ENV: "preview" };
+    const offPlatformEnv = { VERCEL: "1", VERCEL_ENV: "production" };
 
     const r1 = await handlePaymasterPost(
       makeValidRequest({ "x-forwarded-for": "198.51.100.1" }),
       deps,
       limiter,
-      offVercelEnv
+      offPlatformEnv
     );
     const r2 = await handlePaymasterPost(
       makeValidRequest({ "x-forwarded-for": "198.51.100.2" }),
       deps,
       limiter,
-      offVercelEnv
+      offPlatformEnv
     );
     const r3 = await handlePaymasterPost(
       makeValidRequest({ "x-real-ip": "203.0.113.77" }),
       deps,
       limiter,
-      offVercelEnv
+      offPlatformEnv
     );
 
     expect(r1.status).toBe(503);
@@ -190,120 +137,45 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
     expect(r3.status).toBe(429);
   });
 
-  it("R5-C-04: on VERCEL='1', valid single IP isolates per-IP buckets and still triggers 429 per client", async () => {
+  it("R5-C-04: on Netlify, a valid edge IP isolates per-IP buckets and still triggers 429 per client", async () => {
     const limiter = new InMemoryRateLimiter(2, 60_000);
-    const vercelEnv = { VERCEL: "1" };
+    const send = async (ip: string) =>
+      (await handlePaymasterPost(makeValidRequest(netlifyEdgeHeaders({ ip })), deps, limiter, NETLIFY_ENV)).status;
 
-    // Client A exhausts its bucket
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-forwarded-for": "198.51.100.10" }),
-          deps,
-          limiter,
-          vercelEnv
-        )
-      ).status
-    ).toBe(501);
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-forwarded-for": "198.51.100.10" }),
-          deps,
-          limiter,
-          vercelEnv
-        )
-      ).status
-    ).toBe(501);
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-forwarded-for": "198.51.100.10" }),
-          deps,
-          limiter,
-          vercelEnv
-        )
-      ).status
-    ).toBe(429);
-
-    // Client B has its own bucket and also hits 429 after 2 requests
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-forwarded-for": "203.0.113.20" }),
-          deps,
-          limiter,
-          vercelEnv
-        )
-      ).status
-    ).toBe(501);
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-real-ip": "203.0.113.20" }),
-          deps,
-          limiter,
-          vercelEnv
-        )
-      ).status
-    ).toBe(501);
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-forwarded-for": "203.0.113.20" }),
-          deps,
-          limiter,
-          vercelEnv
-        )
-      ).status
-    ).toBe(429);
+    // Client A exhausts its bucket.
+    expect(await send("198.51.100.10")).toBe(501);
+    expect(await send("198.51.100.10")).toBe(501);
+    expect(await send("198.51.100.10")).toBe(429);
+    // Client B has its own bucket and also hits 429 after 2 requests.
+    expect(await send("203.0.113.20")).toBe(501);
+    expect(await send("203.0.113.20")).toBe(501);
+    expect(await send("203.0.113.20")).toBe(429);
   });
 
-  it("R5-C-05: enforces the overall sponsor cap across distinct valid IPs on VERCEL='1'", async () => {
+  it("R5-C-05: enforces the overall sponsor cap across distinct valid IPs on Netlify", async () => {
     const perIpLimiter = new InMemoryRateLimiter(5, 60_000);
     const overallLimiter = new InMemoryRateLimiter(2, 60_000);
-    const vercelEnv = { VERCEL: "1" };
+    const send = async (ip: string) =>
+      (
+        await handlePaymasterPost(
+          makeValidRequest(netlifyEdgeHeaders({ ip })),
+          deps,
+          perIpLimiter,
+          NETLIFY_ENV,
+          overallLimiter
+        )
+      ).status;
 
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-forwarded-for": "198.51.100.1" }),
-          deps,
-          perIpLimiter,
-          vercelEnv,
-          overallLimiter
-        )
-      ).status
-    ).toBe(501);
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-forwarded-for": "198.51.100.2" }),
-          deps,
-          perIpLimiter,
-          vercelEnv,
-          overallLimiter
-        )
-      ).status
-    ).toBe(501);
-    expect(
-      (
-        await handlePaymasterPost(
-          makeValidRequest({ "x-forwarded-for": "198.51.100.3" }),
-          deps,
-          perIpLimiter,
-          vercelEnv,
-          overallLimiter
-        )
-      ).status
-    ).toBe(429);
+    expect(await send("198.51.100.1")).toBe(501);
+    expect(await send("198.51.100.2")).toBe(501);
+    expect(await send("198.51.100.3")).toBe(429);
   });
 
   it("test-runner flags alone cannot enable sponsorship", () => {
     expect(isPaymasterSponsorshipAllowed({ NODE_ENV: "test", VITEST: "true" })).toBe(false);
   });
 
-  it("R5-C-05: refuses off-Vercel sponsorship with 503 JSON error without server-only opt-in", async () => {
+  it("R5-C-05: refuses off-Netlify sponsorship with 503 JSON error without server-only opt-in", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const selfHostedEnv = {
       NODE_ENV: "production",
@@ -339,7 +211,7 @@ describe("R5-C-04 & R5-C-05: paymaster IP trust boundary & self-hosted sponsorsh
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("R5-C-05: allows off-Vercel sponsorship when PAYMASTER_ALLOW_SELF_HOSTED='1' and keeps shared cap", async () => {
+  it("R5-C-05: allows off-Netlify sponsorship when PAYMASTER_ALLOW_SELF_HOSTED='1' and keeps shared cap", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       new Response(
         JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }),

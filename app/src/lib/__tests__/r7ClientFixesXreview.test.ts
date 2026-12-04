@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { getPaymasterClientKey, SHARED_RATE_LIMIT_KEY } from "../paymasterHandler";
 import { clientBucketId } from "../rateLimit";
+import { NETLIFY_ENV, netlifyEdgeHeaders } from "./fixtures/netlify";
 
 function bucket(ip: string) {
+  // The platform IP our Netlify edge function hands over (the only trusted source).
   const request = new Request("https://example.test/api/paymaster", {
-    headers: { "x-forwarded-for": ip },
+    headers: netlifyEdgeHeaders({ ip }),
   });
-  return clientBucketId(getPaymasterClientKey(request, { VERCEL: "1" }));
+  return clientBucketId(getPaymasterClientKey(request, NETLIFY_ENV));
 }
 
 describe("client buckets for platform IPs", () => {

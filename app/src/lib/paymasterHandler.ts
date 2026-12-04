@@ -12,7 +12,6 @@ import {
 } from "./contract/network";
 import {
   isNetlifyRuntime,
-  isVercelRuntime,
   NETLIFY_EDGE_META_HEADER,
   readNetlifyEdgeMeta,
   runtimeEnv,
@@ -88,15 +87,6 @@ export function readPaymasterForwarders(env: Env = process.env): string[] {
 }
 
 /**
- * Detects Vercel deployment using the exact same platform marker as the country gate
- * (`app/src/lib/countryBlock.ts`: `env.VERCEL === "1"`).
- * `VERCEL_ENV` alone, `VERCEL="0"`, or any other value is not trusted.
- */
-export function isRunningOnVercel(env: Env = runtimeEnv()): boolean {
-  return isVercelRuntime(env);
-}
-
-/**
  * Detects Netlify using the same build-time marker as the country gate (`hostingPlatform.ts`).
  * A runtime `NETLIFY` variable or any request header cannot turn it on.
  */
@@ -150,38 +140,31 @@ function parseSingleIp(raw: string | null): string | null {
 
 /**
  * Resolves the rate-limit bucket key for a paymaster request (F2R-09, R5-C-04).
- * - On Vercel (`VERCEL === "1"`): accepts only a single valid IP from platform-overwritten
- *   `x-forwarded-for` (or `x-real-ip` when `x-forwarded-for` is absent). Missing,
- *   comma-separated multi-value, or invalid values fall back to `SHARED_RATE_LIMIT_KEY`.
- * - On Netlify (build-time marker): uses only the client IP our Netlify edge function copied
+ * - On Netlify (build-time marker; the only hosting platform): uses only the client IP our Netlify edge function copied
  *   from the platform's `context.ip` into the request-bound meta header. Forged, unbound,
  *   multi-value or invalid values fall back to `SHARED_RATE_LIMIT_KEY`; a present but unbound
  *   meta header also logs one warning per process.
- * - Elsewhere: ignores all client-supplied forwarding headers and fails closed into
- *   `SHARED_RATE_LIMIT_KEY`.
+ * - Elsewhere: ignores all client-supplied forwarding headers (`x-forwarded-for`, `x-real-ip`
+ *   and the like) and fails closed into `SHARED_RATE_LIMIT_KEY`.
  */
 export function getPaymasterClientKey(
   request: Request,
   env: Env = runtimeEnv()
 ): string {
-  if (isRunningOnNetlify(env) && !isRunningOnVercel(env)) {
+  if (isRunningOnNetlify(env)) {
     const meta = readNetlifyEdgeMeta(request.headers);
     if (!meta && request.headers.get(NETLIFY_EDGE_META_HEADER) !== null) {
       warnUnboundNetlifyMetaOnce();
     }
     return parseSingleIp(meta?.ip ?? null) ?? SHARED_RATE_LIMIT_KEY;
   }
-  if (!isRunningOnVercel(env)) {
-    return SHARED_RATE_LIMIT_KEY;
-  }
-  const forwarded = request.headers.get("x-forwarded-for");
-  return parseSingleIp(forwarded ?? request.headers.get("x-real-ip")) ?? SHARED_RATE_LIMIT_KEY;
+  return SHARED_RATE_LIMIT_KEY;
 }
 
 /**
  * Determines whether server-proxied paymaster sponsorship is allowed in this runtime (R5-C-05).
- * - On Vercel (`VERCEL === "1"`) or Netlify (build-time marker): allowed (per-IP rate limit
- *   from the platform IP + overall sponsor cap).
+ * - On Netlify (build-time marker): allowed (per-IP rate limit from the platform IP + overall
+ *   sponsor cap).
  * - Elsewhere: disabled by default because all clients share one process-wide bucket.
  *   Requires the server-only opt-in `PAYMASTER_ALLOW_SELF_HOSTED=1` (intended for local
  *   testing; never `NEXT_PUBLIC_`). Sponsored executions there also need Redis for their
@@ -189,19 +172,21 @@ export function getPaymasterClientKey(
  */
 export function isPaymasterSponsorshipAllowed(env: Env = runtimeEnv()): boolean {
   return (
-    isRunningOnVercel(env) || isRunningOnNetlify(env) || env.PAYMASTER_ALLOW_SELF_HOSTED === "1"
+    isRunningOnNetlify(env) || env.PAYMASTER_ALLOW_SELF_HOSTED === "1"
   );
 }
 
-/** On-chain policy reads: full vault pin check and exact contribution from vault.config(). */
+/** On-chain policy reads: rotating vault pin check and exact contribution from vault.config(). */
 export function createChainPolicyDeps(config: ChainConfig, rpc: ChainRpc): PaymasterPolicyDeps {
   return {
     factoryAddress: config.factoryAddress,
     usdcTokenAddress: config.tokenAddress,
     // Sepolia, and starknet-devnet's default chain id, are both SN_SEPOLIA.
     chainId: SN_SEPOLIA_CHAIN_ID,
-    isCircle: async (vault) =>
-      (await verifyVaultPin(rpc, config, vault).catch(() => ({ ok: false }))).ok,
+    isCircle: async (vault) => {
+      const pin = await verifyVaultPin(rpc, config, vault).catch(() => ({ ok: false as const }));
+      return pin.ok && pin.mode === "rotating";
+    },
     getVaultContribution: (vault) => readVaultContribution(rpc, vault).catch(() => null),
   };
 }
@@ -382,15 +367,14 @@ export function paymasterDailyBudgetRule(env: Env = runtimeEnv()): RateLimitRule
 
 /**
  * Per-instance memory counts are a local trial only (2026-12-01 audit, G3): the explicit
- * PAYMASTER_ALLOW_SELF_HOSTED=1 opt-in, outside production builds, and never on Netlify or
- * Vercel. A production server cannot prove it runs as a single process, so it needs Redis.
+ * PAYMASTER_ALLOW_SELF_HOSTED=1 opt-in, outside production builds, and never on Netlify. A
+ * production server cannot prove it runs as a single process, so it needs Redis.
  */
 export function isLocalTrialQuota(env: Env = runtimeEnv()): boolean {
   return (
     env.PAYMASTER_ALLOW_SELF_HOSTED === "1" &&
     env.NODE_ENV !== "production" &&
-    !isRunningOnNetlify(env) &&
-    !isRunningOnVercel(env)
+    !isRunningOnNetlify(env)
   );
 }
 

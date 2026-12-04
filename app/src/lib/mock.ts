@@ -1327,6 +1327,10 @@ export class MockCircleService implements CircleService {
     return saveSavings(details);
   }
 
+  async finishSavingsSetup(circleId: string): Promise<CircleDetails> {
+    return refreshSavings(findSavings(circleId), mockNowSeconds());
+  }
+
   async setSavingsSchedule(circleId: string, deadlines: number[], unlockAt: number): Promise<CircleDetails> {
     return saveSavings(savingsSetSchedule(findSavings(circleId), deadlines, unlockAt));
   }

@@ -153,19 +153,16 @@ describe("Red Team: rateLimit IPv6 canonicalization and eviction protection", ()
 
 describe("Red Team: country gate responses set Cache-Control: no-store", () => {
   it("sets no-store on both Next proxy and Netlify edge blocked 451/307 responses", () => {
-    const vercelProd = { NODE_ENV: "production", VERCEL: "1" };
-    const pageReq = new NextRequest("https://circle.example.com/", {
-      headers: { "x-vercel-ip-country": "IN" },
-    });
-    const apiReq = new NextRequest("https://circle.example.com/api/paymaster", {
-      headers: { "x-vercel-ip-country": "GH" },
-    });
+    // Off Netlify in production the proxy has no trusted country and fails closed.
+    const offPlatformProd = { NODE_ENV: "production" };
+    const pageReq = new NextRequest("https://circle.example.com/");
+    const apiReq = new NextRequest("https://circle.example.com/api/paymaster");
 
-    const pageRes = handleCountryGate(pageReq, vercelProd);
+    const pageRes = handleCountryGate(pageReq, offPlatformProd);
     expect(pageRes.status).toBe(307);
     expect(pageRes.headers.get("cache-control")).toBe("no-store");
 
-    const apiRes = handleCountryGate(apiReq, vercelProd);
+    const apiRes = handleCountryGate(apiReq, offPlatformProd);
     expect(apiRes.status).toBe(451);
     expect(apiRes.headers.get("cache-control")).toBe("no-store");
 
@@ -642,7 +639,7 @@ describe("Red Team: phase-scoped event scan, account-binding races, network retr
     expect(seenKeys.at(-1)).toEqual([[selector("JoinRequested")]]);
     expect(seenViews).not.toContain("exit_round");
 
-    // Active: only Contributed + PayoutReleased (never JoinRequested), and reads exit_round.
+    // Active: only Contributed + ArrearsPaid + PayoutReleased (never JoinRequested), and reads exit_round.
     seenKeys.length = 0;
     seenViews.length = 0;
     const active = new SpyChain();
@@ -650,7 +647,7 @@ describe("Red Team: phase-scoped event scan, account-binding races, network retr
     active.setView(VAULT, "round_info", roundInfoFelts({ recipient: ORG, requiredPayers: 1, payers: 0, total: BigInt(0) }));
     active.setView(VAULT, "has_paid", ["0x0"]);
     await mkSvc(active).readDetails(VAULT, null);
-    expect(seenKeys.at(-1)).toEqual([[selector("Contributed"), selector("PayoutReleased")]]);
+    expect(seenKeys.at(-1)).toEqual([[selector("Contributed"), selector("ArrearsPaid"), selector("PayoutReleased")]]);
     expect(seenViews).toContain("exit_round");
 
     // Cancelled: skips both getEvents and exit_round.

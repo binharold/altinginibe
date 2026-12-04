@@ -66,7 +66,10 @@ trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
+umask 077
+[[ ! -L "$HOME/.altinginibe-secrets" ]] || die "Refusing symlinked secrets directory"
 mkdir -p "$HOME/.altinginibe-secrets"
+chmod 700 "$HOME/.altinginibe-secrets"
 TMP_DIR="$(mktemp -d "$HOME/.altinginibe-secrets/record-demo.XXXXXXXX")"
 chmod 700 "$TMP_DIR"
 DEPLOY_DIR="$ROOT/contracts/target/deployments/demo-rec-$$"

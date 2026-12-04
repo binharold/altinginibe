@@ -69,21 +69,34 @@ export async function discoverVaults(rpc: ChainRpc, config: ChainConfig): Promis
     factories.push({ address: config.savingsFactoryAddress, fromBlock: config.savingsDeployBlock });
   }
   const selector = selectorOf(CONTRACT_EVENTS.circleCreated);
+  const seen = new Set<Address>();
   const vaults: Address[] = [];
   for (const factory of factories) {
     if (config.network !== "devnet" && !factory.fromBlock) continue;
     const scan = await rpc.getEvents({ address: factory.address, keys: [[selector]], fromBlock: factory.fromBlock });
+    let perFactory = 0;
     for (const e of scan.events) {
+      if (perFactory >= KEEPER_MAX_CIRCLES) break;
       if (BigInt(e.fromAddress) !== BigInt(factory.address) || e.keys.length < 3) continue;
       try {
         const vault = normalizeFelt(e.keys[2]);
-        if (!vaults.includes(vault)) vaults.push(vault);
+        if (!seen.has(vault)) {
+          seen.add(vault);
+          vaults.push(vault);
+          perFactory += 1;
+        }
       } catch {
         continue;
       }
     }
   }
-  return vaults.slice(0, KEEPER_MAX_CIRCLES);
+  return vaults;
+}
+
+function actionKey(action: KeeperAction): string {
+  return action.kind === "releaseSavings"
+    ? `${action.kind}:${normalizeFelt(action.member)}`
+    : `${action.kind}:${action.round}`;
 }
 
 async function perform(service: StarknetCircleService, vault: Address, action: KeeperAction): Promise<CircleDetails> {
@@ -98,9 +111,10 @@ async function perform(service: StarknetCircleService, vault: Address, action: K
 }
 
 /**
- * One keeper pass: for each circle, send the first planned call, re-read the vault, plan again,
- * and stop at the first failure (a later round waits for the earlier one) or after
- * KEEPER_MAX_ACTIONS_PER_CIRCLE calls. A dry run only lists the plan.
+ * One keeper pass: verifies every vault against the pinned factory/class, then sends planned
+ * calls and re-reads after each call. A failed `settle` stops that circle (later rounds wait on
+ * the earlier one), while a failed `release` or `releaseSavings` (e.g. a reverting recipient) is
+ * recorded and skipped so later rounds/members are not head-of-line blocked.
  */
 export async function runKeeperOnce(
   service: StarknetCircleService,
@@ -112,14 +126,20 @@ export async function runKeeperOnce(
   for (const vault of vaults) {
     let details: CircleDetails;
     try {
+      const pin = await service.verifyVault(vault);
+      if (!pin.ok) {
+        outcomes.push({ vault, action: { kind: "settle", round: 0 }, ok: false, error: pin.reason });
+        continue;
+      }
       details = await service.readDetails(vault, null);
     } catch (err) {
       outcomes.push({ vault, action: { kind: "settle", round: 0 }, ok: false, error: toCircleTxError(err).key });
       continue;
     }
+    const skipped = new Set<string>();
     for (let step = 0; step < KEEPER_MAX_ACTIONS_PER_CIRCLE; step += 1) {
       const now = await rpc.getBlockTimestamp();
-      const plan = planKeeperActions(details, now);
+      const plan = planKeeperActions(details, now).filter((a) => !skipped.has(actionKey(a)));
       if (plan.length === 0) break;
       if (options.dryRun) {
         for (const action of plan) outcomes.push({ vault, action, ok: true });
@@ -131,7 +151,8 @@ export async function runKeeperOnce(
         outcomes.push({ vault, action, ok: true });
       } catch (err) {
         outcomes.push({ vault, action, ok: false, error: toCircleTxError(err).key });
-        break;
+        if (action.kind === "settle") break;
+        skipped.add(actionKey(action));
       }
     }
   }

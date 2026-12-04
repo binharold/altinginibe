@@ -21,6 +21,11 @@ const KNOWN_LABELS = new Set([
   "settleRound",
   "releasePayout",
   "mint",
+  // Date-locked savings mode
+  "savingsSetup",
+  "setSchedule",
+  "confirmSchedule",
+  "releaseSavings",
   // STRK20 private mode (beta)
   "returnToPrivate",
   "privateMint",

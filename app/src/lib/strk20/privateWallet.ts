@@ -7,7 +7,7 @@
  * strk20Balances, which asks the user to reveal private balances.
  */
 import { WalletAccountV6, walletV6 } from "starknet";
-import { sameFelt } from "../chain/config";
+import { normalizeFelt, sameFelt } from "../chain/config";
 import { isHexAddress } from "../chain/vaultPin";
 import { REQUIRED_WALLET_API, type Strk20Infrastructure } from "./config";
 import type { StarknetStandardWallet } from "./discovery";
@@ -33,10 +33,14 @@ export class PrivateWalletError extends Error {
  * for the public testnet helpers (mint to the member's own account).
  */
 export type PrivateWalletAccount = Strk20WalletAccount &
-  Pick<WalletAccountV6, "execute" | "strk20Balances">;
+  Pick<WalletAccountV6, "execute" | "strk20Balances"> & {
+    unsubscribeChange?: () => void;
+  };
 
 export interface PrivateWalletConnection {
   account: PrivateWalletAccount;
+  /** Immutable normalized main-wallet address captured at connect time (never reads mutable account.address). */
+  readonly address: string;
   walletName: string;
   walletIcon: string | null;
   /** Wallet API versions the wallet reported. */
@@ -72,8 +76,11 @@ interface WalletChange {
 }
 
 function onExpectedChain(chains: readonly unknown[], expectedHex: string): boolean {
-  return chains.some(
-    (c) => typeof c === "string" && c.startsWith("starknet:") && isExpectedChain(c.slice(9), expectedHex)
+  const active = chains[0];
+  return (
+    typeof active === "string" &&
+    active.startsWith("starknet:") &&
+    isExpectedChain(active.slice(9), expectedHex)
   );
 }
 
@@ -156,20 +163,34 @@ export async function connectPrivateWallet(
   const account = await port.connect(options.rpcUrl, wallet);
   const rawAddress = typeof account?.address === "string" ? account.address.trim() : "";
   if (!isHexAddress(rawAddress)) {
+    try {
+      account?.unsubscribeChange?.();
+    } catch {
+      // ignore
+    }
     throw new PrivateWalletError("PRIVATE_NO_ACCOUNT", "The wallet connected without an account.");
   }
+  // Capture the connected address immutably: WalletAccountV6 registers its own "change"
+  // listener before ours and mutates `account.address` in place when the user switches accounts.
+  const connectedAddress = normalizeFelt(rawAddress);
   const features = wallet.features as unknown as Record<string, { disconnect?: () => Promise<void> }>;
   return {
     account,
+    address: connectedAddress,
     walletName: wallet.name,
     walletIcon: safeWalletIcon(wallet.icon),
     walletApiVersions: versions,
     onChange: (onChange) =>
       port.subscribe(wallet, (change) => {
-        if (isIdentityChange(change, account.address, options.infra.chainId)) onChange();
+        if (isIdentityChange(change, connectedAddress, options.infra.chainId)) onChange();
       }),
     assertNetwork,
     async disconnect() {
+      try {
+        account.unsubscribeChange?.();
+      } catch {
+        // ignore
+      }
       try {
         await features["standard:disconnect"]?.disconnect?.();
       } catch {

@@ -15,15 +15,21 @@ import {
 import { COMMON_TIMEZONES, getDeviceTimeZone } from "@/lib/schedule";
 import { getCircleService } from "@/lib/services";
 import type { PeriodKind } from "@/lib/types";
-import { SessionRefreshError } from "@/lib/wallets/session";
+import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
 import { IconShield, IconSpinner } from "@/components/Icons";
 
 const INPUT_CLASS =
   "mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 transition placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20";
 const LABEL_CLASS = "block text-xs font-semibold text-slate-700";
 
-function defaultFirstDeadline(): string {
-  return new Date(Date.now() + 14 * 86_400 * 1000).toISOString().slice(0, 10);
+function defaultFirstDeadline(periodKind: PeriodKind = "Monthly"): string {
+  const days = periodKind === "Weekly" ? 3 : 14;
+  return new Date(Date.now() + days * 86_400 * 1000).toISOString().slice(0, 10);
+}
+
+function isOutsideWeeklyWindow(dateIso: string): boolean {
+  const parsedMs = Date.parse(`${dateIso}T00:00:00Z`);
+  return !Number.isFinite(parsedMs) || parsedMs - Date.now() > 6 * 86_400 * 1000;
 }
 
 /**
@@ -56,18 +62,22 @@ export function SavingsCreateForm({
   const [contributionUsdc, setContributionUsdc] = useState("50");
   const [periodKind, setPeriodKind] = useState<PeriodKind>("Monthly");
   const [homeTimezone, setHomeTimezone] = useState(deviceTimezone);
-  const [firstDeadlineDate, setFirstDeadlineDate] = useState(defaultFirstDeadline);
+  const [firstDeadlineDate, setFirstDeadlineDate] = useState(() => defaultFirstDeadline("Monthly"));
   const [localTime, setLocalTime] = useState("12:00");
   const [roundCount, setRoundCount] = useState(6);
   const [unlockDelayDays, setUnlockDelayDays] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingSessionVault, setPendingSessionVault] = useState<string | null>(null);
+  const [pendingSchedule, setPendingSchedule] = useState<{ deadlines: number[]; unlockAt: number } | null>(null);
+  const [approvingSession, setApprovingSession] = useState(false);
 
   const maxDelay = maxUnlockDelayDays(periodKind);
   const delay = Math.min(Math.max(1, unlockDelayDays), maxDelay);
 
   const plan = useMemo(() => {
     try {
+      if (!Number.isInteger(roundCount)) return null;
       const schedule = generateSavingsSchedule({
         periodKind,
         roundCount,
@@ -77,18 +87,34 @@ export function SavingsCreateForm({
         unlockDelayDays: delay,
       });
       if (validateSavingsSchedule(schedule, periodKind)) return null;
-      const perMember = BigInt(parseUsdcAmount(contributionUsdc)) * BigInt(roundCount);
+      const baseUnits = BigInt(parseUsdcAmount(contributionUsdc));
+      if (baseUnits <= BigInt(0)) return null;
+      const perMember = baseUnits * BigInt(roundCount);
       return { schedule, perMember };
     } catch {
       return null;
     }
   }, [periodKind, roundCount, homeTimezone, firstDeadlineDate, localTime, delay, contributionUsdc]);
 
-  const available = getCircleService().savingsAvailable();
+  const available = (() => {
+    try {
+      return getCircleService().savingsAvailable();
+    } catch {
+      return false;
+    }
+  })();
+
+  function handlePeriodChange(kind: PeriodKind) {
+    setPeriodKind(kind);
+    if (kind === "Weekly" && isOutsideWeeklyWindow(firstDeadlineDate)) {
+      // Weekly circles must start with the first payment within 1..7 days; pull the default +14d date in.
+      setFirstDeadlineDate(defaultFirstDeadline("Weekly"));
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || pendingSessionVault) return;
     setError(null);
     if (chainMode && !organizerAddress) {
       setError(tCreate("signInFirst"));
@@ -102,12 +128,14 @@ export function SavingsCreateForm({
       !plan ||
       name.trim().length === 0 ||
       organizerName.trim().length === 0 ||
+      !Number.isInteger(memberCapacity) ||
       memberCapacity < MIN_MEMBER_COUNT ||
       memberCapacity > MAX_MEMBER_COUNT
     ) {
       setError(tCreate("validationError"));
       return;
     }
+    const submittedSchedule = plan.schedule;
     setSubmitting(true);
     try {
       const created = await getCircleService().createSavingsCircle(
@@ -127,14 +155,36 @@ export function SavingsCreateForm({
       );
       onCreated(created.circle.id);
     } catch (err) {
-      setError(
-        err instanceof SessionRefreshError
-          ? tCreate("sessionApprovalRequired")
-          : err instanceof CircleTxError
-            ? tErr(err.key as "UNKNOWN")
-            : t("error")
-      );
+      if (err instanceof SessionRefreshError) {
+        setPendingSessionVault(err.vault);
+        setPendingSchedule(submittedSchedule);
+        setError(tCreate("sessionApprovalRequired"));
+      } else {
+        setError(err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("error"));
+      }
       setSubmitting(false);
+    }
+  }
+
+  async function handleApproveSessionAndFinish() {
+    if (!pendingSessionVault || approvingSession) return;
+    setApprovingSession(true);
+    setError(null);
+    try {
+      await ensureSessionCovers(pendingSessionVault);
+      await getCircleService().finishSavingsSetup(
+        pendingSessionVault,
+        organizerAddress ?? "",
+        pendingSchedule ?? undefined
+      );
+      onCreated(pendingSessionVault);
+    } catch (err) {
+      if (err instanceof SessionRefreshError) {
+        setError(tCreate("sessionApprovalRequired"));
+      } else {
+        setError(err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("error"));
+      }
+      setApprovingSession(false);
     }
   }
 
@@ -209,7 +259,7 @@ export function SavingsCreateForm({
             <button
               key={kind}
               type="button"
-              onClick={() => setPeriodKind(kind)}
+              onClick={() => handlePeriodChange(kind)}
               className={`rounded-lg py-2 text-xs font-semibold transition-all ${
                 periodKind === kind ? "bg-teal-700 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
               }`}
@@ -307,9 +357,34 @@ export function SavingsCreateForm({
         </p>
       )}
 
+      {pendingSessionVault && (
+        <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+          <p className="leading-relaxed">{tCreate("sessionApprovalHint")}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={approvingSession}
+              onClick={() => void handleApproveSessionAndFinish()}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+            >
+              {approvingSession && <IconSpinner className="h-3.5 w-3.5 animate-spin" />}
+              <span>{approvingSession ? tCreate("approvingSession") : tCreate("approveSessionAndJoin")}</span>
+            </button>
+            <button
+              type="button"
+              disabled={approvingSession}
+              onClick={() => onCreated(pendingSessionVault)}
+              className="inline-flex min-h-[42px] items-center rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
+            >
+              {tCreate("openInviteInstead")}
+            </button>
+          </div>
+        </div>
+      )}
+
       <button
         type="submit"
-        disabled={submitting || !plan}
+        disabled={submitting || !plan || Boolean(pendingSessionVault)}
         className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60"
       >
         {submitting && <IconSpinner className="h-4 w-4 animate-spin" />}

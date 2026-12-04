@@ -22,6 +22,7 @@ import {
   VAULT_CLASS,
 } from "./fakeChain";
 import type { ChainEvent, ChainRpc } from "../chain/rpc";
+import { NETLIFY_ENV, netlifyEdgeHeaders } from "./fixtures/netlify";
 
 const ORG_A = "0x0111111111111111111111111111111111111111111111111111111111111111";
 const ORG_B = "0x0222222222222222222222222222222222222222222222222222222222222222";
@@ -130,7 +131,7 @@ function payoutReleasedEvent(
 function testnetEnv(overrides: Record<string, string | undefined> = {}) {
   return {
     NODE_ENV: "test",
-    VERCEL: "1",
+    ...NETLIFY_ENV,
     NEXT_PUBLIC_WALLET_MODE: "starkzap",
     NEXT_PUBLIC_STARKNET_NETWORK: "sepolia",
     NEXT_PUBLIC_STARKNET_RPC_URL: "https://rpc.example.invalid",
@@ -145,7 +146,7 @@ function testnetEnv(overrides: Record<string, string | undefined> = {}) {
 function makeRequest(ip = "203.0.113.10"): Request {
   return new Request("https://app.example.com/api/stats", {
     method: "GET",
-    headers: { "x-forwarded-for": ip },
+    headers: netlifyEdgeHeaders({ ip }),
   });
 }
 

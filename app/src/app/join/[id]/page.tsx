@@ -317,8 +317,8 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                 />
               </div>
               {wallet.kind === "private" ? (
-                // Private mode (beta) is active: joining goes through the panel below, as this
-                // circle's shadow account. Sign out of private mode to use the passkey instead.
+                // Private mode (beta) is active: joining rotating circles goes through the panel
+                // below; savings circles do not support STRK20 shadow accounts yet.
                 <p className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs text-violet-900">
                   {t("privateModeActiveNote")}
                 </p>
@@ -349,14 +349,16 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                 </p>
               )}
               <p className="text-center text-xs text-slate-500">{t("passkeyNote")}</p>
-              <LazyPrivateModePanel
-                vault={circle.id}
-                mode="join"
-                details={lookup.details}
-                joinName={joinName}
-                onSuggestName={setJoinName}
-                onJoined={() => router.push(`/?circle=${encodeURIComponent(circle.id)}`)}
-              />
+              {circle.mode !== "savings" && (
+                <LazyPrivateModePanel
+                  vault={circle.id}
+                  mode="join"
+                  details={lookup.details}
+                  joinName={joinName}
+                  onSuggestName={setJoinName}
+                  onJoined={() => router.push(`/?circle=${encodeURIComponent(circle.id)}`)}
+                />
+              )}
             </div>
           ) : (
             <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">

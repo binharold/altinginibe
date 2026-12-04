@@ -36,6 +36,7 @@ export function planKeeperActions(details: CircleDetails, nowSeconds: number): K
 
   const actions: KeeperAction[] = [];
   for (const round of [...details.rounds].sort((a, b) => a.round - b.round)) {
+    if (round.forfeited) continue;
     const closesAt = round.closesAt ?? round.deadline + circle.graceSeconds;
     if (!round.settled) {
       if (nowSeconds >= closesAt) actions.push({ kind: "settle", round: round.round });

@@ -352,6 +352,10 @@
       "settleRound": "راؤنڈ بند کرنا",
       "releasePayout": "رقم بھیجنا",
       "mint": "ٹیسٹ ٹوکن",
+      "savingsSetup": "بچت کا منصوبہ ترتیب دینا",
+      "setSchedule": "نئی تاریخیں تجویز کرنا",
+      "confirmSchedule": "شیڈول کی تصدیق",
+      "releaseSavings": "بچت جاری کرنا",
       "returnToPrivate": "نجی بیلنس میں واپسی",
       "privateMint": "ٹیسٹ ٹوکن (نجی والٹ)",
       "privateShield": "ٹیسٹ ٹوکن کو شیلڈ کرنا"

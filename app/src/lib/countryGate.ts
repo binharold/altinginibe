@@ -3,15 +3,16 @@ import type { NextRequest } from "next/server";
 import {
   BLOCKED_API_ERROR,
   extractTrustedCountryHeader,
+  isApiPathname,
   shouldBlockRequest,
   type GeoEnv,
 } from "./countryBlock";
-import { isNetlifyRuntime, isVercelRuntime, runtimeEnv } from "./hostingPlatform";
+import { isNetlifyRuntime, runtimeEnv } from "./hostingPlatform";
 
 /**
  * Evaluates regional access restrictions for a NextRequest:
  * - Default blocklist: IN, GH, ZA (configurable via BLOCKED_COUNTRIES).
- * - Trusts x-vercel-ip-country only when VERCEL === "1" (or TRUST_GEO_HEADER_IN_DEV === "1" in non-prod).
+ * - Trusts no request header off Netlify: without a platform country, production fails closed.
  * - Fails closed in production when the geo header is missing unless GEO_MISSING_POLICY=allow.
  * - Returns HTTP 451 JSON for /api/* requests and redirects page requests to /blocked.
  *
@@ -27,9 +28,8 @@ import { isNetlifyRuntime, isVercelRuntime, runtimeEnv } from "./hostingPlatform
  *   simply omit the header) but can block everyone: if the proxy ever runs where the
  *   `x-nf-request-id` differs from the one the edge function bound (seen in local
  *   `netlify dev`), every allowed request would be redirected to /blocked.
- * `VERCEL === "1"` wins over the Netlify marker (same precedence as `extractTrustedCountryHeader`
- * and `getPaymasterClientKey`): Vercel has no edge function, so deferring there would leave the
- * site with no gate at all.
+ * Off Netlify (self-hosted or local) there is no platform country: production blocks every
+ * request unless GEO_MISSING_POLICY=allow; development allows by default.
  * See docs/notes/netlify-hosting.md.
  */
 export function handleCountryGate(
@@ -38,7 +38,7 @@ export function handleCountryGate(
   /** The response for a request that may continue (the proxy adds the page script policy). */
   next: () => NextResponse = () => NextResponse.next()
 ): NextResponse {
-  if (isNetlifyRuntime(env) && !isVercelRuntime(env)) {
+  if (isNetlifyRuntime(env)) {
     return next();
   }
 
@@ -46,7 +46,7 @@ export function handleCountryGate(
   const trustedCountry = extractTrustedCountryHeader(request.headers, env);
 
   if (shouldBlockRequest(pathname, trustedCountry, env)) {
-    if (pathname.startsWith("/api/")) {
+    if (isApiPathname(pathname)) {
       return NextResponse.json(
         { error: BLOCKED_API_ERROR },
         { status: 451, headers: { "cache-control": "no-store" } }

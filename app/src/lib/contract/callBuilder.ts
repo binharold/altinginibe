@@ -17,8 +17,7 @@ export interface ContractCall {
 const U128_MASK = (BigInt(1) << BigInt(128)) - BigInt(1);
 export const MAX_U128 = U128_MASK;
 export const MAX_U256 = (BigInt(1) << BigInt(256)) - BigInt(1);
-const FELT_PRIME =
-  (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
+const ADDRESS_BOUND = BigInt(1) << BigInt(251);
 
 function assertNonEmptyAddress(address: Address, label: string): void {
   const trimmed = address?.trim();
@@ -26,7 +25,7 @@ function assertNonEmptyAddress(address: Address, label: string): void {
     throw new Error(`Invalid Starknet address for ${label}`);
   }
   const value = BigInt(trimmed);
-  if (value === BigInt(0) || value >= FELT_PRIME) {
+  if (value === BigInt(0) || value >= ADDRESS_BOUND) {
     throw new Error(`Invalid Starknet address for ${label}`);
   }
 }
@@ -251,8 +250,8 @@ export function buildSetPayoutOrderCall(
     assertNonEmptyAddress(addr, "order member");
   }
   for (const d of deadlines) {
-    if (!Number.isInteger(d) || d <= 0) {
-      throw new RangeError(`Deadline must be a positive integer timestamp, got ${d}`);
+    if (!Number.isSafeInteger(d) || d <= 0) {
+      throw new RangeError(`Deadline must be a positive safe integer timestamp, got ${d}`);
     }
   }
 

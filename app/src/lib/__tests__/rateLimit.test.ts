@@ -29,6 +29,7 @@ import {
   type RateLimiter,
   type RateLimitRule,
 } from "../rateLimit";
+import { NETLIFY_ENV, netlifyEdgeHeaders } from "./fixtures/netlify";
 
 const RULE: RateLimitRule = { scope: "test", limit: 3, windowSeconds: 60, sharedLimit: 10 };
 const T0 = 60_000 * 31_666_667; // start of a 60 s window (and of a 10 s window)
@@ -198,7 +199,8 @@ describe("limiter selection and responses", () => {
     expect(createRateLimiter({ UPSTASH_REDIS_REST_URL: URL_, UPSTASH_REDIS_REST_TOKEN: TOKEN })).toBeInstanceOf(
       RedisRateLimiter
     );
-    expect(createRateLimiter({ KV_REST_API_URL: URL_, KV_REST_API_TOKEN: TOKEN })).toBeInstanceOf(RedisRateLimiter);
+    // The old Vercel KV names no longer select Redis (Vercel support was removed).
+    expect(createRateLimiter({ KV_REST_API_URL: URL_, KV_REST_API_TOKEN: TOKEN })).toBeInstanceOf(MemoryRateLimiter);
     expect(createRateLimiter({})).toBeInstanceOf(MemoryRateLimiter);
     expect(createRateLimiter({ UPSTASH_REDIS_REST_URL: URL_ })).toBeInstanceOf(MemoryRateLimiter);
   });
@@ -215,18 +217,20 @@ describe("limiter selection and responses", () => {
     expect(await enforceRateLimit([], { limiter: new MemoryRateLimiter() })).toBeNull();
   });
 
-  it("keys metadata requests by trusted IP only; forwarding headers are ignored off-platform", async () => {
+  it("keys metadata requests by the Netlify edge IP only; forwarding headers are ignored", async () => {
     const limiter = refusing();
     const req = new Request("https://x.test/api/circles/0x1/claims", {
       method: "POST",
-      headers: { "x-forwarded-for": "198.51.100.7" },
+      headers: { ...netlifyEdgeHeaders({ ip: "198.51.100.7" }), "x-forwarded-for": "203.0.113.99" },
     });
-    await limitMetadataRequest(req, "write", { limiter, env: { VERCEL: "1" } });
-    await limitMetadataRequest(req, "view", { limiter, env: { VERCEL: "1" } });
+    await limitMetadataRequest(req, "write", { limiter, env: NETLIFY_ENV });
+    await limitMetadataRequest(req, "view", { limiter, env: NETLIFY_ENV });
     await limitMetadataRequest(req, "write", { limiter, env: {} });
+    await limitMetadataRequest(req, "write", { limiter, env: { VERCEL: "1" } });
     expect(limiter.calls).toEqual([
       [{ rule: METADATA_WRITE_PER_IP, id: "198.51.100.7" }],
       [{ rule: METADATA_VIEW_PER_IP, id: "198.51.100.7" }],
+      [{ rule: METADATA_WRITE_PER_IP, id: SHARED_RATE_LIMIT_KEY }],
       [{ rule: METADATA_WRITE_PER_IP, id: SHARED_RATE_LIMIT_KEY }],
     ]);
   });
@@ -254,9 +258,9 @@ describe("limiter selection and responses", () => {
 
     const limiter = refusing();
     const req = (ip: string) =>
-      new Request("https://x.test/api/circles", { method: "POST", headers: { "x-forwarded-for": ip } });
-    await limitMetadataRequest(req("2001:db8:1:2::1"), "write", { limiter, env: { VERCEL: "1" } });
-    await limitMetadataRequest(req("2001:db8:1:2::ffff"), "write", { limiter, env: { VERCEL: "1" } });
+      new Request("https://x.test/api/circles", { method: "POST", headers: netlifyEdgeHeaders({ ip }) });
+    await limitMetadataRequest(req("2001:db8:1:2::1"), "write", { limiter, env: NETLIFY_ENV });
+    await limitMetadataRequest(req("2001:db8:1:2::ffff"), "write", { limiter, env: NETLIFY_ENV });
     expect(limiter.calls[0]).toEqual(limiter.calls[1]);
   });
 

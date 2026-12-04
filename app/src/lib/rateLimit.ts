@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { CONTRACT_CONSTANTS } from "./contract/names";
-import { runtimeEnv } from "./hostingPlatform";
+import { isNetlifyRuntime, runtimeEnv } from "./hostingPlatform";
 import { selectMetadataStore } from "./metadata/storeConfig";
 
 /**
@@ -11,7 +11,7 @@ import { selectMetadataStore } from "./metadata/storeConfig";
  * IP (getPaymasterClientKey), a normalized vault address or a constant for an overall cap.
  * The id is hashed before it is used as a key, so raw IPs never reach Redis or logs.
  *
- * Limits are counted in Redis (Upstash / Vercel KV REST, the same pair the metadata store
+ * Limits are counted in Redis (Upstash REST, the same pair the metadata store
  * uses) so they hold across serverless instances. Without Redis, or when a Redis call
  * fails, an in-memory limiter of the same shape takes over (per instance; logged once).
  */
@@ -169,10 +169,11 @@ export function isSharedRateLimiter(limiter: RateLimiter): limiter is SharedRate
   return typeof (limiter as Partial<SharedRateLimiter>).consumeShared === "function";
 }
 
-export function effectiveLimit(hit: RateLimitHit): number {
-  return hit.id === SHARED_CLIENT_KEY && hit.rule.sharedLimit !== undefined
-    ? hit.rule.sharedLimit
-    : hit.rule.limit;
+export function effectiveLimit(hit: RateLimitHit, env: Record<string, string | undefined> = runtimeEnv()): number {
+  if (hit.id === SHARED_CLIENT_KEY && hit.rule.sharedLimit !== undefined && !isNetlifyRuntime(env)) {
+    return hit.rule.sharedLimit;
+  }
+  return hit.rule.limit;
 }
 
 function windowIndex(rule: RateLimitRule, nowMs: number): number {

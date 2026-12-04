@@ -2,7 +2,6 @@
 import {
   HOSTING_PLATFORM_ENV,
   isNetlifyRuntime,
-  isVercelRuntime,
   readNetlifyEdgeMeta,
   runtimeEnv,
 } from "./hostingPlatform.ts";
@@ -18,8 +17,6 @@ export interface GeoEnv {
   BLOCKED_COUNTRIES?: string;
   GEO_MISSING_POLICY?: string;
   NODE_ENV?: string;
-  VERCEL?: string;
-  TRUST_GEO_HEADER_IN_DEV?: string;
   /** Build-time platform marker (see hostingPlatform.ts); never set from request data. */
   [HOSTING_PLATFORM_ENV]?: string;
 }
@@ -75,26 +72,19 @@ export function normalizeCountryCode(raw: string | null | undefined): string | n
 }
 
 /**
- * Reads the client country ONLY from a source the hosting platform controls:
- * - Vercel (`VERCEL === "1"`): `x-vercel-ip-country`, set and overwritten by Vercel's edge.
- * - Netlify (build-time marker, see hostingPlatform.ts): the meta header written by our own
- *   Netlify edge function from `context.geo.country.code`, bound to `x-nf-request-id`.
- * - Non-production with TRUST_GEO_HEADER_IN_DEV === "1": `x-vercel-ip-country` for local tests.
- * Everywhere else every geo header is client-controlled and ignored. Malformed, unbound or
- * invalid values return null, which the caller treats as "missing".
+ * Reads the client country ONLY from a source the hosting platform controls: on Netlify (the
+ * only hosting platform; build-time marker, see hostingPlatform.ts), the meta header written by
+ * our own Netlify edge function from `context.geo.country.code`, bound to `x-nf-request-id`.
+ * Everywhere else every geo header (including another host's, such as `x-vercel-ip-country`) is
+ * client-controlled and ignored. Malformed, unbound or invalid values return null, which the
+ * caller treats as "missing".
  */
 export function extractTrustedCountryHeader(
   headers: { get(name: string): string | null },
   env: GeoEnv = runtimeEnv()
 ): string | null {
-  if (isVercelRuntime(env)) {
-    return normalizeCountryCode(headers.get("x-vercel-ip-country"));
-  }
   if (isNetlifyRuntime(env)) {
     return normalizeCountryCode(readNetlifyEdgeMeta(headers)?.country);
-  }
-  if (env.NODE_ENV !== "production" && env.TRUST_GEO_HEADER_IN_DEV === "1") {
-    return normalizeCountryCode(headers.get("x-vercel-ip-country"));
   }
   return null;
 }
@@ -139,6 +129,23 @@ export function shouldBlockRequest(
   return isCountryBlocked(countryCode, env.BLOCKED_COUNTRIES, missingPolicy);
 }
 
+/**
+ * True when `pathname` targets an `/api/*` route, including percent-encoded variants such as
+ * `/api%2fstats` or `/%61pi/paymaster` that Next.js 16 decodes during static route matching.
+ */
+export function isApiPathname(pathname: string): boolean {
+  const matchesApi = (p: string) => {
+    const collapsed = p.replace(/^\/+/, "/");
+    return collapsed === "/api" || collapsed.startsWith("/api/");
+  };
+  if (matchesApi(pathname)) return true;
+  try {
+    return matchesApi(decodeURIComponent(pathname));
+  } catch {
+    return false;
+  }
+}
+
 export const BLOCKED_API_ERROR = "Service unavailable in your region.";
 
 /**
@@ -147,7 +154,7 @@ export const BLOCKED_API_ERROR = "Service unavailable in your region.";
  */
 export function blockedWebResponse(requestUrl: string): Response {
   const url = new URL(requestUrl);
-  if (url.pathname.startsWith("/api/")) {
+  if (isApiPathname(url.pathname)) {
     return new Response(JSON.stringify({ error: BLOCKED_API_ERROR }), {
       status: 451,
       headers: {

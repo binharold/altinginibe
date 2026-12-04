@@ -9,7 +9,7 @@ import { stark, type TypedData } from "starknet";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
 import type { CircleSigner } from "../chain/signer";
-import { readVaultContribution, verifyVaultPin } from "../chain/vaultPin";
+import { readVaultContribution, verifyVaultPin, type VaultMode } from "../chain/vaultPin";
 import {
   ERC20_ENTRYPOINTS,
   FACTORY_ENTRYPOINTS,
@@ -33,10 +33,10 @@ export interface SessionPolicy {
  * Maximum number of circle vaults included in a single Cartridge Controller
  * session policy set. @cartridge/controller 0.13.x serializes initial policies
  * into the KeychainIFrame URL query string (`?policies=...`, double-encoded).
- * With 12 session write methods per vault, one bounded approval per vault and 2 base
- * policies, 4 vaults with full-length addresses yield a ~7.4 KB URL (under common 8 KB
- * proxy/browser URL limits); 5 vaults would exceed it. Callers pass the active/target vault
- * first so it is always covered.
+ * With mode-specific write methods per vault (12 for rotating, 10 for savings),
+ * one bounded approval per vault and base factory/mint policies, 4 vaults with
+ * full-length addresses stay under common 8 KB proxy/browser URL limits; 5 vaults
+ * would exceed it. Callers pass the active/target vault first so it is always covered.
  */
 export const MAX_SESSION_VAULTS = 4;
 
@@ -112,42 +112,67 @@ export function normalizeSessionVaults(
   return out;
 }
 
+/** Rotating CircleVault session writes (`leave` stays excluded so exiting requires the passkey). */
+export const ROTATING_SESSION_VAULT_METHODS: readonly string[] = Object.values(
+  VAULT_WRITE_ENTRYPOINTS
+).filter((method) => method !== VAULT_WRITE_ENTRYPOINTS.leave);
+
+/** Date-locked SavingsVault session writes (`leave` stays excluded so exiting requires the passkey). */
+export const SAVINGS_SESSION_VAULT_METHODS: readonly string[] = [
+  VAULT_WRITE_ENTRYPOINTS.requestJoin,
+  VAULT_WRITE_ENTRYPOINTS.approveMember,
+  VAULT_WRITE_ENTRYPOINTS.rejectRequest,
+  VAULT_WRITE_ENTRYPOINTS.removeMember,
+  VAULT_WRITE_ENTRYPOINTS.start,
+  VAULT_WRITE_ENTRYPOINTS.cancel,
+  VAULT_WRITE_ENTRYPOINTS.contribute,
+  ...Object.values(SAVINGS_VAULT_WRITE_ENTRYPOINTS),
+];
+
 /**
- * Vault writes the passkey session may sign without a prompt. `leave` is left out on purpose
- * (security review R9-2): in an active circle it forfeits the member's payout slot and keeps what
- * they paid, so Cartridge must always ask for the passkey. Everything else either moves no money
- * or moves exactly what the vault's rules allow.
+ * Union of rotating and savings vault writes the passkey session may sign without a prompt.
+ * `leave` is left out on purpose (security review R9-2). Mode-aware callers pass verified vault
+ * modes to `buildSessionPolicies` so each vault carries only its own contract methods, keeping
+ * 4 full-length vaults inside Cartridge's 8 KB KeychainIFrame URL limit.
  */
 export const SESSION_VAULT_METHODS: readonly string[] = [
   ...Object.values(VAULT_WRITE_ENTRYPOINTS),
-  // Date-locked savings vaults (SavingsVault): a method a vault does not have can never be
-  // called on it, so one list serves both modes. release_savings pays only the member's own total.
   ...Object.values(SAVINGS_VAULT_WRITE_ENTRYPOINTS),
 ].filter((method) => method !== VAULT_WRITE_ENTRYPOINTS.leave);
 
 /**
- * Method-level session policies: factory.create_circle, MockUSDC mint on Sepolia only, and the
- * SESSION_VAULT_METHODS of up to MAX_SESSION_VAULTS known vaults. There is no method-level token
- * `approve` (security review R9-1): approvals are added per vault with a spender and an amount
- * limit by toControllerSessionPolicies. A brand-new vault's address is unknown until create_circle
- * confirms, so the app updates the session with that vault added instead of asking for a
- * wildcard policy. See docs/DECISIONS.md (F2-A, R9) and docs/reviews/R9-security-review.md.
+ * Method-level session policies: factory.create_circle (rotating + optional savings factory),
+ * MockUSDC mint on Sepolia only, and the vault write methods of up to MAX_SESSION_VAULTS known
+ * vaults. There is no method-level token `approve` (security review R9-1): approvals are added
+ * per vault with a spender and an amount limit by toControllerSessionPolicies.
  */
 export function buildSessionPolicies(
   config: Pick<ChainConfig, "factoryAddress" | "tokenAddress"> & {
     network?: ChainConfig["network"];
+    savingsFactoryAddress?: ChainConfig["savingsFactoryAddress"];
   },
-  vaults: readonly string[]
+  vaults: readonly string[],
+  vaultModes?: ReadonlyMap<string, VaultMode>
 ): SessionPolicy[] {
   const policies: SessionPolicy[] = [
     { target: config.factoryAddress, method: FACTORY_ENTRYPOINTS.createCircle },
   ];
+  if (config.savingsFactoryAddress && !sameFelt(config.savingsFactoryAddress, config.factoryAddress)) {
+    policies.push({ target: config.savingsFactoryAddress, method: FACTORY_ENTRYPOINTS.createCircle });
+  }
   if (config.network === "sepolia" && canMintTestUsdc(config)) {
     policies.push({ target: config.tokenAddress, method: MOCK_TOKEN_ENTRYPOINTS.mint });
   }
   const unique = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
   for (const vault of unique) {
-    for (const method of SESSION_VAULT_METHODS) {
+    const mode = vaultModes?.get(vault);
+    const methods =
+      mode === "rotating"
+        ? ROTATING_SESSION_VAULT_METHODS
+        : mode === "savings"
+          ? SAVINGS_SESSION_VAULT_METHODS
+          : SESSION_VAULT_METHODS;
+    for (const method of methods) {
       policies.push({ target: vault, method });
     }
   }
@@ -169,6 +194,30 @@ export type SessionApprovalReader = (
 /** Upper bound on the on-chain reads before the Cartridge window opens. */
 export const SESSION_APPROVAL_READ_TIMEOUT_MS = 4_000;
 
+interface VerifiedSessionVault extends SessionApproval {
+  mode: VaultMode;
+}
+
+async function readVerifiedSessionVaults(
+  config: ChainConfig,
+  vaults: readonly string[],
+  rpc: ChainRpc = createGuardedChainRpc(config)
+): Promise<VerifiedSessionVault[]> {
+  const results = await Promise.all(
+    normalizeSessionVaults(vaults, MAX_SESSION_VAULTS).map(async (vault) => {
+      try {
+        const pin = await verifyVaultPin(rpc, config, vault);
+        if (!pin.ok) return null;
+        const amount = await readVaultContribution(rpc, vault);
+        return amount > BigInt(0) ? { spender: vault, amount, mode: pin.mode } : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  return results.filter((a): a is VerifiedSessionVault => a !== null);
+}
+
 /**
  * One approval per vault that passes the full pin check (pinned class hash, factory registry,
  * factory() and token()): spender = the vault, amount = its on-chain contribution (never from
@@ -180,38 +229,45 @@ export async function readSessionApprovals(
   vaults: readonly string[],
   rpc: ChainRpc = createGuardedChainRpc(config)
 ): Promise<SessionApproval[]> {
-  const results = await Promise.all(
-    normalizeSessionVaults(vaults, MAX_SESSION_VAULTS).map(async (vault) => {
-      try {
-        const pin = await verifyVaultPin(rpc, config, vault);
-        if (!pin.ok) return null;
-        const amount = await readVaultContribution(rpc, vault);
-        return amount > BigInt(0) ? { spender: vault, amount } : null;
-      } catch {
-        return null;
-      }
-    })
-  );
-  return results.filter((a): a is SessionApproval => a !== null);
+  const verified = await readVerifiedSessionVaults(config, vaults, rpc);
+  return verified.map(({ spender, amount }) => ({ spender, amount }));
 }
 
 let approvalReader: SessionApprovalReader = readSessionApprovals;
+let customApprovalReader = false;
 
 /** Test-only: replaces (or resets with null) the approval reader. */
 export function setSessionApprovalReaderForTests(reader: SessionApprovalReader | null): void {
   approvalReader = reader ?? readSessionApprovals;
+  customApprovalReader = reader !== null;
 }
 
 async function readApprovalsWithTimeout(
   config: ChainConfig,
   vaults: readonly string[]
-): Promise<SessionApproval[]> {
+): Promise<{ approvals: SessionApproval[]; modes: Map<string, VaultMode> }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<SessionApproval[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), SESSION_APPROVAL_READ_TIMEOUT_MS);
+  const timeout = new Promise<{ approvals: SessionApproval[]; modes: Map<string, VaultMode> }>((resolve) => {
+    timer = setTimeout(() => resolve({ approvals: [], modes: new Map() }), SESSION_APPROVAL_READ_TIMEOUT_MS);
   });
+  const read = async (): Promise<{ approvals: SessionApproval[]; modes: Map<string, VaultMode> }> => {
+    if (!customApprovalReader) {
+      const verified = await readVerifiedSessionVaults(config, vaults);
+      const modes = new Map<string, VaultMode>();
+      for (const item of verified) modes.set(item.spender, item.mode);
+      return {
+        approvals: verified.map(({ spender, amount }) => ({ spender, amount })),
+        modes,
+      };
+    }
+    const approvals = await approvalReader(config, vaults);
+    return { approvals, modes: new Map() };
+  };
   try {
-    return await Promise.race([approvalReader(config, vaults).catch(() => []), timeout]);
+    return await Promise.race([
+      read().catch(() => ({ approvals: [], modes: new Map<string, VaultMode>() })),
+      timeout,
+    ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -289,12 +345,12 @@ export async function buildControllerSessionPolicies(
   vaults: readonly string[]
 ): Promise<{ policies: ControllerSessionPolicies; coveredVaults: string[] }> {
   const requested = normalizeSessionVaults(vaults, MAX_SESSION_VAULTS);
-  const approvals = await readApprovalsWithTimeout(config, requested);
+  const { approvals, modes } = await readApprovalsWithTimeout(config, requested);
   const verified = new Set(approvals.map((approval) => approval.spender));
   const coveredVaults = requested.filter((vault) => verified.has(vault));
   return {
     policies: toControllerSessionPolicies(
-      buildSessionPolicies(config, coveredVaults),
+      buildSessionPolicies(config, coveredVaults, modes.size > 0 ? modes : undefined),
       config.tokenAddress,
       approvals
     ),

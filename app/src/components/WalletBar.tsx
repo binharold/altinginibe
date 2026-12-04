@@ -16,6 +16,26 @@ import { canMintTestUsdc } from "@/lib/wallets/starkzapWallet";
 import { useWallet } from "@/lib/wallets/useWallet";
 import { IconCoins, IconSpinner, IconWallet } from "./Icons";
 
+export function shouldShowRampRail(
+  wallet: Pick<WalletSnapshot, "mode" | "status" | "kind" | "address">
+): boolean {
+  return (
+    wallet.mode !== "mock" &&
+    wallet.status === "connected" &&
+    Boolean(wallet.address) &&
+    (wallet.kind === "cartridge" || wallet.kind === "devnet")
+  );
+}
+
+function isSafeHttpsUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password && !parsed.port;
+  } catch {
+    return false;
+  }
+}
+
 export function shouldShowTestUsdcButton(
   wallet: Pick<WalletSnapshot, "mode" | "status" | "kind" | "address">,
   config:
@@ -55,15 +75,21 @@ export function WalletBar() {
   if (wallet.mode === "mock") return null;
 
   const message = wallet.messageKey ? t(wallet.messageKey as "notConfigured") : null;
-  const ramp = wallet.status === "connected" && wallet.address ? configuredRampProvider() : null;
+  // Never expose fiat ramps to STRK20 private shadow accounts: they have no keys for cash-out
+  // and sending a shadow address to a KYC partner would break privacy.
+  const ramp = shouldShowRampRail(wallet) ? configuredRampProvider() : null;
   // With a ramp partner configured, "Add money" replaces the testnet faucet button.
   const showTestUsdcButton = !ramp && shouldShowTestUsdcButton(wallet, getChainConfigOrNull());
 
   async function handleRamp(direction: RampDirection) {
-    if (!ramp || !wallet.address || minting) return;
+    if (!ramp || !wallet.address || !shouldShowRampRail(wallet) || minting) return;
     setRampNote(null);
     const handoff = ramp.handoff({ direction, walletAddress: wallet.address });
     if (handoff.kind === "url") {
+      if (!isSafeHttpsUrl(handoff.url)) {
+        setRampNote(tRamps("directionNotSupported"));
+        return;
+      }
       // The partner's own page; noopener so it cannot reach back into this app.
       window.open(handoff.url, "_blank", "noopener,noreferrer");
     } else if (handoff.kind === "testFaucet") {
