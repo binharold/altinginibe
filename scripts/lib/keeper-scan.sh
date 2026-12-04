@@ -150,4 +150,3 @@ process_factory() {
         fi
     fi
 }
-

@@ -20,7 +20,7 @@ Last updated: 2026-12-04. Current state only. Finished round notes and the full 
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
   `contracts/` unchanged).
 
-- **Audit follow-up ([PR #28](https://github.com/binharold/altinginibe/pull/28)):** new metadata
+- **Audit follow-up:** new metadata
   invite links expire after 30 days and organizers can replace individual links, revoking the
   previous link. Organizer write quotas count authenticated requests. The keeper saves its scan
   progress per factory, stats scans are cancelled on deadline, and the paymaster recovers a

@@ -82,4 +82,3 @@ export function shortAddress(address: string): string {
   const hex = normalizeFelt(address);
   return `${hex.slice(0, 6)}…${hex.slice(-4)}`;
 }
-
