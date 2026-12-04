@@ -154,7 +154,7 @@ FACTORY=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83 FROM_
   scripts/keeper.sh --sepolia --send
 ```
 
-- **Circles:** read from the factories' `CircleCreated` events (`SAVINGS_FACTORY` adds the savings factory). `FROM_BLOCK` is required on Sepolia, so a scan never starts at block 0. A run handles at most 200 circles, oldest first, and `VAULTS=0x..,0x..` limits it to those circles.
+- **Circles:** read from the factories' `CircleCreated` events (`SAVINGS_FACTORY` adds the savings factory). `FROM_BLOCK` is required on Sepolia, so a scan never starts at block 0. A run handles up to 200 circles per factory. `--send` saves its block and event offset under `KEEPER_STATE_DIR` (default `~/.altinginibe-secrets/keeper-state`) and wraps back to `FROM_BLOCK` after reaching the end. A dry run previews the next batch without advancing it. `VAULTS=0x..,0x..` limits a manual pass to those circles and leaves the cursor alone.
 - **Account:** `KEEPER_ACCOUNTS_FILE` (default `~/.altinginibe-secrets/<network>-keeper.json`) and `KEEPER_ACCOUNT` (default `keeper`). The file must be an owned regular file with mode 600, and the chain ID must be `SN_SEPOLIA` (the local devnet runs with that ID).
 - **Order and failures:** rounds are handled oldest first; the vault settles a later round only after the earlier one. The first failed call stops that circle until the next run, and the last line counts the planned, sent and failed calls.
 - **Schedule:** run it from a computer you control, for example hourly from `cron`. The local end-to-end check (`scripts/verify.sh e2e`) runs it on devnet: a dry run sends nothing, then `--send` settles the round and pays the recipient.

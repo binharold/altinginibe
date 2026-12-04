@@ -17,6 +17,7 @@ import {
   type PrivateClaimBody,
   type RegisterCircleBody,
   type ReleaseClaimBody,
+  type RotateInviteCodeBody,
 } from "./types";
 import { metadataErrorCode, metadataRetryAfter } from "./client";
 
@@ -53,6 +54,10 @@ export class InProcessMetadataClient implements CircleMetadataClient {
 
   async addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void> {
     unwrap(await handleAddInviteCode(vault, JSON.parse(JSON.stringify(body)), this.deps));
+  }
+
+  async rotateInviteCode(vault: string, body: RotateInviteCodeBody): Promise<void> {
+    unwrap(await handleAddInviteCode(vault, JSON.parse(JSON.stringify(body)), this.deps, "rotate_code"));
   }
 
   async privateClaim(vault: string, body: PrivateClaimBody): Promise<void> {

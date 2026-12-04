@@ -95,7 +95,7 @@ describe("R13-1: each signed sponsored execution counts once", () => {
     expect(PAYMASTER_EXECUTE_PER_NONCE.windowSeconds).toBeGreaterThan(PAYMASTER_MAX_EXECUTE_BEFORE_WINDOW_SECONDS);
   });
 
-  it("a replay is refused with 409, never reaches the paymaster and uses up no budget", async () => {
+  it("a replay returns the saved hash without resubmitting or spending budget", async () => {
     vi.stubEnv("PAYMASTER_DAILY_EXECUTION_BUDGET", "2");
     const fetchSpy = okUpstream();
     const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid };
@@ -103,8 +103,8 @@ describe("R13-1: each signed sponsored execution counts once", () => {
     expect((await send(signed, quota)).status).toBe(200);
     for (let i = 0; i < 5; i += 1) {
       const replay = await send(signed, quota);
-      expect(replay.status).toBe(409);
-      expect(await replay.json()).toEqual({ error: EXECUTION_ALREADY_SUBMITTED });
+      expect(replay.status).toBe(200);
+      expect(await replay.json()).toMatchObject({ result: { transaction_hash: "0x1" } });
       expect(replay.headers.get("cache-control")).toBe("no-store");
     }
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -121,9 +121,22 @@ describe("R13-1: each signed sponsored execution counts once", () => {
     const signed = executeBody(CONTRIBUTE_BUNDLE());
     expect((await send(signed, quota)).status).toBe(200);
     for (let i = 0; i < PAYMASTER_EXECUTE_PER_ACCOUNT.limit + 5; i += 1) {
-      expect((await send(signed, quota)).status).toBe(409);
+      expect((await send(signed, quota)).status).toBe(200);
     }
     expect((await send(executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(200);
+  });
+
+  it("checks the account nonce after an ambiguous transport failure and never resubmits", async () => {
+    const upstream = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("connection reset"));
+    const checkNonceUnused = vi.fn(async () => false);
+    const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid, checkNonceUnused };
+    const signed = executeBody(CONTRIBUTE_BUNDLE());
+    expect((await send(signed, quota)).status).toBe(502);
+    const replay = await send(signed, quota);
+    expect(replay.status).toBe(409);
+    expect(await replay.json()).not.toEqual({ error: EXECUTION_ALREADY_SUBMITTED });
+    expect(checkNonceUnused).toHaveBeenCalledTimes(1);
+    expect(upstream).toHaveBeenCalledTimes(1);
   });
 
   it("is counted only after the account confirmed the signature, so nobody can burn a nonce", async () => {
@@ -141,12 +154,17 @@ describe("R13-1: each signed sponsored execution counts once", () => {
   });
 
   it("nonces are per account, and other spellings of a used nonce are the same nonce", async () => {
-    okUpstream();
+    const upstream = okUpstream();
     const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid };
-    expect((await send(executeBody(CONTRIBUTE_BUNDLE(), { nonce: "0xabc" }), quota)).status).toBe(200);
-    expect((await send(executeBody(CONTRIBUTE_BUNDLE(), { nonce: "0xabc", user: ACCOUNT_B }), quota)).status).toBe(200);
-    expect((await send(executeBody(CONTRIBUTE_BUNDLE(), { nonce: "0x0000ABC" }), quota)).status).toBe(409);
-    expect((await send(executeBody(CONTRIBUTE_BUNDLE(), { nonce: "2748" }), quota)).status).toBe(409);
+    const executeBefore = Math.floor(Date.now() / 1000) + 3_600;
+    const sendNonce = (nonce: string, user?: string, end = executeBefore) =>
+      send(executeBody(CONTRIBUTE_BUNDLE(), { nonce, user, executeBefore: end }), quota);
+    expect((await sendNonce("0xabc")).status).toBe(200);
+    expect((await sendNonce("0xabc", ACCOUNT_B)).status).toBe(200);
+    expect((await sendNonce("0x0000ABC")).status).toBe(200);
+    expect((await sendNonce("2748")).status).toBe(200);
+    expect((await sendNonce("0xabc", undefined, executeBefore + 5)).status).toBe(409);
+    expect(upstream).toHaveBeenCalledTimes(2);
   });
 
   it("SNIP-9 v1 typed data (lowercase nonce key) is guarded the same way", async () => {
@@ -154,18 +172,23 @@ describe("R13-1: each signed sponsored execution counts once", () => {
     const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid };
     const signed = executeBody(CONTRIBUTE_BUNDLE(), { version: "1" });
     expect((await send(signed, quota)).status).toBe(200);
-    expect((await send(signed, quota)).status).toBe(409);
+    expect((await send(signed, quota)).status).toBe(200);
   });
 
   it("counts the nonce in Redis first, and a Redis refusal stops before the account quota", async () => {
     const fetchSpy = okUpstream();
     const keys: string[] = [];
+    const reads: string[] = [];
     const redis = new RedisRateLimiter({
       url: "https://redis.example.invalid",
       token: "t",
       log: () => undefined,
       fetch: (async (_url: string, init: RequestInit) => {
-        const key = JSON.parse(String(init.body))[3] as string;
+        const [command, value, , key] = JSON.parse(String(init.body)) as string[];
+        if (command === "GET") {
+          reads.push(value);
+          return Response.json({ result: null });
+        }
         keys.push(key);
         // Another instance already counted this nonce.
         return new Response(JSON.stringify({ result: key.includes("paymaster:execute:nonce") ? 2 : 1 }), {
@@ -176,6 +199,7 @@ describe("R13-1: each signed sponsored execution counts once", () => {
     const res = await send(executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: redis, verifySignature: valid });
     expect(res.status).toBe(409);
     expect(keys).toHaveLength(1);
+    expect(reads).toEqual([`${keys[0]}:result`]);
     expect(keys[0]).toContain("paymaster:execute:nonce");
     // The id is hashed: neither the account nor the nonce reaches Redis in clear text.
     expect(keys[0]).not.toContain(USER.slice(2));

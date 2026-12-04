@@ -253,7 +253,10 @@
     "deviceCodeTitle": "Invite link not on this device",
     "deviceCodeBody": "The invite link was created on another device. As the organizer you can create a new private link here. Links you already shared keep working.",
     "addDeviceCodeButton": "Create an invite link on this device",
-    "addDeviceCodeFailed": "Could not create the invite link. Please try again."
+    "addDeviceCodeFailed": "Could not create the invite link. Please try again.",
+    "replaceCodeButton": "Replace invite link",
+    "replaceCodeHint": "Replacing this link disables it immediately. The new link expires in 30 days.",
+    "replaceCodeFailed": "Could not replace the invite link. Please try again."
   },
   "join": {
     "invitedTitle": "You were invited to {circleName}",
