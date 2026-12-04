@@ -24,10 +24,9 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
   - her açılışta değişen anahtarlı sayfa güvenlik kuralı (CSP) ve sponsorlu işlemlerin tam bir kez sayılması ([PR #25](https://github.com/binharold/altinginibe/pull/25));
   - tutarlar "$25" olarak ([PR #26](https://github.com/binharold/altinginibe/pull/26));
   - lisanslı para yatırma/çekme altyapısı, ortak (white-label) istemcisi ve e-posta girişi kontrolü ([PR #27](https://github.com/binharold/altinginibe/pull/27)).
-- **Açık PR, birleştirilmeyecek:** kontrat V2 önerisi ([PR #28](https://github.com/binharold/altinginibe/pull/28)).
+- **Kontrat V2 `main`'de (4 Aralık, sizin isteğinizle birleşti):** [PR #28](https://github.com/binharold/altinginibe/pull/28).
   - Ne yapıyor: davetler organizatörün imzaladığı, süresi dolan ve iptal edilebilen biletlerle; reddedilen kişi tekrar başvuramıyor.
-  - Eski kontrat hiç değişmedi.
-  - Kural gereği **başka bir hesabın incelemesi** şart (aşağıda 1. madde).
+  - Eski kontrat hiç değişmedi. V2 hiçbir yere kurulmadı, uygulama henüz kullanmıyor.
 - **Testler:**
   - 106 kontrat testi (V2 PR'ında 114);
   - 95 dosyada 1154 uygulama testi;
@@ -42,7 +41,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## Sabah yapılacaklar
 
-1. **Kontrat V2 incelemesi ([PR #28](https://github.com/binharold/altinginibe/pull/28)):** başka bir hesaba ya da kişiye (bu oturumun hesabı olmayan) inceletin. İnceleme bitmeden birleştirmeyin; Sepolia'ya da kurulmadı. Sonra ajana: "V2 incelemesi şu sonucu verdi: <rapor>."
+1. **Kontrat V2 ([PR #28](https://github.com/binharold/altinginibe/pull/28), birleşti):** Sepolia'ya kurmadan önce gerçek bir Cartridge passkey imzasının 128 alan sınırına sığdığı ve organizatör hesabının `'VALID'` döndürdüğü denenmeli. Sonra ajana: "V2'yi Sepolia'ya kur ve uygulamaya bağla."
 2. **Eski dalları silmek (isteğe bağlı, ~5 dakika):**
    - https://github.com/binharold/altinginibe/branches adresinde `ai-panel/...` ve birleşmiş `feature/...` dallarının yanındaki çöp kutusu simgesine basın. `main` ve açık PR'ın dalı `feature/vault-v2-invites` kalsın.
    - Hiçbir şey kaybolmaz: liste ve geri getirme komutu [archive/branches.md](archive/branches.md)'de.
@@ -163,7 +162,7 @@ Yerel test ağını açar, örnek çemberleri kurar ve http://127.0.0.1:3000 adr
 ## Açık kalan işler
 Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
 - R8'de istenmeyenler (A-6 artımlı istatistik taraması, F-2, F-4) sonraya kaldı. A-5 (tam CSP) 2 Aralık'ta anahtarlı (nonce) olarak geldi; telefon testinden sonra tek ayarla zorunlu yapılır (PR #25). "Verify my name" düğmesi ve `SECURITY.md` 1 Aralık düzeltmeleriyle geldi (PR #12, `main`'de). A-8 paymaster kotası PR #6 ile `main`'de; site geneli günlük sınır 1 Aralık düzeltmesinde.
-- **Davet iptali ve süresi (G4), reddedilenin tekrar başvurması (Bulgu 9):** V2 kontrat önerisinde çözüldü ([PR #28](https://github.com/binharold/altinginibe/pull/28), açık); başka hesabın incelemesini bekliyor. Uygulamaya bağlanması inceleme ve Sepolia kurulumundan sonra.
+- **Davet iptali ve süresi (G4), reddedilenin tekrar başvurması (Bulgu 9):** V2 kontratta çözüldü ([PR #28](https://github.com/binharold/altinginibe/pull/28), `main`'de). Uygulamaya bağlanması Sepolia kurulumundan sonra.
 - **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme V2 önerisinde (PR #28): imzalı bilet olmadan istek gönderilemiyor.
 - **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 1. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
 - **E-posta ile giriş:** Cartridge 0.13.16'da e-posta seçeneği yok; Google, SMS ve şifre var (anahtar Cartridge tarafında, bizde değil). Privy gibi e-posta çözümleri imzayı sunucumuzdan attığı için kapalı kalıyor.

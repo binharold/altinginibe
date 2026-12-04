@@ -14,3 +14,5 @@ pub const BAD_SCHEDULE: felt252 = 'BAD_SCHEDULE';
 pub const STALE_VERSION: felt252 = 'STALE_VERSION';
 pub const UNCONFIRMED: felt252 = 'UNCONFIRMED';
 pub const NOTHING_OWED: felt252 = 'NOTHING_OWED';
+pub const BAD_TICKET: felt252 = 'BAD_TICKET';
+pub const REJECTED: felt252 = 'REJECTED';

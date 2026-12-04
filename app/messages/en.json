@@ -397,7 +397,9 @@
     "PRIVATE_WRONG_NETWORK": "Switch your wallet to Starknet Sepolia and connect again. Nothing was sent.",
     "PRIVATE_INFRA_CHANGED": "The STRK20 private contracts changed. Private mode is paused until the app is updated. Nothing was sent.",
     "PRIVATE_CALL_REJECTED": "This action is not allowed for a private identity (it may only act on its own circle). Nothing was sent.",
-    "METADATA_PENDING": "Your circle is on-chain, but its name and invite details could not be saved yet. Tap “Finish setup” to try again."
+    "METADATA_PENDING": "Your circle is on-chain, but its name and invite details could not be saved yet. Tap “Finish setup” to try again.",
+    "BAD_TICKET": "This invite link is no longer valid. Ask the organizer for a new one.",
+    "REJECTED": "The organizer declined your request for this circle."
   },
   "reminders": {
     "title": "Payment reminders",

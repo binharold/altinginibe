@@ -221,6 +221,80 @@ From the independent round-3 review [reviews/F0-contract-review-r3.md](reviews/F
 - **C-11 (medium)** applied as real tests instead of ignored placeholders, plus the reentrant mock token.
 - C-05, C-09 (invite-only on-chain, request spam), C-10 (client start window), C-12..C-14 stay open as client or process items.
 
+## Proposed V2: organizer-signed invites and a rejected list (CircleVaultV2, merged, not deployed)
+
+Status: merged into `main` on 2026-12-04 ([PR #28](https://github.com/binharold/altinginibe/pull/28)). **Not deployed**, and the app does not use it yet.
+
+- `CircleVaultV2` (`contracts/src/circle_vault_v2.cairo`) is a separate class. It is `CircleVault` with only the join path changed, so `diff src/circle_vault.cairo src/circle_vault_v2.cairo` shows the whole change.
+- `CircleVault` (V1) is byte-for-byte unchanged, and so are its deployed vaults and the app's V1 flows.
+- The unchanged `CircleFactory` deploys V2 when it is constructed with the V2 class hash; the app would then pin that class.
+- `SavingsVault` is unchanged in this proposal.
+
+**Why:**
+- C-09 and XR4-1: anyone who knows a vault address can flood it with join requests.
+- G4: an invite link can be neither revoked nor expired.
+- Audit Bulgu 9: a rejected applicant can apply again.
+
+V2 keeps the circle invite-only on-chain (red line 4). A join request needs a ticket that the organizer signed. The organizer can cancel every ticket at once, a ticket has an expiry time, and a rejected address stays rejected.
+
+```cairo
+pub struct InviteTicket {
+    pub vault: ContractAddress,
+    pub epoch: u32,
+    pub expires_at: u64,
+}
+pub const MAX_INVITE_SIGNATURE_LEN: u32 = 128;
+
+// CircleVaultV2 embeds the unchanged ICircleVault ABI (request_join() is limited to the
+// organizer) and IInvites:
+pub trait IInvites<T> {
+    fn invite_epoch(self: @T) -> u32;
+    fn is_rejected(self: @T, member: ContractAddress) -> bool;
+    fn invite_hash(self: @T, ticket: InviteTicket) -> felt252;
+    fn request_join_with_ticket(ref self: T, ticket: InviteTicket, signature: Span<felt252>);
+    fn revoke_invites(ref self: T);
+}
+```
+
+**Ticket hash (SNIP-12 revision 1).** The organizer's own account signs the ticket as typed data:
+
+| Part | Value |
+|---|---|
+| Domain | `name: 'Circle Invite'`, `version: 'v1'` (not '1': some SNIP-12 libraries read a numeric-looking shortstring as a number), `chainId` = the transaction's chain ID, `revision: 1` |
+| Type | `"InviteTicket"("vault":"ContractAddress","epoch":"u128","expires_at":"timestamp")` |
+| Struct hash | Poseidon(type hash, vault, epoch, expires_at) |
+| Message hash | Poseidon('StarkNet Message', domain struct hash, organizer, struct hash) |
+
+`invite_hash` returns that message hash, so a client can check its own computation. A wallet's `signTypedData` produces the signature. The vault asks the organizer's account to check it with SRC-6 `is_valid_signature(hash, signature)` and accepts only `'VALID'`. That is an external view call into the organizer's own account, made inside the reentrancy guard. The domain name is an identifier like a storage key: it never changes after deployment.
+
+| Call | Phase and caller | Preconditions, changes and other errors |
+|---|---|---|
+| request_join_with_ticket | Forming, applicant | The V1 checks apply: a nonzero caller with no pending request and no membership (`BAD_MEMBER`). Then the caller must not be rejected (`REJECTED`). A caller other than the organizer needs a ticket with `vault` = this vault, `epoch` = `invite_epoch()` and `now ≤ expires_at`, and a signature of 1 to 128 felts that the organizer's account accepts; anything else reverts `BAD_TICKET`. The organizer needs no ticket (they sign the tickets). Marks the request pending and emits `JoinRequested`. |
+| request_join | Forming, organizer only | The organizer's own request, as in V1 (the app's create flow keeps working). Anyone else reverts `BAD_TICKET`. |
+| reject_request | Forming, organizer | As in V1, and also marks the address rejected for this vault for good. A rejected address can never request again. |
+| revoke_invites | Forming, organizer | Increments `invite_epoch`, so every outstanding ticket stops working. Pending requests and members are unchanged. Emits `InvitesRevoked`. |
+
+Unchanged from V1:
+- `leave` in Forming withdraws one's own pending request; that address may request again with a valid ticket.
+- `remove_member` does not reject: the organizer may approve the same address again after a new request.
+- Money paths, rounds, schedule and exits are unchanged.
+
+| Event | Additional keys | Data |
+|---|---|---|
+| InvitesRevoked | — | epoch: u32 (the new epoch) |
+
+New errors: `BAD_TICKET`, `REJECTED`.
+
+**V2 verification checklist (`contracts/tests/invites.cairo`):**
+- the organizer joins without a ticket, and `request_join()` refuses everyone else;
+- a member joins with a valid ticket;
+- an expired ticket, another vault's ticket, an old epoch after `revoke_invites`, a bad signature, an empty or oversized signature and a missing ticket all revert `BAD_TICKET`;
+- a rejected address reverts `REJECTED`, also with a fresh ticket;
+- a withdrawn request can come back;
+- only the organizer can revoke, and only while Forming;
+- the ticket hash equals starknet.js `typedData.getMessageHash` for a fixed vector, checked on both sides (`app/src/lib/__tests__/inviteTicket.test.ts`);
+- a V2 circle then starts like V1, and the 106 V1 tests still pass on the unchanged V1 class.
+
 ## Date-locked savings vault (second mode, draft)
 
 The RFP's second mode: "a second mode locks savings until a chosen date". Every member saves the same fixed amount on a fixed schedule, nobody receives anyone else's money, and all contributions stay locked in the vault until one unlock date that every member confirmed on-chain. From that date each member's own total goes back to that member only. **Status: the independent review R10 by a different account ([reviews/R10-savings-vault-review.md](reviews/R10-savings-vault-review.md)) approved this class for devnet and Sepolia with MockUSDC. Deployment status is tracked in [STATUS.md](STATUS.md). The app supports the whole mode (create, join, agree, pay, leave, release): `app/src/lib/savings/`, `app/src/components/savings/`, end to end on devnet in `app/src/lib/__tests__/savingsFlow.devnet.test.ts`. Never for mainnet.**

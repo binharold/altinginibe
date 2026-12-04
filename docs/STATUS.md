@@ -15,7 +15,7 @@ Last updated: 2026-12-04. Current state only. Finished round notes and the full 
   Tagalog, with white-label settings, the country gate (IN, GH and ZA blocked by default) and a
   passive AVNU paymaster proxy (per-account quota, shared daily budget, each signed execution
   counted once).
-- **`main`:** merged on 2026-12-02: PRs #22, #23, #24 (README, owner), #25, #26 and #27, each with green CI. Open: [PR #28](https://github.com/binharold/altinginibe/pull/28), the V2 invites contract proposal. It must not be merged before a review by a different account (AGENTS.md). The old branches are still on GitHub: removing them was stopped by the session's safety check twice (2026-12-01 and 2026-12-02) and is left to the owner. The list, with restore commands, is [archive/branches.md](archive/branches.md).
+- **`main`:** merged on 2026-12-02: PRs #22, #23, #24 (README, owner), #25, #26 and #27, each with green CI. On 2026-12-04: PR #32 (audit fixes) and [PR #28](https://github.com/binharold/altinginibe/pull/28) (`CircleVaultV2`, the V2 invites contract, at the owner's request; not deployed, not used by the app yet). The old branches are still on GitHub: removing them was stopped by the session's safety check twice (2026-12-01 and 2026-12-02) and is left to the owner. The list, with restore commands, is [archive/branches.md](archive/branches.md).
 - **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
   `contracts/` unchanged). Newest: the [2026-12-04 audit](reviews/audit-2026-12-04-response.md)
@@ -190,10 +190,10 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | F-3 docs pile, `SECURITY.md`, `docs/archive/` | Done (PR #12) | `docs/archive/` created in the 2026-11-30 docs cleanup; root `SECURITY.md` added 2026-12-01. |
 | F-4 large mock layer | Deferred | Existing guard: no production `mock.ts` imports (R7 D-8 scan test). |
 | "Verify my name" button | Done (PR #12) | One tap on the forming screen (2026-12-01 audit, Bulgu 1); the background re-claim after `request_join` stays. Check it on the phone. |
-| G4 revocable / expiring invites | Proposed in V2 ([PR #28](https://github.com/binharold/altinginibe/pull/28), open) | `CircleVaultV2`: organizer-signed tickets with expiry and revocation, plus a rejected list (C-09, XR4-1, Bulgu 9). Needs a review by a different account before merge; not deployed. |
+| G4 revocable / expiring invites | In V2 on `main` ([PR #28](https://github.com/binharold/altinginibe/pull/28), merged 2026-12-04) | `CircleVaultV2`: organizer-signed tickets with expiry and revocation, plus a rejected list (C-09, XR4-1, Bulgu 9). Not deployed; the app is not wired to it yet. Before deploying: check `MAX_INVITE_SIGNATURE_LEN` (128 felts) against a real Cartridge passkey signature and that the organizer's account answers `'VALID'`. |
 
 Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9,
-XR4-3..6, organizer-signed invites (proposed in PR #28), live AVNU test (needs
+XR4-3..6, organizer-signed invites in the app (the V2 class from PR #28 is on `main`, not deployed), live AVNU test (needs
 `PAYMASTER_API_KEY`), npm audit `zod` (re-checked in R13: still no upstream fix), the RFP gaps from the owner review section 4 (response doc section 3).
 
 Latent, test/mock only (from the R8 round-5 clock scan, no chain-mode bug):

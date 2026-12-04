@@ -397,7 +397,9 @@
     "PRIVATE_WRONG_NETWORK": "Ilipat ang wallet mo sa Starknet Sepolia at kumonekta ulit. Walang naipadala.",
     "PRIVATE_INFRA_CHANGED": "Nagbago ang mga pribadong contract ng STRK20. Naka-pause ang private mode hanggang ma-update ang app. Walang naipadala.",
     "PRIVATE_CALL_REJECTED": "Hindi pinapayagan ang aksyong ito para sa pribadong pagkakakilanlan (sa sarili nitong paluwagan lang ito puwedeng kumilos). Walang naipadala.",
-    "METADATA_PENDING": "Nasa on-chain na ang paluwagan mo, pero hindi pa na-save ang pangalan at detalye ng imbitasyon. I-tap ang “Tapusin ang setup” para subukan ulit."
+    "METADATA_PENDING": "Nasa on-chain na ang paluwagan mo, pero hindi pa na-save ang pangalan at detalye ng imbitasyon. I-tap ang “Tapusin ang setup” para subukan ulit.",
+    "BAD_TICKET": "Hindi na balido ang invite link na ito. Humingi ng bago sa organizer.",
+    "REJECTED": "Tinanggihan ng organizer ang hiling mo para sa paluwagang ito."
   },
   "reminders": {
     "title": "Mga paalala sa bayad",
