@@ -118,7 +118,7 @@ export function SavingsCreateForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (submitting || pendingSessionVault) return;
+    if (submitting || pendingSessionVault || pendingSetupVault) return;
     setError(null);
     if (chainMode && !organizerAddress) {
       setError(tCreate("signInFirst"));

@@ -52,13 +52,15 @@ export async function readSavingsDetails(vault: Address, reader: SavingsReader):
   const forming = phase === "Forming";
   const started = phase === "Active" || phase === "Completed";
   const [confirmed, exitRounds, saved] = await Promise.all([
-    forming
+    forming && version > 0
       ? Promise.all(roster.map((m) => reader.viewBool(VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m])))
       : roster.map(() => false),
     started
       ? Promise.all(roster.map((m) => reader.viewInt(VAULT_VIEW_ENTRYPOINTS.exitRound, [m])))
       : roster.map(() => 0),
-    Promise.all(roster.map((m) => u256Of(SV.savedOf, [m]))),
+    started
+      ? Promise.all(roster.map((m) => u256Of(SV.savedOf, [m])))
+      : roster.map(() => BigInt(0)),
   ]);
 
   const { canScan, fromBlock } = reader.eventBounds(metadata?.fromBlock);
@@ -146,9 +148,19 @@ export async function readSavingsDetails(vault: Address, reader: SavingsReader):
 
   // has_paid stays bounded: every member for the current round, and every opened round for
   // the connected account (its own unpaid rounds). Others' totals come from saved_of.
+  // SavingsVault has no arrears and leave() only takes effect on future rounds, so payers === 0
+  // proves nobody paid and payers === eligibleCount proves every eligible member paid.
   const contributions: Contribution[] = [];
   const viewer = reader.viewerAddress();
   const viewerIndex = viewer ? roster.findIndex((m) => sameFelt(m, viewer)) : -1;
+  const summaryByRound = new Map(roundSummaries.map((s) => [s.round, s]));
+  const eligibleCountFor = (round: number): number => {
+    let count = 0;
+    for (let i = 0; i < roster.length; i += 1) {
+      if (savingsEligible(round, exitRounds[i])) count += 1;
+    }
+    return count;
+  };
   const pairs: Array<{ round: number; member: Address }> = [];
   if (phase === "Active" && currentRound > 0) {
     roster.forEach((m, i) => {
@@ -161,18 +173,45 @@ export async function readSavingsDetails(vault: Address, reader: SavingsReader):
       if (savingsEligible(r, exitRounds[viewerIndex])) pairs.push({ round: r, member: roster[viewerIndex] });
     }
   }
-  for (let i = 0; i < pairs.length; i += 20) {
-    const batch = pairs.slice(i, i + 20);
-    const paid = await Promise.all(batch.map((p) => reader.hasPaid(p.round, p.member)));
-    batch.forEach((p, j) => {
-      contributions.push({
-        round: p.round,
-        member: p.member,
-        paid: paid[j],
-        late: !paid[j] ? false : canScan ? (lateFlags.get(`${p.round}:${normalizeFelt(p.member)}`) ?? (historyTruncated ? null : false)) : null,
-      });
+  const paid: boolean[] = [];
+  const unresolved: Array<{ index: number; round: number; member: Address }> = [];
+  const roundResolution = new Map<number, boolean | null>();
+  for (const p of pairs) {
+    let resolved = roundResolution.get(p.round);
+    if (resolved === undefined) {
+      const summary = summaryByRound.get(p.round);
+      const eligibleCount = eligibleCountFor(p.round);
+      resolved = !summary
+        ? null
+        : summary.payers === 0
+          ? false
+          : eligibleCount > 0 && summary.payers === eligibleCount
+            ? true
+            : null;
+      roundResolution.set(p.round, resolved);
+    }
+    if (resolved === null) {
+      unresolved.push({ index: paid.length, round: p.round, member: p.member });
+      paid.push(false);
+    } else {
+      paid.push(resolved);
+    }
+  }
+  for (let i = 0; i < unresolved.length; i += 20) {
+    const batch = unresolved.slice(i, i + 20);
+    const values = await Promise.all(batch.map((p) => reader.hasPaid(p.round, p.member)));
+    batch.forEach(({ index }, j) => {
+      paid[index] = values[j];
     });
   }
+  pairs.forEach((p, i) => {
+    contributions.push({
+      round: p.round,
+      member: p.member,
+      paid: paid[i],
+      late: !paid[i] ? false : canScan ? (lateFlags.get(`${p.round}:${normalizeFelt(p.member)}`) ?? (historyTruncated ? null : false)) : null,
+    });
+  });
 
   const savedOf: Record<string, string> = {};
   roster.forEach((m, i) => {

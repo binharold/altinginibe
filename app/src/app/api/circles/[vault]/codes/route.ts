@@ -12,7 +12,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return methodNotAllowed();
+  return methodNotAllowed("POST, PATCH");
 }
 
 /** Organizer adds another invite code (second device). SNIP-12 signed by vault.organizer(). */

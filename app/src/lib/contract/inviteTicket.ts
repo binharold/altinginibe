@@ -93,9 +93,12 @@ export function encodeSignedInviteTicket(ticket: SignedInviteTicket): string {
   return `v1:${parsed.epoch}:${parsed.expiresAt}:${parsed.signature.join(",")}`;
 }
 
+/** Max canonical string length of a signed invite ticket (128 full felts plus prefix). */
+export const MAX_INVITE_TICKET_BYTES = 12_000;
+
 /** Parses the string form; null for anything malformed (the server answers 400). */
 export function parseSignedInviteTicket(raw: unknown): SignedInviteTicket | null {
-  if (typeof raw !== "string" || raw.length > 12_000) return null;
+  if (typeof raw !== "string" || raw.length > MAX_INVITE_TICKET_BYTES) return null;
   const match = /^v1:(\d{1,10}):(\d{1,15}):([0-9a-fx,]+)$/.exec(raw);
   if (!match) return null;
   const epoch = Number(match[1]);

@@ -158,11 +158,20 @@ export function SavingsDashboard({
     circle.phase === "Active" && canPaySavings && me
       ? savingsUnpaidRounds(circle.currentRound, me.exitEffectiveRound, myPaid)
       : [];
-  const canLeaveNow =
-    me?.status === "approved" &&
+  const isFormingPending = circle.phase === "Forming" && me?.status === "pending";
+  const showLeaveCard =
     !isOrganizer &&
-    (circle.phase === "Forming" ||
-      (circle.phase === "Active" && me.exitEffectiveRound === 0 && savingsCanLeaveActive(circle.currentRound, savings.roundCount)));
+    Boolean(me) &&
+    (isFormingPending ||
+      (me!.status === "approved" && (circle.phase === "Forming" || circle.phase === "Active")));
+  const canLeaveNow =
+    !isOrganizer &&
+    (isFormingPending ||
+      (me?.status === "approved" &&
+        (circle.phase === "Forming" ||
+          (circle.phase === "Active" &&
+            me.exitEffectiveRound === 0 &&
+            savingsCanLeaveActive(circle.currentRound, savings.roundCount)))));
 
   function proposeNewDates() {
     if (!hasSchedule) {
@@ -501,7 +510,11 @@ export function SavingsDashboard({
               <p className="text-xs font-semibold text-slate-800">{t("whoPaid", { round: circle.currentRound })}</p>
               <ul className="divide-y divide-slate-100">
                 {members
-                  .filter((m) => m.status === "approved" || m.status === "left")
+                  .filter(
+                    (m) =>
+                      m.status === "approved" ||
+                      (m.status === "left" && m.exitEffectiveRound > 0)
+                  )
                   .map((m) => {
                     const c = contributions.find((x) => x.round === circle.currentRound && sameAddr(x.member, m.address));
                     const eligible = savingsEligible(circle.currentRound, m.exitEffectiveRound);
@@ -556,7 +569,7 @@ export function SavingsDashboard({
         </section>
       )}
 
-      {(circle.phase === "Forming" || circle.phase === "Active") && me?.status === "approved" && !isOrganizer && (
+      {showLeaveCard && me && (
         <section className="surface-card space-y-2 p-4">
           {canLeaveNow ? (
             <>

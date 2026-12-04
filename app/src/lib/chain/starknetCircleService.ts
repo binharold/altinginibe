@@ -333,6 +333,8 @@ interface PendingSetup {
   organizerJoins: boolean;
   /** Savings circles: the first schedule to propose and confirm. */
   schedule?: { deadlines: number[]; unlockAt: number };
+  /** V2 rotating circles: sign and attach the invite ticket inside registerNewVault. */
+  needsInviteTicket?: boolean;
 }
 
 /** 429 UNVERIFIED_CAP from the claim route (see MetadataErrorCode). */
@@ -603,7 +605,9 @@ export class StarknetCircleService implements CircleService {
 
   /** Invite acceptance pin check (class hash, registry, factory, token). */
   async verifyVault(vaultAddress: Address): Promise<VaultCheck> {
-    return verifyVaultPin(this.rpc, this.config, vaultAddress);
+    const check = await verifyVaultPin(this.rpc, this.config, vaultAddress);
+    if (check.ok) this.vaultModes.set(normalizeFelt(vaultAddress), check.mode);
+    return check;
   }
 
   async getChainTime(): Promise<number> {
@@ -620,7 +624,7 @@ export class StarknetCircleService implements CircleService {
     const [epoch, now, chainHex] = await Promise.all([
       this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
       this.getChainTime(),
-      this.rpc.getChainId(),
+      this.chainId(),
     ]);
     const ticket = { vault: normalizeFelt(vault), epoch, expiresAt: now + INVITE_TICKET_TTL_SECONDS };
     const chainId = shortString.decodeShortString(chainHex);
@@ -799,7 +803,13 @@ export class StarknetCircleService implements CircleService {
             fromBlock,
           })
         : { events: [], truncated: false },
-      Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m]))),
+      // In Active/Completed, start() already proved every frozen roster member confirmed
+      // orderVersion; in Cancelled or before an order is proposed, no one is confirmed.
+      phase === "Forming" && orderVersion > 0
+        ? Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m])))
+        : phase === "Active" || phase === "Completed"
+          ? roster.map(() => true)
+          : roster.map(() => false),
       // exit_round is always 0 during Forming/Cancelled (leaving while Forming removes from roster).
       phase === "Forming" || phase === "Cancelled"
         ? roster.map(() => 0)
@@ -928,10 +938,13 @@ export class StarknetCircleService implements CircleService {
         );
         // The vault counts each eligible payer only once. A fully funded round with
         // a matching roster proves every eligible member paid. Partial rounds still
-        // need has_paid because arrears do not increment the contribution count.
+        // need has_paid because arrears do not increment the contribution count;
+        // an unsettled round cannot have arrears (pay_arrears requires settled), so
+        // paidCount === 0 there proves nobody paid.
         const allPaid = round.paidCount === round.expectedPayers && eligible.length === round.expectedPayers;
+        const nonePaid = !round.settled && round.paidCount === 0;
         for (const member of eligible) {
-          if (!allPaid) unresolved.push({ index: pairs.length, round: round.round, member });
+          if (!allPaid && !nonePaid) unresolved.push({ index: pairs.length, round: round.round, member });
           pairs.push({ r: round.round, m: member });
           paid.push(allPaid);
         }
@@ -1225,12 +1238,22 @@ export class StarknetCircleService implements CircleService {
     const key = normalizeFelt(vault);
     this.pendingSetups.set(key, pending);
     try {
+      // V2: the organizer signs the invite ticket once; keeping it inside registerNewVault
+      // lets finishPendingSetup recover if signing is cancelled or RPC fails, and reuses the
+      // signed ticket if the register HTTP request has to be retried.
+      if (pending.needsInviteTicket && !pending.fields.inviteTicket) {
+        pending.fields.inviteTicket = await this.signInviteTicket(signer, key);
+      }
       await this.registerWithRetry(signer, key, pending.fields, organizerAddress);
     } catch (err) {
-      // The server refused these fields for good (bad input, not the organizer, replay):
-      // retrying cannot help, so the caller sees that error. Anything else (rate limit,
-      // outage, network, a cancelled signing prompt) leaves the setup pending.
-      if (err instanceof MetadataError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+      // Permanent refusals (4xx other than 429, or a wallet whose signature format cannot
+      // fit a V2 invite ticket) cannot succeed on retry, so drop the pending entry and surface
+      // the error directly. Anything else (rate limit, outage, network, a cancelled signing
+      // prompt) leaves the setup pending so finishPendingSetup can recover without redeploying.
+      if (
+        (err instanceof MetadataError && err.status >= 400 && err.status < 500 && err.status !== 429) ||
+        (err instanceof CircleTxError && err.key === "BAD_TICKET")
+      ) {
         this.pendingSetups.delete(key);
         throw err;
       }
@@ -1322,6 +1345,9 @@ export class StarknetCircleService implements CircleService {
       throw new CircleTxError("INVALID_CONFIG");
     }
     const contribution = BigInt(parseUsdcAmount(input.contributionUsdc));
+    if (contribution <= BigInt(0)) {
+      throw new CircleTxError("INVALID_CONFIG");
+    }
     const receipt = await this.send(
       "createCircle",
       [
@@ -1336,28 +1362,29 @@ export class StarknetCircleService implements CircleService {
     );
     const vault = parseCircleCreated(receipt.events, this.config.factoryAddress, signer.address);
     const check = await this.verifyVault(vault);
-    if (!check.ok) throw new Error(`New vault failed the pin check: ${check.reason}`);
+    if (!check.ok || check.mode !== "rotating") {
+      throw new Error(
+        `New vault failed the pin check: ${check.ok ? `unexpected mode ${check.mode}` : check.reason}`
+      );
+    }
 
     const inviteCode = generateInviteCode();
     this.keyring.set(vault, inviteCode);
     this.keyring.setLastUsed(vault);
 
-    // V2: the organizer signs the invite ticket once; it travels with the circle's details and
-    // members send it with request_join_with_ticket.
-    const inviteTicket = this.config.inviteTickets ? await this.signInviteTicket(signer, vault) : undefined;
     const fields = {
       name,
       homeTimezone: input.homeTimezone,
       localTime: input.localTime,
       inviteCodeHash: await sha256Hex(inviteCode),
       organizerName,
-      ...(inviteTicket ? { inviteTicket } : {}),
     };
     await this.registerNewVault(signer, vault, organizerAddress, {
       organizer: normalizeFelt(signer.address),
       fields,
       mode: "rotating",
       organizerJoins: input.organizerIsMember !== false,
+      needsInviteTicket: Boolean(this.config.inviteTickets),
     });
 
     if (input.organizerIsMember !== false) {
@@ -2410,11 +2437,12 @@ export class StarknetCircleService implements CircleService {
   /** "savings" when the vault's class is the pinned SavingsVault class (cached per vault). */
   private async vaultMode(vault: Address): Promise<"rotating" | "savings"> {
     if (!this.savingsAvailable()) return "rotating";
-    const cached = this.vaultModes.get(vault);
+    const key = normalizeFelt(vault);
+    const cached = this.vaultModes.get(key);
     if (cached) return cached;
-    const classHash = await this.rpc.getClassHashAt(vault);
+    const classHash = await this.rpc.getClassHashAt(key);
     const mode = sameFelt(classHash, this.config.savingsVaultClassHash) ? "savings" : "rotating";
-    this.vaultModes.set(vault, mode);
+    this.vaultModes.set(key, mode);
     return mode;
   }
 
@@ -2510,6 +2538,10 @@ export class StarknetCircleService implements CircleService {
       this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [organizer]),
       this.viewInt(vault, SAVINGS_VAULT_VIEW_ENTRYPOINTS.scheduleVersion),
     ]);
+    const isConfirmed =
+      isMember && version > 0
+        ? await this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [organizer])
+        : false;
     const calls: ContractCall[] = [];
     if (!isMember) {
       if (!isPending) calls.push(buildRequestJoinCall(vault));
@@ -2520,7 +2552,9 @@ export class StarknetCircleService implements CircleService {
       calls.push(buildSetScheduleCall(vault, schedule.deadlines, schedule.unlockAt));
       target = 1;
     }
-    if (target > 0) calls.push(buildConfirmScheduleCall(vault, target));
+    if (target > 0 && (version === 0 || !isConfirmed)) {
+      calls.push(buildConfirmScheduleCall(vault, target));
+    }
     if (calls.length > 0) await this.send("savingsSetup", calls, organizerAddress);
     return this.readDetails(vault);
   }
