@@ -395,3 +395,16 @@ Genel temizlikte `docs/MORNING.md` sadeleştirilirken buraya kelimesi kelimesine
 7. **Hibe başvurusu:** [GRANT_DRAFT.md](GRANT_DRAFT.md) içindeki `[OWNER: ...]` alanlarını doldurun (aşağıda 5. madde). Başvuruyu siz gönderirsiniz.
 8. **Alan adları:** `crewturn.com`, `crewturn.app` ve `crewturn.net` alın, sonra marka araştırmasını yapın (aşağıda **Marka**).
 
+## Moved from MORNING.md on 2026-12-04 (follow-up PR)
+
+## Yeni: 4 Aralık güvenlik düzeltmeleri (PR #33 açık, birleştirilmedi)
+
+- 14 bulguluk incelemenin kalan düzeltmeleri PR #33'te. Bir kısmını (otomatik kapatıcı, istatistik, organizatör kotası, davet yenileme) zaten birleşmiş olan PR #32 çözmüştü; PR #33 onunla uyumlu hale getirildi. Para kaybı riski olan bulgu yoktu; kontratlara dokunulmadı.
+- PR #33'ün düzelttikleri:
+  - çöp isteklerin herkesin gazsız işlemini durdurması;
+  - kayıt hatasında çemberin isimsiz kalması (artık "Kurulumu tamamla" düğmesi var);
+  - sahte isimlerin yeni katılımları kilitlemesi;
+  - hesap başına günde en fazla 5 sponsorlu çember;
+  - sağlayıcı işlemi açıkça reddederse sponsor kotasının geri verilmesi.
+- Değiştirilmeyen 2 madde ve nedenleri: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
+- İsterseniz PR'ı GitHub'da inceleyip birleştirin.

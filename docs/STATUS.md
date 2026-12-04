@@ -15,12 +15,13 @@ Last updated: 2026-12-04. Current state only. Finished round notes and the full 
   Tagalog, with white-label settings, the country gate (IN, GH and ZA blocked by default) and a
   passive AVNU paymaster proxy (per-account quota, shared daily budget, each signed execution
   counted once).
-- **`main`:** merged on 2026-12-02: PRs #22, #23, #24 (README, owner), #25, #26 and #27, each with green CI. On 2026-12-04: PR #32 (audit fixes) and [PR #28](https://github.com/binharold/altinginibe/pull/28) (`CircleVaultV2`, the V2 invites contract, at the owner's request; not deployed, not used by the app yet). The old branches are still on GitHub: removing them was stopped by the session's safety check twice (2026-12-01 and 2026-12-02) and is left to the owner. The list, with restore commands, is [archive/branches.md](archive/branches.md).
+- **`main`:** merged on 2026-12-02: PRs #22, #23, #24 (README, owner), #25, #26 and #27, each with green CI. On 2026-12-04: PR #32 (audit fixes) and [PR #28](https://github.com/binharold/altinginibe/pull/28) (`CircleVaultV2`, the V2 invites contract, at the owner's request; not deployed), then [PR #33](https://github.com/binharold/altinginibe/pull/33) (audit fixes). The old branches are still on GitHub: removing them was stopped by the session's safety check (2026-12-01, 2026-12-02) and refused by the session's GitHub proxy (HTTP 403, 2026-12-04); it is left to the owner. The list, with restore commands, is [archive/branches.md](archive/branches.md).
 - **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
   `contracts/` unchanged). Newest: the [2026-12-04 audit](reviews/audit-2026-12-04-response.md)
-  (14 findings on `6eb3454`, none with funds at risk; fixes in PR #32 (merged) and PR #33 (open)).
+  (14 findings on `6eb3454`, none with funds at risk; fixes in PR #32 and PR #33 (both merged) and a follow-up PR: finding 4, finding 14 (CSP enforced by default) and a full read of the wallet, STRK20 and partner code).
 
+- **V2 invites in the app (follow-up PR, off by default):** `NEXT_PUBLIC_INVITE_TICKETS=1` with the factory and class variables of a CircleVaultV2 deployment. Create signs one invite ticket (30 days) and stores it with the circle; members join with `request_join_with_ticket`. Checked end to end on devnet with OpenZeppelin accounts (`inviteTickets.devnet.test.ts`: the organizer's account answers `'VALID'`, a plain `request_join` from a stranger reverts `BAD_TICKET`). Not checked: a Cartridge passkey organizer. The vault forwards at most 128 signature felts, and a WebAuthn signature grows with the browser's client data, so it may not fit; the app refuses to store a longer ticket. Not deployed on Sepolia (needs the owner's deployer key).
 - **Audit follow-up:** new metadata
   invite links expire after 30 days and organizers can replace individual links, revoking the
   previous link. Organizer write quotas count authenticated requests. The keeper saves its scan
@@ -183,7 +184,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 
 | ID | Status | Note |
 |---|---|---|
-| A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | Fixed behind a flag | Nonce policy on every page since 2026-12-02, report-only until `CSP_SCRIPT_POLICY=enforce` after the phone passkey test; `127.0.0.1` only on a local devnet build. |
+| A-5 enforced CSP (nonce), drop `127.0.0.1:5050` from production | Fixed | Nonce policy on every page since 2026-12-02, enforced by default since 2026-12-04 (`CSP_SCRIPT_POLICY=report` is the rollback); `127.0.0.1` only on a local devnet build. |
 | A-6 `/stats` RPC cost, per-instance cache, `ArrearsPaid` in the payment count | Partly addressed in draft PR #2 | Shared Redis cache and bounded scan range implemented. Incremental indexing remains open. The API exposes contributions and arrears counts separately. |
 | A-8 paymaster quota, upstream timeout, and `no-store` | Fixed | Timeout and no-store (PR #2); per-account quota (PR #6); shared daily budget and early exit when passive (PR #12); each signed execution counted once (R13-1, PR #18), exactly once until its `execute_before` since 2026-12-02. The proxy stays passive. |
 | F-2 Vercel and Netlify both supported | Closed (2026-12-02) | The owner cancelled Vercel; Vercel support was removed and Netlify is the only hosting platform. |
@@ -193,7 +194,7 @@ From [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md) 
 | G4 revocable / expiring invites | In V2 on `main` ([PR #28](https://github.com/binharold/altinginibe/pull/28), merged 2026-12-04) | `CircleVaultV2`: organizer-signed tickets with expiry and revocation, plus a rejected list (C-09, XR4-1, Bulgu 9). Not deployed; the app is not wired to it yet. Before deploying: check `MAX_INVITE_SIGNATURE_LEN` (128 felts) against a real Cartridge passkey signature and that the organizer's account answers `'VALID'`. |
 
 Other deferred items (reasons in the response docs): R7 XCF-7, XCF-8, XST-3, XST-7..9,
-XR4-3..6, organizer-signed invites in the app (the V2 class from PR #28 is on `main`, not deployed), live AVNU test (needs
+XR4-3..6, V2 invites on Sepolia (in the app behind `NEXT_PUBLIC_INVITE_TICKETS`; not deployed; ticket renewal and revoke screens not built), live AVNU test (needs
 `PAYMASTER_API_KEY`), npm audit `zod` (re-checked in R13: still no upstream fix), the RFP gaps from the owner review section 4 (response doc section 3).
 
 Latent, test/mock only (from the R8 round-5 clock scan, no chain-mode bug):
@@ -204,7 +205,7 @@ real-clock `late` in `MockCircleService.contribute`.
 ## Owner actions
 
 - Register `crewturn.com`, `crewturn.app` and `crewturn.net` (unregistered on 2026-12-01; agents cannot pay), then run a trademark search for "Crewturn" (WIPO Global Brand Database, USPTO, EUIPO) before public use. Optional: rename the GitHub repository (Settings → General; GitHub redirects the old URL; agents may not change GitHub settings).
-- Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); check the console for CSP report-only messages. With none, set `CSP_SCRIPT_POLICY=enforce`, redeploy with the cache cleared and repeat the test ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy)).
+- Phone passkey test on Sepolia (iOS Safari / Android Chrome): Cartridge gasless create, join, pay and test USDC (A-9); the page policy (CSP) is now enforced by default: check the console for `Refused to ...` messages. If sign-in or a payment breaks because of it, set `CSP_SCRIPT_POLICY=report`, redeploy with the cache cleared and tell the agent ([DEPLOY.md](DEPLOY.md#page-script-policy-csp_script_policy)).
 - STRK20 private mode (beta, draft PR): manual test with Ready and with Xverse on Sepolia ([STRK20_PRIVATE_MODE.md section 7](STRK20_PRIVATE_MODE.md#7-manual-test-steps-sepolia-real-wallet)); decide the token route if the wallets refuse mUSDC (section 5); keep `NEXT_PUBLIC_PRIVATE_MODE` unset on public deployments until then.
 - A-9 on the live site: N-2 Netlify header spoof (two live tries) and R8-BUG-02a (Forming "retry" re-sends a join request; the create-page cause is fixed by PR #12, Bulgu 5).
 - First Netlify deploy plus the post-deploy checks in [DEPLOY.md](DEPLOY.md#after-the-first-netlify-deploy); configure Redis (`UPSTASH_REDIS_REST_*`).

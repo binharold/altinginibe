@@ -25,17 +25,19 @@ export function securityHeaders() {
   };
 }
 
-/** 'report' (default) sends the page policy as report-only; 'enforce' makes the browser apply it. */
+/** 'enforce' (default) makes the browser apply the page policy; 'report' sends it as report-only. */
 export type ScriptCspMode = "report" | "enforce";
 
 /**
  * Server-only `CSP_SCRIPT_POLICY`, baked in at build time (next.config.ts `env`, like the
- * hosting marker), so every runtime that runs the proxy sees the same value. Only the exact
- * value "enforce" enforces; anything else keeps report-only (A-5: until the phone passkey test).
+ * hosting marker), so every runtime that runs the proxy sees the same value. The policy is
+ * enforced by default (2026-12-04 audit, finding 14: invite codes sit in localStorage). Only
+ * the exact value "report" switches it back to report-only, as a rollback if a wallet flow
+ * breaks on a phone.
  */
 export function readScriptCspMode(): ScriptCspMode {
   // Literal process.env access so Next.js inlines the build-time value.
-  return process.env.CSP_SCRIPT_POLICY === "enforce" ? "enforce" : "report";
+  return process.env.CSP_SCRIPT_POLICY === "report" ? "report" : "enforce";
 }
 
 export function scriptCspHeaderName(mode: ScriptCspMode) {

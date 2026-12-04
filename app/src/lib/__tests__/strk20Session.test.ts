@@ -9,7 +9,7 @@ import { STRK20_SEPOLIA } from "../strk20/config";
 import { REQUIRED_STARKNET_FEATURES } from "../strk20/discovery";
 import { shadowAddressFromCommitment, shadowNonceForVault } from "../strk20/shadowIdentity";
 import { FakeChain } from "./fakeChain";
-import { installAnonymizer } from "./strk20Fixtures";
+import { installAnonymizer, installPinnedRotatingVaults } from "./strk20Fixtures";
 
 const VAULT = "0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55";
 const TOKEN = "0x0073e6ca104bd1cb3ab249e3dfed9df99dd2e6869735cb776fa7c386610671d0";
@@ -87,6 +87,7 @@ function mockPrivacyWallet(name = "Mock Ready", walletApiId = "mock") {
 function infraChain(deployed = false) {
   const chain = new FakeChain();
   installAnonymizer(chain);
+  installPinnedRotatingVaults(chain, [VAULT, VAULT_B], { token: TOKEN });
   if (deployed) chain.classHashes.set(normalizeFelt(SHADOW), STRK20_SEPOLIA.shadowAccountClassHash);
   chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", (cd) =>
     deployed && BigInt(cd[0]) === BigInt(COMMITMENT) ? [SHADOW] : ["0x0"]
@@ -175,6 +176,15 @@ describe("private session with a mocked privacy wallet", () => {
     const { priv } = await loadModules();
     priv.initPrivateSession();
     expect(priv.getPrivateSessionSnapshot().acknowledged).toBe(false);
+  });
+
+  it("never binds a contract that fails the vault pin, even without a savings factory (2026-12-04)", async () => {
+    const { priv, session, mock } = await connected();
+    expect(priv.getPrivateSessionSnapshot().connection).toBe("connected");
+    await priv.bindPrivateCircle("0xbad0bad");
+    expect(priv.getPrivateSessionSnapshot()).toMatchObject({ boundVault: null, errorKey: "PRIVATE_CALL_REJECTED" });
+    expect(session.getWalletSnapshot().kind).not.toBe("private");
+    expect(mock.requests.some((r) => r.type === "wallet_strk20ShadowAccountCommitment")).toBe(false);
   });
 
   it("does not connect before the warning is accepted", async () => {

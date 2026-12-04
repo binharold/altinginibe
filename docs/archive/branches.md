@@ -1,7 +1,9 @@
-# Branches removed on 2026-12-04
+# Branches ready for removal (checked 2026-12-04)
 
 On the owner's request ("15i yap", 2026-12-04), every branch except `main` and the working branch
-`claude/friendly-heisenberg-ogufcr` was removed from GitHub: 50 branches. Nothing is lost:
+`claude/friendly-heisenberg-ogufcr` was checked for removal: 50 branches. **They are still on GitHub:**
+this session's GitHub access refuses branch deletion (HTTP 403 on every one), so the owner removes
+them on https://github.com/binharold/altinginibe/branches. Removing them loses nothing:
 
 - 48 were fully merged: their head commits are part of `main`'s history (checked with
   `git merge-base --is-ancestor` on a full, unshallowed clone).

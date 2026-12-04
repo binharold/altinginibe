@@ -58,3 +58,23 @@ export function joinReceipt(input: {
     ],
   };
 }
+
+/**
+ * Makes `vaults` pass the full vault pin as rotating circles of `factory` (class hash, factory
+ * registry, factory() and token()). Private mode checks the pin before every bind.
+ */
+export function installPinnedRotatingVaults(
+  chain: FakeChain,
+  vaults: readonly string[],
+  opts: { token: string; factory?: string; classHash?: string }
+): void {
+  const factory = opts.factory ?? "0xfac7";
+  const classHash = opts.classHash ?? "0xc1a55";
+  const known = new Set(vaults.map((v) => normalizeFelt(v)));
+  chain.setView(factory, "is_circle", (cd) => (known.has(normalizeFelt(cd[0])) ? ["0x1"] : ["0x0"]));
+  for (const vault of vaults) {
+    chain.classHashes.set(normalizeFelt(vault), classHash);
+    chain.setView(vault, "factory", [factory]);
+    chain.setView(vault, "token", [opts.token]);
+  }
+}

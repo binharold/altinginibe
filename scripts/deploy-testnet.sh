@@ -145,5 +145,13 @@ if [[ $network == devnet ]]; then
     assert_call "$savings_factory" token "$token"
     assert_call "$savings_factory" vault_class_hash "$savings_class"
     echo "Verified savings factory $savings_factory (SavingsVault class $savings_class)."
+    # V2 invite tickets (CircleVaultV2, behind NEXT_PUBLIC_INVITE_TICKETS): a third, unchanged
+    # CircleFactory for the app's devnet ticket test. Local devnet only.
+    ticket_class=$(class ticket_vault_class CircleVaultV2)
+    ticket_factory=$(submit ticket_factory contract_address deploy --class-hash "$factory_class" --constructor-calldata "$ticket_class" "$token")
+    assert_class "$ticket_factory" "$factory_class"
+    assert_call "$ticket_factory" token "$token"
+    assert_call "$ticket_factory" vault_class_hash "$ticket_class"
+    echo "Verified ticket factory $ticket_factory (CircleVaultV2 class $ticket_class)."
 fi
 echo "Factory $factory. Deployment saved in contracts/$state."

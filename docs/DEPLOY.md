@@ -136,6 +136,14 @@ scripts/sepolia-savings-e2e.sh --resume  # from unlock_at on
 - **`--resume`:** refuses (exit 1, nothing sent) until the latest block time reaches `unlock_at`. Then the organizer releases both members' savings in one multicall. The script asserts +10 USDC each, `saved_of` and `total_saved` 0, vault balance 0, phase Completed and `current_round` 0.
 - **Declare RPC:** ZAN rejects `declare`, so the one-time declaration uses `SEPOLIA_DECLARE_URL` (default `https://starknet-sepolia.drpc.org`, public, no key). Its chain ID is checked first, and the organizer must hold at least 80 test STRK (`SEPOLIA_DECLARE_MIN_FRI`). The 2026-12-01 declaration cost 36.50 test STRK. Addresses: [STATUS.md](STATUS.md#sepolia-savings-deployment-phase-1-done-2026-12-01---resume-pending).
 
+## V2 invite tickets (`NEXT_PUBLIC_INVITE_TICKETS`, off by default)
+
+`CircleVaultV2` (PR #28) lets only members with a ticket signed by the organizer ask to join. The app supports it behind one flag:
+
+- **Devnet:** `scripts/deploy-testnet.sh` also deploys an unchanged `CircleFactory` for the V2 class (`ticket_factory`, `ticket_vault_class` in the manifest). `scripts/verify.sh e2e` runs `app/src/lib/__tests__/inviteTickets.devnet.test.ts` against it.
+- **Sepolia (not done; needs the owner's deployer key):** declare `CircleVaultV2`, deploy a `CircleFactory` with its class hash and MockUSDC, then set `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS`, `NEXT_PUBLIC_VAULT_CLASS_HASH` and `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK` to the V2 values and `NEXT_PUBLIC_INVITE_TICKETS` = `1`. Circles of the V1 factory are then no longer shown. Test with a real Cartridge passkey first: the organizer's signature must fit 128 felts, or creating a circle stops with `BAD_TICKET` after the vault exists.
+- **How it works:** create signs one ticket (30 days, the vault's current `invite_epoch`) and stores it in the organizer's signed register fields; the invite-code view returns it; a member's join sends `request_join_with_ticket`. Not built yet: renewing an expired ticket and a `revoke_invites` button. Private mode refuses V2 circles.
+
 ## Round keeper (`scripts/keeper.sh`)
 
 When a payer never pays, a round stays open after its deadline + grace until someone calls `settle_round`: time alone cannot send a transaction ([CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#schedule-payment-and-exit-predicates), predicate 6). Any member can press **Close round** in the app. The keeper does the same without anyone pressing a button, and sends only the permissionless calls that pay a party fixed in advance:
@@ -246,9 +254,9 @@ Check each item after the first real deploy:
 
 Every page response carries a script policy with a fresh nonce (`src/proxy.ts`, `src/lib/securityHeaders.ts`; A-5). Scripts run only with that nonce, which Next.js puts on its own scripts, or when such a script loads them (`'strict-dynamic'`). Inline scripts, inline event handlers and `eval` are not allowed. API responses keep only the static headers.
 
-- **Default: report-only.** The browser applies nothing and writes each would-be block to the console, for example `[Report Only] Refused to execute ...`. There is no report endpoint: read the console during the phone passkey test.
-- **Enforce:** once the phone test (Cartridge sign-in, create, join, pay) shows no such console messages, set `CSP_SCRIPT_POLICY` = `enforce` (server-only, exactly that word) and choose **Trigger deploy** → **Clear cache and deploy**. The value is read at build time. Then `curl -sI https://<site>/` shows `content-security-policy:` with the `'nonce-…'` policy, and no report-only line. Repeat the phone test.
-- **Roll back:** if sign-in or a payment stops working, delete the variable and deploy again with the cache cleared.
+- **Default: enforced** (since 2026-12-04, audit finding 14: invite codes sit in `localStorage`, so an injected script must not run). `curl -sI https://<site>/` shows `content-security-policy:` with the `'nonce-…'` policy. A blocked script shows `Refused to execute ...` in the console. There is no report endpoint.
+- **Phone test:** during the phone passkey test (Cartridge sign-in, create, join, pay), watch the console for `Refused to ...` messages.
+- **Roll back:** if sign-in or a payment stops working because of the policy, set `CSP_SCRIPT_POLICY` = `report` (server-only, exactly that word) and choose **Trigger deploy** → **Clear cache and deploy**. The value is read at build time. The browser then only logs `[Report Only] Refused to ...` and blocks nothing. Remove the variable again once the cause is fixed.
 
 ### Troubleshooting
 

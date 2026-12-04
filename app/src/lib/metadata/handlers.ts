@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import { VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
+import { encodeSignedInviteTicket, parseSignedInviteTicket, type SignedInviteTicket } from "../contract/inviteTicket";
 import type { ChainRpc } from "../chain/rpc";
 import { isHexAddress, readVaultOrganizer, verifyVaultPin, type VaultMode } from "../chain/vaultPin";
 import { validateCircleName } from "../circleRules";
@@ -47,11 +48,15 @@ export interface MetadataDeps {
    * claims and views; signature valid for organizer writes). Absent in
    * unit tests that do not exercise it.
    */
-  limitVault?: (kind: VaultLimitKind, vault: string) => Promise<number | null>;
+  limitVault?: (kind: VaultLimitKind, vault: string, subject?: string) => Promise<number | null>;
 }
 
 /** "privateClaim": private mode (beta) has its own, stricter bucket (PR1 review A6). */
-export type VaultLimitKind = "organizer" | "claim" | "privateClaim" | "view";
+/**
+ * "claim": unverified claims per vault; "claimAccount": verified claims and releases per
+ * (vault, account), so a flood of unverified claims cannot block members (2026-12-04 audit).
+ */
+export type VaultLimitKind = "organizer" | "claim" | "claimAccount" | "privateClaim" | "view";
 
 export interface HandlerResult<T = unknown> {
   status: number;
@@ -66,11 +71,14 @@ const VAULT_RATE_LIMITED = "Too many requests for this circle. Try again later."
 async function vaultLimited(
   deps: MetadataDeps,
   kind: VaultLimitKind,
-  vault: string
+  vault: string,
+  subject?: string,
+  code?: MetadataErrorCode
 ): Promise<HandlerResult<never> | null> {
-  const retryAfter = deps.limitVault ? await deps.limitVault(kind, vault) : null;
+  const retryAfter = deps.limitVault ? await deps.limitVault(kind, vault, subject) : null;
   if (retryAfter === null) return null;
-  return { status: 429, body: { error: VAULT_RATE_LIMITED }, headers: { "retry-after": String(retryAfter) } };
+  const body = code ? { error: VAULT_RATE_LIMITED, code } : { error: VAULT_RATE_LIMITED };
+  return { status: 429, body, headers: { "retry-after": String(retryAfter) } };
 }
 
 /** Hard cap so a leaked invite code cannot grow one record without bound. */
@@ -203,6 +211,7 @@ function toView(record: CircleMetadataRecord, now: number): CircleMetadataView {
     localTime: record.localTime,
     organizer: record.organizer,
     fromBlock: record.fromBlock,
+    ...(record.inviteTicket && record.inviteTicket.expiresAt > now ? { inviteTicket: record.inviteTicket } : {}),
     claims: Object.values(record.claims)
       .filter((c) => !isExpiredUnverified(c, now))
       .map((c) => ({
@@ -495,6 +504,17 @@ export async function handleRegister(
   } catch {
     return fail(400, "Invalid name.");
   }
+  // V2 invite ticket (optional): canonical form only, not expired. It is part of the signed
+  // fields below; the vault itself checks the organizer's signature when a member joins.
+  let inviteTicket: SignedInviteTicket | undefined;
+  if (body.inviteTicket !== undefined) {
+    if (!deps.config.inviteTickets) return fail(400, "Invalid invite ticket.");
+    const parsed = parseSignedInviteTicket(body.inviteTicket);
+    if (!parsed || encodeSignedInviteTicket(parsed) !== body.inviteTicket || parsed.expiresAt <= now) {
+      return fail(400, "Invalid invite ticket.");
+    }
+    inviteTicket = parsed;
+  }
 
   const vault = normalizeFelt(body.vault);
   const address = normalizeFelt(body.address);
@@ -523,6 +543,7 @@ export async function handleRegister(
       localTime: body.localTime,
       inviteCodeHash: body.inviteCodeHash,
       organizerName: String(body.organizerName),
+      ...(inviteTicket ? { inviteTicket: body.inviteTicket as string } : {}),
     },
     issuedAt: body.issuedAt as number,
   });
@@ -601,6 +622,8 @@ export async function handleRegister(
         ...(watermarkState.spentPrivateProofTxs
           ? { spentPrivateProofTxs: watermarkState.spentPrivateProofTxs }
           : {}),
+        // A register without a ticket keeps the stored one (V2 only; V1 records never have one).
+        ...((inviteTicket ?? existing?.inviteTicket) ? { inviteTicket: inviteTicket ?? existing?.inviteTicket } : {}),
       },
       result: { status: 200, body: { ok: true as const } },
     };
@@ -766,14 +789,16 @@ function matchingCodeHash(record: CircleMetadataRecord, hash: string, now: numbe
 export async function handleView(
   vault: unknown,
   raw: unknown,
-  deps: MetadataDeps
+  deps: MetadataDeps,
+  /** The caller's rate-limit id (metadataClientId): one client cannot use up a circle's reads. */
+  clientId?: string
 ): Promise<HandlerResult<CircleMetadataView>> {
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   const code = raw && typeof raw === "object" ? (raw as { inviteCode?: unknown }).inviteCode : undefined;
   const loaded = await loadWithCode(vault, code, deps, now);
   if (!loaded) return fail(404, "Not found.");
   const { record } = loaded;
-  const limited = await vaultLimited(deps, "view", normalizeFelt(record.vault));
+  const limited = await vaultLimited(deps, "view", normalizeFelt(record.vault), clientId);
   if (limited) return limited;
   return { status: 200, body: toView(record, now) };
 }
@@ -802,8 +827,6 @@ export async function handleClaim(
   const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps, now);
   if (!loaded) return fail(404, "Not found.");
   const { record, codeHash } = loaded;
-  const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
-  if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   if (!isSignatureArray(body.signature)) return fail(400, "Invalid signature.");
   if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
@@ -848,6 +871,15 @@ export async function handleClaim(
       return fail(503, SIGNATURE_UNAVAILABLE);
     }
   }
+  // 2026-12-04 audit, finding 4: counted only now, after the signature check. A verified claim
+  // (an account linked to this vault) counts per account, so an invite holder flooding the circle
+  // cannot block members' names. Unverified claims share the per-vault bucket; when it is full
+  // the answer carries UNVERIFIED_CAP, so the app goes on with request_join and the verified
+  // re-claim after it (which counts per account) stores the name.
+  const limited = verified
+    ? await vaultLimited(deps, "claimAccount", vault, address)
+    : await vaultLimited(deps, "claim", vault, undefined, "UNVERIFIED_CAP");
+  if (limited) return limited;
 
   const issuedAt = body.issuedAt as number;
   const released = await findUnlinkedBlockers(
@@ -936,7 +968,7 @@ const LINK_CHECK_UNAVAILABLE = CHAIN_CHECK_UNAVAILABLE;
  * on-chain that the address is neither a member nor pending, so this can only remove a name
  * the chain already shows as stale, exactly what a blocked write would release
  * (findUnlinkedBlockers). The organizer's name, seed names and unverified names (they expire on
- * their own) are never touched. Same invite-code gate and per-vault limit as a claim; an
+ * their own) are never touched. Same invite-code gate as a claim, limited per (vault, address); an
  * address without a releasable name costs no RPC call. Any RPC failure answers 503 and keeps
  * the name.
  */
@@ -951,11 +983,12 @@ export async function handleReleaseClaim(
   const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps, now);
   if (!loaded) return fail(404, "Not found.");
   const { record, codeHash } = loaded;
-  const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
-  if (limited) return limited;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   const vault = normalizeFelt(record.vault);
   const address = normalizeFelt(body.address);
+  // Per (vault, address): a flood of releases for other addresses cannot block this one.
+  const limited = await vaultLimited(deps, "claimAccount", vault, address);
+  if (limited) return limited;
   const kept = { status: 200, body: { released: false } };
   const checked = record.claims[address];
   if (!checked || !isReleasableClaim(checked, record.organizer)) return kept;

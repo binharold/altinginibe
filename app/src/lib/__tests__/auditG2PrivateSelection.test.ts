@@ -19,7 +19,7 @@ import {
 } from "../strk20/privateSession";
 import { shadowAddressFromCommitment } from "../strk20/shadowIdentity";
 import { FakeChain } from "./fakeChain";
-import { installAnonymizer } from "./strk20Fixtures";
+import { installAnonymizer, installPinnedRotatingVaults } from "./strk20Fixtures";
 
 const control = vi.hoisted(() => ({
   pending: [] as Array<{ resolve: (value: unknown) => void; address: string }>,
@@ -109,6 +109,7 @@ function privacyWallet() {
 function infraChain(): FakeChain {
   const chain = new FakeChain();
   installAnonymizer(chain);
+  installPinnedRotatingVaults(chain, [VAULT], { token: TOKEN });
   chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", ["0x0"]);
   return chain;
 }

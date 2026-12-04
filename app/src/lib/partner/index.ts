@@ -95,6 +95,13 @@ export interface PartnerClient {
   verifyCircle(vault: Address): Promise<boolean>;
   /** On-chain state of a verified circle. Throws for anything else. */
   readCircle(vault: Address): Promise<PartnerCircleSummary>;
+  /**
+   * The safe way to pay: checks the pin, then builds approve + contribute for the current round
+   * with the vault's own on-chain contribution. Throws for an unverified vault or a circle that
+   * is not Active. `calls.contribute` is a plain builder that trusts its arguments.
+   */
+  verifiedContribution(vault: Address): Promise<ContractCall[]>;
+  /** Plain builders: they check addresses but not the vault pin or the amount (see verifiedContribution). */
   readonly calls: PartnerCalls;
 }
 
@@ -207,36 +214,45 @@ export function createPartnerClient(config: PartnerConfig, options: { rpc?: Chai
     return check.ok && check.mode !== "savings";
   }
 
+  async function readCircle(vault: Address): Promise<PartnerCircleSummary> {
+    if (!(await verifyCircle(vault))) throw new Error("Not a circle of the configured factory.");
+    const { circle, rounds } = await service.readDetails(vault, null);
+    return {
+      vault: normalizeFelt(circle.vaultAddress),
+      phase: circle.phase,
+      memberCapacity: circle.memberCapacity,
+      size: circle.size,
+      contributionBaseUnits: circle.contribution,
+      contribution: formatMoney(circle.contribution),
+      periodKind: circle.periodKind,
+      currentRound: circle.currentRound,
+      orderVersion: circle.orderVersion,
+      payoutOrder: [...circle.payoutOrder],
+      deadlines: [...circle.deadlines],
+      rounds: rounds.map((r) => ({
+        round: r.round,
+        recipient: r.recipient,
+        deadline: r.deadline,
+        closesAt: r.closesAt,
+        settled: r.settled,
+        payoutOwedBaseUnits: r.payoutOwed,
+        paidCount: r.paidCount,
+        expectedPayers: r.expectedPayers,
+      })),
+    };
+  }
+
   return {
     version: PARTNER_API_VERSION,
     config: Object.freeze({ ...config }),
     verifyCircle,
-    async readCircle(vault) {
-      if (!(await verifyCircle(vault))) throw new Error("Not a circle of the configured factory.");
-      const { circle, rounds } = await service.readDetails(vault, null);
-      return {
-        vault: normalizeFelt(circle.vaultAddress),
-        phase: circle.phase,
-        memberCapacity: circle.memberCapacity,
-        size: circle.size,
-        contributionBaseUnits: circle.contribution,
-        contribution: formatMoney(circle.contribution),
-        periodKind: circle.periodKind,
-        currentRound: circle.currentRound,
-        orderVersion: circle.orderVersion,
-        payoutOrder: [...circle.payoutOrder],
-        deadlines: [...circle.deadlines],
-        rounds: rounds.map((r) => ({
-          round: r.round,
-          recipient: r.recipient,
-          deadline: r.deadline,
-          closesAt: r.closesAt,
-          settled: r.settled,
-          payoutOwedBaseUnits: r.payoutOwed,
-          paidCount: r.paidCount,
-          expectedPayers: r.expectedPayers,
-        })),
-      };
+    readCircle,
+    async verifiedContribution(vault) {
+      const circle = await readCircle(vault);
+      if (circle.phase !== "Active" || circle.currentRound < 1) {
+        throw new Error("The circle is not taking contributions.");
+      }
+      return calls.contribute(circle.vault, circle.currentRound, circle.contributionBaseUnits);
     },
     calls,
   };

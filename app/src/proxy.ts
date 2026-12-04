@@ -18,7 +18,7 @@ export function proxy(request: NextRequest) {
 }
 
 /**
- * Pages get the script policy with a new nonce, report-only unless CSP_SCRIPT_POLICY=enforce at
+ * Pages get the script policy with a new nonce, enforced unless CSP_SCRIPT_POLICY=report at
  * build time. Next.js reads the nonce from the forwarded request header and puts it on its own
  * scripts (every page renders per request). API responses carry only the static headers.
  */

@@ -252,6 +252,10 @@ verify_e2e() {
     NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS=$(jq -r '.savings_factory // empty' "$deploy_manifest")
     NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH=$(jq -r '.savings_vault_class // empty' "$deploy_manifest")
     export NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH
+    # V2 invite tickets: only the ticket devnet test reads these (the app keeps V1).
+    DEVNET_TICKET_FACTORY_ADDRESS=$(jq -r '.ticket_factory // empty' "$deploy_manifest")
+    DEVNET_TICKET_VAULT_CLASS_HASH=$(jq -r '.ticket_vault_class // empty' "$deploy_manifest")
+    export DEVNET_TICKET_FACTORY_ADDRESS DEVNET_TICKET_VAULT_CLASS_HASH
     export METADATA_STORE=file METADATA_FILE="$E2E_TMP/metadata.json" GEO_MISSING_POLICY=allow
     export OFFCHAIN_SEED_FILE=""
     if [[ $TARGET == e2e ]]; then

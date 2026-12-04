@@ -40,10 +40,22 @@ export const METADATA_WRITE_PER_IP: RateLimitRule = {
   sharedLimit: 2_000,
 };
 /**
- * Member claims per vault per minute. A 30-member circle joining at once needs about two
- * writes per member (unverified claim, then the verified re-claim after request_join).
- * Counted only AFTER the invite code matched (handlers.ts), so someone who merely knows the
- * public vault address cannot use up a circle's budget (R7 cross-review X-1).
+ * Name claims and releases per (vault, account) per minute (2026-12-04 audit, finding 4). A claim
+ * that comes out verified (the account is linked to the vault on chain) and every release count
+ * here instead of the per-vault bucket, so an invite holder flooding a circle cannot block its
+ * members' names. Ten covers a few retries of the app's re-claim backoff.
+ */
+export const METADATA_WRITE_PER_ACCOUNT: RateLimitRule = {
+  scope: "circles:write:account",
+  limit: 10,
+  windowSeconds: 60,
+};
+/**
+ * Unverified member claims per vault per minute (a 30-member circle joining at once writes one
+ * each before request_join). Counted only after the invite code matched and the signature was
+ * checked (handlers.ts), so neither someone who merely knows the public vault address (R7
+ * cross-review X-1) nor an invite holder's flood (2026-12-04 audit) can block verified names:
+ * those count per account (METADATA_WRITE_PER_ACCOUNT).
  */
 export const METADATA_WRITE_PER_VAULT: RateLimitRule = {
   scope: "circles:write:vault",
