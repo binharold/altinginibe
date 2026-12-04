@@ -194,6 +194,22 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const telegramHref = buildTelegramShareUrl(inviteUrl, telegramText);
   const smsHref = buildSmsShareUrl(shareText);
 
+  const canReplaceLink = isChainMode() && wallet.address !== null && sameAddress(wallet.address, circle.organizer);
+
+  async function handleReplaceLink() {
+    if (addingCode) return;
+    setAddingCode(true);
+    setAddCodeError(null);
+    try {
+      setDetails(await getChainCircleService().rotateDeviceInviteCode(circle.vaultAddress));
+      setCopied(false);
+    } catch (err) {
+      setAddCodeError(err instanceof CircleTxError ? tErr(err.key) : t("replaceCodeFailed"));
+    } finally {
+      setAddingCode(false);
+    }
+  }
+
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(inviteUrl);
@@ -261,6 +277,21 @@ export function InviteView({ circleId }: { circleId?: string }) {
             <span>{t("noDirectTransferNote")}</span>
           </p>
         </div>
+
+        {canReplaceLink && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              className="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 disabled:opacity-60"
+              onClick={handleReplaceLink}
+              disabled={addingCode}
+            >
+              {addingCode ? tCommon("loading") : t("replaceCodeButton")}
+            </button>
+            <p className="text-xs text-slate-600">{t("replaceCodeHint")}</p>
+            {addCodeError && <p role="alert" className="text-xs text-rose-700">{addCodeError}</p>}
+          </div>
+        )}
 
         <div className="border-t border-slate-100 pt-4">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">

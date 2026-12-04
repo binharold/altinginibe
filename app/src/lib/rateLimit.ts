@@ -167,6 +167,9 @@ export interface RateLimiter {
    * can never use up a shared bucket (per-vault, overall) behind it (R7 cross-review X-2).
    */
   consume(hits: readonly RateLimitHit[], nowMs?: number): Promise<RateLimitResult>;
+  /** Replay response attached to a successful exact-once submission. */
+  readOnceValue?(hit: RateLimitHit): Promise<string | null>;
+  saveOnceValue?(hit: RateLimitHit, value: string): Promise<void>;
 }
 
 /**
@@ -284,7 +287,7 @@ export const MEMORY_MAX_BUCKETS = 50_000;
 export class MemoryRateLimiter implements ReleasableRateLimiter {
   private readonly buckets = new Map<
     string,
-    { count: number; expiresAt: number; protected: boolean }
+    { count: number; expiresAt: number; protected: boolean; onceValue?: string }
   >();
   private calls = 0;
 
@@ -312,6 +315,18 @@ export class MemoryRateLimiter implements ReleasableRateLimiter {
       if (this.buckets.size <= this.maxBuckets) break;
       this.buckets.delete(key);
     }
+  }
+
+  async readOnceValue(hit: RateLimitHit): Promise<string | null> {
+    const now = Date.now();
+    const bucket = this.buckets.get(bucketKey(hit, now));
+    return bucket && bucket.expiresAt > now ? bucket.onceValue ?? null : null;
+  }
+
+  async saveOnceValue(hit: RateLimitHit, value: string): Promise<void> {
+    const now = Date.now();
+    const bucket = this.buckets.get(bucketKey(hit, now));
+    if (bucket && bucket.expiresAt > now) bucket.onceValue ??= value;
   }
 
   async consume(hits: readonly RateLimitHit[], nowMs = Date.now()): Promise<RateLimitResult> {
@@ -433,13 +448,13 @@ export class RedisRateLimiter implements SharedRateLimiter, ReleasableRateLimite
     }
   }
 
-  private async increment(key: string, ttlSeconds: number, script: string, minResult = 1): Promise<number> {
+  private async redisCommand(args: string[]): Promise<unknown> {
     let response: Response;
     try {
       response = await this.fetchImpl(this.url, {
         method: "POST",
         headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
-        body: JSON.stringify(["EVAL", script, "1", key, String(ttlSeconds)]),
+        body: JSON.stringify(args),
         cache: "no-store",
         signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
       });
@@ -456,7 +471,23 @@ export class RedisRateLimiter implements SharedRateLimiter, ReleasableRateLimite
     if (!payload || typeof payload !== "object" || "error" in payload || !("result" in payload)) {
       throw new RateLimitStoreError("rate limit command failed");
     }
-    const value = Number((payload as { result: unknown }).result);
+    return (payload as { result: unknown }).result;
+  }
+
+  async readOnceValue(hit: RateLimitHit): Promise<string | null> {
+    const value = await this.redisCommand(["GET", `${bucketKey(hit, Date.now())}:result`]);
+    return typeof value === "string" ? value : null;
+  }
+
+  async saveOnceValue(hit: RateLimitHit, value: string): Promise<void> {
+    const now = Date.now();
+    await this.redisCommand([
+      "SET", `${bucketKey(hit, now)}:result`, value, "EX", String(bucketTtlSeconds(hit, now)), "NX",
+    ]);
+  }
+
+  private async increment(key: string, ttlSeconds: number, script: string, minResult = 1): Promise<number> {
+    const value = Number(await this.redisCommand(["EVAL", script, "1", key, String(ttlSeconds)]));
     if (!Number.isInteger(value) || value < minResult) {
       throw new RateLimitStoreError("rate limit INCR returned an unexpected value");
     }

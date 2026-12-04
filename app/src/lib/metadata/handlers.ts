@@ -13,7 +13,6 @@ import {
   validateDisplayName,
 } from "./typedData";
 import type {
-  AddInviteCodeBody,
   CircleMetadataRecord,
   CircleMetadataView,
   ClaimBody,
@@ -22,6 +21,7 @@ import type {
   PrivateClaimBody,
   RegisterCircleBody,
   ReleaseClaimBody,
+  RotateInviteCodeBody,
 } from "./types";
 import { displayNameKey } from "./displayNameKey";
 import { NAME_TAKEN_ERROR } from "./types";
@@ -44,7 +44,7 @@ export interface MetadataDeps {
   /**
    * Per-vault rate limit (server.ts limitVault, R7 O-1). Returns Retry-After seconds when
    * refused, null otherwise. Called only after cheap checks passed (invite code matched for
-   * claims and views; body valid for organizer writes) and before any RPC work. Absent in
+   * claims and views; signature valid for organizer writes). Absent in
    * unit tests that do not exercise it.
    */
   limitVault?: (kind: VaultLimitKind, vault: string) => Promise<number | null>;
@@ -77,6 +77,7 @@ async function vaultLimited(
 export const MAX_CLAIMS_PER_CIRCLE = 64;
 /** Extra invite codes an organizer may add from other devices (device-bound invites). */
 export const MAX_EXTRA_INVITE_CODES = 4;
+export const INVITE_CODE_TTL_SECONDS = 30 * 24 * 60 * 60;
 /**
  * Cap on live unverified claims (accounts not deployed yet) per circle (R7 O-1). A real
  * unverified claim lives only between the first claim and the verified re-claim that
@@ -528,10 +529,6 @@ export async function handleRegister(
   const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
   if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
-  // 2026-12-04 audit: the per-vault organizer bucket counts only writes the organizer really
-  // signed. Counted earlier, anyone who knows the (public) vault address could fill it with
-  // junk signatures and keep the organizer from registering a brand-new circle. The per-IP
-  // write limit (limitMetadataRequest) still bounds the RPC work of junk requests.
   const limited = await vaultLimited(deps, "organizer", vault);
   if (limited) return limited;
 
@@ -590,7 +587,8 @@ export async function handleRegister(
         homeTimezone,
         localTime,
         inviteCodeHash,
-        extraInviteCodeHashes: existing?.extraInviteCodeHashes,
+        extraInviteCodeHashes: existing?.extraInviteCodeHashes?.filter((hash) => hash !== inviteCodeHash),
+        inviteCodeExpiresAt: inviteExpirations(existing, inviteCodeHash, now),
         organizer,
         createdAt: existing?.createdAt ?? now,
         organizerIssuedAt: issuedAt,
@@ -629,11 +627,12 @@ function isReplay(issuedAt: number, lastAccepted: number | undefined): boolean {
 export async function handleAddInviteCode(
   vaultRaw: unknown,
   raw: unknown,
-  deps: MetadataDeps
+  deps: MetadataDeps,
+  action: "add_code" | "rotate_code" = "add_code"
 ): Promise<HandlerResult<{ ok: true }>> {
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
-  const body = raw as Partial<AddInviteCodeBody>;
+  const body = raw as Partial<RotateInviteCodeBody>;
   if (!isHexAddress(vaultRaw) || !isHexAddress(body.address)) {
     return fail(400, "Invalid address.");
   }
@@ -641,6 +640,10 @@ export async function handleAddInviteCode(
   if (!checkFreshness(body.issuedAt, now)) return fail(401, "Signature expired.");
   if (typeof body.inviteCodeHash !== "string" || !SHA256_PATTERN.test(body.inviteCodeHash)) {
     return fail(400, "Invalid invite code hash.");
+  }
+  const previous = action === "rotate_code" ? body.previousInviteCodeHash : undefined;
+  if (action === "rotate_code" && (typeof previous !== "string" || !SHA256_PATTERN.test(previous) || previous === body.inviteCodeHash)) {
+    return fail(400, "Invalid previous invite code hash.");
   }
   const vault = normalizeFelt(vaultRaw);
   const address = normalizeFelt(body.address);
@@ -658,18 +661,17 @@ export async function handleAddInviteCode(
   if (!sameFelt(organizer, address)) return fail(403, "Only the organizer can do this.");
   const typedData = buildCircleActionTypedData({
     chainId,
-    action: "add_code",
+    action,
     vault,
-    fields: { inviteCodeHash: body.inviteCodeHash },
+    fields: {
+      inviteCodeHash: body.inviteCodeHash,
+      ...(previous === undefined ? {} : { previousInviteCodeHash: previous }),
+    },
     issuedAt: body.issuedAt as number,
   });
   const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
   if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
-  // 2026-12-04 audit: the per-vault organizer bucket counts only writes the organizer really
-  // signed. Counted earlier, anyone who knows the (public) vault address could fill it with
-  // junk signatures and keep the organizer from registering a brand-new circle. The per-IP
-  // write limit (limitMetadataRequest) still bounds the RPC work of junk requests.
   const limited = await vaultLimited(deps, "organizer", vault);
   if (limited) return limited;
 
@@ -681,24 +683,62 @@ export async function handleAddInviteCode(
     if (isReplay(issuedAt, existing.organizerIssuedAt)) {
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
-    const extra = existing.extraInviteCodeHashes ?? [];
-    if (hash === existing.inviteCodeHash || extra.includes(hash)) {
-      return { record: null, result: { status: 200, body: { ok: true as const } } };
+    const primary = existing.inviteCodeHash;
+    const storedExtras = existing.extraInviteCodeHashes ?? [];
+    if (previous !== undefined && previous !== primary && !storedExtras.includes(previous)) {
+      return { record: null, result: fail(404, "Invite code not found.") };
     }
-    if (extra.length >= MAX_EXTRA_INVITE_CODES) {
+    if (hash === primary || storedExtras.includes(hash)) {
+      return {
+        record: null,
+        result: action === "add_code" && matchingCodeHash(existing, hash, now)
+          ? { status: 200, body: { ok: true as const } }
+          : fail(409, "Choose a fresh invite code."),
+      };
+    }
+    const extra = storedExtras.filter((candidate) =>
+      candidate !== previous && isLiveInviteCode(existing, candidate, now)
+    );
+    const replacingPrimary = previous === primary;
+    if (!replacingPrimary && extra.length >= MAX_EXTRA_INVITE_CODES) {
       return { record: null, result: fail(429, "Too many invite codes for this circle.") };
     }
+    if (!replacingPrimary) extra.push(hash);
+    const expirations = inviteExpirations(existing, hash, now);
+    const nextPrimary = replacingPrimary ? hash : primary;
+    const accepted = new Set([nextPrimary, ...extra]);
     return {
-      record: { ...existing, extraInviteCodeHashes: [...extra, hash], organizerIssuedAt: issuedAt },
+      record: {
+        ...existing,
+        inviteCodeHash: nextPrimary,
+        extraInviteCodeHashes: extra,
+        inviteCodeExpiresAt: Object.fromEntries(Object.entries(expirations).filter(([code]) => accepted.has(code))),
+        organizerIssuedAt: issuedAt,
+      },
       result: { status: 200, body: { ok: true as const } },
     };
   });
 }
 
+function inviteExpirations(existing: CircleMetadataRecord | null, hash: string, now: number): Record<string, number> {
+  const expirations = { ...existing?.inviteCodeExpiresAt };
+  if (existing?.inviteCodeHash !== hash && !existing?.extraInviteCodeHashes?.includes(hash)) {
+    expirations[hash] = now + INVITE_CODE_TTL_SECONDS;
+  }
+  const accepted = new Set([hash, existing?.inviteCodeHash, ...(existing?.extraInviteCodeHashes ?? [])]);
+  return Object.fromEntries(Object.entries(expirations).filter(([code]) => accepted.has(code)));
+}
+
+function isLiveInviteCode(record: CircleMetadataRecord, hash: string, now: number): boolean {
+  const expiry = record.inviteCodeExpiresAt?.[hash];
+  return expiry === undefined || now < expiry;
+}
+
 async function loadWithCode(
   vaultRaw: unknown,
   code: unknown,
-  deps: MetadataDeps
+  deps: MetadataDeps,
+  now: number
 ): Promise<{ record: CircleMetadataRecord; codeHash: string } | null> {
   if (!isHexAddress(vaultRaw) || typeof code !== "string" || !INVITE_CODE_PATTERN.test(code)) {
     return null;
@@ -706,15 +746,15 @@ async function loadWithCode(
   const record = await deps.store.get(normalizeFelt(vaultRaw));
   if (!record) return null;
   const codeHash = await sha256Hex(code);
-  return matchingCodeHash(record, codeHash) ? { record, codeHash } : null;
+  return matchingCodeHash(record, codeHash, now) ? { record, codeHash } : null;
 }
 
 /** Constant-time match against every accepted code hash; returns the matching hash. */
-function matchingCodeHash(record: CircleMetadataRecord, hash: string): string | null {
+function matchingCodeHash(record: CircleMetadataRecord, hash: string, now: number): string | null {
   let found: string | null = null;
   for (const candidate of [record.inviteCodeHash, ...(record.extraInviteCodeHashes ?? [])]) {
     // Compare against all candidates (no early exit) so timing does not reveal which one matched.
-    if (safeEqualHex(hash, candidate) && found === null) found = candidate;
+    if (safeEqualHex(hash, candidate) && isLiveInviteCode(record, candidate, now) && found === null) found = candidate;
   }
   return found;
 }
@@ -730,7 +770,7 @@ export async function handleView(
 ): Promise<HandlerResult<CircleMetadataView>> {
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   const code = raw && typeof raw === "object" ? (raw as { inviteCode?: unknown }).inviteCode : undefined;
-  const loaded = await loadWithCode(vault, code, deps);
+  const loaded = await loadWithCode(vault, code, deps, now);
   if (!loaded) return fail(404, "Not found.");
   const { record } = loaded;
   const limited = await vaultLimited(deps, "view", normalizeFelt(record.vault));
@@ -759,7 +799,7 @@ export async function handleClaim(
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
   const body = raw as Partial<ClaimBody>;
-  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps, now);
   if (!loaded) return fail(404, "Not found.");
   const { record, codeHash } = loaded;
   const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
@@ -820,7 +860,7 @@ export async function handleClaim(
   // Atomic read-modify-write on the CURRENT record: concurrent claims are never lost
   // and the cap cannot be overshot by racing requests (F2-REV).
   return deps.store.update<HandlerResult<{ verified: boolean }>>(vault, (current) => {
-    if (!current || !matchingCodeHash(current, codeHash)) {
+    if (!current || !matchingCodeHash(current, codeHash, deps.now?.() ?? Math.floor(Date.now() / 1000))) {
       return { record: null, result: fail(404, "Not found.") };
     }
     pruneExpiredClaims(current.claims, now);
@@ -908,7 +948,7 @@ export async function handleReleaseClaim(
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
   const body = raw as Partial<ReleaseClaimBody>;
-  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps, now);
   if (!loaded) return fail(404, "Not found.");
   const { record, codeHash } = loaded;
   const limited = await vaultLimited(deps, "claim", normalizeFelt(record.vault));
@@ -927,7 +967,7 @@ export async function handleReleaseClaim(
     return fail(503, LINK_CHECK_UNAVAILABLE);
   }
   return deps.store.update<HandlerResult<{ released: boolean }>>(vault, (current) => {
-    if (!current || !matchingCodeHash(current, codeHash)) {
+    if (!current || !matchingCodeHash(current, codeHash, deps.now?.() ?? Math.floor(Date.now() / 1000))) {
       return { record: null, result: fail(404, "Not found.") };
     }
     const before = current.claims[address];
@@ -980,7 +1020,7 @@ export async function handlePrivateClaim(
   const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
   const body = raw as Partial<PrivateClaimBody>;
-  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps);
+  const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps, now);
   if (!loaded) return fail(404, "Not found.");
   const { record, codeHash } = loaded;
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
@@ -1031,7 +1071,7 @@ export async function handlePrivateClaim(
   );
 
   return deps.store.update<HandlerResult<{ ok: true }>>(vault, (current) => {
-    if (!current || !matchingCodeHash(current, codeHash)) {
+    if (!current || !matchingCodeHash(current, codeHash, deps.now?.() ?? Math.floor(Date.now() / 1000))) {
       return { record: null, result: fail(404, "Not found.") };
     }
     pruneExpiredClaims(current.claims, now);

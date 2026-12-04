@@ -113,6 +113,7 @@ export interface ComputeStatsOptions {
   getLatestBlock?: () => Promise<LatestBlockInfo>;
   maxVaults?: number;
   concurrency?: number;
+  signal?: AbortSignal;
 }
 
 const SEL = {
@@ -163,6 +164,8 @@ export async function computeOnChainStats(
   }
   // Always enforce the chain-id guard so SN_MAIN can never be read.
   const guardedRpc = withChainGuard(options.rpc, config.network);
+  const signal = options.signal;
+  signal?.throwIfAborted();
   await guardedRpc.getChainId();
 
   const latestBlock: LatestBlockInfo | null = getLatestBlock
@@ -175,6 +178,7 @@ export async function computeOnChainStats(
   if (toBlock !== undefined && toBlock < factoryFromBlock) {
     throw new Error("The RPC has not reached the factory deployment block.");
   }
+  signal?.throwIfAborted();
   const factoryScan = await guardedRpc.getEvents({
     address: config.factoryAddress,
     keys: [[SEL.circleCreated]],
@@ -239,6 +243,7 @@ export async function computeOnChainStats(
   let totalPaidOut = BigInt(0);
 
   await runWithConcurrency(vaultsToScan, concurrency, async ([vault, fromBlock]) => {
+    signal?.throwIfAborted();
     const scan = await guardedRpc.getEvents({
       address: vault,
       keys: [vaultSelectors],
@@ -327,14 +332,15 @@ interface CacheEntry {
 
 type RedisStatsStore = Extract<ReturnType<typeof selectMetadataStore>, { kind: "redis" }>;
 
-async function redisStatsCommand(store: RedisStatsStore, args: string[]): Promise<unknown> {
+async function redisStatsCommand(store: RedisStatsStore, args: string[], signal?: AbortSignal): Promise<unknown> {
+  const requestTimeout = AbortSignal.timeout(1500);
   try {
     const response = await fetch(store.url.replace(/\/+$/, ""), {
       method: "POST",
       headers: { authorization: `Bearer ${store.token}`, "content-type": "application/json" },
       body: JSON.stringify(args),
       cache: "no-store",
-      signal: AbortSignal.timeout(1500),
+      signal: signal ? AbortSignal.any([signal, requestTimeout]) : requestTimeout,
     });
     if (!response.ok) return null;
     const payload: unknown = await response.json();
@@ -404,7 +410,7 @@ export function resetStatsCacheForTests(): void {
 
 export async function getCachedOnChainStats(
   cacheKey: string,
-  loader: () => Promise<OnChainStatsOk>,
+  loader: (signal: AbortSignal) => Promise<OnChainStatsOk>,
   options: { nowMs?: number; ttlMs?: number; timeoutMs?: number; sharedStore?: RedisStatsStore } = {}
 ): Promise<OnChainStatsOk> {
   const nowMs = options.nowMs ?? Date.now();
@@ -423,27 +429,33 @@ export async function getCachedOnChainStats(
 
   const sharedStore = options.sharedStore;
   const redisKey = `altinginibe:stats:v1:${cacheKey}`;
+  const controller = new AbortController();
+  const { signal } = controller;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("On-chain stats scan timed out.")), timeoutMs);
+    timer = setTimeout(() => {
+      const error = new Error("On-chain stats scan timed out.");
+      controller.abort(error);
+      reject(error);
+    }, timeoutMs);
   });
   const work = (async () => {
     if (sharedStore) {
-      const shared = parseStatsCacheEntry(await redisStatsCommand(sharedStore, ["GET", redisKey]), nowMs);
+      const shared = parseStatsCacheEntry(await redisStatsCommand(sharedStore, ["GET", redisKey], signal), nowMs);
+      signal.throwIfAborted();
       if (shared) {
         statsCache.set(cacheKey, shared);
         return shared.value;
       }
     }
-    const value = await loader();
+    const value = await loader(signal);
+    signal.throwIfAborted();
     const entry = { value, expiresAt: nowMs + ttlMs };
-    // A scan that outlived its deadline may finish after a newer scan already cached a fresher
-    // result; never let the late, older snapshot replace it (here or in the shared store).
-    const current = statsCache.get(cacheKey);
-    if (current && current.expiresAt >= entry.expiresAt) return value;
     statsCache.set(cacheKey, entry);
     if (sharedStore) {
-      await redisStatsCommand(sharedStore, ["SET", redisKey, JSON.stringify(entry), "PX", String(ttlMs)]);
+      // One refresh may outlast another server instance's lock-free scan.
+      // NX prevents a slower instance from overwriting an already published value.
+      await redisStatsCommand(sharedStore, ["SET", redisKey, JSON.stringify(entry), "PX", String(ttlMs), "NX"], signal);
     }
     return value;
   })();
@@ -472,11 +484,11 @@ function isMockWalletMode(env: Record<string, string | undefined>): boolean {
   return !raw || raw === "mock";
 }
 
-function defaultProductionReader(config: ChainConfig): {
+function defaultProductionReader(config: ChainConfig, signal: AbortSignal): {
   rpc: ChainRpc;
   getLatestBlock: () => Promise<LatestBlockInfo>;
 } {
-  const provider = createRpcProvider(config.rpcUrl);
+  const provider = createRpcProvider(config.rpcUrl, signal);
   const guardedRpc = withChainGuard(createChainRpc(provider), config.network);
   return {
     rpc: guardedRpc,
@@ -552,15 +564,16 @@ export async function handleStatsGet(
   try {
     const stats = await getCachedOnChainStats(
       cacheKey,
-      () => {
+      (signal) => {
         const reader = options.rpc
           ? { rpc: options.rpc, getLatestBlock: options.getLatestBlock }
-          : defaultProductionReader(config);
+          : defaultProductionReader(config, signal);
         return computeOnChainStats({
           rpc: reader.rpc,
           config,
           getLatestBlock: reader.getLatestBlock,
           maxVaults: options.maxVaults,
+          signal,
         });
       },
       { nowMs: options.nowMs, ttlMs: options.ttlMs, sharedStore }

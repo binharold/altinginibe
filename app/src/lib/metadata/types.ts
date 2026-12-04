@@ -43,6 +43,8 @@ export interface CircleMetadataRecord {
    * device-bound invites). Every listed code is as valid as the primary one.
    */
   extraInviteCodeHashes?: string[];
+  /** Server-clock expiration in UNIX seconds per hash. Legacy links may have no expiration. */
+  inviteCodeExpiresAt?: Record<string, number>;
   organizer: string;
   createdAt: number;
   /** issued_at of the last accepted organizer signature (register / add-code); replay guard. */
@@ -95,6 +97,10 @@ export interface AddInviteCodeBody extends SignedEnvelope {
   inviteCodeHash: string;
 }
 
+export interface RotateInviteCodeBody extends AddInviteCodeBody {
+  previousInviteCodeHash: string;
+}
+
 export interface ClaimBody extends SignedEnvelope {
   inviteCode: string;
   displayName: string;
@@ -132,6 +138,7 @@ export interface CircleMetadataClient {
   view(vault: string, inviteCode: string): Promise<CircleMetadataView | null>;
   claim(vault: string, body: ClaimBody): Promise<{ verified: boolean }>;
   addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void>;
+  rotateInviteCode?(vault: string, body: RotateInviteCodeBody): Promise<void>;
   /** Private mode (beta) only; absent on clients that do not support it. */
   privateClaim?(vault: string, body: PrivateClaimBody): Promise<void>;
   /**

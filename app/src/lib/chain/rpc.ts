@@ -147,18 +147,18 @@ function toChainReceipt(transactionHash: string, raw: unknown): ChainReceipt {
 /** Upper bound on a single Starknet JSON-RPC HTTP request so stalled nodes fail closed. */
 export const RPC_REQUEST_TIMEOUT_MS = 15_000;
 
-function rpcFetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const timeout = AbortSignal.timeout(RPC_REQUEST_TIMEOUT_MS);
-  const signal =
-    init?.signal && typeof AbortSignal.any === "function"
-      ? AbortSignal.any([init.signal, timeout])
-      : init?.signal ?? timeout;
-  return fetch(input, { ...init, signal });
-}
-
-export function createRpcProvider(rpcUrl: string): RpcProvider {
+export function createRpcProvider(rpcUrl: string, scanSignal?: AbortSignal): RpcProvider {
   // batch: 0 merges concurrent reads into one JSON-RPC batch request.
-  return new RpcProvider({ nodeUrl: rpcUrl, batch: 0, baseFetch: rpcFetchWithTimeout });
+  return new RpcProvider({
+    nodeUrl: rpcUrl,
+    batch: 0,
+    baseFetch(input, init) {
+      const signals = [AbortSignal.timeout(RPC_REQUEST_TIMEOUT_MS)];
+      if (init?.signal) signals.push(init.signal);
+      if (scanSignal) signals.push(scanSignal);
+      return fetch(input, { ...init, signal: AbortSignal.any(signals) });
+    },
+  });
 }
 
 export function createChainRpc(provider: RpcProvider): ChainRpc {

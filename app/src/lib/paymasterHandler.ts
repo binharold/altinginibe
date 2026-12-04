@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import type { TypedData } from "starknet";
@@ -309,6 +310,7 @@ export interface PaymasterQuotaOptions {
   overallLimiter?: RateLimiter;
   /** Signature check for executions. Defaults to getDefaultSignatureCheck(). */
   verifySignature?: AccountSignatureCheck;
+  checkNonceUnused?: (address: string, nonce: string) => Promise<boolean | null>;
 }
 
 type ExecuteInvoke = { user_address: string; typed_data: unknown; signature: string[] };
@@ -320,7 +322,70 @@ export const DAILY_BUDGET_REACHED =
   "Today's budget for sponsored transactions is used up. Try again tomorrow.";
 
 export const EXECUTION_ALREADY_SUBMITTED =
-  "This signed transaction was already sent. Start the action again to sign a new one.";
+  "This signed transaction may already be in flight. Check its status before signing again.";
+
+interface ExecutionReservation {
+  limiter: RateLimiter;
+  hit: RateLimitHit;
+  fingerprint: string;
+  /** Quota counted for this execution (never the nonce), refunded on a definite refusal. */
+  charged: ChargedQuota;
+}
+
+function submittedHash(body: unknown): string | null {
+  if (!body || typeof body !== "object" || !("result" in body)) return null;
+  const { result } = body;
+  if (!result || typeof result !== "object" || !("transaction_hash" in result)) return null;
+  const value = result.transaction_hash;
+  return typeof value === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(value) && BigInt(value) !== BigInt(0)
+    ? value
+    : null;
+}
+
+async function readNonceUnused(env: Env, address: string, nonce: string): Promise<boolean | null> {
+  const config = readChainConfig(env);
+  if (!config) return null;
+  const result = await getCachedGuardedChainRpc(config).callContract({
+    contractAddress: address,
+    entrypoint: "is_valid_outside_execution_nonce",
+    calldata: [nonce],
+  });
+  if (result.length !== 1) return null;
+  const valid = BigInt(result[0]);
+  return valid === BigInt(1) ? true : valid === BigInt(0) ? false : null;
+}
+
+async function recoverExecution(
+  reservation: ExecutionReservation,
+  invoke: ExecuteInvoke,
+  nonce: string,
+  requestId: unknown,
+  options: PaymasterQuotaOptions,
+  env: Env
+): Promise<Response> {
+  try {
+    const saved = await reservation.limiter.readOnceValue?.(reservation.hit);
+    if (saved) {
+      const result = JSON.parse(saved) as { fingerprint?: unknown; transaction_hash?: unknown };
+      if (result.fingerprint === reservation.fingerprint && submittedHash({ result })) {
+        return paymasterJson({ jsonrpc: "2.0", id: requestId, result: { transaction_hash: result.transaction_hash } }, 200);
+      }
+    }
+  } catch {
+    // An unavailable result store cannot authorize another submission.
+  }
+  try {
+    const unused = await (options.checkNonceUnused
+      ? options.checkNonceUnused(invoke.user_address, nonce)
+      : readNonceUnused(env, invoke.user_address, nonce));
+    if (unused === false) {
+      return paymasterJson({ error: "The account has already used this nonce. Refresh the circle before signing again." }, 409);
+    }
+  } catch {
+    // A missing or lagging RPC response does not establish that the first call failed.
+  }
+  return paymasterJson({ error: EXECUTION_ALREADY_SUBMITTED }, 409);
+}
 
 /**
  * The SNIP-9 nonce of a validated outside execution: canonical hex, rebuilt by the policy from
@@ -452,8 +517,10 @@ async function enforceAccountQuota(
   invoke: ExecuteInvoke,
   options: PaymasterQuotaOptions,
   env: Env,
+  requestId: unknown,
+  requestSignal: AbortSignal,
   createsCircle = false
-): Promise<Response | ChargedQuota> {
+): Promise<Response | ExecutionReservation> {
   const dailyRule = paymasterDailyBudgetRule(env);
   // Short-circuit when sponsored executions are paused (budget = 0) so we do not spend
   // signature verification RPC calls or consume individual accounts' daily quotas.
@@ -477,13 +544,26 @@ async function enforceAccountQuota(
   const nonce = outsideExecutionNonce(invoke.typed_data);
   const executeBefore = outsideExecutionExecuteBefore(invoke.typed_data);
   if (!nonce || executeBefore === null) return paymasterJson({ error: "Malformed outside execution." }, 400);
-  const charged: ChargedQuota = { limiter, hits: [], nowMs: Date.now() };
+  if (requestSignal.aborted) return paymasterJson({ error: "Request was cancelled before submission." }, 408);
   const account = invoke.user_address.toLowerCase();
+  const nowMs = Date.now();
+  const nonceHit: RateLimitHit = {
+    rule: PAYMASTER_EXECUTE_PER_NONCE,
+    id: `${account}:${nonce}`,
+    untilSeconds: executeBefore,
+  };
+  const reservation: ExecutionReservation = {
+    limiter,
+    hit: nonceHit,
+    fingerprint: createHash("sha256").update(JSON.stringify(invoke.typed_data)).digest("hex"),
+    charged: { limiter, hits: [], nowMs },
+  };
+  // R13-1: a replayed signed execution stops here, before it can use up the account's quota or
+  // the shared budget; a known submission is answered from its stored result instead.
+  const firstSubmission = await consumeExecutionBudget(limiter, nonceHit, env, nowMs);
+  if (firstSubmission === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
+  if (!firstSubmission.allowed) return recoverExecution(reservation, invoke, nonce, requestId, options, env);
   const steps: Array<{ hit: RateLimitHit; refusal: (result: RateLimitResult) => Response }> = [
-    {
-      hit: { rule: PAYMASTER_EXECUTE_PER_NONCE, id: `${account}:${nonce}`, untilSeconds: executeBefore },
-      refusal: () => paymasterJson({ error: EXECUTION_ALREADY_SUBMITTED }, 409),
-    },
     {
       hit: { rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: account },
       refusal: (r) =>
@@ -494,6 +574,8 @@ async function enforceAccountQuota(
     },
   ];
   if (createsCircle) {
+    // 2026-12-04 audit: one account cannot fill the keeper's window or most of the daily
+    // budget with empty sponsored circles.
     steps.push({
       hit: { rule: PAYMASTER_CREATE_CIRCLE_PER_ACCOUNT, id: account },
       refusal: (r) =>
@@ -510,26 +592,24 @@ async function enforceAccountQuota(
     refusal: (r) => budgetRefused(DAILY_BUDGET_REACHED, r.retryAfterSeconds),
   });
   for (const step of steps) {
-    const result = await consumeExecutionBudget(limiter, step.hit, env, charged.nowMs);
+    const result = await consumeExecutionBudget(limiter, step.hit, env, nowMs);
     if (result === "unavailable" || !result.allowed) {
       // The refused request gets no sponsored transaction: the quotas it already counted go
-      // back (the nonce stays used). A replay refused by its nonce has counted nothing else.
-      await refundQuota(charged);
+      // back. The nonce stays used: the app signs a fresh outside execution for every attempt.
+      await refundQuota(reservation.charged);
       return result === "unavailable"
         ? paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503)
         : step.refusal(result);
     }
-    // The nonce is never handed back: the app signs a fresh outside execution for every
-    // attempt, and a refunded nonce would let a refused signed execution be replayed for free.
-    if (step.hit.rule !== PAYMASTER_EXECUTE_PER_NONCE) charged.hits.push(step.hit);
+    reservation.charged.hits.push(step.hit);
   }
-  return charged;
+  return reservation;
 }
 
 /**
- * The upstream definitely did not execute: an HTTP error status, or a JSON-RPC error object
- * without a result. Timeouts and unreadable replies are not definite (the transaction may have
- * gone out), so their quota stays counted.
+ * The upstream definitely did not execute: a JSON-RPC error object without a result. Timeouts
+ * and unreadable replies are not definite (the transaction may have gone out), so their quota
+ * stays counted.
  */
 function isDefiniteUpstreamRefusal(json: unknown): boolean {
   return Boolean(json && typeof json === "object" && "error" in json && !("result" in json));
@@ -622,16 +702,18 @@ export async function handlePaymasterPost(
   // malformed or refused requests from many IPs cannot lock everyone out of sponsorship.
   // Executions skip them: they are bounded by the signed, per-account quotas and the daily budget,
   // so a flood of (free, unsigned) quote requests cannot block signed executions either.
-  let charged: ChargedQuota | null = null;
+  let reservation: ExecutionReservation | undefined;
   if (validation.upstreamBody.method === "paymaster_executeTransaction") {
-    const quotaResult = await enforceAccountQuota(
+    const result = await enforceAccountQuota(
       validation.upstreamBody.params.transaction.invoke,
       quota,
       env,
+      validation.upstreamBody.id,
+      request.signal,
       validation.createsCircle === true
     );
-    if (quotaResult instanceof Response) return quotaResult;
-    charged = quotaResult;
+    if (result instanceof Response) return result;
+    reservation = result;
   } else {
     if (!overallLimiter.check(OVERALL_RATE_LIMIT_KEY)) {
       return paymasterJson({ error: TOO_MANY_PAYMASTER_REQUESTS }, 429);
@@ -655,7 +737,7 @@ export async function handlePaymasterPost(
     const upstreamResponse = await fetch(paymasterUrl, {
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.any([request.signal, deadline]),
+      signal: reservation ? deadline : AbortSignal.any([request.signal, deadline]),
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -669,7 +751,9 @@ export async function handlePaymasterPost(
     if (!upstreamResponse.ok) {
       void upstreamResponse.body?.cancel().catch(() => undefined);
       console.error("Paymaster upstream error:", upstreamResponse.status);
-      if (charged) await refundQuota(charged);
+      // A 4xx means the upstream refused the request itself. A 5xx (a gateway timeout, say)
+      // may come after the transaction went out, so that charge stays.
+      if (reservation && upstreamResponse.status < 500) await refundQuota(reservation.charged);
       return paymasterJson({ error: "Paymaster sponsorship request failed." }, 502);
     }
 
@@ -686,9 +770,21 @@ export async function handlePaymasterPost(
     } catch {
       return paymasterJson({ error: "Paymaster service returned malformed JSON." }, 502);
     }
-    if (charged && isDefiniteUpstreamRefusal(upstreamJson)) await refundQuota(charged);
+    if (reservation && isDefiniteUpstreamRefusal(upstreamJson)) await refundQuota(reservation.charged);
     // Never hand the client a credential the upstream echoed back.
-    return paymasterJson(redactJsonStrings(upstreamJson, [apiKey, paymasterUrl]), 200);
+    const safeJson = redactJsonStrings(upstreamJson, [apiKey, paymasterUrl]);
+    const txHash = submittedHash(safeJson);
+    if (reservation && txHash) {
+      try {
+        await reservation.limiter.saveOnceValue?.(reservation.hit, JSON.stringify({
+          fingerprint: reservation.fingerprint,
+          transaction_hash: txHash,
+        }));
+      } catch {
+        // Even if storing recovery data failed, return the upstream submission to this caller.
+      }
+    }
+    return paymasterJson(safeJson, 200);
   } catch {
     if (deadline.aborted) {
       return paymasterJson({ error: "Paymaster service timed out." }, 504);

@@ -13,7 +13,8 @@
 # Env:   FACTORY=0x...          rotating circle factory (required)
 #        SAVINGS_FACTORY=0x...  savings factory (optional)
 #        FROM_BLOCK=N           first block to scan for circles (required on Sepolia)
-#        VAULTS=0x..,0x..       only these circles (optional)
+#        VAULTS=0x..,0x..       only these circles (optional, does not update the cursor)
+#        KEEPER_STATE_DIR       cursor directory (default ~/.altinginibe-secrets/keeper-state)
 #        KEEPER_ACCOUNTS_FILE   sncast accounts file (default ~/.altinginibe-secrets/<network>-keeper.json)
 #        KEEPER_ACCOUNT         account name in that file (default keeper)
 #        DEVNET_PORT            local devnet port (default 5050); SEPOLIA_RPC_URL for --sepolia
@@ -32,7 +33,10 @@ for arg in "$@"; do
         *) die "Usage: $0 [--sepolia] [--send]" ;;
     esac
 done
-cd "$(dirname "$0")/../contracts"
+script_dir=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scripts/lib/keeper-scan.sh
+source "$script_dir/lib/keeper-scan.sh"
+cd "$script_dir/../contracts"
 
 if [[ $network == devnet ]]; then
     port=${DEVNET_PORT:-5050}
@@ -164,35 +168,6 @@ act() {
     return 1
 }
 
-# Circles of one factory, oldest first, from a bounded event scan (50 pages of 500).
-circles_of() {
-    local f=$1 token='' page=0 filter result
-    while ((page < 50)); do
-        filter=$(jq -cn --arg a "$f" --arg k "$SEL_CREATED" --arg b "${from_block:-0}" --arg t "$token" \
-            '{filter:({address:$a,keys:[[$k]],from_block:{block_number:($b|tonumber)},to_block:"latest",chunk_size:500}
-              + (if $t == "" then {} else {continuation_token:$t} end))}')
-        # Command substitution clears errexit, so every step checks its own status: a failed
-        # RPC call must stop the run instead of reading as "no circles" and exiting 0.
-        result=$(rpc starknet_getEvents "$filter") || {
-            echo "ERROR: event scan for factory $f failed (RPC error)" >&2
-            return 1
-        }
-        jq -r --arg f "$f" 'def norm: ascii_downcase | sub("^0x0*"; "0x");
-            if (.events | type) != "array" then error("events is not an array") else .events[] end
-            | select((.from_address|type=="string") and (.from_address|norm)==($f|norm) and (.keys|length)==3)
-            | .keys[2] | select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))' <<<"$result" || {
-            echo "ERROR: malformed event page for factory $f" >&2
-            return 1
-        }
-        token=$(jq -r '.continuation_token // empty' <<<"$result") || return 1
-        [[ -n $token ]] || break
-        page=$((page + 1))
-    done
-    if [[ -n $token ]]; then
-        echo "WARN: event scan for factory $f hit the 50-page limit; newer circles may not be scanned" >&2
-    fi
-}
-
 now=$(rpc starknet_getBlockWithTxHashes '["latest"]' |
     jq -er '.timestamp | select(type == "number" and . >= 0 and . == floor) | tostring')
 [[ $now =~ $uint ]] || die "Invalid latest block timestamp from RPC"
@@ -203,121 +178,22 @@ if [[ -n $savings_factory ]]; then
     savings_class=$(factory_class_of "$savings_factory")
 fi
 
-process_rotating() {
-    local vault=$1 phase size r prev info prev_info closes settled
-    verify_vault "$vault" "$factory" "$rotating_class" || {
-        echo "SKIP unverified rotating vault $vault" >&2
-        return 1
-    }
-    phase=$(num "$(call "$vault" "$SEL_PHASE" | jq -er '.[0]')") || return 1
-    [[ $phase == 1 || $phase == 2 ]] || return 0
-    size=$(num "$(call "$vault" "$SEL_SIZE" | jq -er '.[0]')") || return 1
-    [[ $size =~ $uint ]] && ((size >= 1 && size <= 30)) || return 0
-    for ((r = 1; r <= size; r++)); do
-        # RoundInfo: opens_at, deadline, closes_at, recipient, required_payers, payers,
-        # total (low, high), settled, forfeited, payout_owed (low, high).
-        info=$(call "$vault" "$SEL_ROUND_INFO" "$(printf '0x%x' "$r")") || return 1
-        settled=$(num "$(jq -er '.[8]' <<<"$info")") || return 1
-        if [[ $settled == 0 ]]; then
-            closes=$(num "$(jq -er '.[2]' <<<"$info")") || return 1
-            [[ $closes =~ $uint ]] || return 1
-            ((now >= closes)) || return 0
-            act "$vault" settle_round "$r" || return 0
-            [[ $send == 1 ]] || return 0
-            info=$(call "$vault" "$SEL_ROUND_INFO" "$(printf '0x%x' "$r")") || return 1
-            # Settling round r can net recipient arrears into earlier rounds (C-01).
-            for ((prev = 1; prev < r; prev++)); do
-                prev_info=$(call "$vault" "$SEL_ROUND_INFO" "$(printf '0x%x' "$prev")") || break
-                if nonzero_u256 "$(jq -er '.[10]' <<<"$prev_info")" "$(jq -er '.[11]' <<<"$prev_info")"; then
-                    act "$vault" release_payout "$prev" || true
-                fi
-            done
-        fi
-        if nonzero_u256 "$(jq -er '.[10]' <<<"$info")" "$(jq -er '.[11]' <<<"$info")"; then
-            # A reverting recipient must never block settling or releasing later rounds.
-            act "$vault" release_payout "$r" || true
-        fi
-    done
-}
-
-process_savings() {
-    local vault=$1 phase members n i m saved
-    verify_vault "$vault" "$savings_factory" "$savings_class" || {
-        echo "SKIP unverified savings vault $vault" >&2
-        return 1
-    }
-    # A stored Active savings vault reads as Completed (2) from its unlock date on.
-    phase=$(num "$(call "$vault" "$SEL_PHASE" | jq -er '.[0]')") || return 1
-    [[ $phase == 2 ]] || return 0
-    members=$(call "$vault" "$SEL_MEMBERS") || return 1
-    n=$(num "$(jq -er '.[0]' <<<"$members")") || return 1
-    [[ $n =~ $uint ]] && ((n <= 30)) || return 0
-    for ((i = 1; i <= n; i++)); do
-        m=$(jq -er ".[$i] | select(type==\"string\" and test(\"^0x[0-9a-fA-F]{1,64}\$\"))" <<<"$members") || return 1
-        saved=$(call "$vault" "$SEL_SAVED_OF" "$m") || return 1
-        if nonzero_u256 "$(jq -er '.[0]' <<<"$saved")" "$(jq -er '.[1]' <<<"$saved")"; then
-            act "$vault" release_savings "$m" || true
-        fi
-    done
-}
-
-wanted() {
-    [[ -z ${VAULTS:-} ]] && return 0
-    python3 -c 'import sys; v=int(sys.argv[1],16); sys.exit(0 if any(int(x,16)==v for x in sys.argv[2].split(",") if x) else 1)' "$1" "$VAULTS"
-}
-
-# At most KEEPER_CAP circles per factory and run. When a factory has more, the window starts at
-# an offset that moves every hour, so every circle is reached over a few runs instead of the
-# newest ones never being processed.
-KEEPER_CAP=200
-# select_window <list>: print the wanted circles of this run's window, one per line.
-select_window() {
-    local -a all=()
-    local vault total start i
-    while IFS= read -r vault; do
-        [[ -n $vault ]] || continue
-        wanted "$vault" || continue
-        all+=("$vault")
-    done <<<"$1"
-    total=${#all[@]}
-    ((total > 0)) || return 0
-    start=0
-    if ((total > KEEPER_CAP)); then
-        start=$(((now / 3600 * KEEPER_CAP) % total))
-        echo "NOTE: $total circles; this run takes $KEEPER_CAP from position $start" >&2
-    fi
-    for ((i = 0; i < total && i < KEEPER_CAP; i++)); do
-        echo "${all[$(((start + i) % total))]}"
-    done
-}
-
-rot_vaults=$(circles_of "$factory") || die "Could not list rotating circles; nothing was processed"
-rot_window=$(select_window "$rot_vaults") || die "Could not select rotating circles"
-rot_count=0
-while IFS= read -r vault; do
-    [[ -n $vault ]] || continue
-    rot_count=$((rot_count + 1))
-    if ! process_rotating "$vault"; then
-        echo "FAILED processing rotating vault $vault" >&2
-        failed=$((failed + 1))
-    fi
-done <<<"$rot_window"
-
-sav_count=0
-if [[ -n $savings_factory ]]; then
-    sav_vaults=$(circles_of "$savings_factory") || die "Could not list savings circles"
-    sav_window=$(select_window "$sav_vaults") || die "Could not select savings circles"
-    while IFS= read -r vault; do
-        [[ -n $vault ]] || continue
-        sav_count=$((sav_count + 1))
-        if ! process_savings "$vault"; then
-            echo "FAILED processing savings vault $vault" >&2
-            failed=$((failed + 1))
-        fi
-    done <<<"$sav_window"
+state_dir=${KEEPER_STATE_DIR:-$HOME/.altinginibe-secrets/keeper-state}
+if [[ $send == 1 && -z ${VAULTS:-} ]]; then
+    mkdir -p -- "$state_dir"
+    [[ -d $state_dir && -O $state_dir && ! -L $state_dir ]] || die "Expected an owned keeper state directory"
 fi
 
-count=$((rot_count + sav_count))
+count=0
+if ! process_factory "$factory" process_rotating; then
+    echo "FAILED scanning rotating factory $factory" >&2
+    failed=$((failed + 1))
+fi
+if [[ -n $savings_factory ]] && ! process_factory "$savings_factory" process_savings; then
+    echo "FAILED scanning savings factory $savings_factory" >&2
+    failed=$((failed + 1))
+fi
+
 mode=$([[ $send == 1 ]] && echo send || echo "dry run")
 echo "keeper ($network, $mode): $count circles, $planned calls planned, $sent sent, $failed failed"
 ((failed == 0)) || exit 1

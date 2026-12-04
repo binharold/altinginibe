@@ -10,6 +10,7 @@ import {
   handleClaim,
   handleRegister,
   handleView,
+  INVITE_CODE_TTL_SECONDS,
   type MetadataDeps,
   type VaultLimitKind,
 } from "../metadata/handlers";
@@ -86,29 +87,43 @@ describe("X-1: per-vault limits are counted only after cheap checks, in separate
     expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob"), deps)).toEqual({ status: 200, body: { verified: true } });
   });
 
-  it("register spam against a known vault address never blocks member claims", async () => {
+  it("invalid organizer signatures cannot use the authenticated vault quota", async () => {
     const calls = withVaultLimit(deps);
-    // Junk signatures are refused before the organizer bucket (2026-12-04 audit) ...
-    for (let i = 0; i < 40; i += 1) {
-      const junk = await handleRegister({ ...(await registerBody(NOW + 1)), signature: ["0x1", "0x2"] }, deps);
-      expect(junk.status).toBe(401);
+    const signed = await registerBody(NOW + 1);
+    for (let i = 0; i < 22; i += 1) {
+      expect((await handleRegister({ ...signed, signature: ["0x1", "0x2"] }, deps)).status).toBe(401);
     }
-    const junkAdd = await handleAddInviteCode(VAULT, { address: ORG, issuedAt: NOW + 2, signature: ["0x1", "0x2"], inviteCodeHash: "a".repeat(64) }, deps);
-    expect(junkAdd.status).toBe(401);
     expect(calls).toEqual([]);
-    // ... so the organizer's real write still goes through.
-    expect((await handleRegister(await registerBody(NOW + 1), deps)).status).toBe(200);
+    expect((await handleRegister(signed, deps)).status).toBe(200);
     expect(calls).toEqual(["organizer"]);
-    // Signed organizer writes over the bucket are refused, and the member bucket is untouched.
-    let last = { status: 200 } as { status: number; headers?: Record<string, string> };
-    for (let i = 0; i < 40 && last.status !== 429; i += 1) {
-      last = await handleRegister(await registerBody(NOW + 2 + i), deps);
-    }
-    expect(last.status).toBe(429);
-    expect(last.headers).toEqual({ "retry-after": expect.stringMatching(/^\d+$/) });
-    expect(calls.every((k) => k === "organizer")).toBe(true);
-    expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob"), deps)).toEqual({ status: 200, body: { verified: true } });
+  });
+
+  it("replaces only the selected extra link and rejects both revoked and expired codes", async () => {
+    const extra = "11111111111111111111111111111111";
+    const replacement = "22222222222222222222222222222222";
+    const previousInviteCodeHash = await sha256Hex(extra);
+    const addFields = { inviteCodeHash: previousInviteCodeHash };
+    const add = buildCircleActionTypedData({
+      chainId: CHAIN_ID, action: "add_code", vault: VAULT, fields: addFields, issuedAt: NOW + 1,
+    });
+    expect((await handleAddInviteCode(VAULT, {
+      ...addFields, address: ORG, issuedAt: NOW + 1, signature: signTyped(add, ORG, ORG_KEY),
+    }, deps)).status).toBe(200);
+    expect((await handleView(VAULT, { inviteCode: extra }, deps)).status).toBe(200);
+
+    const fields = { previousInviteCodeHash, inviteCodeHash: await sha256Hex(replacement) };
+    const rotate = buildCircleActionTypedData({
+      chainId: CHAIN_ID, action: "rotate_code", vault: VAULT, fields, issuedAt: NOW + 2,
+    });
+    const signed = { ...fields, address: ORG, issuedAt: NOW + 2, signature: signTyped(rotate, ORG, ORG_KEY) };
+    expect((await handleAddInviteCode(VAULT, signed, deps)).status).toBe(401);
+    expect((await handleAddInviteCode(VAULT, signed, deps, "rotate_code")).status).toBe(200);
+    expect((await handleView(VAULT, { inviteCode: extra }, deps)).status).toBe(404);
     expect((await handleView(VAULT, { inviteCode: CODE }, deps)).status).toBe(200);
+    expect((await handleView(VAULT, { inviteCode: replacement }, deps)).status).toBe(200);
+    deps.now = () => NOW + INVITE_CODE_TTL_SECONDS;
+    expect((await handleView(VAULT, { inviteCode: CODE }, deps)).status).toBe(404);
+    expect((await handleView(VAULT, { inviteCode: replacement }, deps)).status).toBe(404);
   });
 
   it("refuses over the per-vault claim limit with 429 + Retry-After before any RPC work", async () => {

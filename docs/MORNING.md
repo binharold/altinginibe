@@ -2,17 +2,17 @@
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
-## Yeni: 4 Aralık güvenlik düzeltmeleri (PR açık, birleştirilmedi)
+## Yeni: 4 Aralık güvenlik düzeltmeleri (PR #33 açık, birleştirilmedi)
 
-- 14 bulguluk incelemenin düzeltmeleri `claude/friendly-heisenberg-ogufcr` dalında, PR olarak açık. Para kaybı riski olan bulgu yoktu; kontratlara dokunulmadı.
-- Düzeltilenler:
+- 14 bulguluk incelemenin kalan düzeltmeleri PR #33'te. Bir kısmını (otomatik kapatıcı, istatistik, organizatör kotası, davet yenileme) zaten birleşmiş olan PR #32 çözmüştü; PR #33 onunla uyumlu hale getirildi. Para kaybı riski olan bulgu yoktu; kontratlara dokunulmadı.
+- PR #33'ün düzelttikleri:
   - çöp isteklerin herkesin gazsız işlemini durdurması;
   - kayıt hatasında çemberin isimsiz kalması (artık "Kurulumu tamamla" düğmesi var);
   - sahte isimlerin yeni katılımları kilitlemesi;
-  - otomatik kapatıcının yeni çemberlere hiç ulaşmaması ve hatayı sessizce yutması;
-  - sponsor bütçesinin başarısız işlemlerde boşa gitmesi.
-- Değiştirilmeyen 3 madde ve nedenleri: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
-- Tüm testler geçti (1199 uygulama, 106 kontrat). İsterseniz PR'ı GitHub'da inceleyip birleştirin.
+  - hesap başına günde en fazla 5 sponsorlu çember;
+  - sağlayıcı işlemi açıkça reddederse sponsor kotasının geri verilmesi.
+- Değiştirilmeyen 2 madde ve nedenleri: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
+- İsterseniz PR'ı GitHub'da inceleyip birleştirin.
 
 ## Şu anki durum (2 Aralık akşam)
 

@@ -19,7 +19,14 @@ Last updated: 2026-12-04. Current state only. Finished round notes and the full 
 - **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
   `contracts/` unchanged). Newest: the [2026-12-04 audit](reviews/audit-2026-12-04-response.md)
-  (14 findings on `6eb3454`, none with funds at risk; fixes on `claude/friendly-heisenberg-ogufcr`, PR open).
+  (14 findings on `6eb3454`, none with funds at risk; fixes in PR #32 (merged) and PR #33 (open)).
+
+- **Audit follow-up:** new metadata
+  invite links expire after 30 days and organizers can replace individual links, revoking the
+  previous link. Organizer write quotas count authenticated requests. The keeper saves its scan
+  progress per factory, stats scans are cancelled on deadline, and the paymaster recovers a
+  previously returned transaction hash without resending. The vulnerable `ws` 8.x copies were
+  updated. Nested `zod` 3.x advisories remain under the currently compatible Cartridge release.
 
 ## Date-locked savings mode (PR #4, reviewed R10, deployed on Sepolia)
 
@@ -81,7 +88,7 @@ re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:
 
 ## Latest verified results (`main`)
 
-- **2026-12-04 audit fixes (`claude/friendly-heisenberg-ogufcr`, PR open, not merged):** the paymaster's overall cap counts only valid requests (junk can no longer stop sponsored calls); sponsored quota is handed back when the upstream definitely refuses (never the nonce); 5 sponsored new circles per account per day; the organizer's metadata bucket counts only signed writes; a failed register after `create_circle` is retried and then finished with a "Finish setup" button instead of a second vault; a full unverified-name cap no longer blocks joins; both keepers rotate their 200-circle window and `keeper.sh` stops on a failed event scan; a late stats scan never overwrites a newer cache. App checks pass: 96 files / 1199 vitest, lint, typecheck, build; contracts 106 snforge (unchanged); 22 enable-ci tests. Details and the three findings left as they are: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
+- **2026-12-04 audit fixes (`claude/friendly-heisenberg-ogufcr`, PR #33 open, merged with `main` after PR #32):** the paymaster's overall cap counts only valid requests (junk can no longer stop sponsored calls); sponsored quota is handed back when the upstream definitely refuses (4xx or JSON-RPC error; never the nonce); 5 sponsored new circles per account per day; a failed register after `create_circle` is retried and then finished with a "Finish setup" button instead of a second vault; a full unverified-name cap no longer blocks joins. Keeper, stats, organizer-bucket and invite-rotation findings are covered by PR #32. Details: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
 - **Deep security audit hardening (`fix/security-audit-hardening`), 2026-12-02:** closed verified issues across shell scripts (RPC arithmetic injection, TLS enforcement, keeper vault pinning & head-of-line isolation), STRK20 private mode (`WalletAccountV6` account-switch detection, immutable shadow recipient, SavingsVault rejection, spent private-claim replay), server/geo/rate-limit (`Accept-Language` prototype DoS, percent-encoded `/api` path consistency, Netlify edge-meta length & `sharedLimit` downgrade, `/api/stats` RPC hang timeout, `/api/paymaster` SavingsVault isolation, metadata `savingsDeployBlock` & claim replay/rollback), Wallet/Cartridge/Partner SDK (hide fiat ramp for shadow accounts, Cartridge savings factory policy & <8 KB 4-vault policy URL, Partner mainnet USDC & custom-RPC guards), and `SavingsDashboard`/`SavingsCreateForm` (invite-only `claimMatched` filtering, identity badges, `VerifyMyName`, `eventHistoryNotice`, `SessionRefreshError` recovery). `scripts/verify.sh` **RESULT: OK** (106 snforge, 96 files / 1185 vitest, lint, typecheck, build, 22 enable-ci tests). `contracts/` audited clean and unchanged.
 - **Vercel removed, 2026-12-02:** the owner cancelled Vercel; Netlify is the only hosting platform (DECISIONS 2026-12-02 hosting). Off Netlify no geo or IP header is trusted, and the old Vercel markers, headers and KV names are ignored, with tests pinning that. `scripts/verify.sh` **RESULT: OK** (106 snforge, 95 files / 1153 vitest, lint, typecheck, build) and `scripts/verify.sh browser` **RESULT: OK** (5 tests). `contracts/` unchanged.
 - **Ramp rail, partner client and sign-in check, 2026-12-02:** `scripts/verify.sh app` **RESULT: OK** (95 files / 1154 vitest, lint, typecheck, build) and `scripts/verify.sh browser` **RESULT: OK** (5 tests; with the testnet `mock` ramp, **Add money** minted exactly 1,000 test USDC to the member's own wallet and **Cash out** showed the partner note). `contracts/` unchanged. In short:

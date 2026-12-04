@@ -269,7 +269,7 @@ describe("2026-12-04: per-account circle creations and refunds on a definite ups
     for (let i = 0; i < 5; i += 1) {
       expect((await send(executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(200);
     }
-    refusal.mockImplementation(async () => new Response("bad gateway", { status: 502 }));
+    refusal.mockImplementation(async () => new Response("bad request", { status: 400 }));
     for (let i = 0; i < 5; i += 1) {
       expect((await send(executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(502);
     }
@@ -291,6 +291,17 @@ describe("2026-12-04: per-account circle creations and refunds on a definite ups
     const before = replay.mock.calls.length;
     expect((await send(body, quota)).status).toBe(409);
     expect(replay.mock.calls.length).toBe(before);
+  });
+
+  it("keeps the charge on an upstream 5xx: the transaction may have gone out", async () => {
+    vi.stubEnv("PAYMASTER_DAILY_EXECUTION_BUDGET", "1");
+    const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("gateway timeout", { status: 504 }));
+    expect((await send(executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(502);
+    okUpstream();
+    const full = await send(executeBody(CONTRIBUTE_BUNDLE(), { user: ACCOUNT_B }), quota);
+    expect(full.status).toBe(429);
+    expect(await full.json()).toEqual({ error: DAILY_BUDGET_REACHED });
   });
 
   it("keeps the charge when the upstream outcome is unknown (timeout or malformed reply)", async () => {

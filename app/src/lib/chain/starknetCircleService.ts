@@ -25,7 +25,6 @@ import {
 import {
   CONTRACT_EVENTS,
   ERC20_ENTRYPOINTS,
-  SAVINGS_CONTRACT_EVENTS,
   SAVINGS_VAULT_VIEW_ENTRYPOINTS,
   VAULT_VIEW_ENTRYPOINTS,
 } from "../contract/names";
@@ -34,12 +33,9 @@ import {
   buildReleaseSavingsCall,
   buildSavingsContributeCalls,
   buildSetScheduleCall,
-  decodeSavingsRoundInfo,
-  decodeSavingsSchedule,
 } from "../savings/calls";
 import {
   generateSavingsSchedule,
-  savingsEligible,
   validateSavingsSchedule,
 } from "../savings/schedule";
 import { canMintTestUsdc } from "../wallets/starkzapWallet";
@@ -70,7 +66,6 @@ import type {
   Member,
   Phase,
   RoundState,
-  SavingsRoundSummary,
 } from "../types";
 import {
   decodeConfig,
@@ -104,6 +99,17 @@ import {
   type VaultCheck,
 } from "./vaultPin";
 
+import {
+  MAX_CLAIMED_PENDING_CHECKS,
+  MAX_UNCLAIMED_PENDING_CHECKS,
+  pendingCheckCandidates,
+  PENDING_CHECK_CHUNK_SIZE,
+  shortAddress,
+} from "./circleReadHelpers";
+import { readSavingsDetails } from "../savings/readDetails";
+import { collectPrivatePayout } from "../strk20/collectPayout";
+
+export { pendingCheckCandidates, PENDING_CHECK_CHUNK_SIZE, MAX_CLAIMED_PENDING_CHECKS, MAX_UNCLAIMED_PENDING_CHECKS } from "./circleReadHelpers";
 export type { VaultCheck };
 
 export interface StarknetCircleServiceDeps {
@@ -382,86 +388,7 @@ const SEL = {
   arrearsPaid: selectorOf(CONTRACT_EVENTS.arrearsPaid),
   roundSettled: selectorOf(CONTRACT_EVENTS.roundSettled),
   payoutReleased: selectorOf(CONTRACT_EVENTS.payoutReleased),
-  savingsReleased: selectorOf(SAVINGS_CONTRACT_EVENTS.savingsReleased),
 };
-
-/** is_pending calls per JSON-RPC batch while reading join requests (R8 A-2). */
-export const PENDING_CHECK_CHUNK_SIZE = 20;
-/**
- * Cap on join requesters without a metadata claim that get an is_pending check (R8 A-2).
- * Anyone can emit JoinRequested; real members claim a name before request_join, so
- * claimed addresses (bounded by MAX_CLAIMS_PER_CIRCLE) are always checked first.
- */
-export const MAX_UNCLAIMED_PENDING_CHECKS = 20;
-/**
- * Cap on join requesters WITH a metadata claim that get an is_pending check (R8 round 3 F5).
- * Same value as the server's MAX_CLAIMS_PER_CIRCLE; defense in depth against a
- * misbehaving metadata endpoint returning thousands of claims.
- */
-export const MAX_CLAIMED_PENDING_CHECKS = 64;
-
-/**
- * Join requesters (JoinRequested, not on the roster) to check with is_pending (R8 A-2):
- * addresses with a metadata claim first, then the others newest request first, capped at
- * MAX_UNCLAIMED_PENDING_CHECKS. Claimed addresses are capped too (newest first, at
- * MAX_CLAIMED_PENDING_CHECKS). The kept set is returned in first-request order.
- * `dropped` counts unclaimed requesters left out; `droppedClaimed` counts claimed ones.
- */
-export function pendingCheckCandidates(
-  events: readonly ChainEvent[],
-  roster: readonly Address[],
-  claims: ReadonlyMap<string, unknown>,
-  vault?: Address
-): { candidates: Address[]; dropped: number; droppedClaimed: number } {
-  const fromVault = (e: ChainEvent) => !vault || sameFelt(e.fromAddress, vault);
-  const newestFirst: Address[] = [];
-  const seen = new Set<string>();
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const e = events[i];
-    if (!fromVault(e) || !sameFelt(e.keys[0], SEL.joinRequested) || !e.keys[1]) continue;
-    let address: Address;
-    try {
-      address = normalizeFelt(e.keys[1]);
-    } catch {
-      continue;
-    }
-    if (seen.has(address)) continue;
-    seen.add(address);
-    if (roster.some((m) => sameFelt(m, address))) continue;
-    newestFirst.push(address);
-  }
-  const claimed = newestFirst.filter((a) => claims.has(a));
-  const unclaimed = newestFirst.filter((a) => !claims.has(a));
-  const kept = new Set([
-    ...claimed.slice(0, MAX_CLAIMED_PENDING_CHECKS),
-    ...unclaimed.slice(0, MAX_UNCLAIMED_PENDING_CHECKS),
-  ]);
-  // Same order as before the cap (first request first), so small circles read unchanged.
-  const firstRequested: Address[] = [];
-  const seenFirst = new Set<string>();
-  for (const e of events) {
-    if (!fromVault(e) || !sameFelt(e.keys[0], SEL.joinRequested) || !e.keys[1]) continue;
-    let address: Address;
-    try {
-      address = normalizeFelt(e.keys[1]);
-    } catch {
-      continue;
-    }
-    if (seenFirst.has(address)) continue;
-    seenFirst.add(address);
-    firstRequested.push(address);
-  }
-  return {
-    candidates: firstRequested.filter((a) => kept.has(a)),
-    dropped: unclaimed.length - Math.min(unclaimed.length, MAX_UNCLAIMED_PENDING_CHECKS),
-    droppedClaimed: claimed.length - Math.min(claimed.length, MAX_CLAIMED_PENDING_CHECKS),
-  };
-}
-
-function shortAddress(address: string): string {
-  const hex = normalizeFelt(address);
-  return `${hex.slice(0, 6)}…${hex.slice(-4)}`;
-}
 
 /**
  * Reads CircleCreated(organizer, vault) emitted by `factory` in a receipt.
@@ -1113,7 +1040,7 @@ export class StarknetCircleService implements CircleService {
    */
   private signedWrite<T>(
     signer: CircleSigner,
-    action: "register" | "claim" | "add_code",
+    action: "register" | "claim" | "add_code" | "rotate_code",
     vault: Address,
     fields: Record<string, string>,
     submit: (signed: { issuedAt: number; signature: string[] }) => Promise<T>,
@@ -1436,26 +1363,40 @@ export class StarknetCircleService implements CircleService {
    * goes to the server, signed by vault.organizer(); existing links keep working.
    */
   async addDeviceInviteCode(vaultAddress: Address): Promise<CircleDetails> {
+    return this.writeInviteCode(vaultAddress, false);
+  }
+
+  async rotateDeviceInviteCode(vaultAddress: Address): Promise<CircleDetails> {
+    return this.writeInviteCode(vaultAddress, true);
+  }
+
+  private async writeInviteCode(vaultAddress: Address, rotate: boolean): Promise<CircleDetails> {
     const vault = normalizeFelt(vaultAddress);
     const check = await this.verifyVault(vault);
     if (!check.ok) throw new Error(`Vault failed the pin check: ${check.reason}`);
     const cfg = await this.readVaultConfig(vault);
     const signer = this.requireSigner(cfg.organizer);
+    const address = normalizeFelt(signer.address);
     const inviteCode = generateInviteCode();
-    const fields = { inviteCodeHash: await sha256Hex(inviteCode) };
-    await this.signedWrite(
-      signer,
-      "add_code",
-      vault,
-      fields,
-      (signed) =>
-        this.metadata.addInviteCode(vault, {
-          ...fields,
-          address: normalizeFelt(signer.address),
-          ...signed,
-        }),
-      cfg.organizer
-    );
+    const inviteCodeHash = await sha256Hex(inviteCode);
+    if (rotate) {
+      const current = this.keyring.get(vault);
+      if (!current || !this.metadata.rotateInviteCode) throw new Error("Invite rotation is unavailable.");
+      const fields = { inviteCodeHash, previousInviteCodeHash: await sha256Hex(current) };
+      const rotateCode = this.metadata.rotateInviteCode.bind(this.metadata);
+      await this.signedWrite(
+        signer, "rotate_code", vault, fields,
+        (signed) => rotateCode(vault, { ...fields, address, ...signed }),
+        cfg.organizer
+      );
+    } else {
+      const fields = { inviteCodeHash };
+      await this.signedWrite(
+        signer, "add_code", vault, fields,
+        (signed) => this.metadata.addInviteCode(vault, { ...fields, address, ...signed }),
+        cfg.organizer
+      );
+    }
     this.keyring.set(vault, inviteCode);
     this.keyring.setLastUsed(vault);
     return this.readDetails(vault);
@@ -1892,68 +1833,15 @@ export class StarknetCircleService implements CircleService {
     status: "collected" | "releasedElsewhere";
   }> {
     const vault = normalizeFelt(circleId);
-    const signer = this.requireSigner();
-    const shadow = signer.privateShadow;
-    if (!shadow || !sameFelt(shadow.vault, vault)) {
-      throw new CircleTxError("WRONG_ACCOUNT", {
-        message: "Return to private balance needs this circle's private identity",
-      });
-    }
-    const pin = await this.verifyVault(vault);
-    if (!pin.ok || pin.mode !== "rotating") {
-      throw new CircleTxError("PRIVATE_CALL_REJECTED", {
-        message: "Private mode is only available for rotating circles.",
-      });
-    }
-    // PR1 review O1: the payout order is fixed (proposed_schedule stays frozen after start
-    // and a round keeps its recipient even when forfeited), so only this account's own
-    // slot(s) are read instead of every round. Check size() first: while Forming or
-    // Cancelled, proposed_schedule can already be populated while size() is 0, and
-    // round_info(round) would revert with WRONG_ROUND and block shadow balance recovery.
-    const [size, schedule] = await Promise.all([
-      this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size),
-      this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule).then(decodeSchedule),
-    ]);
-    const ownRounds =
-      size > 0
-        ? schedule.order
-            .map((recipient, i) => ({ recipient, round: i + 1 }))
-            .filter(({ recipient, round }) => round <= size && sameFelt(recipient, signer.address))
-            .map(({ round }) => round)
-        : [];
-    const infos = await Promise.all(ownRounds.map((round) => this.readRoundInfo(vault, round)));
-    const releaseRounds = infos
-      .map((info, i) => ({ info, round: ownRounds[i] }))
-      .filter(
-        ({ info }) =>
-          info.settled &&
-          !info.forfeited &&
-          info.payoutOwed > BigInt(0) &&
-          sameFelt(info.recipient, signer.address)
-      )
-      .map(({ round }) => round);
-    const balance = await this.readTokenBalance(signer.address);
-    if (balance === BigInt(0) && releaseRounds.length === 0) {
-      throw new CircleTxError("NOTHING_OWED");
-    }
-    try {
-      await this.trackSubmission(txStatusBus.newId(), "returnToPrivate", () =>
-        shadow.collectToPrivate(releaseRounds)
-      );
-    } catch (err) {
-      if (!releaseRounds.length || !(err instanceof CircleTxError) || err.key !== "NOTHING_OWED") {
-        throw err;
-      }
-      const details = await this.readDetails(vault);
-      const released = details.rounds.some(
-        (round) => releaseRounds.includes(round.round) && round.settled && !round.forfeited &&
-          sameFelt(round.recipient, signer.address) && round.payoutOwed === "0"
-      );
-      if (!released) throw err;
-      // The next attempt will build from fresh state and requires another user action.
-      return { details, status: "releasedElsewhere" };
-    }
-    return { details: await this.readDetails(vault), status: "collected" };
+    return collectPrivatePayout(vault, this.requireSigner(), {
+      verifyVault: () => this.verifyVault(vault),
+      readSize: () => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size),
+      readOrder: async () => decodeSchedule(await this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule)).order,
+      readRoundInfo: (round) => this.readRoundInfo(vault, round),
+      readTokenBalance: (owner) => this.readTokenBalance(owner),
+      trackSubmission: (submit) => this.trackSubmission(txStatusBus.newId(), "returnToPrivate", submit),
+      readDetails: () => this.readDetails(vault),
+    });
   }
 
   /**
@@ -2446,197 +2334,21 @@ export class StarknetCircleService implements CircleService {
     return mode;
   }
 
-  private async readSavingsDetails(vault: Address, meta?: CircleMetadataView | null): Promise<CircleDetails> {
-    const SV = SAVINGS_VAULT_VIEW_ENTRYPOINTS;
-    const u256Of = (entrypoint: string, calldata: string[] = []) =>
-      this.view(vault, entrypoint, calldata).then((f) => new FeltReader(f).u256(entrypoint));
-    const [metadata, cfg, phase, approvedCount, currentRound, startedAt, roster, version, schedule, roundCount, totalSaved, now] =
-      await Promise.all([
-        meta === undefined ? this.loadMetadata(vault) : meta,
-        this.readVaultConfig(vault),
-        this.readPhase(vault),
-        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.approvedCount),
-        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.currentRound),
-        this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.startedAt),
-        this.view(vault, VAULT_VIEW_ENTRYPOINTS.members).then((f) => new FeltReader(f).addressArray("members")),
-        this.viewInt(vault, SV.scheduleVersion),
-        this.view(vault, VAULT_VIEW_ENTRYPOINTS.proposedSchedule).then(decodeSavingsSchedule),
-        this.viewInt(vault, SV.roundCount),
-        u256Of(SV.totalSaved),
-        this.rpc.getBlockTimestamp(),
-      ]);
-    const forming = phase === "Forming";
-    const started = phase === "Active" || phase === "Completed";
-    const [confirmed, exitRounds, saved] = await Promise.all([
-      forming
-        ? Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m])))
-        : roster.map(() => false),
-      started
-        ? Promise.all(roster.map((m) => this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.exitRound, [m])))
-        : roster.map(() => 0),
-      Promise.all(roster.map((m) => u256Of(SV.savedOf, [m]))),
-    ]);
-
-    const { canScan, fromBlock } = this.resolveEventFromBlock(metadata?.fromBlock, this.config.savingsDeployBlock);
-    const selectors = forming ? [SEL.joinRequested] : started ? [SEL.contributed, SEL.savingsReleased] : [];
-    const scan =
-      canScan && selectors.length > 0
-        ? await this.rpc.getEvents({ address: vault, keys: [selectors], fromBlock })
-        : { events: [], truncated: false };
-    const historyTruncated = canScan && scan.truncated;
-
-    const claims = new Map((metadata?.claims ?? []).map((c) => [normalizeFelt(c.address), c]));
-    const nameOf = (addr: Address) => claims.get(normalizeFelt(addr))?.displayName ?? shortAddress(addr);
-    const members: Member[] = roster.map((address, i) => {
-      const claim = claims.get(address);
-      return {
-        address,
-        displayName: nameOf(address),
-        status: exitRounds[i] > 0 ? "left" : "approved",
-        confirmedOrderVersion: confirmed[i] ? version : 0,
-        exitEffectiveRound: exitRounds[i],
-        nameVerified: claim?.verified ?? false,
-        nameSource: claim?.source,
-        claimMatched: Boolean(claim),
-      };
+  private readSavingsDetails(vault: Address, meta?: CircleMetadataView | null): Promise<CircleDetails> {
+    return readSavingsDetails(vault, {
+      rpc: this.rpc,
+      loadMetadata: () => meta === undefined ? this.loadMetadata(vault) : meta,
+      readVaultConfig: () => this.readVaultConfig(vault),
+      readPhase: () => this.readPhase(vault),
+      view: (entrypoint, calldata) => this.view(vault, entrypoint, calldata),
+      viewInt: (entrypoint, calldata) => this.viewInt(vault, entrypoint, calldata),
+      viewBool: (entrypoint, calldata) => this.viewBool(vault, entrypoint, calldata),
+      eventBounds: (fromBlock) => this.resolveEventFromBlock(fromBlock, this.config.savingsDeployBlock),
+      readPending: (candidates) => this.readPendingInChunks(vault, candidates),
+      viewerAddress: () => this.getSigner()?.address,
+      inviteCode: () => this.keyring.get(vault) ?? "",
+      hasPaid: (round, member) => this.hasPaid(vault, round, member),
     });
-
-    let pendingTruncated = false;
-    if (forming) {
-      const requested = pendingCheckCandidates(scan.events, roster, claims, vault);
-      pendingTruncated = requested.dropped > 0 || requested.droppedClaimed > 0;
-      const stillPending = await this.readPendingInChunks(vault, requested.candidates);
-      requested.candidates.forEach((address, i) => {
-        if (!stillPending[i]) return;
-        const claim = claims.get(address);
-        members.push({
-          address,
-          displayName: nameOf(address),
-          status: "pending",
-          confirmedOrderVersion: 0,
-          exitEffectiveRound: 0,
-          nameVerified: claim?.verified ?? false,
-          nameSource: claim?.source,
-          claimMatched: Boolean(claim),
-        });
-      });
-    }
-
-    const lateFlags = new Map<string, boolean>();
-    const releasedOf: Record<string, string> = {};
-    for (const e of scan.events) {
-      if (!sameFelt(e.fromAddress, vault)) continue;
-      try {
-        if (sameFelt(e.keys[0], SEL.contributed) && e.keys.length >= 3 && e.data.length >= 2) {
-          lateFlags.set(`${Number(BigInt(e.keys[1]))}:${normalizeFelt(e.keys[2])}`, BigInt(e.data[1]) === BigInt(1));
-        } else if (sameFelt(e.keys[0], SEL.savingsReleased) && e.keys.length >= 2 && e.data.length >= 2) {
-          const member = normalizeFelt(e.keys[1]);
-          const amount = new FeltReader(e.data).u256("amount");
-          releasedOf[member] = (BigInt(releasedOf[member] ?? "0") + amount).toString();
-        }
-      } catch {
-        continue;
-      }
-    }
-
-    // Opened rounds: up to current_round while Active, every round once unlocked (Completed).
-    const lastOpened = phase === "Completed" ? roundCount : phase === "Active" ? currentRound : 0;
-    const roundSummaries: SavingsRoundSummary[] = [];
-    for (let r = 1; r <= lastOpened; r += 20) {
-      const batch = Array.from({ length: Math.min(20, lastOpened - r + 1) }, (_, i) => r + i);
-      const infos = await Promise.all(
-        batch.map((round) =>
-          this.view(vault, VAULT_VIEW_ENTRYPOINTS.roundInfo, [String(round)]).then(decodeSavingsRoundInfo)
-        )
-      );
-      infos.forEach((info, i) =>
-        roundSummaries.push({
-          round: batch[i],
-          opensAt: info.opensAt,
-          deadline: info.deadline,
-          payers: info.payers,
-          totalBaseUnits: info.total.toString(),
-        })
-      );
-    }
-
-    // has_paid stays bounded: every member for the current round, and every opened round for
-    // the connected account (its own unpaid rounds). Others' totals come from saved_of.
-    const contributions: Contribution[] = [];
-    const viewer = this.getSigner()?.address;
-    const viewerIndex = viewer ? roster.findIndex((m) => sameFelt(m, viewer)) : -1;
-    const pairs: Array<{ round: number; member: Address }> = [];
-    if (phase === "Active" && currentRound > 0) {
-      roster.forEach((m, i) => {
-        if (savingsEligible(currentRound, exitRounds[i])) pairs.push({ round: currentRound, member: m });
-      });
-    }
-    if (viewerIndex >= 0) {
-      for (let r = 1; r <= lastOpened; r += 1) {
-        if (r === currentRound && phase === "Active") continue;
-        if (savingsEligible(r, exitRounds[viewerIndex])) pairs.push({ round: r, member: roster[viewerIndex] });
-      }
-    }
-    for (let i = 0; i < pairs.length; i += 20) {
-      const batch = pairs.slice(i, i + 20);
-      const paid = await Promise.all(batch.map((p) => this.hasPaid(vault, p.round, p.member)));
-      batch.forEach((p, j) => {
-        contributions.push({
-          round: p.round,
-          member: p.member,
-          paid: paid[j],
-          late: !paid[j] ? false : canScan ? (lateFlags.get(`${p.round}:${normalizeFelt(p.member)}`) ?? (historyTruncated ? null : false)) : null,
-        });
-      });
-    }
-
-    const savedOf: Record<string, string> = {};
-    roster.forEach((m, i) => {
-      savedOf[normalizeFelt(m)] = saved[i].toString();
-    });
-
-    const circle: Circle = {
-      id: vault,
-      mode: "savings",
-      vaultAddress: vault,
-      inviteCode: this.keyring.get(vault) ?? "",
-      name: metadata?.name ?? `Savings ${shortAddress(vault)}`,
-      organizer: cfg.organizer,
-      token: cfg.token,
-      tokenSymbol: "USDC",
-      memberCapacity: cfg.memberCapacity,
-      size: forming ? approvedCount : roster.length,
-      contribution: cfg.contribution.toString(),
-      periodKind: cfg.periodKind,
-      homeTimezone: metadata?.homeTimezone ?? "UTC",
-      localTime: metadata?.localTime ?? "12:00",
-      startedAt,
-      graceSeconds: 0,
-      phase,
-      currentRound,
-      orderVersion: version,
-      payoutOrder: [],
-      deadlines: schedule.deadlines,
-      chainTime: now,
-      metadataAvailable: Boolean(metadata),
-      eventHistoryAvailable: canScan,
-      eventHistoryTruncated: historyTruncated || pendingTruncated,
-    };
-    return {
-      circle,
-      members,
-      contributions,
-      rounds: [],
-      savings: {
-        unlockAt: schedule.unlockAt,
-        roundCount,
-        scheduleVersion: version,
-        totalSavedBaseUnits: totalSaved.toString(),
-        savedOf,
-        releasedOf,
-        rounds: roundSummaries,
-      },
-    };
   }
 
   async createSavingsCircle(input: CreateSavingsCircleInput, organizerAddress: Address): Promise<CircleDetails> {
