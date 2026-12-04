@@ -253,7 +253,10 @@
     "deviceCodeTitle": "Wala sa device na ito ang invite link",
     "deviceCodeBody": "Ginawa ang invite link sa ibang device. Bilang organizer, maaari kang gumawa ng bagong pribadong link dito. Gagana pa rin ang mga link na naibahagi mo na.",
     "addDeviceCodeButton": "Gumawa ng invite link sa device na ito",
-    "addDeviceCodeFailed": "Hindi makagawa ng invite link. Pakisubukan ulit."
+    "addDeviceCodeFailed": "Hindi makagawa ng invite link. Pakisubukan ulit.",
+    "replaceCodeButton": "Palitan ang invite link",
+    "replaceCodeHint": "Agad na mawawalan ng bisa ang link na ito kapag pinalitan. Mag-e-expire ang bagong link pagkalipas ng 30 araw.",
+    "replaceCodeFailed": "Hindi mapalitan ang invite link. Pakisubukan ulit."
   },
   "join": {
     "invitedTitle": "Inimbitahan ka sa {circleName}",

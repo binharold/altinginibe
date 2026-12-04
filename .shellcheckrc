@@ -1,0 +1,2 @@
+# Check the keeper's shared scanner when linting its entry points.
+external-sources=true

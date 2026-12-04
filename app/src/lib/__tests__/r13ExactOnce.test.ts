@@ -7,7 +7,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SN_SEPOLIA_CHAIN_ID } from "../contract/network";
 import {
-  EXECUTION_ALREADY_SUBMITTED,
   handlePaymasterPost,
   outsideExecutionExecuteBefore,
   resetPaymasterRateLimiter,
@@ -39,9 +38,20 @@ function hit(untilSeconds: number): RateLimitHit {
 function fakeRedis(clock: { nowMs: number }) {
   const keys = new Map<string, { count: number; expiresAtMs: number | null }>();
   const commands: unknown[][] = [];
+  const values = new Map<string, { value: string; expiresAt: number }>();
   const fetch = (async (_url: string, init: RequestInit) => {
     const command = JSON.parse(String(init.body)) as string[];
     commands.push(command);
+    if (command[0] === "GET") {
+      const found = values.get(command[1]);
+      return Response.json({ result: found && found.expiresAt > clock.nowMs ? found.value : null });
+    }
+    if (command[0] === "SET") {
+      if (!values.has(command[1])) {
+        values.set(command[1], { value: command[2], expiresAt: clock.nowMs + Number(command[4]) * 1000 });
+      }
+      return Response.json({ result: "OK" });
+    }
     const [, script, , key, ttlArg] = command;
     let entry = keys.get(key);
     if (entry && entry.expiresAtMs !== null && entry.expiresAtMs <= clock.nowMs) entry = undefined;
@@ -166,7 +176,7 @@ describe("R13-1 residual: a replay across a window boundary", () => {
     vi.restoreAllMocks();
   });
 
-  it("is refused until execute_before, through Redis and through the local memory counter", async () => {
+  it("returns the saved transaction through Redis and memory across the window boundary", async () => {
     const upstream = vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
         new Response(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { transaction_hash: "0x1" } }), {
@@ -193,12 +203,12 @@ describe("R13-1 residual: a replay across a window boundary", () => {
       clock.nowMs = (boundary + 60) * 1000;
       vi.setSystemTime(clock.nowMs);
       const replay = await send(signed, quota);
-      expect(replay.status).toBe(409);
-      expect(await replay.json()).toEqual({ error: EXECUTION_ALREADY_SUBMITTED });
+      expect(replay.status).toBe(200);
+      expect(await replay.json()).toMatchObject({ result: { transaction_hash: "0x1" } });
 
       clock.nowMs = (boundary + 3_599) * 1000;
       vi.setSystemTime(clock.nowMs);
-      expect((await send(signed, quota)).status).toBe(409);
+      expect((await send(signed, quota)).status).toBe(200);
     }
     expect(upstream).toHaveBeenCalledTimes(2);
   });

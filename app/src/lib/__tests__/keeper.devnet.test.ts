@@ -12,7 +12,6 @@ import { MemoryInviteKeyring } from "../chain/keyring";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
 import type { CircleSigner } from "../chain/signer";
 import { StarknetCircleService } from "../chain/starknetCircleService";
-import { createKeeperService, discoverVaults, runKeeperOnce } from "../keeper/run";
 import { InProcessMetadataClient } from "../metadata/inProcessClient";
 import { MemoryMetadataStore } from "../metadata/store";
 import { generateDeadlines } from "../schedule";
@@ -42,7 +41,7 @@ async function rpcCall(url: string, method: string, params: unknown) {
   return json.result;
 }
 
-describe.skipIf(!config)("round keeper on starknet-devnet", () => {
+describe.skipIf(!config || !process.env.KEEPER_ACCOUNTS_FILE)("round keeper on starknet-devnet", () => {
   const cfg = config as ChainConfig;
   let rpc: ChainRpc;
   let wallet: DevnetWallet;
@@ -118,51 +117,41 @@ describe.skipIf(!config)("round keeper on starknet-devnet", () => {
     current = payer;
     await service.payContribution(vault, 1, payer.address);
 
-    const keeper = createKeeperService(cfg, rpc, wallet.signerFor(0));
-    expect(await discoverVaults(rpc, cfg)).toContain(vault);
-    const early = await runKeeperOnce(keeper, rpc, [vault]);
-    expect(early.outcomes).toEqual([]);
+    const script = path.resolve(__dirname, "../../../../scripts/keeper.sh");
+    const env = {
+      ...process.env,
+      DEVNET_PORT: new URL(cfg.rpcUrl).port,
+      FACTORY: cfg.factoryAddress,
+      SAVINGS_FACTORY: "",
+      VAULTS: vault,
+      KEEPER_ACCOUNTS_FILE: process.env.KEEPER_ACCOUNTS_FILE,
+      KEEPER_ACCOUNT: "local",
+    };
+    const early = spawnSync("bash", [script], { env, encoding: "utf8" });
+    expect(early.status, early.stderr).toBe(0);
+    expect(early.stdout).toContain("0 calls planned");
 
     // After deadline + grace the round is settled and released without any member.
     const details = await service.readDetails(vault);
     const closesAt = details.rounds[0].closesAt!;
     await rpcCall(cfg.rpcUrl, "devnet_increaseTime", { time: closesAt + 60 - (await rpc.getBlockTimestamp()) });
     const orgBefore = await balanceOf(org.address);
-    const accounts = process.env.KEEPER_ACCOUNTS_FILE;
-    if (accounts) {
-      // The unattended keeper (scripts/keeper.sh) with the e2e deployer account file: a dry run
-      // lists the settle call and sends nothing, then --send settles and releases.
-      const script = path.resolve(__dirname, "../../../../scripts/keeper.sh");
-      const env = {
-        ...process.env,
-        DEVNET_PORT: new URL(cfg.rpcUrl).port,
-        FACTORY: cfg.factoryAddress,
-        SAVINGS_FACTORY: "",
-        VAULTS: vault,
-        KEEPER_ACCOUNTS_FILE: accounts,
-        KEEPER_ACCOUNT: "local",
-      };
-      const dry = spawnSync("bash", [script], { env, encoding: "utf8" });
-      expect(dry.status, dry.stderr).toBe(0);
-      expect(dry.stdout).toContain("settle_round(1)");
-      expect(await balanceOf(org.address)).toBe(orgBefore);
-      const sent = spawnSync("bash", [script, "--send"], { env, encoding: "utf8" });
-      expect(sent.status, sent.stderr).toBe(0);
-      expect(sent.stdout).toContain("SENT");
-      expect(sent.stdout).toContain("release_payout(1)");
-    } else {
-      const report = await runKeeperOnce(keeper, rpc, [vault]);
-      expect(report.outcomes.map((o) => [o.action.kind, o.ok])).toEqual([
-        ["settle", true],
-        ["release", true],
-      ]);
-    }
+    const dry = spawnSync("bash", [script], { env, encoding: "utf8" });
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(dry.stdout).toContain("settle_round(1)");
+    expect(await balanceOf(org.address)).toBe(orgBefore);
+    const sent = spawnSync("bash", [script, "--send"], { env, encoding: "utf8" });
+    expect(sent.status, sent.stderr).toBe(0);
+    expect(sent.stdout).toContain("SENT");
+    expect(sent.stdout).toContain("release_payout(1)");
     expect((await balanceOf(org.address)) - orgBefore).toBe(AMOUNT);
     const after = await service.readDetails(vault);
     expect(after.rounds[0].settled).toBe(true);
     expect(after.rounds[0].payoutOwed).toBe("0");
     expect(sameFelt(after.rounds[0].recipient, org.address)).toBe(true);
     // Nothing left to do: a second pass sends nothing.
-    expect((await runKeeperOnce(keeper, rpc, [vault])).outcomes).toEqual([]);
+    const again = spawnSync("bash", [script], { env, encoding: "utf8" });
+    expect(again.status, again.stderr).toBe(0);
+    expect(again.stdout).toContain("0 calls planned");
   });
 });

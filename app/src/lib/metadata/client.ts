@@ -9,6 +9,7 @@ import {
   type PrivateClaimBody,
   type RegisterCircleBody,
   type ReleaseClaimBody,
+  type RotateInviteCodeBody,
 } from "./types";
 
 /**
@@ -95,11 +96,11 @@ export class HttpMetadataClient implements CircleMetadataClient {
     return this.offsetSeconds;
   }
 
-  private async post<T>(path: string, body: unknown): Promise<{ status: number; json: T; retryAfterSeconds?: number }> {
+  private async post<T>(path: string, body: unknown, method: "POST" | "PATCH" = "POST"): Promise<{ status: number; json: T; retryAfterSeconds?: number }> {
     let res: Response;
     try {
       res = await fetch(`${this.baseUrl}${path}`, {
-        method: "POST",
+        method,
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
         cache: "no-store",
@@ -155,6 +156,17 @@ export class HttpMetadataClient implements CircleMetadataClient {
     );
     if (status !== 200) {
       throw toError(status, json, "Adding the invite code failed", retryAfterSeconds);
+    }
+  }
+
+  async rotateInviteCode(vault: string, body: RotateInviteCodeBody): Promise<void> {
+    const { status, json, retryAfterSeconds } = await this.post<{ error?: string }>(
+      `/api/circles/${encodeURIComponent(vault)}/codes`,
+      body,
+      "PATCH"
+    );
+    if (status !== 200) {
+      throw toError(status, json, "Replacing the invite code failed", retryAfterSeconds);
     }
   }
 

@@ -1,6 +1,6 @@
 # STATUS
 
-Last updated: 2026-12-02. Current state only. Finished round notes and the full status history
+Last updated: 2026-12-04. Current state only. Finished round notes and the full status history
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
@@ -19,6 +19,13 @@ Last updated: 2026-12-02. Current state only. Finished round notes and the full 
 - **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
   `contracts/` unchanged).
+
+- **Audit follow-up:** new metadata
+  invite links expire after 30 days and organizers can replace individual links, revoking the
+  previous link. Organizer write quotas count authenticated requests. The keeper saves its scan
+  progress per factory, stats scans are cancelled on deadline, and the paymaster recovers a
+  previously returned transaction hash without resending. The vulnerable `ws` 8.x copies were
+  updated. Nested `zod` 3.x advisories remain under the currently compatible Cartridge release.
 
 ## Date-locked savings mode (PR #4, reviewed R10, deployed on Sepolia)
 
