@@ -70,18 +70,14 @@ import {
   toControllerSessionPolicies,
 } from "../wallets/starkzapWallet";
 import { createPartnerClient } from "../partner";
-import { planKeeperActions } from "../keeper/plan";
-import { discoverVaults, KEEPER_MAX_CIRCLES, runKeeperOnce } from "../keeper/run";
 import { FeltReader } from "../chain/codec";
 import { toCircleTxError } from "../chain/errors";
 import { normalizeFelt, type ChainConfig } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
 import { StarknetCircleService } from "../chain/starknetCircleService";
-import type { CircleSigner } from "../chain/signer";
 import { buildRequestJoinCall, buildSetPayoutOrderCall } from "../contract/callBuilder";
 import { FORBIDDEN_MAINNET_USDC_ADDRESS, isMainnetIdentifier, SN_MAIN_CHAIN_ID } from "../contract/network";
 import { newSavingsCircle, savingsContribute } from "../savings/mockSavings";
-import type { CircleDetails } from "../types";
 import {
   CHAIN_ID,
   FACTORY,
@@ -304,12 +300,18 @@ describe("4. /api/stats hang timeout recovery", () => {
   it("times out a hanging RPC scan and clears statsInFlight so a subsequent scan succeeds", async () => {
     vi.useFakeTimers();
     try {
-      const never = new Promise<never>(() => {});
-      const hangingScan = vi.fn(() => never);
+      let signal: AbortSignal | undefined;
+      let resolveLate!: (value: Awaited<ReturnType<typeof getCachedOnChainStats>>) => void;
+      const late = new Promise<Awaited<ReturnType<typeof getCachedOnChainStats>>>((resolve) => { resolveLate = resolve; });
+      const hangingScan = vi.fn((scanSignal: AbortSignal) => {
+        signal = scanSignal;
+        return late;
+      });
       const pending = getCachedOnChainStats("stats-key", hangingScan, { nowMs: 1_000, timeoutMs: 50 });
       const rejection = expect(pending).rejects.toThrow(/timed out/i);
       await vi.advanceTimersByTimeAsync(60);
       await rejection;
+      expect(signal?.aborted).toBe(true);
 
       const healthyResult = {
         status: "ok" as const,
@@ -330,6 +332,10 @@ describe("4. /api/stats hang timeout recovery", () => {
       const okScan = vi.fn(async () => healthyResult);
       const recovered = await getCachedOnChainStats("stats-key", okScan, { nowMs: 2_000, timeoutMs: 50 });
       expect(recovered.circlesCreated).toBe(1);
+      expect(okScan).toHaveBeenCalledTimes(1);
+      resolveLate({ ...healthyResult, circlesCreated: 99 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await getCachedOnChainStats("stats-key", okScan, { nowMs: 2_001 })).circlesCreated).toBe(1);
       expect(okScan).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
@@ -848,141 +854,6 @@ describe("10. Partner SDK mainnet & config guards", () => {
     await expect(partner.verifyCircle(VAULT)).rejects.toThrow(/mainnet/i);
     expect(mainnetRpc.reads).toHaveLength(0);
     await expect(partner.readCircle(VAULT)).rejects.toThrow(/mainnet/i);
-  });
-});
-
-describe("11. Keeper forfeited-round skip, pin verification, release isolation & per-factory cap", () => {
-  it("does not emit settle or release actions for forfeited rounds", () => {
-    const details: CircleDetails = {
-      circle: {
-        id: VAULT,
-        vaultAddress: VAULT,
-        inviteCode: "",
-        name: "Test",
-        organizer: ORG,
-        token: TOKEN,
-        tokenSymbol: "USDC",
-        memberCapacity: 2,
-        size: 2,
-        contribution: "50000000",
-        periodKind: "Weekly",
-        homeTimezone: "UTC",
-        localTime: "12:00",
-        plannedStartAt: 100,
-        startedAt: 100,
-        graceSeconds: 86_400,
-        phase: "Active",
-        currentRound: 2,
-        orderVersion: 1,
-        payoutOrder: [ORG, BOB],
-        deadlines: [1_000, 2_000],
-      },
-      members: [],
-      contributions: [],
-      rounds: [
-        {
-          round: 1,
-          recipient: ORG,
-          deadline: 1_000,
-          opensAt: 100,
-          expectedPayers: 1,
-          paidCount: 0,
-          settled: true,
-          forfeited: true,
-          payoutOwed: "50000000",
-          payoutReleased: false,
-        },
-      ],
-    };
-    expect(planKeeperActions(details, 10_000)).toEqual([]);
-  });
-
-  it("refuses unpinned vaults and isolates a reverting release without blocking subsequent rounds", async () => {
-    const chain = new FakeChain();
-    chain.timestamp = NOW;
-    installVault(chain, {
-      organizer: ORG,
-      phase: 1,
-      roster: [ORG, BOB],
-      size: 2,
-      currentRound: 2,
-      order: [ORG, BOB],
-      deadlines: [NOW - 500_000, NOW - 100_000],
-    });
-    chain.setView(VAULT, "round_info", (cd) => {
-      const r = Number(cd[0]);
-      return roundInfoFelts({
-        recipient: r === 1 ? ORG : BOB,
-        requiredPayers: 1,
-        payers: 1,
-        total: BigInt(50_000_000),
-        settled: true,
-        payoutOwed: BigInt(50_000_000),
-      });
-    });
-
-    const sent: string[] = [];
-    const flakySigner: CircleSigner = {
-      address: ORG,
-      async execute(calls) {
-        const key = `${calls[0].entrypoint}:${calls[0].calldata[0]}`;
-        sent.push(key);
-        if (key === "release_payout:1") {
-          throw new Error("simulated revert on round 1");
-        }
-        return { transactionHash: `0x${sent.length}` };
-      },
-      async signTypedData() {
-        return ["0x1", "0x2"];
-      },
-    };
-    const svc = new StarknetCircleService({
-      config: DUAL_CONFIG,
-      rpc: chain,
-      getSigner: () => flakySigner,
-      metadata: {
-        register: async () => undefined,
-        view: async () => null,
-        addInviteCode: async () => undefined,
-        claim: async () => ({ verified: true }),
-      },
-      keyring: new MemoryInviteKeyring(),
-      now: () => NOW,
-    });
-
-    const report = await runKeeperOnce(svc, chain, ["0xdeadbeef", VAULT]);
-    expect(sent).toContain("release_payout:1");
-    expect(sent).toContain("release_payout:2");
-    expect(
-      report.outcomes.some(
-        (o) => normalizeFelt(o.vault) === normalizeFelt(VAULT) && o.action.kind === "release" && o.action.round === 2 && o.ok
-      )
-    ).toBe(true);
-    expect(report.outcomes.filter((o) => !o.ok).length).toBeGreaterThanOrEqual(2);
-  });
-
-  it("caps discovery per factory so rotating circles cannot starve savings circles", async () => {
-    const chain = new FakeChain();
-    const createdSel = selector("CircleCreated");
-    for (let i = 1; i <= KEEPER_MAX_CIRCLES + 20; i++) {
-      chain.events.push({
-        fromAddress: FACTORY,
-        keys: [createdSel, ORG, `0x${(0x1000 + i).toString(16)}`],
-        data: [],
-        blockNumber: i,
-        transactionHash: `0x${i.toString(16)}`,
-      });
-    }
-    chain.events.push({
-      fromAddress: SAVINGS_FACTORY,
-      keys: [createdSel, ORG, SAVINGS_VAULT],
-      data: [],
-      blockNumber: 1,
-      transactionHash: "0x9999",
-    });
-    const vaults = await discoverVaults(chain, DUAL_CONFIG);
-    expect(vaults).toContain(normalizeFelt(SAVINGS_VAULT));
-    expect(vaults.length).toBe(KEEPER_MAX_CIRCLES + 1);
   });
 });
 

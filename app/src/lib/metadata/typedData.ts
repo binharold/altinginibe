@@ -7,7 +7,7 @@ import { displayNameKey } from "./displayNameKey";
  * one action and one exact payload. The payload is a starknet_keccak of canonical
  * JSON so the server can recompute it from the request body.
  */
-export type CircleAction = "register" | "claim" | "add_code";
+export type CircleAction = "register" | "claim" | "add_code" | "rotate_code";
 
 export const METADATA_DOMAIN_NAME = "SavingsCircle";
 export const METADATA_DOMAIN_VERSION = "1";

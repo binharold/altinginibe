@@ -16,9 +16,20 @@ export async function GET() {
 }
 
 /** Organizer adds another invite code (second device). SNIP-12 signed by vault.organizer(). */
-export async function POST(
+type RouteContext = { params: Promise<{ vault: string }> };
+
+export function POST(request: Request, context: RouteContext) {
+  return updateInviteCode(request, context, "add_code");
+}
+
+export function PATCH(request: Request, context: RouteContext) {
+  return updateInviteCode(request, context, "rotate_code");
+}
+
+async function updateInviteCode(
   request: Request,
-  { params }: { params: Promise<{ vault: string }> }
+  { params }: RouteContext,
+  action: "add_code" | "rotate_code"
 ) {
   const { vault } = await params;
   const decoded = decodeVaultParam(vault);
@@ -28,5 +39,5 @@ export async function POST(
   if (!deps) return notConfigured();
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
-  return respond(() => handleAddInviteCode(decoded, body, deps));
+  return respond(() => handleAddInviteCode(decoded, body, deps, action));
 }
