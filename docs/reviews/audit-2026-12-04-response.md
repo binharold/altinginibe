@@ -54,3 +54,6 @@ name, block joins, or keep the keeper from reaching some circles.
   - **Fixed:** the partner client's `calls.contribute` trusts its vault and amount. New `verifiedContribution(vault)` checks the pin and takes the round and amount from the chain; `PARTNER_SDK.md` says the plain builders do not check. Test: `partner.test.ts`.
   - **Noted, not changed:** `connectCartridge` does not close an earlier Cartridge connection when the sign-in button is pressed again while signed in (the UI hides the button then; low).
 - V2 invite tickets wired into the app behind `NEXT_PUBLIC_INVITE_TICKETS` (off by default); see DECISIONS 2026-12-04 and STATUS.
+- PR #34 review, two findings fixed on the same branch:
+  - **Release quota:** an unsigned release counted in the same per-(vault, address) bucket as that member's verified claims, and before the releasable check, so an invite holder could use up a member's claim quota. Releases now have their own bucket (`METADATA_RELEASE_PER_ACCOUNT`), counted only when the address still holds a releasable name. Tests: `r7ServerXReview.test.ts`.
+  - **Savings joins with tickets on:** `joinCallFor` looked for a V2 ticket without checking the vault type, so joining a `SavingsVault` failed with `BAD_TICKET`. Savings vaults keep `request_join`. Test: `savingsChain.test.ts`.

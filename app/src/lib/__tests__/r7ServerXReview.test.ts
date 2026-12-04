@@ -165,6 +165,33 @@ describe("X-1: per-vault limits are counted only after cheap checks, in separate
     });
   });
 
+  it("PR #34 review: a flood of releases through the handler uses only the release bucket", async () => {
+    const calls = withVaultLimit(deps);
+    expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW - 10), deps)).toEqual({
+      status: 200,
+      body: { verified: true },
+    });
+    // An address without a releasable name costs no quota at all.
+    for (let i = 0; i < METADATA_RELEASE_PER_ACCOUNT.limit * 2; i += 1) {
+      expect(await handleReleaseClaim(VAULT, { inviteCode: CODE, address: CAROL }, deps)).toEqual({
+        status: 200,
+        body: { released: false },
+      });
+    }
+    expect(calls).toEqual(["claimAccount"]);
+    // Releases for Bob, who is still pending on chain: the name stays, only the release bucket fills.
+    let last = 200;
+    for (let i = 0; i < METADATA_RELEASE_PER_ACCOUNT.limit * 3; i += 1) {
+      last = (await handleReleaseClaim(VAULT, { inviteCode: CODE, address: BOB }, deps)).status;
+    }
+    expect(last).toBe(429);
+    expect(new Set(calls.slice(1))).toEqual(new Set(["releaseAccount"]));
+    expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bobby", NOW), deps)).toEqual({
+      status: 200,
+      body: { verified: true },
+    });
+  });
+
   it("audit #4: an invite holder flooding unverified claims cannot block a member's verified claim", async () => {
     const limiter = new MemoryRateLimiter();
     withVaultLimit(deps, limiter);

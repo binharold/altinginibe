@@ -53,8 +53,10 @@ export interface MetadataDeps {
 
 /** "privateClaim": private mode (beta) has its own, stricter bucket (PR1 review A6). */
 /**
- * "claim": unverified claims per vault; "claimAccount": verified claims and releases per
- * (vault, account), so a flood of unverified claims cannot block members (2026-12-04 audit).
+ * "claim": unverified claims per vault; "claimAccount": verified (signed) claims per
+ * (vault, account), so a flood of unverified claims cannot block members (2026-12-04 audit);
+ * "releaseAccount": unsigned name releases per (vault, address), apart from verified claims so
+ * they cannot use up a member's claim quota (PR #34 review).
  */
 export type VaultLimitKind = "organizer" | "claim" | "claimAccount" | "releaseAccount" | "privateClaim" | "view";
 
@@ -968,9 +970,10 @@ const LINK_CHECK_UNAVAILABLE = CHAIN_CHECK_UNAVAILABLE;
  * on-chain that the address is neither a member nor pending, so this can only remove a name
  * the chain already shows as stale, exactly what a blocked write would release
  * (findUnlinkedBlockers). The organizer's name, seed names and unverified names (they expire on
- * their own) are never touched. Same invite-code gate as a claim, limited per (vault, address); an
- * address without a releasable name costs no RPC call. Any RPC failure answers 503 and keeps
- * the name.
+ * their own) are never touched. Same invite-code gate as a claim. Limited per (vault, address) in
+ * the "releaseAccount" bucket, never the verified-claim one (the request is unsigned; PR #34
+ * review); an address without a releasable name costs neither quota nor an RPC call. Any RPC
+ * failure answers 503 and keeps the name.
  */
 export async function handleReleaseClaim(
   vaultRaw: unknown,

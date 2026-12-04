@@ -12,6 +12,9 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
     - gizli mod artık her çemberi bağlamadan önce kasayı tam doğruluyor;
     - ortak istemciye tutarı zincirden okuyan güvenli ödeme fonksiyonu eklendi.
   - **V2 davet biletleri uygulamaya bağlandı**, ama varsayılan kapalı (`NEXT_PUBLIC_INVITE_TICKETS`). Yerel zincirde uçtan uca çalışıyor.
+  - **PR #34 incelemesindeki 2 bulgu düzeltildi:**
+    - imzasız ad temizleme isteği artık üyenin ad doğrulama kotasını tüketmiyor, kendi ayrı kotası var;
+    - V2 bayrağı açıkken tasarruf kasalarına katılım yine eski `request_join` ile çalışıyor.
 - **Yapamadıklarım:**
   - V2'yi Sepolia'ya kurmak: deployer anahtarınız burada yok.
   - Cartridge passkey imzasının 128 alan sınırına sığdığını gerçek cüzdan olmadan doğrulamak. Tarayıcıya göre imza uzayabiliyor; sığmazsa uygulama bileti kaydetmiyor.
