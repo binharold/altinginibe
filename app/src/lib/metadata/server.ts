@@ -15,6 +15,7 @@ import {
   getRateLimiter,
   METADATA_ORGANIZER_PER_VAULT,
   METADATA_PRIVATE_CLAIM_PER_VAULT,
+  METADATA_RELEASE_PER_ACCOUNT,
   METADATA_VIEW_PER_IP,
   METADATA_VIEW_PER_VAULT,
   METADATA_WRITE_PER_ACCOUNT,
@@ -165,6 +166,7 @@ const VAULT_RULES = {
   organizer: METADATA_ORGANIZER_PER_VAULT,
   claim: METADATA_WRITE_PER_VAULT,
   claimAccount: METADATA_WRITE_PER_ACCOUNT,
+  releaseAccount: METADATA_RELEASE_PER_ACCOUNT,
   privateClaim: METADATA_PRIVATE_CLAIM_PER_VAULT,
   view: METADATA_VIEW_PER_VAULT,
 } as const;
@@ -174,7 +176,7 @@ const VAULT_RULES = {
  * only after the checks that tie the request to the circle passed: organizer writes after the
  * organizer signature, claims after the signature check (2026-12-04 audit, finding 4), views
  * after the invite code matched. `subject` narrows the bucket to (vault, subject): an account
- * for claimAccount, a client id for views. Returns Retry-After seconds or null.
+ * for claimAccount and releaseAccount, a client id for views. Returns Retry-After seconds or null.
  */
 export async function limitVault(
   kind: VaultLimitKind,

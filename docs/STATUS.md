@@ -19,7 +19,7 @@ Last updated: 2026-12-04. Current state only. Finished round notes and the full 
 - **Security reviews:** index in [reviews/README.md](reviews/README.md). Latest: [R13](reviews/R13-main-review.md)
   (one Medium, fixed in PR #18) and the full-codebase audit in PR #20 (14 fixes, no funds at risk,
   `contracts/` unchanged). Newest: the [2026-12-04 audit](reviews/audit-2026-12-04-response.md)
-  (14 findings on `6eb3454`, none with funds at risk; fixes in PR #32 and PR #33 (both merged) and a follow-up PR: finding 4, finding 14 (CSP enforced by default) and a full read of the wallet, STRK20 and partner code).
+  (14 findings on `6eb3454`, none with funds at risk; fixes in PR #32 and PR #33 (both merged) and [PR #34](https://github.com/binharold/altinginibe/pull/34): finding 4, finding 14 (CSP enforced by default) and a full read of the wallet, STRK20 and partner code).
 
 - **V2 invites in the app (follow-up PR, off by default):** `NEXT_PUBLIC_INVITE_TICKETS=1` with the factory and class variables of a CircleVaultV2 deployment. Create signs one invite ticket (30 days) and stores it with the circle; members join with `request_join_with_ticket`. Checked end to end on devnet with OpenZeppelin accounts (`inviteTickets.devnet.test.ts`: the organizer's account answers `'VALID'`, a plain `request_join` from a stranger reverts `BAD_TICKET`). Not checked: a Cartridge passkey organizer. The vault forwards at most 128 signature felts, and a WebAuthn signature grows with the browser's client data, so it may not fit; the app refuses to store a longer ticket. Not deployed on Sepolia (needs the owner's deployer key).
 - **Audit follow-up:** new metadata

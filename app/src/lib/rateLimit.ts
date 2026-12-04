@@ -39,14 +39,15 @@ export const METADATA_WRITE_PER_IP: RateLimitRule = {
   windowSeconds: 60,
   sharedLimit: 2_000,
 };
-/**
- * Name claims and releases per (vault, account) per minute (2026-12-04 audit, finding 4). A claim
- * that comes out verified (the account is linked to the vault on chain) and every release count
- * here instead of the per-vault bucket, so an invite holder flooding a circle cannot block its
- * members' names. Ten covers a few retries of the app's re-claim backoff.
- */
+/** Verified name claims per (vault, account) per minute. Ten covers the re-claim backoff. */
 export const METADATA_WRITE_PER_ACCOUNT: RateLimitRule = {
   scope: "circles:write:account",
+  limit: 10,
+  windowSeconds: 60,
+};
+/** Unsigned cleanup of a stale claim has a separate per-vault and per-address quota. */
+export const METADATA_RELEASE_PER_ACCOUNT: RateLimitRule = {
+  scope: "circles:release:account",
   limit: 10,
   windowSeconds: 60,
 };

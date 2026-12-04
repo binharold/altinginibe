@@ -642,12 +642,14 @@ export class StarknetCircleService implements CircleService {
   }
 
   /**
-   * The join call for `account`: request_join on a V1 vault and for the organizer of a V2
-   * vault; otherwise request_join_with_ticket with the organizer's stored ticket. A missing,
+   * The join call for `account`: request_join on V1 and savings vaults, and for V2 organizers.
+   * Other V2 members use request_join_with_ticket with the organizer's stored ticket. A missing,
    * expired or revoked ticket throws BAD_TICKET before anything is signed.
    */
   private async joinCallFor(vault: Address, account: Address): Promise<ContractCall> {
-    if (!this.config.inviteTickets) return buildRequestJoinCall(vault);
+    if (!this.config.inviteTickets || (await this.vaultMode(vault)) === "savings") {
+      return buildRequestJoinCall(vault);
+    }
     const organizer = await readVaultOrganizer(this.rpc, vault);
     if (sameFelt(organizer, account)) return buildRequestJoinCall(vault);
     const code = this.keyring.get(vault);

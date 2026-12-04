@@ -9,6 +9,7 @@ import {
   handleAddInviteCode,
   handleClaim,
   handleRegister,
+  handleReleaseClaim,
   handleView,
   INVITE_CODE_TTL_SECONDS,
   type MetadataDeps,
@@ -17,7 +18,7 @@ import {
 import { limitVault, toResponse } from "../metadata/server";
 import { MemoryMetadataStore } from "../metadata/store";
 import { buildCircleActionTypedData, sha256Hex } from "../metadata/typedData";
-import { MemoryRateLimiter, METADATA_WRITE_PER_ACCOUNT, METADATA_WRITE_PER_VAULT } from "../rateLimit";
+import { MemoryRateLimiter, METADATA_RELEASE_PER_ACCOUNT, METADATA_WRITE_PER_ACCOUNT, METADATA_WRITE_PER_VAULT } from "../rateLimit";
 import { CHAIN_ID, FakeChain, installVault, signTyped, TEST_CONFIG, VAULT } from "./fakeChain";
 
 const ORG = "0xa11ce";
@@ -142,6 +143,23 @@ describe("X-1: per-vault limits are counted only after cheap checks, in separate
     // Another member of the same circle is not affected by Bob's bucket.
     chain.addAccount(CAROL, CAROL_KEY);
     expect(await handleClaim(VAULT, await claimBody(CAROL, CAROL_KEY, "Carol", NOW), deps)).toEqual({
+      status: 200,
+      body: { verified: true },
+    });
+  });
+
+  it("keeps the verified claim quota available when the cleanup quota is full", async () => {
+    const limiter = new MemoryRateLimiter();
+    withVaultLimit(deps, limiter);
+    expect((await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bob", NOW - 1), deps)).status).toBe(200);
+
+    for (let i = 0; i < METADATA_RELEASE_PER_ACCOUNT.limit; i += 1) {
+      await limitVault("releaseAccount", VAULT, { limiter, subject: normalizeFelt(BOB), nowMs: NOW * 1000 });
+    }
+
+    const release = await handleReleaseClaim(VAULT, { inviteCode: CODE, address: BOB }, deps);
+    expect(release.status).toBe(429);
+    expect(await handleClaim(VAULT, await claimBody(BOB, BOB_KEY, "Bobby"), deps)).toEqual({
       status: 200,
       body: { verified: true },
     });

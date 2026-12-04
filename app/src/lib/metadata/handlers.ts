@@ -56,7 +56,7 @@ export interface MetadataDeps {
  * "claim": unverified claims per vault; "claimAccount": verified claims and releases per
  * (vault, account), so a flood of unverified claims cannot block members (2026-12-04 audit).
  */
-export type VaultLimitKind = "organizer" | "claim" | "claimAccount" | "privateClaim" | "view";
+export type VaultLimitKind = "organizer" | "claim" | "claimAccount" | "releaseAccount" | "privateClaim" | "view";
 
 export interface HandlerResult<T = unknown> {
   status: number;
@@ -986,12 +986,12 @@ export async function handleReleaseClaim(
   if (!isHexAddress(body.address)) return fail(400, "Invalid address.");
   const vault = normalizeFelt(record.vault);
   const address = normalizeFelt(body.address);
-  // Per (vault, address): a flood of releases for other addresses cannot block this one.
-  const limited = await vaultLimited(deps, "claimAccount", vault, address);
-  if (limited) return limited;
   const kept = { status: 200, body: { released: false } };
   const checked = record.claims[address];
   if (!checked || !isReleasableClaim(checked, record.organizer)) return kept;
+  // Unsigned cleanup has its own budget and cannot consume the member's write quota.
+  const limited = await vaultLimited(deps, "releaseAccount", vault, address);
+  if (limited) return limited;
   // No link cache here: right after a rejection this server's RPC node may still lag, and a
   // cached "linked" would turn the client's short retries into no-ops.
   try {

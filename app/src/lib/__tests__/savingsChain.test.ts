@@ -3,7 +3,7 @@
  * and binds each to its own factory, savings vaults are read with SavingsVault views, and the
  * writes send exactly the calls the interface defines.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { normalizeFelt, readChainConfig, type ChainConfig } from "../chain/config";
 import { MemoryInviteKeyring } from "../chain/keyring";
 import { StarknetCircleService } from "../chain/starknetCircleService";
@@ -177,6 +177,23 @@ describe("reading a savings vault", () => {
 });
 
 describe("savings writes", () => {
+  it("a savings member joins without a ticket when the rotating factory uses V2", async () => {
+    const chain = new FakeChain();
+    installSavingsVault(chain);
+    const signer = new FakeSigner(BOB, chain);
+    const service = makeService(chain, signer, { ...CONFIG, inviteTickets: true });
+    vi.spyOn(service, "claimName").mockResolvedValue({ verified: true });
+
+    await service.requestJoin(SAVINGS_VAULT, { address: BOB, displayName: "Bob" });
+
+    expect(signer.executed).toEqual([[{
+      contractAddress: normalizeFelt(SAVINGS_VAULT),
+      entrypoint: "request_join",
+      calldata: [],
+    }]]);
+    expect(chain.reads.some((call) => call.entrypoint === "invite_epoch")).toBe(false);
+  });
+
   it("setup joins the organizer, proposes the schedule and confirms it in one transaction", async () => {
     const chain = new FakeChain();
     installSavingsVault(chain, { roster: [] });
