@@ -10,6 +10,8 @@ export type TxErrorKey =
   | "NETWORK"
   | "WRONG_ACCOUNT"
   | "UNKNOWN"
+  /** The new vault exists but its details are not saved yet (RegistrationPendingError). */
+  | "METADATA_PENDING"
   | PrivateTxErrorKey;
 
 /**

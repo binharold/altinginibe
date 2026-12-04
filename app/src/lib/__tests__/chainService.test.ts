@@ -6,11 +6,13 @@ import { txStatusBus, type TxEvent } from "../chain/signer";
 import {
   parseCircleCreated,
   predictNetPayout,
+  RegistrationPendingError,
   StarknetCircleService,
 } from "../chain/starknetCircleService";
 import { CONTRACT_ERRORS } from "../contract/names";
 import { InProcessMetadataClient } from "../metadata/inProcessClient";
 import { MemoryMetadataStore } from "../metadata/store";
+import { MetadataError, type CircleMetadataClient } from "../metadata/types";
 import { generateProposalDeadlines, getSpacingBounds } from "../schedule";
 import enMessages from "../../../messages/en.json";
 import {
@@ -434,4 +436,107 @@ describe("proposal deadlines", () => {
       expect(felt(d[0])).toMatch(/^0x/);
     }
   );
+});
+
+describe("2026-12-04 F-B: the register write after create_circle", () => {
+  const INPUT = {
+    name: "Family tanda",
+    memberCapacity: 5,
+    contributionUsdc: "100",
+    periodKind: "Monthly" as const,
+    homeTimezone: "America/Mexico_City",
+    firstDeadlineDate: "2030-01-01",
+    localTime: "18:30",
+    plannedStartAt: 0,
+    memberNames: ["Lupe"],
+    organizerDisplayName: "Lupe",
+  };
+
+  function setup(registerFailures: number) {
+    const chain = new FakeChain();
+    const orgKey = "0x5eed";
+    chain.addAccount(ORG, orgKey);
+    const newVault = "0x0ce1";
+    const signer = new FakeSigner(ORG, chain, orgKey, (calls, hash) => {
+      if (calls[0].entrypoint === "create_circle") {
+        installVault(chain, { vault: newVault, organizer: ORG });
+        // Nobody has asked to join yet (the fake's default answers "pending").
+        chain.setView(newVault, "is_pending", ["0x0"]);
+        chain.receipts.set(hash, {
+          transactionHash: hash,
+          executionStatus: "SUCCEEDED",
+          events: [{ fromAddress: FACTORY, keys: [selector("CircleCreated"), ORG, newVault], data: [] }],
+        });
+      }
+    });
+    const store = new MemoryMetadataStore();
+    const inner = new InProcessMetadataClient({ config: TEST_CONFIG, rpc: chain, store, now: () => chain.timestamp });
+    const state = { failuresLeft: registerFailures, registerCalls: 0 };
+    const metadata: CircleMetadataClient = {
+      view: (...a) => inner.view(...a),
+      claim: (...a) => inner.claim(...a),
+      addInviteCode: (...a) => inner.addInviteCode(...a),
+      register: async (body) => {
+        state.registerCalls += 1;
+        if (state.failuresLeft > 0) {
+          state.failuresLeft -= 1;
+          throw new MetadataError(503, "Metadata store unavailable.");
+        }
+        return inner.register(body);
+      },
+    };
+    const sleeps: number[] = [];
+    const service = new StarknetCircleService({
+      config: TEST_CONFIG,
+      rpc: chain,
+      getSigner: () => signer,
+      metadata,
+      keyring: new MemoryInviteKeyring(),
+      now: () => chain.timestamp,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        chain.timestamp += Math.ceil(ms / 1000);
+      },
+    });
+    return { service, signer, store, state, sleeps, newVault };
+  }
+
+  it("retries a passing outage and finishes the circle in one go", async () => {
+    const { service, signer, store, state, sleeps, newVault } = setup(2);
+    const details = await service.createCircle(INPUT, ORG);
+    expect(details.circle.name).toBe("Family tanda");
+    expect(state.registerCalls).toBe(3);
+    expect(sleeps).toEqual(expect.arrayContaining([2_000, 6_000]));
+    expect(signer.executed.map((c) => c[0].entrypoint)).toEqual(["create_circle", "request_join", "approve_member"]);
+    expect(await store.get(newVault)).toMatchObject({ name: "Family tanda" });
+    expect(service.hasPendingSetup(newVault)).toBe(false);
+  });
+
+  it("keeps the setup pending after the retries and finishes it later without a second vault", async () => {
+    const { service, signer, store, state, newVault } = setup(3);
+    const err = await service.createCircle(INPUT, ORG).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RegistrationPendingError);
+    expect((err as RegistrationPendingError).key).toBe("METADATA_PENDING");
+    expect((err as RegistrationPendingError).vault).toBe(normalizeFelt(newVault));
+    expect(service.hasPendingSetup(newVault)).toBe(true);
+    expect(signer.executed.map((c) => c[0].entrypoint)).toEqual(["create_circle"]);
+    expect(await store.get(newVault)).toBeNull();
+
+    const details = await service.finishPendingSetup(newVault);
+    expect(details.circle.name).toBe("Family tanda");
+    expect(state.registerCalls).toBe(4);
+    expect(signer.executed.map((c) => c[0].entrypoint)).toEqual(["create_circle", "request_join", "approve_member"]);
+    expect(service.hasPendingSetup(newVault)).toBe(false);
+    expect(await store.get(newVault)).toMatchObject({ name: "Family tanda" });
+  });
+
+  it("a permanent refusal (4xx) is thrown as it is and nothing stays pending", async () => {
+    const { service, newVault } = setup(0);
+    const refusal = new MetadataError(400, "Invalid name.");
+    (service as unknown as { metadata: CircleMetadataClient }).metadata.register = async () => {
+      throw refusal;
+    };
+    await expect(service.createCircle(INPUT, ORG)).rejects.toBe(refusal);
+    expect(service.hasPendingSetup(newVault)).toBe(false);
+  });
 });

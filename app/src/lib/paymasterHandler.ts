@@ -27,10 +27,13 @@ import {
 import {
   clientBucketId,
   getRateLimiter,
+  isReleasableRateLimiter,
   isSharedRateLimiter,
   OVERALL_ID,
+  PAYMASTER_CREATE_CIRCLE_PER_ACCOUNT,
   PAYMASTER_EXECUTE_PER_ACCOUNT,
   PAYMASTER_EXECUTE_PER_NONCE,
+  PAYMASTER_OVERALL,
   setRateLimiterForTests,
   windowEndsInSeconds,
   type RateLimiter,
@@ -50,6 +53,7 @@ async function mockCircleService() {
 }
 
 export const PAYMASTER_OVERALL_RATE_LIMIT_MAX_REQUESTS = 120;
+const TOO_MANY_PAYMASTER_REQUESTS = "Too many paymaster requests. Please try again shortly.";
 export const OVERALL_RATE_LIMIT_KEY = "__overall__";
 
 const defaultRateLimiter = new InMemoryRateLimiter();
@@ -298,6 +302,11 @@ export function getDefaultSignatureCheck(
 export interface PaymasterQuotaOptions {
   /** Limiter for the per-account quota. Defaults to the shared (Redis-backed) limiter. */
   accountLimiter?: RateLimiter;
+  /**
+   * Limiter for the shared per-minute cap on validated non-execution requests (quotes),
+   * PAYMASTER_OVERALL (2026-12-04 audit F-A). Defaults to the shared (Redis-backed) limiter.
+   */
+  overallLimiter?: RateLimiter;
   /** Signature check for executions. Defaults to getDefaultSignatureCheck(). */
   verifySignature?: AccountSignatureCheck;
 }
@@ -388,12 +397,13 @@ export function isLocalTrialQuota(env: Env = runtimeEnv()): boolean {
 async function consumeExecutionBudget(
   limiter: RateLimiter,
   hit: RateLimitHit,
-  env: Env
+  env: Env,
+  nowMs = Date.now()
 ): Promise<RateLimitResult | "unavailable"> {
   try {
-    if (isSharedRateLimiter(limiter)) return await limiter.consumeShared([hit]);
+    if (isSharedRateLimiter(limiter)) return await limiter.consumeShared([hit], nowMs);
     if (!isLocalTrialQuota(env)) return "unavailable";
-    return await limiter.consume([hit]);
+    return await limiter.consume([hit], nowMs);
   } catch {
     return "unavailable";
   }
@@ -406,18 +416,44 @@ function budgetRefused(error: string, retryAfterSeconds: number): Response {
   );
 }
 
+/** Execution quota hits that were counted for one request, so they can be handed back. */
+interface ChargedQuota {
+  limiter: RateLimiter;
+  hits: RateLimitHit[];
+  /** The clock the hits were counted at, so a refund finds the same window's buckets. */
+  nowMs: number;
+}
+
+/**
+ * Hands counted execution quota back (2026-12-04 audit): when a later quota refuses the request,
+ * or the upstream definitely refused the execution, the user did not get a sponsored transaction,
+ * so the account's daily executions, its circle creations and the shared budget are released (never
+ * the exact-once nonce). Best effort.
+ */
+async function refundQuota(charged: ChargedQuota): Promise<void> {
+  if (charged.hits.length === 0 || !isReleasableRateLimiter(charged.limiter)) return;
+  try {
+    await charged.limiter.release([...charged.hits].reverse(), charged.nowMs);
+  } catch {
+    // A failed refund only keeps the stricter count.
+  }
+}
+
 /**
  * Authenticated per-account quota for sponsored executions (R8 A-8), then the deployment-wide
  * daily budget (G3). The account must confirm the signature first; then each signed execution
  * (account + nonce) is counted once (R13-1), and only a first submission counts against that
- * account's daily budget and the shared one. Quotes (buildTransaction) cost the sponsor nothing
- * and stay under the per-IP and overall request limits only.
+ * account's daily budget, its daily circle creations (when it deploys a vault) and the shared
+ * one. Quotes (buildTransaction) cost the sponsor nothing and stay under the per-IP and overall
+ * request limits only. Returns the counted hits, so the caller can refund them if the upstream
+ * definitely refuses the execution; a refusal here already refunds what it counted.
  */
 async function enforceAccountQuota(
   invoke: ExecuteInvoke,
   options: PaymasterQuotaOptions,
-  env: Env
-): Promise<Response | null> {
+  env: Env,
+  createsCircle = false
+): Promise<Response | ChargedQuota> {
   const dailyRule = paymasterDailyBudgetRule(env);
   // Short-circuit when sponsored executions are paused (budget = 0) so we do not spend
   // signature verification RPC calls or consume individual accounts' daily quotas.
@@ -441,35 +477,62 @@ async function enforceAccountQuota(
   const nonce = outsideExecutionNonce(invoke.typed_data);
   const executeBefore = outsideExecutionExecuteBefore(invoke.typed_data);
   if (!nonce || executeBefore === null) return paymasterJson({ error: "Malformed outside execution." }, 400);
-  const firstSubmission = await consumeExecutionBudget(
-    limiter,
+  const charged: ChargedQuota = { limiter, hits: [], nowMs: Date.now() };
+  const account = invoke.user_address.toLowerCase();
+  const steps: Array<{ hit: RateLimitHit; refusal: (result: RateLimitResult) => Response }> = [
     {
-      rule: PAYMASTER_EXECUTE_PER_NONCE,
-      id: `${invoke.user_address.toLowerCase()}:${nonce}`,
-      untilSeconds: executeBefore,
+      hit: { rule: PAYMASTER_EXECUTE_PER_NONCE, id: `${account}:${nonce}`, untilSeconds: executeBefore },
+      refusal: () => paymasterJson({ error: EXECUTION_ALREADY_SUBMITTED }, 409),
     },
-    env
-  );
-  if (firstSubmission === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
-  if (!firstSubmission.allowed) return paymasterJson({ error: EXECUTION_ALREADY_SUBMITTED }, 409);
-  const account = await consumeExecutionBudget(
-    limiter,
-    { rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: invoke.user_address.toLowerCase() },
-    env
-  );
-  if (account === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
-  if (!account.allowed) {
-    return budgetRefused(
-      "This account has reached today's limit of sponsored transactions. Try again tomorrow.",
-      account.retryAfterSeconds
-    );
+    {
+      hit: { rule: PAYMASTER_EXECUTE_PER_ACCOUNT, id: account },
+      refusal: (r) =>
+        budgetRefused(
+          "This account has reached today's limit of sponsored transactions. Try again tomorrow.",
+          r.retryAfterSeconds
+        ),
+    },
+  ];
+  if (createsCircle) {
+    steps.push({
+      hit: { rule: PAYMASTER_CREATE_CIRCLE_PER_ACCOUNT, id: account },
+      refusal: (r) =>
+        budgetRefused(
+          "This account has reached today's limit of sponsored new circles. Try again tomorrow.",
+          r.retryAfterSeconds
+        ),
+    });
   }
-  // G3: one shared counter for the whole deployment, counted only after the account's own quota
-  // passed, so a single account can never use up the budget of everyone else.
-  const overall = await consumeExecutionBudget(limiter, { rule: dailyRule, id: OVERALL_ID }, env);
-  if (overall === "unavailable") return paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503);
-  if (!overall.allowed) return budgetRefused(DAILY_BUDGET_REACHED, overall.retryAfterSeconds);
-  return null;
+  // G3: one shared counter for the whole deployment, counted last, after the account's own
+  // quotas passed. A single account can use at most its own daily quota of that budget.
+  steps.push({
+    hit: { rule: dailyRule, id: OVERALL_ID },
+    refusal: (r) => budgetRefused(DAILY_BUDGET_REACHED, r.retryAfterSeconds),
+  });
+  for (const step of steps) {
+    const result = await consumeExecutionBudget(limiter, step.hit, env, charged.nowMs);
+    if (result === "unavailable" || !result.allowed) {
+      // The refused request gets no sponsored transaction: the quotas it already counted go
+      // back (the nonce stays used). A replay refused by its nonce has counted nothing else.
+      await refundQuota(charged);
+      return result === "unavailable"
+        ? paymasterJson({ error: QUOTA_STORE_UNAVAILABLE }, 503)
+        : step.refusal(result);
+    }
+    // The nonce is never handed back: the app signs a fresh outside execution for every
+    // attempt, and a refunded nonce would let a refused signed execution be replayed for free.
+    if (step.hit.rule !== PAYMASTER_EXECUTE_PER_NONCE) charged.hits.push(step.hit);
+  }
+  return charged;
+}
+
+/**
+ * The upstream definitely did not execute: an HTTP error status, or a JSON-RPC error object
+ * without a result. Timeouts and unreadable replies are not definite (the transaction may have
+ * gone out), so their quota stays counted.
+ */
+function isDefiniteUpstreamRefusal(json: unknown): boolean {
+  return Boolean(json && typeof json === "object" && "error" in json && !("result" in json));
 }
 
 const PAYMASTER_UPSTREAM_TIMEOUT_MS = 10_000;
@@ -527,11 +590,8 @@ export async function handlePaymasterPost(
 
   // R7 X-3: same bucket id as the shared limiter (IPv6 per /64, ::ffff:a.b.c.d as IPv4).
   const clientKey = clientBucketId(getPaymasterClientKey(request, env));
-  if (
-    !limiter.check(clientKey) ||
-    !overallLimiter.check(OVERALL_RATE_LIMIT_KEY)
-  ) {
-    return paymasterJson({ error: "Too many paymaster requests. Please try again shortly." }, 429);
+  if (!limiter.check(clientKey)) {
+    return paymasterJson({ error: TOO_MANY_PAYMASTER_REQUESTS }, 429);
   }
 
   let parsedBody: unknown;
@@ -558,9 +618,36 @@ export async function handlePaymasterPost(
     return paymasterJson({ error: validation.reason ?? "Request rejected by paymaster policy." }, validation.status ?? 403);
   }
 
+  // 2026-12-04 audit F-A: the overall caps count only requests that passed the policy, so
+  // malformed or refused requests from many IPs cannot lock everyone out of sponsorship.
+  // Executions skip them: they are bounded by the signed, per-account quotas and the daily budget,
+  // so a flood of (free, unsigned) quote requests cannot block signed executions either.
+  let charged: ChargedQuota | null = null;
   if (validation.upstreamBody.method === "paymaster_executeTransaction") {
-    const refused = await enforceAccountQuota(validation.upstreamBody.params.transaction.invoke, quota, env);
-    if (refused) return refused;
+    const quotaResult = await enforceAccountQuota(
+      validation.upstreamBody.params.transaction.invoke,
+      quota,
+      env,
+      validation.createsCircle === true
+    );
+    if (quotaResult instanceof Response) return quotaResult;
+    charged = quotaResult;
+  } else {
+    if (!overallLimiter.check(OVERALL_RATE_LIMIT_KEY)) {
+      return paymasterJson({ error: TOO_MANY_PAYMASTER_REQUESTS }, 429);
+    }
+    const overall = await (quota.overallLimiter ?? getRateLimiter()).consume([
+      { rule: PAYMASTER_OVERALL, id: OVERALL_ID },
+    ]);
+    if (!overall.allowed) {
+      return NextResponse.json(
+        { error: TOO_MANY_PAYMASTER_REQUESTS },
+        {
+          status: 429,
+          headers: { "retry-after": String(overall.retryAfterSeconds), "cache-control": "no-store" },
+        }
+      );
+    }
   }
 
   const deadline = AbortSignal.timeout(PAYMASTER_UPSTREAM_TIMEOUT_MS);
@@ -582,6 +669,7 @@ export async function handlePaymasterPost(
     if (!upstreamResponse.ok) {
       void upstreamResponse.body?.cancel().catch(() => undefined);
       console.error("Paymaster upstream error:", upstreamResponse.status);
+      if (charged) await refundQuota(charged);
       return paymasterJson({ error: "Paymaster sponsorship request failed." }, 502);
     }
 
@@ -598,6 +686,7 @@ export async function handlePaymasterPost(
     } catch {
       return paymasterJson({ error: "Paymaster service returned malformed JSON." }, 502);
     }
+    if (charged && isDefiniteUpstreamRefusal(upstreamJson)) await refundQuota(charged);
     // Never hand the client a credential the upstream echoed back.
     return paymasterJson(redactJsonStrings(upstreamJson, [apiKey, paymasterUrl]), 200);
   } catch {

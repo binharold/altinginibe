@@ -230,7 +230,10 @@
     "openInviteInstead": "Pumunta sa invite link",
     "privateModeOrganizerNotSupported": "Ang private mode (beta) ay para lang sa mga miyembro. Mag-sign out sa private mode at mag-sign in gamit ang passkey mo para gumawa ng paluwagan.",
     "estimatedPotLabel": "Tinatayang kabuuang pot bawat round",
-    "estimatedPotHint": "Batay sa {payers} nagbabayad na miyembro bawat round"
+    "estimatedPotHint": "Batay sa {payers} nagbabayad na miyembro bawat round",
+    "setupPendingHint": "Nasa on-chain na ang paluwagan mo, pero hindi na-save ang pangalan at detalye ng imbitasyon (abala o offline ang server). Walang nawala: tapusin ang setup mula sa device na ito.",
+    "finishSetupButton": "Tapusin ang setup",
+    "finishingSetup": "Tinatapos ang setup…"
   },
   "invite": {
     "title": "Imbitahan ang grupo mo",
@@ -390,7 +393,8 @@
     "PRIVATE_IDENTITY_MISMATCH": "Hindi makumpirma on-chain ang pribadong pagkakakilanlan mo para sa paluwagang ito. Walang naipadala. Ikonekta ulit ang wallet mo at subukan ulit.",
     "PRIVATE_WRONG_NETWORK": "Ilipat ang wallet mo sa Starknet Sepolia at kumonekta ulit. Walang naipadala.",
     "PRIVATE_INFRA_CHANGED": "Nagbago ang mga pribadong contract ng STRK20. Naka-pause ang private mode hanggang ma-update ang app. Walang naipadala.",
-    "PRIVATE_CALL_REJECTED": "Hindi pinapayagan ang aksyong ito para sa pribadong pagkakakilanlan (sa sarili nitong paluwagan lang ito puwedeng kumilos). Walang naipadala."
+    "PRIVATE_CALL_REJECTED": "Hindi pinapayagan ang aksyong ito para sa pribadong pagkakakilanlan (sa sarili nitong paluwagan lang ito puwedeng kumilos). Walang naipadala.",
+    "METADATA_PENDING": "Nasa on-chain na ang paluwagan mo, pero hindi pa na-save ang pangalan at detalye ng imbitasyon. I-tap ang “Tapusin ang setup” para subukan ulit."
   },
   "reminders": {
     "title": "Mga paalala sa bayad",

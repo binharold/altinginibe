@@ -165,7 +165,8 @@ const VAULT_RULES = {
 /**
  * Per-vault part of the shared rate limit, called by the handlers (MetadataDeps.limitVault)
  * only after cheap checks passed: claims and views after the invite code matched, organizer
- * writes after body validation and before any RPC. Returns Retry-After seconds or null.
+ * writes only after the organizer's signature checked out (2026-12-04 audit), so junk
+ * signatures cannot fill a circle's organizer bucket. Returns Retry-After seconds or null.
  */
 export async function limitVault(
   kind: VaultLimitKind,

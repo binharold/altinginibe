@@ -437,6 +437,10 @@ export async function getCachedOnChainStats(
     }
     const value = await loader();
     const entry = { value, expiresAt: nowMs + ttlMs };
+    // A scan that outlived its deadline may finish after a newer scan already cached a fresher
+    // result; never let the late, older snapshot replace it (here or in the shared store).
+    const current = statsCache.get(cacheKey);
+    if (current && current.expiresAt >= entry.expiresAt) return value;
     statsCache.set(cacheKey, entry);
     if (sharedStore) {
       await redisStatsCommand(sharedStore, ["SET", redisKey, JSON.stringify(entry), "PX", String(ttlMs)]);

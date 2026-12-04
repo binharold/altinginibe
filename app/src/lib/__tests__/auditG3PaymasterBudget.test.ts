@@ -19,10 +19,16 @@ import {
   type PaymasterQuotaOptions,
 } from "../paymasterHandler";
 import { InMemoryRateLimiter, type PaymasterPolicyDeps } from "../paymasterPolicy";
-import { MemoryRateLimiter, PAYMASTER_EXECUTE_PER_ACCOUNT, RedisRateLimiter } from "../rateLimit";
+import {
+  MemoryRateLimiter,
+  PAYMASTER_CREATE_CIRCLE_PER_ACCOUNT,
+  PAYMASTER_EXECUTE_PER_ACCOUNT,
+  RedisRateLimiter,
+} from "../rateLimit";
 import {
   CONTRIBUTE_BUNDLE,
   CONTRIBUTION,
+  CREATE_CIRCLE,
   executeBody,
   FACTORY,
   FORWARDER,
@@ -158,10 +164,12 @@ describe("G3: one shared daily budget for sponsored executions", () => {
     const res = await send(executeBody(CONTRIBUTE_BUNDLE()), { accountLimiter: redis, verifySignature: valid });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: QUOTA_STORE_UNAVAILABLE });
-    expect(keys.map((k) => k.split(":")[3])).toEqual(["paymaster", "paymaster", "paymaster"]);
+    expect(keys.map((k) => k.split(":")[3])).toEqual(["paymaster", "paymaster", "paymaster", "paymaster"]);
     expect(keys[0]).toContain("paymaster:execute:nonce");
     expect(keys[1]).toContain("paymaster:execute:account");
     expect(keys[2]).toContain("paymaster:execute:overall");
+    // 2026-12-04 audit: the refused execution hands the account's count back (never the nonce).
+    expect(keys[3]).toBe(keys[1]);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -220,5 +228,114 @@ describe("Bulgu 8: a passive or disabled proxy answers before any RPC read", () 
     );
     expect(res.status).toBe(200);
     expect(deps.reads.length).toBeGreaterThan(0);
+  });
+});
+
+describe("2026-12-04: per-account circle creations and refunds on a definite upstream refusal", () => {
+  beforeEach(() => {
+    resetPaymasterRateLimiter();
+    vi.stubEnv("PAYMASTER_ALLOW_SELF_HOSTED", "1");
+    vi.stubEnv("PAYMASTER_API_KEY", "test-secret-key");
+    vi.stubEnv("PAYMASTER_URL", "https://paymaster.example.invalid/rpc");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("caps sponsored circle creations per account, without touching its other executions", async () => {
+    okUpstream();
+    const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid };
+    for (let i = 0; i < PAYMASTER_CREATE_CIRCLE_PER_ACCOUNT.limit; i += 1) {
+      expect((await send(executeBody(CREATE_CIRCLE()), quota)).status).toBe(200);
+    }
+    const refused = await send(executeBody(CREATE_CIRCLE()), quota);
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    // The same account still contributes, and another account may still create.
+    expect((await send(executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(200);
+    expect((await send(executeBody(CREATE_CIRCLE(), { user: ACCOUNT_B }), quota)).status).toBe(200);
+  });
+
+  it("refunds the account quota and shared budget when the upstream definitely refuses", async () => {
+    vi.stubEnv("PAYMASTER_DAILY_EXECUTION_BUDGET", "2");
+    const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid };
+    const refusal = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 2, error: { code: 163, message: "no" } }), {
+        status: 200,
+      })
+    );
+    for (let i = 0; i < 5; i += 1) {
+      expect((await send(executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(200);
+    }
+    refusal.mockImplementation(async () => new Response("bad gateway", { status: 502 }));
+    for (let i = 0; i < 5; i += 1) {
+      expect((await send(executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(502);
+    }
+    // Ten refused executions used none of the budget of 2.
+    okUpstream();
+    expect((await send(executeBody(CONTRIBUTE_BUNDLE()), quota)).status).toBe(200);
+    expect((await send(executeBody(CONTRIBUTE_BUNDLE(), { user: ACCOUNT_B }), quota)).status).toBe(200);
+    const full = await send(executeBody(CONTRIBUTE_BUNDLE(), { user: ACCOUNT_C }), quota);
+    expect(full.status).toBe(429);
+    expect(await full.json()).toEqual({ error: DAILY_BUDGET_REACHED });
+  });
+
+  it("never refunds the nonce: a refused execution cannot be replayed", async () => {
+    const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("bad gateway", { status: 502 }));
+    const body = executeBody(CONTRIBUTE_BUNDLE());
+    expect((await send(body, quota)).status).toBe(502);
+    const replay = okUpstream();
+    const before = replay.mock.calls.length;
+    expect((await send(body, quota)).status).toBe(409);
+    expect(replay.mock.calls.length).toBe(before);
+  });
+
+  it("keeps the charge when the upstream outcome is unknown (timeout or malformed reply)", async () => {
+    vi.stubEnv("PAYMASTER_DAILY_EXECUTION_BUDGET", "1");
+    const quota = { accountLimiter: new MemoryRateLimiter(), verifySignature: valid };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("not json", { status: 200 }));
+    const unknown = await send(executeBody(CONTRIBUTE_BUNDLE()), quota);
+    expect(unknown.status).not.toBe(200);
+    okUpstream();
+    const full = await send(executeBody(CONTRIBUTE_BUNDLE(), { user: ACCOUNT_B }), quota);
+    expect(full.status).toBe(429);
+    expect(await full.json()).toEqual({ error: DAILY_BUDGET_REACHED });
+  });
+});
+
+describe("2026-12-04: rate limiter release", () => {
+  const rule = { scope: "test:release", limit: 2, windowSeconds: 60 };
+
+  it("memory: a released hit can be used again, never below zero", async () => {
+    const limiter = new MemoryRateLimiter();
+    expect((await limiter.consume([{ rule, id: "a" }], 0)).allowed).toBe(true);
+    expect((await limiter.consume([{ rule, id: "a" }], 0)).allowed).toBe(true);
+    expect((await limiter.consume([{ rule, id: "a" }], 0)).allowed).toBe(false);
+    await limiter.release([{ rule, id: "a" }], 0);
+    await limiter.release([{ rule, id: "a" }], 0);
+    await limiter.release([{ rule, id: "a" }], 0);
+    await limiter.release([{ rule, id: "a" }], 0);
+    expect((await limiter.consume([{ rule, id: "a" }], 0)).allowed).toBe(true);
+    expect((await limiter.consume([{ rule, id: "a" }], 0)).allowed).toBe(true);
+    expect((await limiter.consume([{ rule, id: "a" }], 0)).allowed).toBe(false);
+  });
+
+  it("redis: release sends the guarded DECR script and never throws on a store failure", async () => {
+    const bodies: string[] = [];
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return new Response(JSON.stringify({ result: 0 }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const limiter = new RedisRateLimiter({ url: "https://redis.example.invalid", token: "t", fetch: fetchImpl });
+    await limiter.release([{ rule, id: "a" }], 0);
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0])[1]).toContain("DECR");
+
+    const down = (async () => new Response("down", { status: 500 })) as unknown as typeof fetch;
+    const failing = new RedisRateLimiter({ url: "https://redis.example.invalid", token: "t", fetch: down });
+    await expect(failing.release([{ rule, id: "a" }], 0)).resolves.toBeUndefined();
   });
 });

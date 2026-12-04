@@ -2,6 +2,18 @@
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
+## Yeni: 4 Aralık güvenlik düzeltmeleri (PR açık, birleştirilmedi)
+
+- 14 bulguluk incelemenin düzeltmeleri `claude/friendly-heisenberg-ogufcr` dalında, PR olarak açık. Para kaybı riski olan bulgu yoktu; kontratlara dokunulmadı.
+- Düzeltilenler:
+  - çöp isteklerin herkesin gazsız işlemini durdurması;
+  - kayıt hatasında çemberin isimsiz kalması (artık "Kurulumu tamamla" düğmesi var);
+  - sahte isimlerin yeni katılımları kilitlemesi;
+  - otomatik kapatıcının yeni çemberlere hiç ulaşmaması ve hatayı sessizce yutması;
+  - sponsor bütçesinin başarısız işlemlerde boşa gitmesi.
+- Değiştirilmeyen 3 madde ve nedenleri: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
+- Tüm testler geçti (1199 uygulama, 106 kontrat). İsterseniz PR'ı GitHub'da inceleyip birleştirin.
+
 ## Şu anki durum (2 Aralık akşam)
 
 - **Ad: Crewturn.** Alan adlarını almak ve marka araştırması sizde (aşağıda **Marka**). Depo adı ve klasörler `altinginibe` olarak kaldı.

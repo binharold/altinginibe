@@ -497,8 +497,6 @@ export async function handleRegister(
 
   const vault = normalizeFelt(body.vault);
   const address = normalizeFelt(body.address);
-  const limited = await vaultLimited(deps, "organizer", vault);
-  if (limited) return limited;
   // R12 F-02: an RPC outage here is a 503, never an unhandled 500.
   let organizer: string;
   let chainId: string;
@@ -530,6 +528,12 @@ export async function handleRegister(
   const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
   if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
+  // 2026-12-04 audit: the per-vault organizer bucket counts only writes the organizer really
+  // signed. Counted earlier, anyone who knows the (public) vault address could fill it with
+  // junk signatures and keep the organizer from registering a brand-new circle. The per-IP
+  // write limit (limitMetadataRequest) still bounds the RPC work of junk requests.
+  const limited = await vaultLimited(deps, "organizer", vault);
+  if (limited) return limited;
 
   const issuedAt = body.issuedAt as number;
   const existingRecord = await deps.store.get(vault);
@@ -640,8 +644,6 @@ export async function handleAddInviteCode(
   }
   const vault = normalizeFelt(vaultRaw);
   const address = normalizeFelt(body.address);
-  const limited = await vaultLimited(deps, "organizer", vault);
-  if (limited) return limited;
   // R12 F-02: an RPC outage here is a 503, never an unhandled 500.
   let organizer: string;
   let chainId: string;
@@ -664,6 +666,12 @@ export async function handleAddInviteCode(
   const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
   if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
+  // 2026-12-04 audit: the per-vault organizer bucket counts only writes the organizer really
+  // signed. Counted earlier, anyone who knows the (public) vault address could fill it with
+  // junk signatures and keep the organizer from registering a brand-new circle. The per-IP
+  // write limit (limitMetadataRequest) still bounds the RPC work of junk requests.
+  const limited = await vaultLimited(deps, "organizer", vault);
+  if (limited) return limited;
 
   const issuedAt = body.issuedAt as number;
   const hash = body.inviteCodeHash;
@@ -860,7 +868,10 @@ export async function handleClaim(
     if (!verified && !replacesOwnUnverified) {
       const unverified = Object.values(current.claims).filter(isUnverifiedClaim).length;
       if (unverified >= MAX_UNVERIFIED_CLAIMS_PER_CIRCLE) {
-        return { record: null, result: fail(429, "Too many pending unverified claims for this circle.") };
+        return {
+          record: null,
+          result: fail(429, "Too many pending unverified claims for this circle.", "UNVERIFIED_CAP"),
+        };
       }
     }
     current.claims[address] = {

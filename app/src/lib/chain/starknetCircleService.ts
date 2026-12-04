@@ -275,6 +275,52 @@ export type PrivateClaimOutcome =
  * may succeed later; nothing else does (XCF-5). A TypeError thrown by the signer or by
  * signature formatting is not a network error and is never retried.
  */
+/**
+ * 2026-12-04 audit F-B: waits between attempts of the organizer's register write once the
+ * new vault exists (first attempt immediately). Only rate limits (429), server errors (5xx)
+ * and transport failures are retried; each attempt is signed again with a fresh issued_at.
+ */
+export const REGISTER_RETRY_DELAYS_MS: readonly number[] = [0, 2_000, 6_000];
+/** A Retry-After longer than this is not waited out inside one create flow. */
+export const REGISTER_MAX_RETRY_AFTER_SECONDS = 30;
+
+/**
+ * The vault exists on-chain but its name, timezone and invite-code hash are not stored yet
+ * (F-B). Nothing is lost: the fields stay on this service and finishPendingSetup(vault) stores
+ * them and finishes the organizer's own setup, without deploying a second vault.
+ */
+export class RegistrationPendingError extends CircleTxError {
+  constructor(
+    public readonly vault: Address,
+    options?: { cause?: unknown }
+  ) {
+    super("METADATA_PENDING", { cause: options?.cause, message: "Circle created; its details are not saved yet." });
+    this.name = "RegistrationPendingError";
+  }
+}
+
+/** What finishPendingSetup still has to do for a vault whose register write failed. */
+interface PendingSetup {
+  organizer: Address;
+  fields: {
+    name: string;
+    homeTimezone: string;
+    localTime: string;
+    inviteCodeHash: string;
+    organizerName: string;
+  };
+  mode: "rotating" | "savings";
+  /** Rotating circles: the organizer also joins (CreateCircleInput.organizerIsMember). */
+  organizerJoins: boolean;
+  /** Savings circles: the first schedule to propose and confirm. */
+  schedule?: { deadlines: number[]; unlockAt: number };
+}
+
+/** 429 UNVERIFIED_CAP from the claim route (see MetadataErrorCode). */
+export function isUnverifiedCapError(err: unknown): boolean {
+  return err instanceof MetadataError && err.status === 429 && err.code === "UNVERIFIED_CAP";
+}
+
 export function isRetryableClaimError(err: unknown): boolean {
   if (err instanceof MetadataError) {
     return err.status === 429 || (err.status >= 500 && err.status <= 599);
@@ -537,6 +583,8 @@ export class StarknetCircleService implements CircleService {
   private readonly keyring: InviteKeyring;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  /** Vaults created on this device whose register write has not succeeded yet (F-B). */
+  private readonly pendingSetups = new Map<Address, PendingSetup>();
   private readonly slotWaitTimeoutMs: number;
   private readonly ensureSessionCovers?: (vault: Address) => Promise<void>;
   private readonly displayNames: DisplayNameStore;
@@ -1164,6 +1212,102 @@ export class StarknetCircleService implements CircleService {
     return issuedAt;
   }
 
+  /**
+   * The organizer's register write for a vault this service just created (F-B). Retries
+   * rate limits, server errors and transport failures (REGISTER_RETRY_DELAYS_MS, honouring a
+   * short Retry-After). When it still fails, the fields stay in pendingSetups and a
+   * RegistrationPendingError tells the caller to offer finishPendingSetup(vault); a permanent
+   * refusal from the server (4xx other than 429) is thrown as it is.
+   */
+  private async registerNewVault(
+    signer: CircleSigner,
+    vault: Address,
+    organizerAddress: Address,
+    pending: PendingSetup
+  ): Promise<void> {
+    const key = normalizeFelt(vault);
+    this.pendingSetups.set(key, pending);
+    try {
+      await this.registerWithRetry(signer, key, pending.fields, organizerAddress);
+    } catch (err) {
+      // The server refused these fields for good (bad input, not the organizer, replay):
+      // retrying cannot help, so the caller sees that error. Anything else (rate limit,
+      // outage, network, a cancelled signing prompt) leaves the setup pending.
+      if (err instanceof MetadataError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+        this.pendingSetups.delete(key);
+        throw err;
+      }
+      throw new RegistrationPendingError(key, { cause: err });
+    }
+    this.pendingSetups.delete(key);
+  }
+
+  private async registerWithRetry(
+    signer: CircleSigner,
+    vault: Address,
+    fields: PendingSetup["fields"],
+    organizerAddress: Address
+  ): Promise<void> {
+    let lastError: unknown;
+    let retryAfterMs = 0;
+    for (let i = 0; i < REGISTER_RETRY_DELAYS_MS.length; i += 1) {
+      const delay = Math.max(REGISTER_RETRY_DELAYS_MS[i], retryAfterMs);
+      if (delay > 0) await this.sleep(delay);
+      try {
+        await this.signedWrite(
+          signer,
+          "register",
+          vault,
+          fields,
+          (signed) =>
+            this.metadata.register({
+              vault,
+              ...fields,
+              address: normalizeFelt(signer.address),
+              ...signed,
+            }),
+          organizerAddress
+        );
+        return;
+      } catch (err) {
+        lastError = err;
+        if (!isRetryableClaimError(err)) throw err;
+        const wait = err instanceof MetadataError ? err.retryAfterSeconds : undefined;
+        if (wait !== undefined && wait > REGISTER_MAX_RETRY_AFTER_SECONDS) break;
+        retryAfterMs = wait === undefined ? 0 : wait * 1000;
+      }
+    }
+    throw lastError;
+  }
+
+  /** True when this device created `vault` and its register write still has to succeed. */
+  hasPendingSetup(vault: Address): boolean {
+    return this.pendingSetups.has(normalizeFelt(vault));
+  }
+
+  /**
+   * Finishes a circle whose register write failed after the vault was created (F-B): stores
+   * the name, timezone and invite-code hash, then runs the organizer's own setup that the
+   * create flow skipped (join for a rotating circle; join, schedule and consent for a savings
+   * circle). Safe to repeat: only the missing steps run. Throws RegistrationPendingError again
+   * while the metadata server keeps refusing with a retryable error.
+   */
+  async finishPendingSetup(vaultAddress: Address): Promise<CircleDetails> {
+    const vault = normalizeFelt(vaultAddress);
+    const pending = this.pendingSetups.get(vault);
+    if (!pending) return this.readDetails(vault);
+    const signer = this.requireSigner(pending.organizer);
+    await this.registerNewVault(signer, vault, pending.organizer, pending);
+    if (pending.mode === "savings") {
+      await this.ensureSessionCovers?.(vault);
+      await this.finishSavingsSetup(vault, pending.organizer, pending.schedule);
+      return this.readDetails(vault);
+    }
+    if (pending.organizerJoins) return this.ensureOrganizerJoined(vault);
+    this.keyring.setLastUsed(vault);
+    return this.readDetails(vault);
+  }
+
   async createCircle(
     input: CreateCircleInput,
     organizerAddress: Address
@@ -1208,20 +1352,12 @@ export class StarknetCircleService implements CircleService {
       inviteCodeHash: await sha256Hex(inviteCode),
       organizerName,
     };
-    await this.signedWrite(
-      signer,
-      "register",
-      vault,
+    await this.registerNewVault(signer, vault, organizerAddress, {
+      organizer: normalizeFelt(signer.address),
       fields,
-      (signed) =>
-        this.metadata.register({
-          vault,
-          ...fields,
-          address: normalizeFelt(signer.address),
-          ...signed,
-        }),
-      organizerAddress
-    );
+      mode: "rotating",
+      organizerJoins: input.organizerIsMember !== false,
+    });
 
     if (input.organizerIsMember !== false) {
       // Refresh passkey session policies so request_join & approve_member on the
@@ -1347,7 +1483,15 @@ export class StarknetCircleService implements CircleService {
       // unverified: the verified re-claim after request_join then evicts the squatter
       // (server rule R8 F3). A verified or seed holder, or an unreadable list, keeps
       // the error so the user picks another name.
-      if (!(await this.nameHeldOnlyByUnverified(vault, member.displayName, expectedAccount, error))) {
+      // 2026-12-04 audit F-C: the per-circle cap on unverified claims refuses this first
+      // (unverified) claim with 429 UNVERIFIED_CAP when others filled it. Only undeployed
+      // accounts write unverified claims and the verified re-claim after request_join is
+      // not counted against that cap, so the join goes ahead and the name follows.
+      const unverifiedCapFull = isUnverifiedCapError(error);
+      if (
+        !unverifiedCapFull &&
+        !(await this.nameHeldOnlyByUnverified(vault, member.displayName, expectedAccount, error))
+      ) {
         throw error;
       }
       first = { verified: false };
@@ -2542,14 +2686,13 @@ export class StarknetCircleService implements CircleService {
       inviteCodeHash: await sha256Hex(inviteCode),
       organizerName,
     };
-    await this.signedWrite(
-      signer,
-      "register",
-      vault,
+    await this.registerNewVault(signer, vault, organizerAddress, {
+      organizer: normalizeFelt(signer.address),
       fields,
-      (signed) => this.metadata.register({ vault, ...fields, address: normalizeFelt(signer.address), ...signed }),
-      organizerAddress
-    );
+      mode: "savings",
+      organizerJoins: true,
+      schedule,
+    });
     await this.ensureSessionCovers?.(vault);
     await this.finishSavingsSetup(vault, organizerAddress, schedule);
     return this.readDetails(vault);

@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { CircleTxError } from "@/lib/chain/errors";
+import { RegistrationPendingError } from "@/lib/chain/starknetCircleService";
 import { MAX_CIRCLE_NAME_LENGTH } from "@/lib/circleRules";
 import { MAX_MEMBER_COUNT, MIN_MEMBER_COUNT, formatLocalDateTime, formatMoney, parseUsdcAmount } from "@/lib/dates";
 import {
@@ -13,7 +14,7 @@ import {
   validateSavingsSchedule,
 } from "@/lib/savings/schedule";
 import { COMMON_TIMEZONES, getDeviceTimeZone } from "@/lib/schedule";
-import { getCircleService } from "@/lib/services";
+import { getChainCircleService, getCircleService } from "@/lib/services";
 import type { PeriodKind } from "@/lib/types";
 import { ensureSessionCovers, SessionRefreshError } from "@/lib/wallets/session";
 import { IconShield, IconSpinner } from "@/components/Icons";
@@ -71,6 +72,9 @@ export function SavingsCreateForm({
   const [pendingSessionVault, setPendingSessionVault] = useState<string | null>(null);
   const [pendingSchedule, setPendingSchedule] = useState<{ deadlines: number[]; unlockAt: number } | null>(null);
   const [approvingSession, setApprovingSession] = useState(false);
+  // 2026-12-04 audit F-B: the vault exists but its register write failed; finish from here.
+  const [pendingSetupVault, setPendingSetupVault] = useState<string | null>(null);
+  const [finishingSetup, setFinishingSetup] = useState(false);
 
   const maxDelay = maxUnlockDelayDays(periodKind);
   const delay = Math.min(Math.max(1, unlockDelayDays), maxDelay);
@@ -155,7 +159,11 @@ export function SavingsCreateForm({
       );
       onCreated(created.circle.id);
     } catch (err) {
-      if (err instanceof SessionRefreshError) {
+      if (err instanceof RegistrationPendingError) {
+        setPendingSetupVault(err.vault);
+        setPendingSchedule(submittedSchedule);
+        setError(tErr("METADATA_PENDING"));
+      } else if (err instanceof SessionRefreshError) {
         setPendingSessionVault(err.vault);
         setPendingSchedule(submittedSchedule);
         setError(tCreate("sessionApprovalRequired"));
@@ -163,6 +171,29 @@ export function SavingsCreateForm({
         setError(err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("error"));
       }
       setSubmitting(false);
+    }
+  }
+
+  async function handleFinishSetup() {
+    if (!pendingSetupVault || finishingSetup) return;
+    const vault = pendingSetupVault;
+    setFinishingSetup(true);
+    setError(null);
+    try {
+      await getChainCircleService().finishPendingSetup(vault);
+      onCreated(vault);
+    } catch (err) {
+      if (err instanceof RegistrationPendingError) {
+        setError(tErr("METADATA_PENDING"));
+      } else if (err instanceof SessionRefreshError) {
+        // Details are saved; only the organizer's own setup still needs the session.
+        setPendingSetupVault(null);
+        setPendingSessionVault(err.vault);
+        setError(tCreate("sessionApprovalRequired"));
+      } else {
+        setError(err instanceof CircleTxError ? tErr(err.key as "UNKNOWN") : t("error"));
+      }
+      setFinishingSetup(false);
     }
   }
 
@@ -357,6 +388,21 @@ export function SavingsCreateForm({
         </p>
       )}
 
+      {pendingSetupVault && (
+        <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+          <p className="leading-relaxed">{tCreate("setupPendingHint")}</p>
+          <button
+            type="button"
+            disabled={finishingSetup}
+            onClick={() => void handleFinishSetup()}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+          >
+            {finishingSetup && <IconSpinner className="h-3.5 w-3.5 animate-spin" />}
+            <span>{finishingSetup ? tCreate("finishingSetup") : tCreate("finishSetupButton")}</span>
+          </button>
+        </div>
+      )}
+
       {pendingSessionVault && (
         <div className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
           <p className="leading-relaxed">{tCreate("sessionApprovalHint")}</p>
@@ -384,7 +430,7 @@ export function SavingsCreateForm({
 
       <button
         type="submit"
-        disabled={submitting || !plan || Boolean(pendingSessionVault)}
+        disabled={submitting || !plan || Boolean(pendingSessionVault) || Boolean(pendingSetupVault)}
         className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60"
       >
         {submitting && <IconSpinner className="h-4 w-4 animate-spin" />}

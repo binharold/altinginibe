@@ -15,7 +15,10 @@ import { planKeeperActions, type KeeperAction } from "./plan";
 
 /** Upper bound on calls per circle and per run, so one misbehaving vault cannot loop. */
 export const KEEPER_MAX_ACTIONS_PER_CIRCLE = 8;
-/** Upper bound on circles per run (the oldest first); the next run continues. */
+/**
+ * Upper bound on circles per factory and run. With more circles than this, the caller moves
+ * `windowStart` between runs (scripts/keeper.sh uses the hour) so every circle is reached.
+ */
 export const KEEPER_MAX_CIRCLES = 200;
 
 export interface KeeperOutcome {
@@ -60,35 +63,44 @@ export function createKeeperService(config: ChainConfig, rpc: ChainRpc, signer: 
 /**
  * Vaults created by the configured factories (rotating and, when set, savings), oldest first.
  * Outside devnet a factory without a known deploy block is skipped: never a scan from block 0.
+ * Each factory yields at most KEEPER_MAX_CIRCLES vaults, taken from position `windowStart`
+ * (wrapping around), so a growing factory cannot starve its newest circles forever.
  */
-export async function discoverVaults(rpc: ChainRpc, config: ChainConfig): Promise<Address[]> {
+export async function discoverVaults(
+  rpc: ChainRpc,
+  config: ChainConfig,
+  options: { windowStart?: number } = {}
+): Promise<Address[]> {
   const factories: Array<{ address: Address; fromBlock?: number }> = [
     { address: config.factoryAddress, fromBlock: config.deployBlock },
   ];
   if (config.savingsFactoryAddress) {
     factories.push({ address: config.savingsFactoryAddress, fromBlock: config.savingsDeployBlock });
   }
+  const rawStart = options.windowStart ?? 0;
+  const windowStart = Number.isSafeInteger(rawStart) && rawStart > 0 ? rawStart : 0;
   const selector = selectorOf(CONTRACT_EVENTS.circleCreated);
   const seen = new Set<Address>();
   const vaults: Address[] = [];
   for (const factory of factories) {
     if (config.network !== "devnet" && !factory.fromBlock) continue;
     const scan = await rpc.getEvents({ address: factory.address, keys: [[selector]], fromBlock: factory.fromBlock });
-    let perFactory = 0;
+    const own: Address[] = [];
     for (const e of scan.events) {
-      if (perFactory >= KEEPER_MAX_CIRCLES) break;
       if (BigInt(e.fromAddress) !== BigInt(factory.address) || e.keys.length < 3) continue;
       try {
         const vault = normalizeFelt(e.keys[2]);
         if (!seen.has(vault)) {
           seen.add(vault);
-          vaults.push(vault);
-          perFactory += 1;
+          own.push(vault);
         }
       } catch {
         continue;
       }
     }
+    const take = Math.min(own.length, KEEPER_MAX_CIRCLES);
+    const start = own.length > KEEPER_MAX_CIRCLES ? windowStart % own.length : 0;
+    for (let i = 0; i < take; i += 1) vaults.push(own[(start + i) % own.length]);
   }
   return vaults;
 }

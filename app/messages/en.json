@@ -230,7 +230,10 @@
     "openInviteInstead": "Go to invite link",
     "privateModeOrganizerNotSupported": "Private mode (beta) is for members only. Sign out of private mode and sign in with your passkey to create a circle.",
     "estimatedPotLabel": "Estimated round pot",
-    "estimatedPotHint": "Based on {payers} paying members per round"
+    "estimatedPotHint": "Based on {payers} paying members per round",
+    "setupPendingHint": "Your circle exists on-chain, but saving its name and invite details failed (the server was busy or offline). Nothing is lost: finish the setup from this device.",
+    "finishSetupButton": "Finish setup",
+    "finishingSetup": "Finishing setup…"
   },
   "invite": {
     "title": "Invite your group",
@@ -390,7 +393,8 @@
     "PRIVATE_IDENTITY_MISMATCH": "Your private identity for this circle could not be confirmed on-chain. Nothing was sent. Reconnect your wallet and try again.",
     "PRIVATE_WRONG_NETWORK": "Switch your wallet to Starknet Sepolia and connect again. Nothing was sent.",
     "PRIVATE_INFRA_CHANGED": "The STRK20 private contracts changed. Private mode is paused until the app is updated. Nothing was sent.",
-    "PRIVATE_CALL_REJECTED": "This action is not allowed for a private identity (it may only act on its own circle). Nothing was sent."
+    "PRIVATE_CALL_REJECTED": "This action is not allowed for a private identity (it may only act on its own circle). Nothing was sent.",
+    "METADATA_PENDING": "Your circle is on-chain, but its name and invite details could not be saved yet. Tap “Finish setup” to try again."
   },
   "reminders": {
     "title": "Payment reminders",

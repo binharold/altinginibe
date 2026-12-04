@@ -19,8 +19,6 @@ import {
   METADATA_WRITE_PER_IP,
   METADATA_WRITE_PER_VAULT,
   RATE_LIMIT_SCRIPT,
-  OVERALL_ID,
-  PAYMASTER_OVERALL,
   PAYMASTER_PER_IP,
   RedisRateLimiter,
   REDIS_FALLBACK_WARNING,
@@ -298,10 +296,9 @@ describe("limiter selection and responses", () => {
       expect(res.headers.get("retry-after")).toBe("42");
     }
     expect(await responses[3].json()).toEqual({ error: "Too many paymaster requests. Please try again shortly." });
-    expect(limiter.calls[3]).toEqual([
-      { rule: PAYMASTER_PER_IP, id: SHARED_RATE_LIMIT_KEY },
-      { rule: PAYMASTER_OVERALL, id: OVERALL_ID },
-    ]);
+    // 2026-12-04 audit F-A: only the per-IP limit runs before the body is read; the overall
+    // cap (PAYMASTER_OVERALL) is counted inside the handler after the policy check.
+    expect(limiter.calls[3]).toEqual([{ rule: PAYMASTER_PER_IP, id: SHARED_RATE_LIMIT_KEY }]);
   });
 
   it("keeps the shared bucket generous enough for devnet e2e and Playwright", () => {

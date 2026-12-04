@@ -86,6 +86,8 @@ export interface PolicyValidationResult {
    * validated values. Present only when `allowed` is true.
    */
   upstreamBody?: PaymasterUpstreamBody;
+  /** True when a sponsored call is factory.create_circle (it deploys a new vault). */
+  createsCircle?: boolean;
 }
 
 // ---------------------------------------------------------------- upstream body types
@@ -988,7 +990,11 @@ export async function validatePaymasterRequest(
   }
   const verdict = await validateSponsoredCalls(parsed.policyCalls, deps, parsed.userAddress);
   if (!verdict.allowed) return verdict;
-  return { allowed: true, upstreamBody: parsed.upstreamBody };
+  return {
+    allowed: true,
+    upstreamBody: parsed.upstreamBody,
+    createsCircle: parsed.policyCalls.some((c) => c.entrypoint === FACTORY_ENTRYPOINTS.createCircle),
+  };
 }
 
 /**
