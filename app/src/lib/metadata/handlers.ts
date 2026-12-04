@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import { VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
 import type { ChainRpc } from "../chain/rpc";
-import { isHexAddress, readVaultOrganizer, verifyVaultPin } from "../chain/vaultPin";
+import { isHexAddress, readVaultOrganizer, verifyVaultPin, type VaultMode } from "../chain/vaultPin";
 import { validateCircleName } from "../circleRules";
 import type { MetadataStore } from "./store";
 import {
@@ -392,8 +392,42 @@ async function findUnlinkedBlockers(
   return unlinked;
 }
 
-/** Deletes the released holders, but only if their claim is still the exact one that was checked. */
-function releaseUnlinked(claims: Record<string, MemberClaim>, released: Map<string, MemberClaim>): void {
+const MAX_REPLAY_WATERMARKS = 200;
+
+function pruneReplayWatermarks(
+  watermarks: Record<string, number> | undefined,
+  now: number
+): Record<string, number> | undefined {
+  if (!watermarks) return undefined;
+  const cutoff = now - (SIGNATURE_MAX_AGE_SECONDS + SIGNATURE_MAX_FUTURE_SKEW_SECONDS);
+  const kept = Object.entries(watermarks)
+    .filter(([, ts]) => typeof ts === "number" && Number.isFinite(ts) && ts >= cutoff)
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, MAX_REPLAY_WATERMARKS);
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+
+function recordSpentProofTx(
+  spent: Record<string, number> | undefined,
+  proofTx: string,
+  now: number
+): Record<string, number> {
+  const next: Record<string, number> = { ...(spent ?? {}), [normalizeFelt(proofTx)]: now };
+  const entries = Object.entries(next);
+  if (entries.length <= MAX_REPLAY_WATERMARKS) return next;
+  return Object.fromEntries(entries.sort(([, a], [, b]) => b - a).slice(0, MAX_REPLAY_WATERMARKS));
+}
+
+/**
+ * Deletes the released holders, but only if their claim is still the exact one that was checked.
+ * Retains short-lived issued_at / proofTx watermarks so released claims cannot be replayed.
+ */
+function releaseUnlinked(
+  claims: Record<string, MemberClaim>,
+  released: Map<string, MemberClaim>,
+  record?: Pick<CircleMetadataRecord, "lastClaimIssuedAt" | "spentPrivateProofTxs">,
+  now?: number
+): void {
   for (const [slot, checked] of released) {
     const current = claims[slot];
     if (
@@ -406,7 +440,23 @@ function releaseUnlinked(claims: Record<string, MemberClaim>, released: Map<stri
       current.proofTx === checked.proofTx
     ) {
       delete claims[slot];
+      if (record && typeof current.issuedAt === "number") {
+        record.lastClaimIssuedAt ??= {};
+        const prev = record.lastClaimIssuedAt[slot];
+        record.lastClaimIssuedAt[slot] =
+          prev === undefined ? current.issuedAt : Math.max(prev, current.issuedAt);
+      }
+      if (record && current.source === "private" && current.proofTx) {
+        record.spentPrivateProofTxs = recordSpentProofTx(
+          record.spentPrivateProofTxs,
+          current.proofTx,
+          now ?? current.claimedAt
+        );
+      }
     }
+  }
+  if (record && now !== undefined) {
+    record.lastClaimIssuedAt = pruneReplayWatermarks(record.lastClaimIssuedAt, now);
   }
 }
 
@@ -452,9 +502,11 @@ export async function handleRegister(
   // R12 F-02: an RPC outage here is a 503, never an unhandled 500.
   let organizer: string;
   let chainId: string;
+  let pinMode: VaultMode;
   try {
     const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
     if (!pin.ok) return fail(404, "Unknown circle.");
+    pinMode = pin.mode;
     organizer = await readVaultOrganizer(deps.rpc, vault);
     chainId = await deps.rpc.getChainId();
   } catch {
@@ -493,7 +545,8 @@ export async function handleRegister(
   const homeTimezone = body.homeTimezone;
   const localTime = body.localTime;
   const inviteCodeHash = body.inviteCodeHash;
-  const deployBlock = deps.config.deployBlock;
+  const deployBlock =
+    pinMode === "savings" ? deps.config.savingsDeployBlock : deps.config.deployBlock;
   const factoryBound =
     typeof deployBlock === "number" && Number.isInteger(deployBlock) && deployBlock > 0
       ? deployBlock
@@ -504,8 +557,12 @@ export async function handleRegister(
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
     const claims: Record<string, MemberClaim> = existing?.claims ?? {};
+    const watermarkState: Pick<CircleMetadataRecord, "lastClaimIssuedAt" | "spentPrivateProofTxs"> = {
+      lastClaimIssuedAt: existing?.lastClaimIssuedAt ? { ...existing.lastClaimIssuedAt } : undefined,
+      spentPrivateProofTxs: existing?.spentPrivateProofTxs ? { ...existing.spentPrivateProofTxs } : undefined,
+    };
     pruneExpiredClaims(claims, now);
-    releaseUnlinked(claims, released);
+    releaseUnlinked(claims, released, watermarkState, now);
     // The organizer's name is reserved once registered; it may not take a member's name either.
     // R8 F3: the organizer is verified, so it displaces an unverified squatter on its name.
     const conflict = nameConflict(claims, address, organizerName, true);
@@ -520,6 +577,7 @@ export async function handleRegister(
       source: "signature",
       claimedAt: now,
       issuedAt,
+      signatureConfirmed: true,
     };
     return {
       record: {
@@ -537,6 +595,10 @@ export async function handleRegister(
         // block qualifies; anything else (including an older stored value) is dropped.
         ...(factoryBound === undefined ? {} : { fromBlock: factoryBound }),
         claims,
+        ...(watermarkState.lastClaimIssuedAt ? { lastClaimIssuedAt: watermarkState.lastClaimIssuedAt } : {}),
+        ...(watermarkState.spentPrivateProofTxs
+          ? { spentPrivateProofTxs: watermarkState.spentPrivateProofTxs }
+          : {}),
       },
       result: { status: 200, body: { ok: true as const } },
     };
@@ -754,7 +816,8 @@ export async function handleClaim(
       return { record: null, result: fail(404, "Not found.") };
     }
     pruneExpiredClaims(current.claims, now);
-    releaseUnlinked(current.claims, released);
+    releaseUnlinked(current.claims, released, current, now);
+    current.lastClaimIssuedAt = pruneReplayWatermarks(current.lastClaimIssuedAt, now);
     const existing = current.claims[address];
     // 2026-12-01 audit, G1: the account itself (VALID signature) is no longer linked on-chain
     // (just checked: the organizer rejected or removed it, or it left while Forming), so its
@@ -770,11 +833,17 @@ export async function handleClaim(
     if (existing?.source === "private") {
       return { record: null, result: fail(409, "A name already exists for this account.") };
     }
-    // R8 A-3: a verified claim always replaces the same address's unverified one, even
-    // if that one carries a newer (future-dated) issued_at; otherwise anyone could lock
-    // an undeployed address's slot. The replay guard stays for every other pair.
-    const upgradesUnverified = verified && existing !== undefined && !existing.verified;
-    if (existing && !upgradesUnverified && isReplay(issuedAt, existing.issuedAt)) {
+    // R8 A-3: a verified claim replaces an unconfirmed (undeployed) unverified claim even if
+    // that squatter carried a newer issued_at. Once a signature was confirmed on-chain (or
+    // recorded in the post-release watermark), older signatures can never roll it back.
+    const upgradesUnconfirmed =
+      verified && existing !== undefined && !existing.verified && existing.signatureConfirmed !== true;
+    const watermark = current.lastClaimIssuedAt?.[address];
+    const lastAccepted =
+      existing?.issuedAt !== undefined && watermark !== undefined
+        ? Math.max(existing.issuedAt, watermark)
+        : existing?.issuedAt ?? watermark;
+    if (lastAccepted !== undefined && !upgradesUnconfirmed && isReplay(issuedAt, lastAccepted)) {
       return { record: null, result: fail(409, "Stale or replayed signature.") };
     }
     const conflict = nameConflict(current.claims, address, displayName, verified);
@@ -801,6 +870,7 @@ export async function handleClaim(
       source: verified ? "signature" : "unverifiable",
       claimedAt: now,
       issuedAt,
+      signatureConfirmed: signatureVerdict === "valid",
     };
     return { record: current, result: { status: 200, body: { verified } } };
   });
@@ -824,6 +894,7 @@ export async function handleReleaseClaim(
   raw: unknown,
   deps: MetadataDeps
 ): Promise<HandlerResult<{ released: boolean }>> {
+  const now = (deps.now ?? (() => Math.floor(Date.now() / 1000)))();
   if (!raw || typeof raw !== "object") return fail(400, "Invalid body.");
   const body = raw as Partial<ReleaseClaimBody>;
   const loaded = await loadWithCode(vaultRaw, body.inviteCode, deps);
@@ -849,7 +920,7 @@ export async function handleReleaseClaim(
       return { record: null, result: fail(404, "Not found.") };
     }
     const before = current.claims[address];
-    releaseUnlinked(current.claims, new Map([[address, checked]]));
+    releaseUnlinked(current.claims, new Map([[address, checked]]), current, now);
     // A newer claim written meanwhile (a re-application) is a different claim: it stays.
     if (!before || current.claims[address]) return { record: null, result: kept };
     return { record: current, result: { status: 200, body: { released: true } } };
@@ -860,6 +931,7 @@ const NOT_A_SHADOW_ACCOUNT = "Not a STRK20 shadow account for this commitment.";
 const NOT_LINKED_YET = "Join the circle on-chain before claiming a name.";
 const JOIN_TX_NOT_FOUND = "Join transaction not found yet.";
 const CLAIM_PROOF_MISMATCH = "The claim proof does not match this join.";
+const PRIVATE_ROTATING_ONLY = "Private mode is only available for rotating circles.";
 /** S1 (PR1 review): this route checks no signature, so say what was unavailable. */
 const PRIVATE_CHECK_UNAVAILABLE = "On-chain check temporarily unavailable. Try again shortly.";
 
@@ -869,6 +941,7 @@ const PRIVATE_CHECK_UNAVAILABLE = "On-chain check temporarily unavailable. Try a
  * - private mode is on for this deployment (deps.strk20), else 404 like an unknown route;
  * - the invite code matches (same 404 as handleClaim), then the separate per-vault
  *   "privateClaim" rate limit (PR1 review A6);
+ * - the vault passes verifyVaultPin as a rotating CircleVault (not a SavingsVault);
  * - the pinned STRK20 infrastructure still matches the chain and the canonical
  *   anonymizer's registry maps `commitment` to `address` (only the anonymizer writes it,
  *   so this proves a real shadow account deployed through the STRK20 pool);
@@ -919,6 +992,8 @@ export async function handlePrivateClaim(
   const nowMs = now * 1000;
   let linked: boolean;
   try {
+    const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+    if (!pin.ok || pin.mode !== "rotating") return fail(403, PRIVATE_ROTATING_ONLY);
     await ensureServerInfra(deps.rpc, infra, nowMs);
     const stored = await cachedShadowAccount(deps.rpc, infra, body.commitment, nowMs);
     if (!stored || !sameFelt(stored, address)) return fail(403, NOT_A_SHADOW_ACCOUNT);
@@ -949,7 +1024,10 @@ export async function handlePrivateClaim(
       return { record: null, result: fail(404, "Not found.") };
     }
     pruneExpiredClaims(current.claims, now);
-    releaseUnlinked(current.claims, released);
+    releaseUnlinked(current.claims, released, current, now);
+    if (current.spentPrivateProofTxs && joinTx in current.spentPrivateProofTxs) {
+      return { record: null, result: fail(409, "This join proof was already used.") };
+    }
     const existing = current.claims[address];
     if (
       existing?.source === "private" &&

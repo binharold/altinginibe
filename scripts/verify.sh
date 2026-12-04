@@ -179,7 +179,12 @@ verify_e2e() {
   export NO_PROXY="127.0.0.1,${NO_PROXY:-}"
   export no_proxy="127.0.0.1,${no_proxy:-}"
 
-  mkdir -p "$HOME/.altinginibe-secrets"
+  if [ -L "$HOME/.altinginibe-secrets" ]; then
+    record FAIL "e2e: refusing symlinked ~/.altinginibe-secrets"
+    FAILED=1
+    return
+  fi
+  (umask 077 && mkdir -p "$HOME/.altinginibe-secrets" && chmod 700 "$HOME/.altinginibe-secrets")
   E2E_TMP=$(mktemp -d "$HOME/.altinginibe-secrets/verify-e2e.XXXXXXXX")
   chmod 700 "$E2E_TMP"
   E2E_DEPLOY_DIR="$ROOT/contracts/target/deployments/e2e-$$"

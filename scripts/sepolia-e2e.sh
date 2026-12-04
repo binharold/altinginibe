@@ -41,13 +41,13 @@ min_member_fri=200000000000000000                           # 0.2 test STRK
 
 rpc() {
     jq -cn --arg m "$1" --argjson p "$2" '{jsonrpc:"2.0",id:1,method:$m,params:$p}' |
-        curl -q -fsS --max-time 30 -H 'Content-Type: application/json' --data-binary @- "$url" |
+        curl -q -fsS --max-time 30 --proto '=https' --tlsv1.2 -H 'Content-Type: application/json' --data-binary @- -- "$url" |
         jq -ce 'if .error then error(.error|tostring) else .result end'
 }
 field() { jq -er --arg k "$1" 'if .error then error(.error) else select(.type=="response") | .[$k] end'; }
 selector() { sncast --json utils selector "$1" | field selector; }
 
-chain=$(rpc starknet_chainId '[]' | jq -er '.')
+chain=$(rpc starknet_chainId '[]' | jq -er 'select(type=="string")')
 [[ $chain == 0x534e5f5345504f4c4941 ]] || die "Refusing chain ID $chain (expected SN_SEPOLIA)"
 
 directory=$HOME/.altinginibe-secrets
@@ -99,7 +99,15 @@ strk_balance() {
         '[{contract_address:$t,entry_point_selector:$s,calldata:[$a]},"latest"]')
     rpc starknet_call "$params" | python3 -c 'import sys,json; lo,hi=map(lambda x:int(x,16),json.load(sys.stdin)); print(lo+(hi<<128))'
 }
-block_ts() { rpc starknet_getBlockWithTxHashes '["latest"]' | jq -er '.timestamp'; }
+block_ts() {
+    local ts
+    ts=$(rpc starknet_getBlockWithTxHashes '["latest"]' |
+        jq -er '.timestamp | select(type == "number" and . >= 0 and . == floor) | tostring')
+    [[ $ts =~ ^[0-9]{1,15}$ ]] || die "Invalid block timestamp from RPC"
+    echo "$ts"
+}
+big_sub() { python3 -c 'import sys; print(int(sys.argv[1]) - int(sys.argv[2]))' "$1" "$2"; }
+big_mul() { python3 -c 'import sys; print(int(sys.argv[1]) * int(sys.argv[2]))' "$1" "$2"; }
 # round_info fields: opens_at deadline closes_at recipient required_payers payers total_lo total_hi settled forfeited owed_lo owed_hi
 round_info() { call_raw "$vault" round_info --calldata "$1" | python3 -c 'import sys,json; print(" ".join(str(int(x,0)) for x in json.load(sys.stdin)))'; }
 equal_felt() { python3 -c 'import sys; sys.exit(int(sys.argv[1],16)!=int(sys.argv[2],16))' "$1" "$2"; }
@@ -114,7 +122,7 @@ PY
 
 assert_class() {
     local actual
-    actual=$(rpc starknet_getClassHashAt "[\"latest\",\"$1\"]" | jq -er '.')
+    actual=$(rpc starknet_getClassHashAt "$(jq -cn --arg a "$1" '["latest",$a]')" | jq -er 'select(type=="string")')
     equal_felt "$actual" "$2" || die "Unexpected class at $1"
 }
 assert_eq() { [[ $2 == "$3" ]] || die "$1: expected $3, got $2"; }
@@ -169,7 +177,7 @@ send() {
     else
         tx=$(cast "$who" "$@" | field transaction_hash) || die "Step $key failed; check its receipt before retrying."
     fi
-    rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -e '.execution_status=="SUCCEEDED"' >/dev/null ||
+    rpc starknet_getTransactionReceipt "$(jq -cn --arg t "$tx" '[$t]')" | jq -e '.execution_status=="SUCCEEDED"' >/dev/null ||
         die "Step $key transaction $tx did not succeed; inspect it before retrying."
     sset '.steps[$k]=$v | del(.pending)' --arg k "$key" --arg v "$tx"
     echo "  $key: $tx"
@@ -192,7 +200,7 @@ pay_round() {
         invoke --contract-address "$vault" --function contribute --calldata "$r" / \
         invoke --contract-address "$vault" --function release_payout --calldata "$r") || die "Uncertain submission for round $r; reconcile the pending step."
     tx=$(field transaction_hash <<<"$reply") || die "Missing transaction hash; reconcile the pending step."
-    status=$(rpc starknet_getTransactionReceipt "[\"$tx\"]" | jq -er '.execution_status')
+    status=$(rpc starknet_getTransactionReceipt "$(jq -cn --arg t "$tx" '[$t]')" | jq -er '.execution_status')
     if [[ $status == SUCCEEDED ]]; then
         sset '.steps[$k]=$v | del(.pending)' --arg k "pay_round$r" --arg v "$tx"
         echo "  pay_round$r (approve + contribute + release_payout): $tx"
@@ -218,7 +226,7 @@ release_if_owed() {
 
 # Assert a settled, fully paid, fully released round and the recipient's exact gain.
 assert_round_released() {
-    local r=$1 recipient=$2 before=$3 info after
+    local r=$1 recipient=$2 before=$3 info after expected_total gain
     read -r -a info <<<"$(round_info "$r")"
     [[ ${#info[@]} == 12 ]] || die "round_info($r) has ${#info[@]} fields"
     python3 -c 'import sys; sys.exit(int(sys.argv[1]) != int(sys.argv[2], 16))' "${info[3]}" "$recipient" ||
@@ -226,15 +234,17 @@ assert_round_released() {
     assert_eq "round $r settled" "${info[8]}" 1
     assert_eq "round $r forfeited" "${info[9]}" 0
     assert_eq "round $r payers" "${info[5]}" "${info[4]}"
-    assert_eq "round $r total" "$((info[6]))" "$((info[4] * contribution))"
+    expected_total=$(big_mul "${info[4]}" "$contribution")
+    assert_eq "round $r total" "$(python3 -c 'import sys; print(int(sys.argv[1]) + (int(sys.argv[2]) << 128))' "${info[6]}" "${info[7]}")" "$expected_total"
     assert_eq "round $r payout_owed" "${info[10]}:${info[11]}" "0:0"
     after=$(token_balance "$recipient")
-    assert_eq "round $r recipient MockUSDC gain" "$((after - before))" "$((info[4] * contribution))"
+    gain=$(big_sub "$after" "$before")
+    assert_eq "round $r recipient MockUSDC gain" "$gain" "$expected_total"
     assert_eq "vault MockUSDC balance after round $r" "$(token_balance "$vault")" 0
     sset '.rounds[$r]={recipient:$p,required_payers:$n,recipient_before:$b,recipient_after:$a,gain:$g}' \
         --arg r "$r" --arg p "$recipient" --argjson n "${info[4]}" --arg b "$before" --arg a "$after" \
-        --arg g "$((after - before))"
-    echo "  round $r: settled, recipient +$((after - before)) base units (= ${info[4]} x $contribution), vault balance 0"
+        --arg g "$gain"
+    echo "  round $r: settled, recipient +$gain base units (= ${info[4]} x $contribution), vault balance 0"
 }
 
 # ------------------------------------------------------------------ round 1 path
@@ -252,7 +262,7 @@ if [[ $mode == round1 ]]; then
     if ! jq -e '.vault' "$state" >/dev/null; then
         send create_circle "$organizer_name" invoke --contract-address "$factory" --function create_circle --calldata 2 "$contribution" 0
         ev=$(selector CircleCreated)
-        vault=$(rpc starknet_getTransactionReceipt "[\"$(jq -er '.steps.create_circle' "$state")\"]" |
+        vault=$(rpc starknet_getTransactionReceipt "$(jq -cn --arg t "$(jq -er '.steps.create_circle' "$state")" '[$t]')" |
             jq -er --arg f "$factory" --arg a "$organizer" --arg e "$ev" '
             def norm: ascii_downcase | sub("^0x0*"; "0x");
             select(.execution_status=="SUCCEEDED") | [.events[] | select((.from_address|norm)==($f|norm)
@@ -274,8 +284,9 @@ if [[ $mode == round1 ]]; then
         sset '.deadlines=[$a,$b] | .order=[$o,$m]' --argjson a "$d1" --argjson b "$((d1 + 7 * 86400))" \
             --arg o "$organizer" --arg m "$member"
     fi
-    d1=$(jq -er '.deadlines[0]' "$state")
-    d2=$(jq -er '.deadlines[1]' "$state")
+    d1=$(jq -er '.deadlines[0] | select(type == "number" and . >= 0 and . == floor) | tostring' "$state")
+    d2=$(jq -er '.deadlines[1] | select(type == "number" and . >= 0 and . == floor) | tostring' "$state")
+    [[ $d1 =~ ^[0-9]{1,15}$ && $d2 =~ ^[0-9]{1,15}$ ]] || die "Invalid deadlines in $state"
     send set_payout_order "$organizer_name" invoke --contract-address "$vault" --function set_payout_order \
         --calldata 2 "$organizer" "$member" 2 "$d1" "$d2"
     version=$(read_int "$vault" order_version)

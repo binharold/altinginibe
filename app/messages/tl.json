@@ -352,6 +352,10 @@
       "settleRound": "Pagsara ng round",
       "releasePayout": "Pagpapadala ng pot",
       "mint": "Mga test token",
+      "savingsSetup": "Pag-set up ng plano ng ipon",
+      "setSchedule": "Pagmungkahi ng mga bagong petsa",
+      "confirmSchedule": "Pagsang-ayon sa iskedyul",
+      "releaseSavings": "Pagpapalabas ng ipon",
       "returnToPrivate": "Pagbalik sa pribadong balanse",
       "privateMint": "Mga test token (pribadong wallet)",
       "privateShield": "Pag-shield ng mga test token"

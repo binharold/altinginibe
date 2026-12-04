@@ -53,7 +53,7 @@ install_snfoundry() {
     asdf install starknet-foundry "$want"
   else
     if ! have snfoundryup; then
-      curl -L https://raw.githubusercontent.com/foundry-rs/starknet-foundry/master/scripts/install.sh | sh
+      curl --proto '=https' --tlsv1.2 -sSfL https://raw.githubusercontent.com/foundry-rs/starknet-foundry/master/scripts/install.sh | sh
     fi
     snfoundryup -v "$want"
   fi

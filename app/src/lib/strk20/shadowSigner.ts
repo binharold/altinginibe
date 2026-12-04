@@ -8,6 +8,7 @@
  * SNIP-12 messages; the name claim for it is an unsigned "private" claim instead.
  */
 import type { STRK20_ACTION } from "starknet";
+import { sameFelt } from "../chain/config";
 import { CircleTxError } from "../chain/errors";
 import type { CircleSigner, PrivateShadowInfo } from "../chain/signer";
 import type { ContractCall } from "../contract/callBuilder";
@@ -64,6 +65,8 @@ async function send(
 
 export function createShadowSigner(input: {
   account: Strk20WalletAccount;
+  /** Immutable main-wallet address captured at connect time (never reads mutated account.address). */
+  recipientAddress?: string;
   binding: ShadowBinding;
   commitment: string;
   /**
@@ -77,7 +80,14 @@ export function createShadowSigner(input: {
   assertActive?: () => void;
 }): ShadowSigner {
   const { account, binding, commitment } = input;
+  const boundRecipient = input.recipientAddress ?? account.address;
+  const assertWalletAddress = () => {
+    if (!sameFelt(account.address, boundRecipient)) {
+      throw new CircleTxError("WRONG_ACCOUNT", { message: "The connected privacy wallet account changed." });
+    }
+  };
   const guardFunds = async (): Promise<void> => {
+    assertWalletAddress();
     if (!input.beforeFundsMove) return;
     try {
       await input.beforeFundsMove();
@@ -89,8 +99,10 @@ export function createShadowSigner(input: {
   };
   const submit = async (actions: STRK20_ACTION[]) => {
     input.assertActive?.();
+    assertWalletAddress();
     await input.assertNetwork?.();
     input.assertActive?.();
+    assertWalletAddress();
     return send(account, actions);
   };
   const privateShadow: PrivateShadowInfo = {
@@ -98,7 +110,7 @@ export function createShadowSigner(input: {
     commitment,
     async collectToPrivate(releaseRounds) {
       const actions = buildOrReject(() =>
-        buildReturnToPrivateActions({ binding, recipient: account.address, releaseRounds })
+        buildReturnToPrivateActions({ binding, recipient: boundRecipient, releaseRounds })
       );
       await guardFunds();
       return submit(actions);

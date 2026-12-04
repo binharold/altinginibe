@@ -74,6 +74,7 @@ export function hostedRampUrl(
   const url = new URL(base);
   if (url.protocol !== "https:") throw new Error("A ramp partner page must use https");
   if (url.username || url.password) throw new Error("A ramp partner URL must not carry credentials");
+  if (url.port) throw new Error("A ramp partner URL must use the default https port");
   if (!allowedHosts.map((h) => h.toLowerCase()).includes(url.hostname.toLowerCase())) {
     throw new Error(`Ramp host ${url.hostname} is not allow-listed`);
   }

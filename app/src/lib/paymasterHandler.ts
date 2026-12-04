@@ -176,15 +176,17 @@ export function isPaymasterSponsorshipAllowed(env: Env = runtimeEnv()): boolean 
   );
 }
 
-/** On-chain policy reads: full vault pin check and exact contribution from vault.config(). */
+/** On-chain policy reads: rotating vault pin check and exact contribution from vault.config(). */
 export function createChainPolicyDeps(config: ChainConfig, rpc: ChainRpc): PaymasterPolicyDeps {
   return {
     factoryAddress: config.factoryAddress,
     usdcTokenAddress: config.tokenAddress,
     // Sepolia, and starknet-devnet's default chain id, are both SN_SEPOLIA.
     chainId: SN_SEPOLIA_CHAIN_ID,
-    isCircle: async (vault) =>
-      (await verifyVaultPin(rpc, config, vault).catch(() => ({ ok: false }))).ok,
+    isCircle: async (vault) => {
+      const pin = await verifyVaultPin(rpc, config, vault).catch(() => ({ ok: false as const }));
+      return pin.ok && pin.mode === "rotating";
+    },
     getVaultContribution: (vault) => readVaultContribution(rpc, vault).catch(() => null),
   };
 }

@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import {
   BLOCKED_API_ERROR,
   extractTrustedCountryHeader,
+  isApiPathname,
   shouldBlockRequest,
   type GeoEnv,
 } from "./countryBlock";
@@ -45,7 +46,7 @@ export function handleCountryGate(
   const trustedCountry = extractTrustedCountryHeader(request.headers, env);
 
   if (shouldBlockRequest(pathname, trustedCountry, env)) {
-    if (pathname.startsWith("/api/")) {
+    if (isApiPathname(pathname)) {
       return NextResponse.json(
         { error: BLOCKED_API_ERROR },
         { status: 451, headers: { "cache-control": "no-store" } }

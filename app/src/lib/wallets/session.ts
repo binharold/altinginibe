@@ -432,6 +432,9 @@ export async function ensureSessionCovers(vault: string): Promise<void> {
     const status = await conn.updatePolicies(mergedVaults);
     if (!stillCurrent()) throw new WalletChangedError();
     if (status === "updated") {
+      if (!conn.covers(normVault)) {
+        throw new Error("Session policy update did not cover this circle.");
+      }
       return;
     }
     // Fallback for controllers without updateSession: drop active signer immediately, then
