@@ -333,8 +333,6 @@ interface PendingSetup {
   organizerJoins: boolean;
   /** Savings circles: the first schedule to propose and confirm. */
   schedule?: { deadlines: number[]; unlockAt: number };
-  /** V2 rotating circles: sign and attach the invite ticket inside registerNewVault. */
-  needsInviteTicket?: boolean;
 }
 
 /** 429 UNVERIFIED_CAP from the claim route (see MetadataErrorCode). */
@@ -624,7 +622,7 @@ export class StarknetCircleService implements CircleService {
     const [epoch, now, chainHex] = await Promise.all([
       this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
       this.getChainTime(),
-      this.chainId(),
+      this.rpc.getChainId(),
     ]);
     const ticket = { vault: normalizeFelt(vault), epoch, expiresAt: now + INVITE_TICKET_TTL_SECONDS };
     const chainId = shortString.decodeShortString(chainHex);
@@ -1238,22 +1236,12 @@ export class StarknetCircleService implements CircleService {
     const key = normalizeFelt(vault);
     this.pendingSetups.set(key, pending);
     try {
-      // V2: the organizer signs the invite ticket once; keeping it inside registerNewVault
-      // lets finishPendingSetup recover if signing is cancelled or RPC fails, and reuses the
-      // signed ticket if the register HTTP request has to be retried.
-      if (pending.needsInviteTicket && !pending.fields.inviteTicket) {
-        pending.fields.inviteTicket = await this.signInviteTicket(signer, key);
-      }
       await this.registerWithRetry(signer, key, pending.fields, organizerAddress);
     } catch (err) {
-      // Permanent refusals (4xx other than 429, or a wallet whose signature format cannot
-      // fit a V2 invite ticket) cannot succeed on retry, so drop the pending entry and surface
-      // the error directly. Anything else (rate limit, outage, network, a cancelled signing
-      // prompt) leaves the setup pending so finishPendingSetup can recover without redeploying.
-      if (
-        (err instanceof MetadataError && err.status >= 400 && err.status < 500 && err.status !== 429) ||
-        (err instanceof CircleTxError && err.key === "BAD_TICKET")
-      ) {
+      // The server refused these fields for good (bad input, not the organizer, replay):
+      // retrying cannot help, so the caller sees that error. Anything else (rate limit,
+      // outage, network, a cancelled signing prompt) leaves the setup pending.
+      if (err instanceof MetadataError && err.status >= 400 && err.status < 500 && err.status !== 429) {
         this.pendingSetups.delete(key);
         throw err;
       }
@@ -1372,19 +1360,22 @@ export class StarknetCircleService implements CircleService {
     this.keyring.set(vault, inviteCode);
     this.keyring.setLastUsed(vault);
 
+    // V2: the organizer signs the invite ticket once; it travels with the circle's details and
+    // members send it with request_join_with_ticket.
+    const inviteTicket = this.config.inviteTickets ? await this.signInviteTicket(signer, vault) : undefined;
     const fields = {
       name,
       homeTimezone: input.homeTimezone,
       localTime: input.localTime,
       inviteCodeHash: await sha256Hex(inviteCode),
       organizerName,
+      ...(inviteTicket ? { inviteTicket } : {}),
     };
     await this.registerNewVault(signer, vault, organizerAddress, {
       organizer: normalizeFelt(signer.address),
       fields,
       mode: "rotating",
       organizerJoins: input.organizerIsMember !== false,
-      needsInviteTicket: Boolean(this.config.inviteTickets),
     });
 
     if (input.organizerIsMember !== false) {

@@ -26,7 +26,6 @@ import {
 import type { VaultLimitKind } from "./handlers";
 import { readBoundedBody } from "../requestBody";
 import { isPrivateModeEnabled, strk20InfrastructureFor } from "../strk20/config";
-import { MAX_INVITE_TICKET_BYTES } from "../contract/inviteTicket";
 import { MAX_SIGNATURE_JSON_BYTES } from "../signatureLimits";
 
 /**
@@ -34,14 +33,6 @@ import { MAX_SIGNATURE_JSON_BYTES } from "../signatureLimits";
  * so a long passkey or session signature is checked, not cut off as 413 (Bulgu 2).
  */
 export const METADATA_MAX_BODY_BYTES = 4_096 + MAX_SIGNATURE_JSON_BYTES;
-
-/**
- * V2 invite-ticket register carries both the organizer's request signature and the signed
- * invite ticket (up to MAX_INVITE_TICKET_BYTES), so /api/circles allows room for both when
- * NEXT_PUBLIC_INVITE_TICKETS=1 while other metadata routes keep the tighter single-signature cap.
- */
-export const METADATA_REGISTER_TICKET_MAX_BODY_BYTES =
-  METADATA_MAX_BODY_BYTES + MAX_INVITE_TICKET_BYTES;
 
 let cached: { deps: MetadataDeps; seeded: Promise<void> } | null = null;
 
@@ -89,12 +80,9 @@ export function serverTimeHeader(nowMs: number = Date.now()): Record<string, str
   return { "x-server-time": String(Math.floor(nowMs / 1000)) };
 }
 
-export async function readJsonBody(
-  request: Request,
-  maxBytes: number = METADATA_MAX_BODY_BYTES
-): Promise<unknown | Response> {
+export async function readJsonBody(request: Request): Promise<unknown | Response> {
   const headers = { ...serverTimeHeader(), "cache-control": "no-store" };
-  const body = await readBoundedBody(request, maxBytes);
+  const body = await readBoundedBody(request, METADATA_MAX_BODY_BYTES);
   if (body.kind === "tooLarge") {
     return NextResponse.json({ error: "Body too large." }, { status: 413, headers });
   }

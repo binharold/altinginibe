@@ -2,8 +2,6 @@ import { handleRegister } from "@/lib/metadata/handlers";
 import {
   getMetadataDeps,
   limitMetadataRequest,
-  METADATA_MAX_BODY_BYTES,
-  METADATA_REGISTER_TICKET_MAX_BODY_BYTES,
   methodNotAllowed,
   notConfigured,
   readJsonBody,
@@ -24,10 +22,7 @@ export async function POST(request: Request) {
   if (byIp) return byIp;
   const deps = await getMetadataDeps();
   if (!deps) return notConfigured();
-  const maxBytes = deps.config.inviteTickets
-    ? METADATA_REGISTER_TICKET_MAX_BODY_BYTES
-    : METADATA_MAX_BODY_BYTES;
-  const body = await readJsonBody(request, maxBytes);
+  const body = await readJsonBody(request);
   if (body instanceof Response) return body;
   return respond(() => handleRegister(body, deps));
 }

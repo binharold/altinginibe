@@ -526,7 +526,6 @@ export async function handleRegister(
     const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
     if (!pin.ok) return fail(404, "Unknown circle.");
     pinMode = pin.mode;
-    if (inviteTicket && pinMode === "savings") return fail(400, "Invalid invite ticket.");
     organizer = await readVaultOrganizer(deps.rpc, vault);
     chainId = await deps.rpc.getChainId();
   } catch {
