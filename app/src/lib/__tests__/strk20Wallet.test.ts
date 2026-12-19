@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { STRK20_SEPOLIA } from "../strk20/config";
 import {
+  declaresStarknetChain,
   isStarknetStandardWallet,
   REQUIRED_STARKNET_FEATURES,
   startWalletDiscovery,
@@ -8,6 +9,7 @@ import {
   type StarknetStandardWallet,
 } from "../strk20/discovery";
 import { findWalletById, walletOptions } from "../strk20/walletOptions";
+import { starknetWalletFeatures } from "./strk20Fixtures";
 import {
   connectPrivateWallet,
   isExpectedChain,
@@ -31,7 +33,7 @@ function standardWallet(
     chains: ["starknet:SN_SEPOLIA"],
     accounts: [],
     features: Object.fromEntries(
-      features.map((f) => [f, f === "starknet:walletApi" ? { version: "1.0.0", ...walletApi } : { version: "1.0.0" }])
+      Object.entries(starknetWalletFeatures({ "starknet:walletApi": walletApi })).filter(([f]) => features.includes(f))
     ),
   } as unknown as StarknetStandardWallet;
 }
@@ -120,6 +122,48 @@ describe("Wallet Standard discovery", () => {
     expect(discovery.getWallets()).toHaveLength(0);
   });
 
+  it.each(REQUIRED_STARKNET_FEATURES)("drops a wallet whose %s feature is only named or has no method", (feature) => {
+    const named = standardWallet("Named");
+    (named.features as unknown as Record<string, unknown>)[feature] = { version: "1.0.0" };
+    expect(isStarknetStandardWallet(named)).toBe(false);
+    const empty = standardWallet("Empty");
+    (empty.features as unknown as Record<string, unknown>)[feature] = null;
+    expect(isStarknetStandardWallet(empty)).toBe(false);
+    const notCallable = standardWallet("Not callable");
+    const method = { "starknet:walletApi": "request", "standard:connect": "connect", "standard:disconnect": "disconnect", "standard:events": "on" }[feature];
+    (notCallable.features as unknown as Record<string, Record<string, unknown>>)[feature][method] = "yes";
+    expect(isStarknetStandardWallet(notCallable)).toBe(false);
+  });
+
+  it("drops a wallet whose feature getter throws instead of breaking discovery", () => {
+    const hostile = standardWallet("Hostile");
+    Object.defineProperty(hostile.features, "standard:events", {
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(isStarknetStandardWallet(hostile)).toBe(false);
+  });
+
+  it("drops a wallet that lists its chains without Sepolia, keeps one with no chain list", () => {
+    const SEPOLIA = STRK20_SEPOLIA.chainId;
+    const withChains = (chains: unknown) => ({ ...standardWallet("W"), chains }) as unknown as StarknetStandardWallet;
+    expect(declaresStarknetChain(withChains(["starknet:SN_SEPOLIA"]), SEPOLIA)).toBe(true);
+    expect(declaresStarknetChain(withChains(["starknet:SN_MAIN", "starknet:0x534e5f5345504f4c4941"]), SEPOLIA)).toBe(true);
+    expect(declaresStarknetChain(withChains([]), SEPOLIA)).toBe(true);
+    expect(declaresStarknetChain(withChains(undefined), SEPOLIA)).toBe(true);
+    expect(declaresStarknetChain(withChains(["starknet:SN_MAIN"]), SEPOLIA)).toBe(false);
+    expect(declaresStarknetChain(withChains(["SN_SEPOLIA"]), SEPOLIA)).toBe(false);
+    expect(declaresStarknetChain(withChains(["solana:devnet", 7]), SEPOLIA)).toBe(false);
+
+    const target = new EventTarget() as unknown as Window;
+    const discovery = startWalletDiscovery(target, { chainId: SEPOLIA });
+    target.dispatchEvent(registerEvent(withChains(["starknet:SN_MAIN"])));
+    target.dispatchEvent(registerEvent({ ...standardWallet("Sepolia"), chains: ["starknet:SN_SEPOLIA"] }));
+    expect(discovery.getWallets().map((w) => w.name)).toEqual(["Sepolia"]);
+    discovery.stop();
+  });
+
   it("is inert without a window (server rendering)", () => {
     const discovery = startWalletDiscovery(undefined);
     expect(discovery.getWallets()).toEqual([]);
@@ -183,6 +227,41 @@ describe("connectPrivateWallet", () => {
       connectPrivateWallet(standardWallet("Old"), options(port({ supportedWalletApi: async () => ["0.10.3"], connect })))
     ).rejects.toMatchObject({ key: "PRIVATE_WALLET_UNSUPPORTED" });
     expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("refuses a wallet without a callable feature before any wallet request", async () => {
+    const supportedWalletApi = vi.fn(async () => ["0.10.4"]);
+    const broken = standardWallet("Ready");
+    (broken.features as unknown as Record<string, Record<string, unknown>>)["standard:events"] = { version: "1.0.0" };
+    await expect(connectPrivateWallet(broken, options(port({ supportedWalletApi })))).rejects.toMatchObject({
+      key: "PRIVATE_WALLET_UNSUPPORTED",
+    });
+    expect(supportedWalletApi).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a string", async () => "0.10.4"],
+    ["numbers", async () => [0.1, 10, 4]],
+    ["nothing", async () => undefined],
+    ["a plain failure", async () => Promise.reject(new Error("Unknown method"))],
+  ])("treats a version answer that is %s as unsupported and asks nothing else", async (_label, answer) => {
+    const requestChainId = vi.fn(async () => STRK20_SEPOLIA.chainId);
+    const connect = vi.fn(async () => account);
+    await expect(
+      connectPrivateWallet(
+        standardWallet("Ready"),
+        options(port({ supportedWalletApi: answer as unknown as WalletApiPort["supportedWalletApi"], requestChainId, connect }))
+      )
+    ).rejects.toMatchObject({ key: "PRIVATE_WALLET_UNSUPPORTED" });
+    expect(requestChainId).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("keeps a Wallet API error from the version query (for example a refusal) as it is", async () => {
+    const refusal = { code: 113, message: "User refused (USER_REFUSED_OP)" };
+    await expect(
+      connectPrivateWallet(standardWallet("Ready"), options(port({ supportedWalletApi: async () => Promise.reject(refusal) })))
+    ).rejects.toBe(refusal);
   });
 
   it("refuses any network but Sepolia", async () => {
