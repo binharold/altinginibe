@@ -473,6 +473,7 @@
     "nameClaimFailed": "Hindi ma-save ang pangalan. Subukan ulit mamaya.",
     "notMemberNote": "Hindi miyembro ng paluwagang ito ang pribadong pagkakakilanlang ito. Para sumali nang pribado, buksan ang invite link.",
     "shadowBalance": "Pampublikong balanse ng pribado mong pagkakakilanlan: {amount} test USDC",
+    "shadowBalanceError": "Hindi mabasa ngayon ang pampublikong balanse ng pribado mong pagkakakilanlan.",
     "returnToPrivate": "Ibalik sa pribadong balanse",
     "returning": "Hinihintay ang wallet mo…",
     "returnNote": "Ibinabalik ang buong balanse (ang pot mo) sa naka-shield mong balanse sa isang hakbang. Pampubliko ang halaga on-chain; hindi ang tatanggap. Maghintay muna bago mag-unshield sa pangunahing wallet mo.",
