@@ -118,6 +118,8 @@ describe("pending private claims on the device", () => {
     const storage = new Map<string, string>();
     vi.stubGlobal("window", {
       localStorage: {
+        get length() { return storage.size; },
+        key: (i: number) => [...storage.keys()][i] ?? null,
         getItem: (k: string) => storage.get(k) ?? null,
         setItem: (k: string, v: string) => void storage.set(k, v),
         removeItem: (k: string) => void storage.delete(k),
@@ -151,9 +153,9 @@ describe("pending private claims on the device", () => {
     const storage = stubStorage();
     const store = new LocalStoragePrivateClaimStore("sepolia:0xfac7", 1_900_000_100);
     store.put(entry({ joinTx: "0x10a1" }));
-    const key = "altinginibe:private-claims:v1:sepolia:0xfac7";
-    const saved = JSON.parse(storage.get(key) ?? "[]") as Array<Record<string, unknown>>;
-    expect(Object.keys(saved[0]).sort()).toEqual(["address", "claimSecret", "createdAt", "displayName", "joinTx", "vault"]);
+    const key = `altinginibe:private-claims:v1:sepolia:0xfac7:entry:${normalizeFelt(VAULT)}|${normalizeFelt(SHADOW)}`;
+    const saved = JSON.parse(storage.get(key) ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(saved).sort()).toEqual(["address", "claimSecret", "createdAt", "displayName", "joinTx", "vault"]);
     expect(new LocalStoragePrivateClaimStore("sepolia:0xfac7", 1_900_000_100).get(VAULT, SHADOW)?.joinTx).toBe("0x10a1");
     expect(new LocalStoragePrivateClaimStore("devnet:0xfac7", 1_900_000_100).get(VAULT, SHADOW)).toBeNull();
     store.delete(VAULT, SHADOW);
@@ -174,11 +176,37 @@ describe("pending private claims on the device", () => {
     const store = new LocalStoragePrivateClaimStore("ns", 1_000 + PENDING_CLAIM_MAX_AGE_SECONDS + 1);
     expect(store.get("0x1", SHADOW)).toBeNull();
     expect(store.get("0x2", SHADOW)).not.toBeNull();
-    expect(JSON.parse(storage.get(key) ?? "[]")).toEqual([
-      expect.objectContaining({ vault: "0x2" }),
-    ]);
+    const reloaded = () => new LocalStoragePrivateClaimStore("ns", 1_000 + PENDING_CLAIM_MAX_AGE_SECONDS + 1);
+    expect(reloaded().get("0x2", SHADOW)?.vault).toBe("0x2");
     for (let i = 0; i < MAX_PENDING_CLAIMS + 5; i += 1) store.put(entry({ vault: `0x${(0x100 + i).toString(16)}` }));
-    expect((JSON.parse(storage.get(key) ?? "[]") as unknown[]).length).toBe(MAX_PENDING_CLAIMS);
+    expect([...storage].filter(([name, value]) => name.startsWith(`${key}:entry:`) && value !== "null")).toHaveLength(MAX_PENDING_CLAIMS);
+    expect(reloaded().get("0x2", SHADOW)).toBeNull();
+  });
+
+  it("keeps two tabs' separate entries and deletes only the selected proof", () => {
+    stubStorage();
+    const make = () => new LocalStoragePrivateClaimStore("tabs", 1_900_000_100);
+    const tabA = make();
+    const tabB = make();
+    tabA.put(entry({ joinTx: "0x10a1" }));
+    tabB.put(entry({ vault: "0x123", joinTx: "0x10a2" }));
+    expect(make().get(VAULT, SHADOW)?.joinTx).toBe("0x10a1");
+    tabA.delete(VAULT, SHADOW);
+    expect(make().get(VAULT, SHADOW)).toBeNull();
+    expect(make().get("0x123", SHADOW)?.joinTx).toBe("0x10a2");
+  });
+
+  it("keeps a legacy proof removed when another tab deletes it again", () => {
+    const storage = stubStorage();
+    const key = "altinginibe:private-claims:v1:legacy-tabs";
+    storage.set(key, JSON.stringify([entry()]));
+    const openTab = () => new LocalStoragePrivateClaimStore("legacy-tabs", 1_900_000_100);
+    const original = openTab();
+    expect(original.get(VAULT, SHADOW)).not.toBeNull();
+    openTab().delete(VAULT, SHADOW);
+    expect(storage.has(key)).toBe(false);
+    openTab().delete(VAULT, SHADOW);
+    expect(original.get(VAULT, SHADOW)).toBeNull();
   });
 
   it("starts empty when storage is unreadable", () => {

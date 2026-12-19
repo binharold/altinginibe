@@ -1,7 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import { VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
-import { encodeSignedInviteTicket, parseSignedInviteTicket, type SignedInviteTicket } from "../contract/inviteTicket";
 import type { ChainRpc } from "../chain/rpc";
 import { isHexAddress, readVaultOrganizer, verifyVaultPin, type VaultMode } from "../chain/vaultPin";
 import { validateCircleName } from "../circleRules";
@@ -211,7 +210,6 @@ function toView(record: CircleMetadataRecord, now: number): CircleMetadataView {
     localTime: record.localTime,
     organizer: record.organizer,
     fromBlock: record.fromBlock,
-    ...(record.inviteTicket && record.inviteTicket.expiresAt > now ? { inviteTicket: record.inviteTicket } : {}),
     claims: Object.values(record.claims)
       .filter((c) => !isExpiredUnverified(c, now))
       .map((c) => ({
@@ -504,17 +502,7 @@ export async function handleRegister(
   } catch {
     return fail(400, "Invalid name.");
   }
-  // V2 invite ticket (optional): canonical form only, not expired. It is part of the signed
-  // fields below; the vault itself checks the organizer's signature when a member joins.
-  let inviteTicket: SignedInviteTicket | undefined;
-  if (body.inviteTicket !== undefined) {
-    if (!deps.config.inviteTickets) return fail(400, "Invalid invite ticket.");
-    const parsed = parseSignedInviteTicket(body.inviteTicket);
-    if (!parsed || encodeSignedInviteTicket(parsed) !== body.inviteTicket || parsed.expiresAt <= now) {
-      return fail(400, "Invalid invite ticket.");
-    }
-    inviteTicket = parsed;
-  }
+  if ("inviteTicket" in body) return fail(400, "Invite tickets belong in the invite link.");
 
   const vault = normalizeFelt(body.vault);
   const address = normalizeFelt(body.address);
@@ -543,7 +531,6 @@ export async function handleRegister(
       localTime: body.localTime,
       inviteCodeHash: body.inviteCodeHash,
       organizerName: String(body.organizerName),
-      ...(inviteTicket ? { inviteTicket: body.inviteTicket as string } : {}),
     },
     issuedAt: body.issuedAt as number,
   });
@@ -626,8 +613,6 @@ export async function handleRegister(
         ...(watermarkState.spentPrivateProofTxs
           ? { spentPrivateProofTxs: watermarkState.spentPrivateProofTxs }
           : {}),
-        // A register without a ticket keeps the stored one (V2 only; V1 records never have one).
-        ...((inviteTicket ?? existing?.inviteTicket) ? { inviteTicket: inviteTicket ?? existing?.inviteTicket } : {}),
       },
       result: { status: 200, body: { ok: true as const } },
     };

@@ -262,6 +262,10 @@
     "addDeviceCodeFailed": "Hindi makagawa ng invite link. Pakisubukan ulit.",
     "replaceCodeButton": "Palitan ang invite link",
     "replaceCodeHint": "Agad na mawawalan ng bisa ang link na ito kapag pinalitan. Mag-e-expire ang bagong link pagkalipas ng 30 araw.",
+    "ticketApplicant": "Starknet address ng iimbitahan",
+    "signTicket": "Pirmahan ang imbitasyon",
+    "ticketError": "Hindi napirmahan ang imbitasyon. Suriin ang address at subukang muli.",
+    "ticketOrganizerOnly": "Ang tagapag-ayos lang ang maaaring pumirma ng imbitasyon para sa miyembro.",
     "replaceCodeFailed": "Hindi mapalitan ang invite link. Pakisubukan ulit."
   },
   "join": {

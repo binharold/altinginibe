@@ -24,6 +24,7 @@ export interface Circle {
   id: string;
   /** Absent means "rotating" (every circle created before the savings mode existed). */
   mode?: CircleMode;
+  requiresInviteTicket?: boolean;
   /** On-chain CircleVault contract address, verified against factory.is_circle(). */
   vaultAddress: Address;
   /** Off-chain invite code carried alongside vaultAddress in invite links. */

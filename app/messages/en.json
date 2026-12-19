@@ -262,6 +262,10 @@
     "addDeviceCodeFailed": "Could not create the invite link. Please try again.",
     "replaceCodeButton": "Replace invite link",
     "replaceCodeHint": "Replacing this link disables it immediately. The new link expires in 30 days.",
+    "ticketApplicant": "Invitee’s Starknet address",
+    "signTicket": "Sign invite",
+    "ticketError": "Could not sign the invite. Check the address and try again.",
+    "ticketOrganizerOnly": "Only the organizer can sign an invite for a member.",
     "replaceCodeFailed": "Could not replace the invite link. Please try again."
   },
   "join": {

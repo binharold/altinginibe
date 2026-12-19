@@ -1,3 +1,4 @@
+import { hash } from "starknet";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeFelt, readChainConfig } from "../chain/config";
 import { CircleTxError, mapTxError, type TxErrorKey } from "../chain/errors";
@@ -367,6 +368,26 @@ describe("circle actions after a session refresh", () => {
   });
 });
 
+describe("proposal snapshot", () => {
+  it("pins the proposal reads to one block, and rejects a mismatching schedule hash", async () => {
+    const chain = new FakeChain();
+    const blockHash = "0x123";
+    const deadlines = [1_900_172_800, 1_900_777_600];
+    const order = [ORG, BOB];
+    installVault(chain, { organizer: ORG, roster: order, orderVersion: 2, order, deadlines });
+    const matchingHash = hash.computePoseidonHashOnElements([2, ...order, 2, ...deadlines]);
+    chain.setView(VAULT, "order_hash", [matchingHash]);
+    const { service } = makeService(Object.assign(chain, { getLatestBlockHash: async () => blockHash }), null);
+    expect((await service.readDetails(VAULT, null)).circle).toMatchObject({ orderVersion: 2, payoutOrder: order });
+    const reads = chain.reads.filter(({ entrypoint }) => ["order_version", "order_hash", "proposed_schedule"].includes(entrypoint));
+    expect(reads).toHaveLength(3);
+    expect(reads.every((call) => call.blockHash === blockHash)).toBe(true);
+
+    chain.setView(VAULT, "order_hash", [hash.computePoseidonHashOnElements([2, BOB, ORG, 2, ...deadlines])]);
+    await expect(service.readDetails(VAULT, null)).rejects.toMatchObject({ key: "STALE_VERSION" });
+  });
+});
+
 describe("createCircle", () => {
   it("sends create_circle, reads the vault from the receipt and registers signed metadata", async () => {
     const chain = new FakeChain();
@@ -452,7 +473,7 @@ describe("2026-12-04 F-B: the register write after create_circle", () => {
     organizerDisplayName: "Lupe",
   };
 
-  function setup(registerFailures: number) {
+  function setup(registerFailures: number, inviteTickets = false) {
     const chain = new FakeChain();
     const orgKey = "0x5eed";
     chain.addAccount(ORG, orgKey);
@@ -469,8 +490,9 @@ describe("2026-12-04 F-B: the register write after create_circle", () => {
         });
       }
     });
+    const config = { ...TEST_CONFIG, inviteTickets };
     const store = new MemoryMetadataStore();
-    const inner = new InProcessMetadataClient({ config: TEST_CONFIG, rpc: chain, store, now: () => chain.timestamp });
+    const inner = new InProcessMetadataClient({ config, rpc: chain, store, now: () => chain.timestamp });
     const state = { failuresLeft: registerFailures, registerCalls: 0 };
     const metadata: CircleMetadataClient = {
       view: (...a) => inner.view(...a),
@@ -487,7 +509,7 @@ describe("2026-12-04 F-B: the register write after create_circle", () => {
     };
     const sleeps: number[] = [];
     const service = new StarknetCircleService({
-      config: TEST_CONFIG,
+      config,
       rpc: chain,
       getSigner: () => signer,
       metadata,
@@ -528,6 +550,15 @@ describe("2026-12-04 F-B: the register write after create_circle", () => {
     expect(signer.executed.map((c) => c[0].entrypoint)).toEqual(["create_circle", "request_join", "approve_member"]);
     expect(service.hasPendingSetup(newVault)).toBe(false);
     expect(await store.get(newVault)).toMatchObject({ name: "Family tanda" });
+  });
+
+  it("creates a V2 circle without prompting to sign an unbound ticket", async () => {
+    const { service, signer, store, newVault } = setup(0, true);
+    const sign = vi.spyOn(signer, "signTypedData");
+    await service.createCircle(INPUT, ORG);
+    expect(sign.mock.calls.map(([data]) => data.primaryType)).toEqual(["CircleAction"]);
+    expect(await store.get(newVault)).not.toHaveProperty("inviteTicket");
+    expect(signer.executed.filter(([call]) => call.entrypoint === "create_circle")).toHaveLength(1);
   });
 
   it("a permanent refusal (4xx) is thrown as it is and nothing stays pending", async () => {

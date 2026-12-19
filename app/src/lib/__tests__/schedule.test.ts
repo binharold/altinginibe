@@ -6,6 +6,7 @@ import {
   generateDeadlines,
   generateDeadlinesFromStart,
   validateScheduleBounds,
+  zonedDateTimeToUnixSeconds,
 } from "../schedule";
 
 function localClock(ts: number, timeZone: string): string {
@@ -231,4 +232,9 @@ describe("schedule generator (explicit deadlines in homeTimezone)", () => {
       ).valid
     ).toBe(false);
   });
+});
+
+it("shifts a nonexistent Berlin wall time forward across the DST gap", () => {
+  const seconds = zonedDateTimeToUnixSeconds({ year: 2026, month: 3, day: 29 }, { hour: 2, minute: 30 }, "Europe/Berlin");
+  expect(seconds).toBe(Date.UTC(2026, 2, 29, 1, 30) / 1000); // 03:30 CEST
 });
