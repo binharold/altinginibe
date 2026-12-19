@@ -134,15 +134,62 @@ export interface NextDueRound {
   homeTimezone: string;
 }
 
+function resolveEffectiveNowSeconds(
+  chainTime: number | undefined,
+  fallbackNowSeconds: number
+): number {
+  if (typeof chainTime === "number" && Number.isFinite(chainTime)) {
+    return chainTime;
+  }
+  return Number.isFinite(fallbackNowSeconds)
+    ? fallbackNowSeconds
+    : Math.floor(Date.now() / 1000);
+}
+
+function resolveEffectiveGraceSeconds(graceSeconds: number | undefined): number {
+  return typeof graceSeconds === "number" &&
+    Number.isFinite(graceSeconds) &&
+    graceSeconds > 0
+    ? graceSeconds
+    : GRACE_SECONDS;
+}
+
+function resolveRoundClosesAt(
+  roundClosesAt: number | undefined,
+  deadline: number,
+  effectiveGraceSeconds: number
+): number {
+  if (
+    typeof roundClosesAt === "number" &&
+    Number.isFinite(roundClosesAt) &&
+    roundClosesAt > 0
+  ) {
+    return roundClosesAt;
+  }
+  return deadline + effectiveGraceSeconds;
+}
+
 /**
- * Finds the earliest upcoming unpaid round that `memberAddress` owes in an
- * Active circle. Returns `null` when the circle is not Active, the viewer is
- * not an eligible member, or no future contribution is due (e.g. already paid
- * all remaining rounds or only their own payout slot remains).
+ * Finds the earliest unpaid round that `memberAddress` can still pay in an
+ * Active circle (including future rounds for advance reminders and rounds
+ * still inside their grace period).
+ *
+ * Time selection matches `homeActions.ts` and `CONTRACT_INTERFACE.md`
+ * predicate 2: uses `circle.chainTime` when present, otherwise falls back to
+ * `fallbackNowSeconds` (defaulting to wall-clock Unix seconds for mock
+ * snapshots without `chainTime`). A round closes at `round.closesAt` when
+ * provided, else `deadline + effectiveGraceSeconds`. Once `nowSeconds >=
+ * closesAt`, the round is skipped without shifting any past deadline into the
+ * future and without modifying arrears.
+ *
+ * Returns `null` when the circle is not Active, the viewer is not an eligible
+ * member, or no open/upcoming unpaid contribution remains (e.g. already paid,
+ * exited, closed, or only their own payout slot remains).
  */
 export function getNextDueRoundForMember(
   details: CircleDetails,
-  memberAddress: Address | null | undefined
+  memberAddress: Address | null | undefined,
+  fallbackNowSeconds: number = Math.floor(Date.now() / 1000)
 ): NextDueRound | null {
   const { circle, members, contributions, rounds } = details;
   if (circle.phase !== "Active" || circle.currentRound < 1 || !memberAddress) {
@@ -156,6 +203,14 @@ export function getNextDueRoundForMember(
 
   const totalRounds = circle.size || circle.deadlines.length;
   if (totalRounds < 1) return null;
+
+  const nowSeconds = resolveEffectiveNowSeconds(
+    circle.chainTime,
+    fallbackNowSeconds
+  );
+  const effectiveGraceSeconds = resolveEffectiveGraceSeconds(
+    circle.graceSeconds
+  );
 
   for (let r = circle.currentRound; r <= totalRounds; r += 1) {
     // Exited members are exempt from rounds >= exitEffectiveRound.
@@ -185,17 +240,34 @@ export function getNextDueRoundForMember(
       continue;
     }
 
-    const deadline =
-      roundState?.deadline ?? getExplicitRoundDeadline(circle.deadlines, r);
-    if (deadline === null || deadline <= 0) {
+    const rawDeadline =
+      typeof roundState?.deadline === "number" &&
+      Number.isFinite(roundState.deadline) &&
+      roundState.deadline > 0
+        ? roundState.deadline
+        : getExplicitRoundDeadline(circle.deadlines, r);
+    if (rawDeadline === null || !Number.isFinite(rawDeadline) || rawDeadline <= 0) {
       continue;
     }
+
+    const closesAt = resolveRoundClosesAt(
+      roundState?.closesAt,
+      rawDeadline,
+      effectiveGraceSeconds
+    );
+    // Contribution window ended (contract: WRONG_ROUND on contribute).
+    if (nowSeconds >= closesAt) {
+      continue;
+    }
+
+    const graceSeconds =
+      closesAt > rawDeadline ? closesAt - rawDeadline : effectiveGraceSeconds;
 
     return {
       round: r,
       totalRounds,
-      deadline,
-      graceSeconds: circle.graceSeconds || GRACE_SECONDS,
+      deadline: rawDeadline,
+      graceSeconds,
       contributionBaseUnits: circle.contribution,
       tokenSymbol: circle.tokenSymbol,
       circleId: circle.id,
