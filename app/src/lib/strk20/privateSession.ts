@@ -19,7 +19,7 @@
  */
 import { normalizeFelt, publicEnv, readChainConfig, sameFelt, type ChainConfig } from "../chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
-import { verifyVaultPin } from "../chain/vaultPin";
+import { readVaultContribution, verifyVaultPin } from "../chain/vaultPin";
 import { CircleTxError } from "../chain/errors";
 import {
   beginPrivateWalletSelection,
@@ -233,7 +233,9 @@ async function ensureInfra(rpc: ChainRpc, infra: Strk20Infrastructure): Promise<
 async function assertFundsSafe(
   assertActive: () => void,
   commitment: string,
-  shadowAddress: string
+  shadowAddress: string,
+  vault: string,
+  withdrawal: bigint | null
 ): Promise<void> {
   assertActive();
   try {
@@ -242,6 +244,11 @@ async function assertFundsSafe(
     const deployed = await readDeployedShadowAccount(rpc, infra, commitment);
     if (!deployed || !sameFelt(deployed, shadowAddress)) {
       throw new CircleTxError("PRIVATE_IDENTITY_MISMATCH");
+    }
+    // A vault pulls its configured amount, even if a larger allowance was set.
+    // Keep the separate pot collection path independent of the contribution.
+    if (withdrawal !== null && withdrawal !== (await readVaultContribution(rpc, vault))) {
+      throw new CircleTxError("PRIVATE_CALL_REJECTED");
     }
     const classHash = await rpc.getClassHashAt(deployed);
     if (!sameFelt(classHash, infra.shadowAccountClassHash)) {
@@ -419,8 +426,16 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
     const nonce = shadowNonceForVault(vault);
     let commitment = commitments.get(vault);
     if (!commitment) {
-      commitment = normalizeFelt(await conn.account.strk20ShadowAccountCommitment(SHADOW_DAPP_NAME, nonce));
+      const response = await conn.account.strk20ShadowAccountCommitment(SHADOW_DAPP_NAME, nonce);
       if (connection !== conn) return;
+      // A network switch during the wallet prompt need not have emitted an event.
+      await assertPrivateWalletNetwork(conn);
+      if (connection !== conn) return;
+      if (!sameFelt(conn.account.address, conn.address)) {
+        await teardown("PRIVATE_WALLET_CHANGED");
+        return;
+      }
+      commitment = normalizeFelt(response);
       // A repeated identity is never recorded, queried in the registry or made a signer.
       if (identityUsedByAnotherVault(vault, commitment, null, infra)) {
         await rejectRepeatedIdentity(conn);
@@ -460,12 +475,12 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
         dappName: SHADOW_DAPP_NAME,
       },
       commitment,
-      beforeFundsMove: () => assertFundsSafe(assertActive, boundCommitment, shadowAddress),
+      beforeFundsMove: (amount) => assertFundsSafe(assertActive, boundCommitment, shadowAddress, vault, amount),
       assertActive,
       assertNetwork: () => assertPrivateWalletNetwork(conn),
     });
-    // Last checks before the signer is published: same connection, same wallet account, and
-    // the identity still belongs to this circle only.
+    // The network may have changed while the registry lookup was in flight.
+    await assertPrivateWalletNetwork(conn);
     if (connection !== conn) return;
     if (!sameFelt(conn.account.address, conn.address)) {
       await teardown("PRIVATE_WALLET_CHANGED");
@@ -565,6 +580,14 @@ export async function submitPrivateWalletTool<T>(
     throw new CircleTxError("WRONG_ACCOUNT");
   }
   return submit();
+}
+
+/** Recheck the network after a read-only prompt. Never retry a submitted transaction here. */
+export async function checkBalanceReadNetwork(account: PrivateWalletAccount): Promise<void> {
+  const conn = connection;
+  if (!conn || conn.account !== account) throw new CircleTxError("WRONG_ACCOUNT");
+  await assertPrivateWalletNetwork(conn);
+  if (connection !== conn || !sameFelt(account.address, conn.address)) throw new CircleTxError("WRONG_ACCOUNT");
 }
 
 /** Chain config, RPC and pinned STRK20 infrastructure. Throws Strk20InfrastructureError. */
