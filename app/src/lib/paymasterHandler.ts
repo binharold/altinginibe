@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import type { TypedData } from "starknet";
 import { readChainConfig, type ChainConfig } from "./chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "./chain/rpc";
-import { readVaultContribution, verifyVaultPin } from "./chain/vaultPin";
+import { readVaultContribution, verifyVaultPin, verifyVaultPinCached } from "./chain/vaultPin";
 import { verifyAccountSignature, type SignatureVerdict } from "./metadata/verify";
 import {
   resolveFactoryAddress,
@@ -182,14 +182,19 @@ export function isPaymasterSponsorshipAllowed(env: Env = runtimeEnv()): boolean 
 }
 
 /** On-chain policy reads: rotating vault pin check and exact contribution from vault.config(). */
-export function createChainPolicyDeps(config: ChainConfig, rpc: ChainRpc): PaymasterPolicyDeps {
+export function createChainPolicyDeps(
+  config: ChainConfig,
+  rpc: ChainRpc,
+  options: { cacheVerifiedVaults?: boolean } = {}
+): PaymasterPolicyDeps {
+  const verify = options.cacheVerifiedVaults ? verifyVaultPinCached : verifyVaultPin;
   return {
     factoryAddress: config.factoryAddress,
     usdcTokenAddress: config.tokenAddress,
     // Sepolia, and starknet-devnet's default chain id, are both SN_SEPOLIA.
     chainId: SN_SEPOLIA_CHAIN_ID,
     isCircle: async (vault) => {
-      const pin = await verifyVaultPin(rpc, config, vault).catch(() => ({ ok: false as const }));
+      const pin = await verify(rpc, config, vault).catch(() => ({ ok: false as const }));
       return pin.ok && pin.mode === "rotating";
     },
     getVaultContribution: (vault) => readVaultContribution(rpc, vault).catch(() => null),
@@ -244,7 +249,7 @@ export function getDefaultPolicyDeps(
       };
     }
     return {
-      ...createChainPolicyDeps(config, getCachedGuardedChainRpc(config)),
+      ...createChainPolicyDeps(config, getCachedGuardedChainRpc(config), { cacheVerifiedVaults: true }),
       outsideExecutionCallers: readPaymasterForwarders(env),
     };
   }
@@ -297,7 +302,8 @@ export function getDefaultSignatureCheck(
   }
   if (!config) return async () => "unverifiable";
   const rpc = getCachedGuardedChainRpc(config);
-  return (address, typedData, signature) => verifyAccountSignature(rpc, address, typedData, signature);
+  return (address, typedData, signature) =>
+    verifyAccountSignature(rpc, address, typedData, signature, { cacheDeployedAccounts: true });
 }
 
 export interface PaymasterQuotaOptions {

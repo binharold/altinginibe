@@ -2,7 +2,14 @@ import { timingSafeEqual } from "node:crypto";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import { VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
 import type { ChainRpc } from "../chain/rpc";
-import { isHexAddress, readVaultOrganizer, verifyVaultPin, type VaultMode } from "../chain/vaultPin";
+import {
+  isHexAddress,
+  readVaultOrganizer,
+  readVaultOrganizerCached,
+  verifyVaultPin,
+  verifyVaultPinCached,
+  type VaultMode,
+} from "../chain/vaultPin";
 import { validateCircleName } from "../circleRules";
 import type { MetadataStore } from "./store";
 import {
@@ -48,6 +55,12 @@ export interface MetadataDeps {
    * unit tests that do not exercise it.
    */
   limitVault?: (kind: VaultLimitKind, vault: string, subject?: string) => Promise<number | null>;
+  /**
+   * Opt-in bounded positive caches for immutable on-chain reads (vault pins, organizers,
+   * and deployed-account existence). Enabled in production (metadata/server.ts); off by
+   * default so tests mutating a fake chain between calls stay live.
+   */
+  cacheImmutableChainReads?: boolean;
 }
 
 /** "privateClaim": private mode (beta) has its own, stricter bucket (PR1 review A6). */
@@ -247,11 +260,17 @@ function isTrueFelt(felts: string[]): boolean {
  * is_member (stays true after start, also for members who exited) or is_pending.
  * Throws on any RPC failure; the caller answers 503 and stores nothing (fail closed).
  */
-async function isLinkedOnChain(rpc: ChainRpc, vault: string, address: string): Promise<boolean> {
+async function isLinkedOnChain(
+  rpc: ChainRpc,
+  vault: string,
+  address: string,
+  cacheImmutable = false
+): Promise<boolean> {
   const view = (entrypoint: string) =>
     rpc.callContract({ contractAddress: vault, entrypoint, calldata: [address] });
+  const readOrganizer = cacheImmutable ? readVaultOrganizerCached : readVaultOrganizer;
   const [organizer, member, pending] = await Promise.all([
-    readVaultOrganizer(rpc, vault),
+    readOrganizer(rpc, vault),
     view(VAULT_VIEW_ENTRYPOINTS.isMember),
     view(VAULT_VIEW_ENTRYPOINTS.isPending),
   ]);
@@ -511,10 +530,12 @@ export async function handleRegister(
   let chainId: string;
   let pinMode: VaultMode;
   try {
-    const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+    const verify = deps.cacheImmutableChainReads ? verifyVaultPinCached : verifyVaultPin;
+    const readOrganizer = deps.cacheImmutableChainReads ? readVaultOrganizerCached : readVaultOrganizer;
+    const pin = await verify(deps.rpc, deps.config, vault);
     if (!pin.ok) return fail(404, "Unknown circle.");
     pinMode = pin.mode;
-    organizer = await readVaultOrganizer(deps.rpc, vault);
+    organizer = await readOrganizer(deps.rpc, vault);
     chainId = await deps.rpc.getChainId();
   } catch {
     return fail(503, CHAIN_CHECK_UNAVAILABLE);
@@ -534,7 +555,9 @@ export async function handleRegister(
     },
     issuedAt: body.issuedAt as number,
   });
-  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
+  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature, {
+    cacheDeployedAccounts: Boolean(deps.cacheImmutableChainReads),
+  });
   if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
   const limited = await vaultLimited(deps, "organizer", vault);
@@ -663,9 +686,11 @@ export async function handleAddInviteCode(
   let organizer: string;
   let chainId: string;
   try {
-    const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+    const verify = deps.cacheImmutableChainReads ? verifyVaultPinCached : verifyVaultPin;
+    const readOrganizer = deps.cacheImmutableChainReads ? readVaultOrganizerCached : readVaultOrganizer;
+    const pin = await verify(deps.rpc, deps.config, vault);
     if (!pin.ok) return fail(404, "Not found.");
-    organizer = await readVaultOrganizer(deps.rpc, vault);
+    organizer = await readOrganizer(deps.rpc, vault);
     chainId = await deps.rpc.getChainId();
   } catch {
     return fail(503, CHAIN_CHECK_UNAVAILABLE);
@@ -681,7 +706,9 @@ export async function handleAddInviteCode(
     },
     issuedAt: body.issuedAt as number,
   });
-  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature);
+  const verdict = await checkSignature(deps.rpc, address, typedData, body.signature, {
+    cacheDeployedAccounts: Boolean(deps.cacheImmutableChainReads),
+  });
   if (verdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (verdict !== "valid") return fail(401, "Signature rejected.");
   const limited = await vaultLimited(deps, "organizer", vault);
@@ -850,7 +877,9 @@ export async function handleClaim(
     },
     issuedAt: body.issuedAt as number,
   });
-  const signatureVerdict = await checkSignature(deps.rpc, address, typedData, body.signature);
+  const signatureVerdict = await checkSignature(deps.rpc, address, typedData, body.signature, {
+    cacheDeployedAccounts: Boolean(deps.cacheImmutableChainReads),
+  });
   if (signatureVerdict === null) return fail(503, SIGNATURE_UNAVAILABLE);
   if (signatureVerdict === "invalid") return fail(401, "Signature rejected.");
   // R8 A-3: a valid signature is "verified" only for an address linked to the vault on
@@ -860,7 +889,7 @@ export async function handleClaim(
   let verified = false;
   if (signatureVerdict === "valid") {
     try {
-      verified = await isLinkedOnChain(deps.rpc, vault, address);
+      verified = await isLinkedOnChain(deps.rpc, vault, address, Boolean(deps.cacheImmutableChainReads));
     } catch {
       return fail(503, SIGNATURE_UNAVAILABLE);
     }
@@ -1070,7 +1099,8 @@ export async function handlePrivateClaim(
   const nowMs = now * 1000;
   let linked: boolean;
   try {
-    const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
+    const verify = deps.cacheImmutableChainReads ? verifyVaultPinCached : verifyVaultPin;
+    const pin = await verify(deps.rpc, deps.config, vault);
     if (deps.config.inviteTickets || !pin.ok || pin.mode !== "rotating") {
       return fail(403, PRIVATE_ROTATING_ONLY);
     }
@@ -1086,7 +1116,7 @@ export async function handlePrivateClaim(
       secret: body.claimSecret,
     });
     if (verdict !== "ok") return fail(422, CLAIM_PROOF_MISMATCH);
-    linked = await isLinkedOnChain(deps.rpc, vault, address);
+    linked = await isLinkedOnChain(deps.rpc, vault, address, Boolean(deps.cacheImmutableChainReads));
   } catch {
     return fail(503, PRIVATE_CHECK_UNAVAILABLE);
   }

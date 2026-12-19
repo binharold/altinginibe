@@ -59,20 +59,51 @@ export async function isRegisteredSavings(
   return readBool(rpc, config.savingsFactoryAddress, FACTORY_ENTRYPOINTS.isCircle, [normalizeFelt(vault)]);
 }
 
-/**
- * Invite acceptance pin check: the deployed class must be a pinned vault class (the rotating
- * CircleVault, or the SavingsVault when the savings factory is configured), that class's own
- * factory must have registered the vault, and the vault must point back at that factory and at
- * the configured token. A savings vault is never accepted through the rotating factory or the
- * other way round. Checks run cheapest-first and stop at the first failure.
- */
-export async function verifyVaultPin(
+/** Maximum positive entries kept per ChainRpc in vault pin / organizer / contribution caches. */
+export const MAX_VAULT_CACHE_ENTRIES = 1_024;
+
+function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+function weakMapFor<V>(store: WeakMap<ChainRpc, Map<string, V>>, rpc: ChainRpc): Map<string, V> {
+  let map = store.get(rpc);
+  if (!map) {
+    map = new Map();
+    store.set(rpc, map);
+  }
+  return map;
+}
+
+const pinCaches = new WeakMap<ChainRpc, Map<string, VaultMode>>();
+const pinInFlight = new WeakMap<ChainRpc, Map<string, Promise<VaultCheck>>>();
+const organizerCaches = new WeakMap<ChainRpc, Map<string, Address>>();
+const organizerInFlight = new WeakMap<ChainRpc, Map<string, Promise<Address>>>();
+const contributionCaches = new WeakMap<ChainRpc, Map<string, bigint>>();
+const contributionInFlight = new WeakMap<ChainRpc, Map<string, Promise<bigint>>>();
+
+function pinCacheKey(config: ChainConfig, vault: string): string {
+  return [
+    config.factoryAddress,
+    config.vaultClassHash,
+    config.savingsFactoryAddress ?? "",
+    config.savingsVaultClassHash ?? "",
+    config.tokenAddress,
+    vault,
+  ].join(":");
+}
+
+async function runVerifyVaultPin(
   rpc: ChainRpc,
   config: ChainConfig,
-  vaultAddress: Address
+  vault: Address
 ): Promise<VaultCheck> {
-  if (!isHexAddress(vaultAddress)) return { ok: false, reason: "INVALID_ADDRESS" };
-  const vault = normalizeFelt(vaultAddress);
   let classHash: string;
   try {
     classHash = await rpc.getClassHashAt(vault);
@@ -95,25 +126,129 @@ export async function verifyVaultPin(
   } else {
     return { ok: false, reason: "CLASS_MISMATCH" };
   }
-  const registered = await readBool(rpc, expectedFactory, FACTORY_ENTRYPOINTS.isCircle, [vault]);
-  if (!registered) return { ok: false, reason: "NOT_REGISTERED" };
-  const [factory, token] = await Promise.all([
+  // Batch all three follow-up reads in one round-trip while preserving exact error precedence:
+  // is_circle must win before factory()/token(), even if those two reject.
+  const [registeredRes, factoryRes, tokenRes] = await Promise.allSettled([
+    readBool(rpc, expectedFactory, FACTORY_ENTRYPOINTS.isCircle, [vault]),
     readAddress(rpc, vault, VAULT_VIEW_ENTRYPOINTS.factory),
     readAddress(rpc, vault, VAULT_VIEW_ENTRYPOINTS.token),
   ]);
-  if (!sameFelt(factory, expectedFactory)) return { ok: false, reason: "FACTORY_MISMATCH" };
-  if (!sameFelt(token, config.tokenAddress)) return { ok: false, reason: "TOKEN_MISMATCH" };
+  if (registeredRes.status === "rejected") throw registeredRes.reason;
+  if (!registeredRes.value) return { ok: false, reason: "NOT_REGISTERED" };
+  if (factoryRes.status === "rejected") throw factoryRes.reason;
+  if (tokenRes.status === "rejected") throw tokenRes.reason;
+  if (!sameFelt(factoryRes.value, expectedFactory)) return { ok: false, reason: "FACTORY_MISMATCH" };
+  if (!sameFelt(tokenRes.value, config.tokenAddress)) return { ok: false, reason: "TOKEN_MISMATCH" };
   return { ok: true, mode };
 }
 
+/**
+ * Invite acceptance pin check: the deployed class must be a pinned vault class (the rotating
+ * CircleVault, or the SavingsVault when the savings factory is configured), that class's own
+ * factory must have registered the vault, and the vault must point back at that factory and at
+ * the configured token. A savings vault is never accepted through the rotating factory or the
+ * other way round. Class check runs first; the remaining three reads batch into one round-trip
+ * and concurrent calls for the same vault share one in-flight check.
+ */
+export async function verifyVaultPin(
+  rpc: ChainRpc,
+  config: ChainConfig,
+  vaultAddress: Address
+): Promise<VaultCheck> {
+  if (!isHexAddress(vaultAddress)) return { ok: false, reason: "INVALID_ADDRESS" };
+  const vault = normalizeFelt(vaultAddress);
+  const key = pinCacheKey(config, vault);
+  const inFlight = weakMapFor(pinInFlight, rpc);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const check = runVerifyVaultPin(rpc, config, vault).finally(() => {
+    inFlight.delete(key);
+  });
+  inFlight.set(key, check);
+  return check;
+}
+
+/**
+ * Same pin verification as verifyVaultPin, with a bounded positive LRU cache keyed per ChainRpc
+ * and full config tuple. Verified vaults are immutable (no admin/upgrade/proxy), so positive
+ * results stay valid; failures and RPC errors are never cached.
+ */
+export async function verifyVaultPinCached(
+  rpc: ChainRpc,
+  config: ChainConfig,
+  vaultAddress: Address
+): Promise<VaultCheck> {
+  if (!isHexAddress(vaultAddress)) return { ok: false, reason: "INVALID_ADDRESS" };
+  const vault = normalizeFelt(vaultAddress);
+  const key = pinCacheKey(config, vault);
+  const cache = weakMapFor(pinCaches, rpc);
+  const hit = cache.get(key);
+  if (hit !== undefined) {
+    setBoundedMap(cache, key, hit, MAX_VAULT_CACHE_ENTRIES);
+    return { ok: true, mode: hit };
+  }
+  const result = await verifyVaultPin(rpc, config, vault);
+  if (result.ok) {
+    setBoundedMap(cache, key, result.mode, MAX_VAULT_CACHE_ENTRIES);
+  }
+  return result;
+}
+
 export async function readVaultOrganizer(rpc: ChainRpc, vault: Address): Promise<Address> {
-  return readAddress(rpc, normalizeFelt(vault), VAULT_VIEW_ENTRYPOINTS.organizer);
+  const key = normalizeFelt(vault);
+  const inFlight = weakMapFor(organizerInFlight, rpc);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const task = readAddress(rpc, key, VAULT_VIEW_ENTRYPOINTS.organizer).finally(() => {
+    inFlight.delete(key);
+  });
+  inFlight.set(key, task);
+  return task;
+}
+
+/**
+ * Same read as readVaultOrganizer, with a bounded positive LRU cache keyed per ChainRpc.
+ * Vault organizers are immutable constructor values; errors are never cached.
+ */
+export async function readVaultOrganizerCached(rpc: ChainRpc, vault: Address): Promise<Address> {
+  const key = normalizeFelt(vault);
+  const cache = weakMapFor(organizerCaches, rpc);
+  const hit = cache.get(key);
+  if (hit !== undefined) {
+    setBoundedMap(cache, key, hit, MAX_VAULT_CACHE_ENTRIES);
+    return hit;
+  }
+  const organizer = await readVaultOrganizer(rpc, key);
+  setBoundedMap(cache, key, organizer, MAX_VAULT_CACHE_ENTRIES);
+  return organizer;
 }
 
 export async function readVaultContribution(rpc: ChainRpc, vault: Address): Promise<bigint> {
-  const felts = await rpc.callContract({
-    contractAddress: normalizeFelt(vault),
-    entrypoint: VAULT_VIEW_ENTRYPOINTS.config,
-  });
-  return decodeConfig(felts).contribution;
+  const key = normalizeFelt(vault);
+  const cache = weakMapFor(contributionCaches, rpc);
+  const hit = cache.get(key);
+  if (hit !== undefined) {
+    setBoundedMap(cache, key, hit, MAX_VAULT_CACHE_ENTRIES);
+    return hit;
+  }
+  const inFlight = weakMapFor(contributionInFlight, rpc);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const task = rpc
+    .callContract({
+      contractAddress: key,
+      entrypoint: VAULT_VIEW_ENTRYPOINTS.config,
+    })
+    .then((felts) => {
+      const contribution = decodeConfig(felts).contribution;
+      if (contribution > BigInt(0)) {
+        setBoundedMap(cache, key, contribution, MAX_VAULT_CACHE_ENTRIES);
+      }
+      return contribution;
+    })
+    .finally(() => {
+      inFlight.delete(key);
+    });
+  inFlight.set(key, task);
+  return task;
 }
