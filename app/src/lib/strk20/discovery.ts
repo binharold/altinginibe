@@ -5,11 +5,17 @@
  * (the discovery used by the STRK20 starters), without its MetaMask/virtual-wallet
  * adapters and their dependency tree: the app announces itself with
  * "wallet-standard:app-ready" and wallets register through
- * "wallet-standard:register-wallet". Only wallets with all four Starknet Wallet Standard
- * features are kept. Legacy `window.starknet_*` injection is not scanned: STRK20 shadow
- * accounts need Wallet API 0.10.4, which only recent wallet-standard wallets expose.
+ * "wallet-standard:register-wallet". Only wallets whose four Starknet Wallet Standard
+ * features expose the methods starknet.js calls are kept, and a wallet that lists its chains
+ * without the private-mode network is left out. Legacy `window.starknet_*` injection is not
+ * scanned: STRK20 shadow accounts need Wallet API 0.10.4, which only recent wallet-standard
+ * wallets expose.
+ *
+ * These checks only read what the wallet published when it registered: no request is sent to
+ * the wallet and nothing about the member is read.
  */
 import type { WalletAccountV6 } from "starknet";
+import { sameFelt } from "../chain/config";
 
 /** A Wallet Standard wallet with Starknet features, as WalletAccountV6.connect expects. */
 export type StarknetStandardWallet = Parameters<typeof WalletAccountV6.connect>[1];
@@ -22,12 +28,74 @@ export const REQUIRED_STARKNET_FEATURES = [
   "standard:events",
 ] as const;
 
+/**
+ * The method each required feature must expose. starknet.js 10 (walletV6 / WalletAccountV6)
+ * calls the first three without a guard; disconnect ends the session.
+ */
+const REQUIRED_FEATURE_METHODS: Record<(typeof REQUIRED_STARKNET_FEATURES)[number], string> = {
+  "starknet:walletApi": "request",
+  "standard:connect": "connect",
+  "standard:disconnect": "disconnect",
+  "standard:events": "on",
+};
+
+/**
+ * True when every required Starknet feature is an object with its method as a function. A
+ * feature that is only named (or whose method is missing) would fail with a raw error after
+ * the member chose the wallet, so such a wallet is not offered.
+ */
 export function isStarknetStandardWallet(wallet: unknown): wallet is StarknetStandardWallet {
   if (!wallet || typeof wallet !== "object") return false;
-  const w = wallet as { name?: unknown; features?: unknown };
-  if (typeof w.name !== "string" || !w.features || typeof w.features !== "object") return false;
-  const features = w.features as Record<string, unknown>;
-  return REQUIRED_STARKNET_FEATURES.every((f) => f in features);
+  try {
+    const w = wallet as { name?: unknown; features?: unknown };
+    if (typeof w.name !== "string" || !w.features || typeof w.features !== "object") return false;
+    const features = w.features as Record<string, unknown>;
+    return REQUIRED_STARKNET_FEATURES.every((name) => {
+      const feature = features[name];
+      if (!feature || typeof feature !== "object") return false;
+      return typeof (feature as Record<string, unknown>)[REQUIRED_FEATURE_METHODS[name]] === "function";
+    });
+  } catch {
+    // A getter that throws is a wallet the app cannot use.
+    return false;
+  }
+}
+
+/** Accepts the hex chain ID or its short-string name ("SN_SEPOLIA"). */
+export function isExpectedChain(chainId: string, expectedHex: string): boolean {
+  const trimmed = String(chainId ?? "").trim();
+  if (sameFelt(trimmed, expectedHex)) return true;
+  const hex = `0x${Array.from(trimmed, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")}`;
+  return /^SN_[A-Z]+$/.test(trimmed) && sameFelt(hex, expectedHex);
+}
+
+/**
+ * False only when the wallet lists the chains it supports and none of them is the Starknet
+ * chain `expectedChainHex` ("starknet:SN_SEPOLIA" or "starknet:0x534e…"). A wallet with no
+ * chain list is kept: the network is checked again with wallet_requestChainId on connect.
+ */
+export function declaresStarknetChain(wallet: StarknetStandardWallet, expectedChainHex: string): boolean {
+  try {
+    const chains = (wallet as unknown as { chains?: unknown }).chains;
+    if (!Array.isArray(chains) || chains.length === 0) return true;
+    return chains.some(
+      (chain) =>
+        typeof chain === "string" &&
+        chain.startsWith("starknet:") &&
+        isExpectedChain(chain.slice("starknet:".length), expectedChainHex)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A wallet the private-mode chooser may offer: callable Starknet features, right network. */
+export function isUsablePrivacyWallet(
+  wallet: unknown,
+  expectedChainHex: string | null
+): wallet is StarknetStandardWallet {
+  if (!isStarknetStandardWallet(wallet)) return false;
+  return expectedChainHex === null || declaresStarknetChain(wallet, expectedChainHex);
 }
 
 /** Wallet API identity the wallet reports in its `starknet:walletApi` feature, for display. */
@@ -57,7 +125,11 @@ interface RegisterApi {
 /** Upper bound on wallets kept per page, so a hostile page or extension cannot flood the list (R12 F-06). */
 export const MAX_DISCOVERED_WALLETS = 32;
 
-export function startWalletDiscovery(target: Window | undefined = globalThis.window): WalletDiscovery {
+export function startWalletDiscovery(
+  target: Window | undefined = globalThis.window,
+  options: { chainId?: string | null } = {}
+): WalletDiscovery {
+  const chainId = options.chainId ?? null;
   let wallets: StarknetStandardWallet[] = [];
   const listeners = new Set<(w: StarknetStandardWallet[]) => void>();
   const emit = () => {
@@ -69,7 +141,7 @@ export function startWalletDiscovery(target: Window | undefined = globalThis.win
     register(...candidates: unknown[]) {
       const added: StarknetStandardWallet[] = [];
       for (const candidate of candidates) {
-        if (!isStarknetStandardWallet(candidate)) continue;
+        if (!isUsablePrivacyWallet(candidate, chainId)) continue;
         // Only the same wallet object registering twice is ignored. A second wallet with the
         // SAME NAME is kept (PR1 review A3): an extension that registers first as "Ready"
         // must not hide the real one; the UI shows both and warns.

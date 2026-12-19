@@ -35,7 +35,12 @@ import {
   type PrivateModeAvailability,
   type Strk20Infrastructure,
 } from "./config";
-import { startWalletDiscovery, type StarknetStandardWallet, type WalletDiscovery } from "./discovery";
+import {
+  isUsablePrivacyWallet,
+  startWalletDiscovery,
+  type StarknetStandardWallet,
+  type WalletDiscovery,
+} from "./discovery";
 import {
   connectPrivateWallet,
   PrivateWalletError,
@@ -156,7 +161,7 @@ export function initPrivateSession(): void {
   if (snapshot.availability !== "on" || typeof window === "undefined") return;
   if (!snapshot.acknowledged && readAcknowledged()) set({ acknowledged: true });
   if (discovery) return;
-  discovery = startWalletDiscovery(window);
+  discovery = startWalletDiscovery(window, { chainId: privateChainId() });
   const publish = (wallets: StarknetStandardWallet[]) => {
     discovered = wallets;
     set({ wallets: walletOptions(wallets) });
@@ -172,6 +177,16 @@ export function acknowledgePrivateWarning(): void {
     // Storage blocked: the acknowledgement lasts for this page only.
   }
   set({ acknowledged: true });
+}
+
+/** Chain ID private mode runs on (Sepolia), or null when the chain config cannot be read. */
+function privateChainId(): string | null {
+  try {
+    const config = readChainConfig(publicEnv());
+    return (config && strk20InfrastructureFor(config.network)?.chainId) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function chainContext(): { config: ChainConfig; rpc: ChainRpc; infra: Strk20Infrastructure } {
@@ -312,7 +327,10 @@ export async function connectPrivateWalletById(id: string): Promise<void> {
   if (snapshot.availability !== "on" || !snapshot.acknowledged) return;
   if (snapshot.connection === "connecting") return;
   const wallet = findWalletById(discovered, id);
-  if (!wallet) {
+  // Checked again at the click, before the passkey or local wallet is signed out: a wallet
+  // that lost a required feature or network after it registered is refused here and the
+  // current sign-in stays as it is.
+  if (!wallet || !isUsablePrivacyWallet(wallet, privateChainId())) {
     set({ errorKey: "PRIVATE_WALLET_UNSUPPORTED" });
     return;
   }

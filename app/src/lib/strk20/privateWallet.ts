@@ -10,7 +10,8 @@ import { WalletAccountV6, walletV6 } from "starknet";
 import { normalizeFelt, sameFelt } from "../chain/config";
 import { isHexAddress } from "../chain/vaultPin";
 import { REQUIRED_WALLET_API, type Strk20Infrastructure } from "./config";
-import type { StarknetStandardWallet } from "./discovery";
+import { strk20WalletErrorKey } from "./walletErrors";
+import { isExpectedChain, isStarknetStandardWallet, type StarknetStandardWallet } from "./discovery";
 import type { Strk20WalletAccount } from "./shadowSigner";
 
 export type PrivateWalletErrorKey =
@@ -133,12 +134,31 @@ export function supportsWalletApi(versions: readonly string[], required = REQUIR
   });
 }
 
-/** Accepts the hex chain ID or its short-string name ("SN_SEPOLIA"). */
-export function isExpectedChain(chainId: string, expectedHex: string): boolean {
-  const trimmed = String(chainId ?? "").trim();
-  if (sameFelt(trimmed, expectedHex)) return true;
-  const hex = `0x${Array.from(trimmed, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")}`;
-  return /^SN_[A-Z]+$/.test(trimmed) && sameFelt(hex, expectedHex);
+export { isExpectedChain };
+
+/**
+ * The Wallet API versions the wallet reports. A wallet that cannot answer this capability
+ * query (no list of strings, or a failure that is not a Wallet API error such as a refusal)
+ * is treated as unsupported: it must never look like a working STRK20 wallet.
+ */
+async function reportedWalletApiVersions(port: WalletApiPort, wallet: StarknetStandardWallet): Promise<string[]> {
+  let reported: unknown;
+  try {
+    reported = await port.supportedWalletApi(wallet);
+  } catch (err) {
+    if (strk20WalletErrorKey(err)) throw err;
+    throw new PrivateWalletError(
+      "PRIVATE_WALLET_UNSUPPORTED",
+      `This wallet could not report its Starknet Wallet API version (${REQUIRED_WALLET_API} needed).`
+    );
+  }
+  if (!Array.isArray(reported) || !reported.every((v) => typeof v === "string")) {
+    throw new PrivateWalletError(
+      "PRIVATE_WALLET_UNSUPPORTED",
+      `This wallet reported its Starknet Wallet API versions in an unreadable form (${REQUIRED_WALLET_API} needed).`
+    );
+  }
+  return reported.slice();
 }
 
 export async function connectPrivateWallet(
@@ -146,7 +166,10 @@ export async function connectPrivateWallet(
   options: { rpcUrl: string; infra: Strk20Infrastructure; port?: WalletApiPort }
 ): Promise<PrivateWalletConnection> {
   const port = options.port ?? STARKNET_JS_WALLET_PORT;
-  const versions = (await port.supportedWalletApi(wallet)).map(String);
+  if (!isStarknetStandardWallet(wallet)) {
+    throw new PrivateWalletError("PRIVATE_WALLET_UNSUPPORTED", "This wallet lacks a required Starknet feature.");
+  }
+  const versions = await reportedWalletApiVersions(port, wallet);
   if (!supportsWalletApi(versions)) {
     throw new PrivateWalletError(
       "PRIVATE_WALLET_UNSUPPORTED",

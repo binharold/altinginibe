@@ -90,7 +90,7 @@ import {
   TOKEN,
   VAULT as SNIP_VAULT,
 } from "./fixtures/snip29";
-import { installAnonymizer } from "./strk20Fixtures";
+import { installAnonymizer, starknetWalletFeatures } from "./strk20Fixtures";
 
 const ORG = "0xa11ce";
 const ORG_KEY = "0x5eed";
@@ -856,7 +856,7 @@ describe("Red Team: STRK20 shadow guard, spoofing detection and private wallet h
       icon: "data:image/png;base64,AA",
       chains: ["starknet:SN_SEPOLIA"],
       accounts: [],
-      features: {},
+      features: starknetWalletFeatures(),
     } as unknown as StarknetStandardWallet;
     const port: WalletApiPort = {
       supportedWalletApi: async () => ["0.10.4"],

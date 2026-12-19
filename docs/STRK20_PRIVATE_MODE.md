@@ -55,14 +55,23 @@ Pinned Sepolia infrastructure (verified 2026-11-30, see [Evidence](#6-evidence))
   `wallet-standard:register-wallet`), the same route as `@starknet-io/get-starknet-discovery` 6.0.6
   used by the STRK20 starters, but **without** its MetaMask virtual-wallet adapter (that package pulls in
   `@module-federation/runtime`, `ox` and more; rejected to keep the dependency tree unchanged). Only
-  wallets with the four Starknet features are listed. Legacy `window.starknet_*` injection is not
-  scanned (shadow accounts need Wallet API 0.10.4, which only recent wallet-standard wallets expose).
+  wallets whose four Starknet features expose the methods starknet.js calls (`request`, `connect`, `on`,
+  `disconnect`) are listed, and a wallet that lists its chains without Sepolia is left out (a wallet
+  with no chain list stays; the network is checked on connect). These checks read only what the wallet
+  published when it registered: no wallet request, nothing about the member. Legacy
+  `window.starknet_*` injection is not scanned (shadow accounts need Wallet API 0.10.4, which only
+  recent wallet-standard wallets expose).
 - **Look-alike wallets (review A3):** wallet names are not unique, so a second wallet with the same
   name is never hidden. Every wallet object gets its own id for the page (`walletOptions.ts`, never
   derived from the name) and the app connects by that id. When two wallets share a name, the chooser
   shows a warning and the Wallet API id and version each one reports.
-- Connect: `wallet_supportedWalletApi` must include a version >= 0.10.4, `wallet_requestChainId`
-  must be `SN_SEPOLIA`, then `WalletAccountV6.connect({ nodeUrl }, wallet)`. `strk20Balances` is never
+- Connect: the click re-checks the features and the chain list **before** a passkey or local wallet
+  is signed out; a wallet that fails is refused with `PRIVATE_WALLET_UNSUPPORTED` and the current
+  sign-in stays. Then `wallet_supportedWalletApi` must answer a list of strings that includes a version
+  >= 0.10.4 (an answer in another form, or a failure that is not a Wallet API error, is
+  `PRIVATE_WALLET_UNSUPPORTED`), `wallet_requestChainId` must be `SN_SEPOLIA`, then
+  `WalletAccountV6.connect({ nodeUrl }, wallet)`. A wallet that reports 0.10.4 but does not implement
+  the STRK20 methods is only found when the first STRK20 request fails. `strk20Balances` is never
   used as a probe (it asks the user to reveal balances); it only runs on the explicit
   "Check my private balance" tap.
 - One identity at a time: connecting private mode ends a passkey or devnet session; signing in with
