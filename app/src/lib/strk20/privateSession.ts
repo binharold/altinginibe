@@ -273,7 +273,34 @@ async function teardown(errorKey: string | null, nextStatus: "none" | "connectin
     binding: false,
     errorKey,
   });
-  if (conn) await conn.disconnect();
+  // Local state is already cleared above; a wallet that fails to disconnect changes nothing.
+  if (conn) await conn.disconnect().catch(() => undefined);
+}
+
+/**
+ * True when another circle in this connection already uses this identity: the same full
+ * commitment (compared as felts) or the same derived shadow address. One shadow account must
+ * never serve two circles, or a chain observer could link them (STRK20_PRIVATE_MODE.md 2.3).
+ * Only the in-memory map of the current connection is consulted; nothing is stored.
+ */
+function identityUsedByAnotherVault(
+  vault: string,
+  commitment: string,
+  shadowAddress: string | null,
+  infra: Strk20Infrastructure
+): boolean {
+  for (const [otherVault, otherCommitment] of commitments) {
+    if (sameFelt(otherVault, vault)) continue;
+    if (sameFelt(otherCommitment, commitment)) return true;
+    if (shadowAddress && sameFelt(shadowAddressFromCommitment(otherCommitment, infra), shadowAddress)) return true;
+  }
+  return false;
+}
+
+/** Ends this connection, its signers and any queued bind; the error stays visible. */
+async function rejectRepeatedIdentity(conn: PrivateWalletConnection): Promise<void> {
+  if (connection !== conn) return;
+  await teardown("PRIVATE_IDENTITY_MISMATCH");
 }
 
 /**
@@ -371,9 +398,18 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
     if (!commitment) {
       commitment = normalizeFelt(await conn.account.strk20ShadowAccountCommitment(SHADOW_DAPP_NAME, nonce));
       if (connection !== conn) return;
+      // A repeated identity is never recorded, queried in the registry or made a signer.
+      if (identityUsedByAnotherVault(vault, commitment, null, infra)) {
+        await rejectRepeatedIdentity(conn);
+        return;
+      }
       commitments.set(vault, commitment);
     }
     const shadowAddress = shadowAddressFromCommitment(commitment, infra);
+    if (identityUsedByAnotherVault(vault, commitment, shadowAddress, infra)) {
+      await rejectRepeatedIdentity(conn);
+      return;
+    }
     const deployed = await readDeployedShadowAccount(rpc, infra, commitment);
     if (connection !== conn) return;
     if (deployed && !sameFelt(deployed, shadowAddress)) {
@@ -405,6 +441,17 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
       assertActive,
       assertNetwork: () => assertPrivateWalletNetwork(conn),
     });
+    // Last checks before the signer is published: same connection, same wallet account, and
+    // the identity still belongs to this circle only.
+    if (connection !== conn) return;
+    if (!sameFelt(conn.account.address, conn.address)) {
+      await teardown("PRIVATE_WALLET_CHANGED");
+      return;
+    }
+    if (identityUsedByAnotherVault(vault, commitment, shadowAddress, infra)) {
+      await rejectRepeatedIdentity(conn);
+      return;
+    }
     setPrivateIdentity(shadowSigner, vault);
     set({
       binding: false,
