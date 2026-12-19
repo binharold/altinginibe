@@ -3,14 +3,23 @@ import type { STRK20_ACTION } from "starknet";
 import {
   buildContributeMulticall,
   buildConfirmOrderCall,
+  buildContributeCall,
+  buildLeaveCall,
   buildMockMintCall,
+  buildPayArrearsCall,
   buildPayArrearsMulticall,
+  buildReleasePayoutCall,
   buildRequestJoinCall,
+  buildSettleRoundCall,
   buildApproveCall,
+  buildApproveMemberCall,
+  buildCancelCall,
+  buildStartCall,
   MAX_U256,
   splitU256,
   type ContractCall,
 } from "../contract/callBuilder";
+import { buildClaimProofCall } from "../strk20/claimProof";
 import {
   assertShadowCallsAllowed,
   buildReturnToPrivateActions,
@@ -248,5 +257,106 @@ describe("testnet shield helper", () => {
   it("refuses zero and amounts above u128", () => {
     expect(() => buildShieldActions(TOKEN, BigInt(0))).toThrow();
     expect(() => buildShieldActions(TOKEN, BigInt(1) << BigInt(128))).toThrow();
+  });
+});
+
+describe("complete member bundles (sequence, round and meaning)", () => {
+  const OTHER_TOKEN = "0x70c4";
+  const MARKER = buildClaimProofCall(TOKEN, "0x77");
+  const approve = (amount: bigint = C) => buildApproveCall(TOKEN, VAULT, amount);
+  const contribute = (round: number) => buildContributeCall(VAULT, round);
+  const arrears = (round: number) => buildPayArrearsCall(VAULT, round);
+  const release = (round: number) => buildReleasePayoutCall(VAULT, round);
+  const raw = (entrypoint: string, calldata: string[], contractAddress = VAULT): ContractCall => ({
+    contractAddress,
+    entrypoint,
+    calldata,
+  });
+
+  const accepted: Array<[string, ContractCall[], bigint]> = [
+    ["approve -> contribute(r)", buildContributeMulticall({ tokenAddress: TOKEN, vaultAddress: VAULT, round: 2, contributionBaseUnits: C }), C],
+    [
+      "approve -> contribute(r) -> release_payout(r) (last payer)",
+      buildContributeMulticall({ tokenAddress: TOKEN, vaultAddress: VAULT, round: 3, contributionBaseUnits: C, includeReleasePayout: true }),
+      C,
+    ],
+    ["approve -> pay_arrears(r)", buildPayArrearsMulticall({ tokenAddress: TOKEN, vaultAddress: VAULT, round: 1, contributionBaseUnits: C }), C],
+    ["request_join", [buildRequestJoinCall(VAULT)], BigInt(0)],
+    ["request_join -> zero-value claim marker", [buildRequestJoinCall(VAULT), MARKER], BigInt(0)],
+    ["confirm_order(version)", [buildConfirmOrderCall(VAULT, 7)], BigInt(0)],
+    ["leave", [buildLeaveCall(VAULT)], BigInt(0)],
+    ["release_payout(r) (retry, own transaction)", [release(30)], BigInt(0)],
+    ["settle_round(r)", [buildSettleRoundCall(VAULT, 1)], BigInt(0)],
+    ["hex calldata and padded addresses", [approve(), raw("contribute", ["0x2"], "0x0007a017")], C],
+  ];
+
+  it.each(accepted)("accepts %s", (_name, calls, fund) => {
+    const actions = buildShadowInvokeActions(calls, BINDING);
+    const withdraws = actions.filter((a) => a.type === "withdraw");
+    if (fund > BigInt(0)) {
+      expect(actions.map((a) => a.type)).toEqual(["withdraw", "shadow_account_invoke"]);
+      expect(withdraws).toEqual([{ type: "withdraw", token: TOKEN, amount: `0x${fund.toString(16)}`, recipient: SHADOW }]);
+    } else {
+      expect(actions.map((a) => a.type)).toEqual(["shadow_account_invoke"]);
+    }
+    const invoke = invokeOf(actions);
+    expect(invoke.collect_policy).toEqual({ type: "exact", amount: "0x0" });
+    expect(invoke.calls.map((c) => [c.entrypoint, c.calldata])).toEqual(calls.map((c) => [c.entrypoint, c.calldata]));
+  });
+
+  const rejected: Array<[string, ContractCall[]]> = [
+    ["approve alone (would fund the shadow account for nothing)", [approve()]],
+    ["contribute without approve", [contribute(1)]],
+    ["pay_arrears without approve", [arrears(1)]],
+    ["contribute before approve", [contribute(1), approve()]],
+    ["pay_arrears before approve", [arrears(1), approve()]],
+    ["release before contribute", [approve(), release(1), contribute(1)]],
+    ["release of another round", [approve(), contribute(1), release(2)]],
+    ["release after pay_arrears", [approve(), arrears(1), release(1)]],
+    ["two contributions for one approve", [approve(), contribute(1), contribute(2)]],
+    ["contribute and pay_arrears together", [approve(), contribute(2), arrears(1)]],
+    ["release twice", [approve(), contribute(1), release(1), release(1)]],
+    ["approve twice", [approve(), approve(), contribute(1)]],
+    ["round 0", [approve(), raw("contribute", ["0"])]],
+    ["round above the 30-member limit", [approve(), raw("contribute", ["31"])]],
+    ["round not a number", [approve(), raw("contribute", ["one"])]],
+    ["negative round", [approve(), raw("pay_arrears", ["-1"])]],
+    ["round missing", [approve(), raw("contribute", [])]],
+    ["extra contribute argument", [approve(), raw("contribute", ["1", "0"])]],
+    ["release_payout round 0", [raw("release_payout", ["0"])]],
+    ["settle_round extra argument", [raw("settle_round", ["1", "1"])]],
+    ["confirm_order version 0", [raw("confirm_order", ["0"])]],
+    ["confirm_order version above u32", [raw("confirm_order", [(BigInt(1) << BigInt(32)).toString()])]],
+    ["confirm_order without version", [raw("confirm_order", [])]],
+    ["request_join with an argument", [raw("request_join", ["0x1"])]],
+    ["leave with an argument", [raw("leave", ["1"])]],
+    ["claim marker alone", [MARKER]],
+    ["claim marker before request_join", [MARKER, buildRequestJoinCall(VAULT)]],
+    ["two claim markers", [buildRequestJoinCall(VAULT), MARKER, buildClaimProofCall(TOKEN, "0x78")]],
+    ["claim marker with a payment", [approve(), contribute(1), MARKER]],
+    ["claim marker with confirm_order", [buildConfirmOrderCall(VAULT, 1), MARKER]],
+    ["request_join twice", [buildRequestJoinCall(VAULT), buildRequestJoinCall(VAULT)]],
+    ["join and leave together", [buildRequestJoinCall(VAULT), buildLeaveCall(VAULT)]],
+    ["confirm_order and settle_round together", [buildConfirmOrderCall(VAULT, 1), buildSettleRoundCall(VAULT, 1)]],
+    ["approve with settle_round", [approve(), buildSettleRoundCall(VAULT, 1)]],
+    ["organizer start", [buildStartCall(VAULT)]],
+    ["organizer cancel", [buildCancelCall(VAULT)]],
+    ["organizer approve_member", [buildApproveMemberCall(VAULT, "0x5ad1")]],
+    ["another vault", [buildApproveCall(TOKEN, OTHER_VAULT, C), buildContributeCall(OTHER_VAULT, 1)]],
+    ["another token", [buildApproveCall(OTHER_TOKEN, VAULT, C), contribute(1)]],
+    ["another vault's release", [approve(), contribute(1), buildReleasePayoutCall(OTHER_VAULT, 1)]],
+    ["empty bundle", []],
+  ];
+
+  it.each(rejected)("refuses %s before any withdraw is built", (_name, calls) => {
+    expect(() => buildShadowInvokeActions(calls, BINDING)).toThrow(ShadowCallRejectedError);
+  });
+
+  it("keeps the low-level call guard separate: it still checks single calls only", () => {
+    // The per-call allowlist accepts these single calls; only the bundle check refuses them.
+    expect(assertShadowCallsAllowed([approve()], BINDING).fundAmount).toBe(C);
+    expect(assertShadowCallsAllowed([MARKER], BINDING).fundAmount).toBe(BigInt(0));
+    expect(() => buildShadowInvokeActions([approve()], BINDING)).toThrow(ShadowCallRejectedError);
+    expect(() => buildShadowInvokeActions([MARKER], BINDING)).toThrow(ShadowCallRejectedError);
   });
 });
