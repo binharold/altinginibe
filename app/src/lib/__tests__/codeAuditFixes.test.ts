@@ -58,7 +58,7 @@ import {
   USER,
   VAULT as SNIP29_VAULT,
 } from "./fixtures/snip29";
-import { installAnonymizer } from "./strk20Fixtures";
+import { installAnonymizer, starknetWalletFeatures } from "./strk20Fixtures";
 
 const ORG = "0xa11ce";
 const BOB = "0xb0b";
@@ -372,7 +372,7 @@ describe("5. STRK20 network check on readPrivateBalances & contract address boun
       icon: "data:image/svg+xml;base64,AA",
       chains: ["starknet:SN_SEPOLIA"],
       accounts: [],
-      features: Object.fromEntries(REQUIRED_STARKNET_FEATURES.map((f) => [f, { version: "1.0.0" }])),
+      features: starknetWalletFeatures(),
     } as unknown as StarknetStandardWallet;
 
     await expect(

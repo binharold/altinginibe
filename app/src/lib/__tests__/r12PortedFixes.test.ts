@@ -19,7 +19,8 @@ import { MemoryMetadataStore } from "../metadata/store";
 import { sha256Hex, validateDisplayName } from "../metadata/typedData";
 import { MetadataError } from "../metadata/types";
 import { checkCallArguments } from "../paymasterPolicy";
-import { MAX_DISCOVERED_WALLETS, REQUIRED_STARKNET_FEATURES, startWalletDiscovery } from "../strk20/discovery";
+import { MAX_DISCOVERED_WALLETS, startWalletDiscovery } from "../strk20/discovery";
+import { starknetWalletFeatures } from "./strk20Fixtures";
 import { walletOptions } from "../strk20/walletOptions";
 import { FakeChain, installVault, TEST_CONFIG, VAULT } from "./fakeChain";
 
@@ -116,10 +117,7 @@ describe("R12 F-04: sponsored payout deadlines stay within the vault's MAX_DEADL
 
 describe("R12 F-06: wallet discovery and names are bounded", () => {
   function wallet(name: string) {
-    const features: Record<string, unknown> = Object.fromEntries(
-      REQUIRED_STARKNET_FEATURES.map((f) => [f, { version: "1.0.0" }])
-    );
-    features["starknet:walletApi"] = { version: "1.0.0", id: "x", walletVersion: "1", request: async () => null };
+    const features = starknetWalletFeatures({ "starknet:walletApi": { id: "x", walletVersion: "1" } });
     return { version: "1.0.0", name, icon: "data:image/png;base64,AA", chains: ["starknet:SN_SEPOLIA"], accounts: [], features };
   }
 

@@ -149,6 +149,93 @@ export function assertShadowCallsAllowed(
   return { fundAmount };
 }
 
+/** Reads a calldata felt as an integer in [min, max], or null (decimal or 0x hex only). */
+function boundedInteger(raw: string | undefined, min: number, max: number): number | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!UNSIGNED_FELT.test(trimmed)) return null;
+  const value = BigInt(trimmed);
+  if (value < BigInt(min) || value > BigInt(max)) return null;
+  return Number(value);
+}
+
+/** A vault call of this circle with exactly `args` calldata felts. */
+function isVaultCall(call: ContractCall, vault: string, entrypoint: string, args: number): boolean {
+  return sameFelt(call.contractAddress, vault) && call.entrypoint === entrypoint && call.calldata.length === args;
+}
+
+/** Round argument of a one-argument vault call: 1..MAX_MEMBERS (a circle has at most 30 rounds). */
+function roundOf(call: ContractCall, vault: string, entrypoint: string): number | null {
+  if (!isVaultCall(call, vault, entrypoint, 1)) return null;
+  return boundedInteger(call.calldata[0], 1, CONTRACT_CONSTANTS.MAX_MEMBERS);
+}
+
+function isApprove(call: ContractCall, token: string): boolean {
+  return sameFelt(call.contractAddress, token) && call.entrypoint === ERC20_ENTRYPOINTS.approve;
+}
+
+function isMarker(call: ContractCall, token: string): boolean {
+  return sameFelt(call.contractAddress, token) && call.entrypoint === ERC20_ENTRYPOINTS.transfer;
+}
+
+/**
+ * Checks the WHOLE bundle, not only each call (2026-12-19): the calls must be exactly one of
+ * the member steps the app builds (docs/STRK20_PRIVATE_MODE.md section 2.4), in this order,
+ * for this circle and with valid arguments:
+ * - approve(vault, a) -> contribute(r)
+ * - approve(vault, a) -> contribute(r) -> release_payout(r)   (last payer, same round)
+ * - approve(vault, a) -> pay_arrears(r)
+ * - request_join() [-> transfer(target, 0), the claim-proof marker]
+ * - confirm_order(version) | leave() | release_payout(r) | settle_round(r)
+ * The per-call guard (assertShadowCallsAllowed: spender, bounds, zero transfer, at most one
+ * approve and one marker) runs first. This layer cannot know the circle's contribution: the
+ * approve amount is only checked to be exact and bounded; the vault reverts a wrong amount.
+ */
+export function assertShadowBundle(
+  calls: readonly ContractCall[],
+  binding: Pick<ShadowBinding, "vault" | "token">
+): { fundAmount: bigint } {
+  const { fundAmount } = assertShadowCallsAllowed(calls, binding);
+  const { vault, token } = binding;
+  const reject = (why: string): never => {
+    throw new ShadowCallRejectedError(`Not a member step of this circle: ${why}`);
+  };
+  const [first, second, third] = calls;
+  if (isApprove(first, token)) {
+    // Payments: the approve funds exactly one spend that directly follows it.
+    if (calls.length < 2 || calls.length > 3) reject("a payment is approve and one spend");
+    const contributeRound = roundOf(second, vault, VAULT_WRITE_ENTRYPOINTS.contribute);
+    const arrearsRound = roundOf(second, vault, VAULT_WRITE_ENTRYPOINTS.payArrears);
+    if (contributeRound === null && arrearsRound === null) reject("approve must be followed by contribute or pay_arrears");
+    if (calls.length === 3) {
+      const releaseRound = roundOf(third, vault, VAULT_WRITE_ENTRYPOINTS.releasePayout);
+      if (contributeRound === null || releaseRound !== contributeRound) {
+        reject("release_payout may only follow contribute of the same round");
+      }
+    }
+    return { fundAmount };
+  }
+  if (fundAmount !== BigInt(0)) reject("approve must come first");
+  if (isVaultCall(first, vault, VAULT_WRITE_ENTRYPOINTS.requestJoin, 0)) {
+    if (calls.length === 1) return { fundAmount };
+    if (calls.length === 2 && isMarker(second, token)) return { fundAmount };
+    return reject("request_join may only be followed by one claim-proof marker");
+  }
+  if (calls.length !== 1) reject("this step is a single call");
+  if (isVaultCall(first, vault, VAULT_WRITE_ENTRYPOINTS.confirmOrder, 1)) {
+    if (boundedInteger(first.calldata[0], 1, CONTRACT_CONSTANTS.MAX_U32) === null) reject("invalid order version");
+    return { fundAmount };
+  }
+  if (isVaultCall(first, vault, VAULT_WRITE_ENTRYPOINTS.leave, 0)) return { fundAmount };
+  if (
+    roundOf(first, vault, VAULT_WRITE_ENTRYPOINTS.releasePayout) !== null ||
+    roundOf(first, vault, VAULT_WRITE_ENTRYPOINTS.settleRound) !== null
+  ) {
+    return { fundAmount };
+  }
+  return reject("unexpected call or arguments");
+}
+
 /**
  * Wraps circle calls for the shadow account:
  * 1. withdraw(token, exact approved amount, shadow) from the shielded balance, if the
@@ -160,7 +247,8 @@ export function buildShadowInvokeActions(
   calls: readonly ContractCall[],
   binding: ShadowBinding
 ): STRK20_ACTION[] {
-  const { fundAmount } = assertShadowCallsAllowed(calls, binding);
+  // The whole bundle is checked before any withdraw is built.
+  const { fundAmount } = assertShadowBundle(calls, binding);
   const actions: STRK20_ACTION[] = [];
   if (fundAmount > BigInt(0)) {
     actions.push({

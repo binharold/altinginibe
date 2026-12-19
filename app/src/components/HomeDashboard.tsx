@@ -31,6 +31,7 @@ import {
   eventHistoryNoticeBodyKey,
 } from "@/lib/circleRules";
 import { loadCircleForHome } from "@/lib/circleLoad";
+import { paymentFeeHint } from "@/lib/paymentFeeHint";
 import { getHomeActions, isRoundSettleable, sameAddress, withConfirmedContribution } from "@/lib/homeActions";
 import { getCircleService } from "@/lib/services";
 import { getNextDueRoundForMember } from "@/lib/reminders";
@@ -774,10 +775,8 @@ function CircleDashboard({ requestedCircleId, wallet }: {
                 </span>
               </button>
             )}
-            <p className="mt-2 text-center text-[11px] text-teal-100/90">
-              {isMockMode
-                ? tHome("gaslessHelperSimulated")
-                : tHome("gaslessHelper")}
+            <p className="mt-2 break-words text-center text-[11px] leading-relaxed text-teal-100/90">
+              {tHome(paymentFeeHint(wallet))}
             </p>
           </div>
         )}

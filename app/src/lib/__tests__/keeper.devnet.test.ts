@@ -4,6 +4,8 @@
  * to the fixed recipient; the non-payer keeps owing arrears.
  */
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FeltReader } from "../chain/codec";
@@ -144,7 +146,11 @@ describe.skipIf(!config || !process.env.KEEPER_ACCOUNTS_FILE)("round keeper on s
     expect(sent.status, sent.stderr).toBe(0);
     expect(sent.stdout).toContain("SENT");
     expect(sent.stdout).toContain("release_payout(1)");
-    expect((await balanceOf(org.address)) - orgBefore).toBe(AMOUNT);
+    // The factory scan read every block up to the head verified at the start of the run.
+    expect(sent.stdout).toMatch(/SCAN 0x[0-9a-f]+: end, /);
+    const orgAfter = await balanceOf(org.address);
+    console.info(`keeper devnet: recipient balance ${orgBefore} -> ${orgAfter} (delta ${orgAfter - orgBefore})`);
+    expect(orgAfter - orgBefore).toBe(AMOUNT);
     const after = await service.readDetails(vault);
     expect(after.rounds[0].settled).toBe(true);
     expect(after.rounds[0].payoutOwed).toBe("0");
@@ -153,5 +159,20 @@ describe.skipIf(!config || !process.env.KEEPER_ACCOUNTS_FILE)("round keeper on s
     const again = spawnSync("bash", [script], { env, encoding: "utf8" });
     expect(again.status, again.stderr).toBe(0);
     expect(again.stdout).toContain("0 calls planned");
+
+    // A dry run over the whole factory (no VAULTS filter) scans every circle on this devnet, ends
+    // cleanly, sends nothing and writes no cursor.
+    const stateDir = mkdtempSync(path.join(os.tmpdir(), "keeper-state-"));
+    try {
+      const full = spawnSync("bash", [script], { env: { ...env, VAULTS: "", KEEPER_STATE_DIR: stateDir }, encoding: "utf8" });
+      expect(full.status, full.stderr).toBe(0);
+      expect(full.stdout).toMatch(/SCAN 0x[0-9a-f]+: (end|batch), /);
+      expect(full.stdout).not.toContain("SENT");
+      expect(full.stdout).toContain("dry run");
+      expect(readdirSync(stateDir)).toEqual([]);
+      expect(await balanceOf(org.address)).toBe(orgAfter);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });
