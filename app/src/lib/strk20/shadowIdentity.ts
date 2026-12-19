@@ -11,6 +11,7 @@
  * get_shadow_accounts view (src/lib/__tests__/strk20ShadowIdentity.test.ts fixtures).
  */
 import { hash, shortString } from "starknet";
+import { FeltReader } from "../chain/codec";
 import { normalizeFelt, sameFelt } from "../chain/config";
 import type { ChainRpc } from "../chain/rpc";
 import type { Strk20Infrastructure } from "./config";
@@ -103,15 +104,28 @@ export async function verifyStrk20Infrastructure(
   if (!sameFelt(poolClassHash, infra.poolClassHash)) {
     throw new Strk20InfrastructureError("The STRK20 privacy pool class changed.");
   }
-  if (!sameFelt(boundPool[0], infra.pool)) {
+  // get_privacy_contract() -> ContractAddress: exactly one felt.
+  if (!sameFelt(singleAddress(boundPool), infra.pool)) {
     throw new Strk20InfrastructureError("The STRK20 anonymizer is bound to another pool.");
   }
-  // Span<ShadowAccountInfo> = [length, nonce, address, is_deployed].
+  // get_shadow_accounts(partial, 0, 1, false) -> Span<ShadowAccountInfo> with exactly one
+  // entry: [length = 1, nonce: u64 = probe nonce, address: ContractAddress, is_deployed: bool].
   const expected = shadowAddressFromCommitment(
     shadowCommitmentFromPartial(ADDRESS_FORMULA_PROBE.partial, ADDRESS_FORMULA_PROBE.nonce),
     infra
   );
-  if (probe.length < 4 || !sameFelt(probe[0], "0x1") || !sameFelt(probe[2], expected)) {
+  try {
+    if (!Array.isArray(probe) || probe.length !== 4) throw new Error("Unexpected probe length.");
+    const reader = new FeltReader(probe);
+    if (
+      reader.int("length") !== 1 ||
+      !sameFelt(reader.felt("nonce"), ADDRESS_FORMULA_PROBE.nonce) ||
+      !sameFelt(reader.address("shadow account"), expected)
+    ) {
+      throw new Error("Unexpected probe entry.");
+    }
+    reader.bool("deployed");
+  } catch {
     throw new Strk20InfrastructureError("The STRK20 anonymizer derives shadow addresses differently.");
   }
 }
@@ -119,7 +133,8 @@ export async function verifyStrk20Infrastructure(
 /**
  * The deployed shadow account stored by the anonymizer for `commitment`, or null when it
  * has not been deployed yet. Only the anonymizer writes this registry, so a match proves
- * the address belongs to the canonical STRK20 shadow-account infrastructure.
+ * the address belongs to the canonical STRK20 shadow-account infrastructure. Throws
+ * Strk20InfrastructureError for an answer that is not exactly one valid address felt.
  */
 export async function readDeployedShadowAccount(
   rpc: Pick<ChainRpc, "callContract">,
@@ -131,6 +146,23 @@ export async function readDeployedShadowAccount(
     entrypoint: "get_shadow_account",
     calldata: [normalizeFelt(commitment)],
   });
-  const value = BigInt(result[0] ?? "0");
-  return value === BigInt(0) ? null : normalizeFelt(value);
+  // get_shadow_account(commitment) -> ContractAddress. Only an explicit zero means "not
+  // deployed"; an empty, longer or unreadable answer is never read as zero. A failed RPC
+  // call is not caught here: it stays a network error, never "not deployed".
+  const address = singleAddress(result);
+  if (address === null) throw new Strk20InfrastructureError("Invalid shadow account registry response.");
+  return address === "0x0" ? null : address;
+}
+
+/**
+ * The one ContractAddress a view returns, normalized, or null when the answer is not exactly
+ * one felt below 2^251 (empty, extra elements, negative, not a felt, out of range).
+ */
+function singleAddress(result: unknown): string | null {
+  if (!Array.isArray(result) || result.length !== 1) return null;
+  try {
+    return new FeltReader(result).address("address");
+  } catch {
+    return null;
+  }
 }
