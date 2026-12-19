@@ -108,6 +108,17 @@ Pinned Sepolia infrastructure (verified 2026-11-30, see [Evidence](#6-evidence))
   exactly this derived, deployed address. Otherwise nothing is sent.
 - **Bind requests are never dropped (review S2):** a bind that arrives while another one runs is queued;
   the latest circle wins.
+- **One identity per circle within a connection (2026-12-19):** the session remembers, in memory and
+  only for the current wallet connection, which full commitment each circle got. If the wallet returns
+  a full commitment (compared as felts, so `0x04c0ffee` equals `0x4c0ffee`) or a shadow address that
+  another circle of the same connection already uses, the bind stops before the commitment is recorded,
+  before the anonymizer registry is queried with it and before a signer is published. Private mode then
+  ends with `PRIVATE_IDENTITY_MISMATCH` through the normal teardown: the earlier and the new signer stop
+  working, a queued bind is dropped, `binding` ends, and the local identity is cleared even if the
+  wallet's disconnect fails. Nothing falls back to the public wallet. Rebinding the same circle (in any
+  hex spelling) reuses its identity; A → B → A brings A's identity back. A late wallet answer for an
+  older connection is ignored and never closes a newer one. The wallet account is checked again just
+  before the signer is published. The nonce, `dapp_name`, derivation and pins are unchanged.
 - **What is stored where:** the session keeps commitments and shadow addresses in memory only; after a
   reload the wallet is asked again. The only device copy is a **pending private name claim**
   (`pendingClaims.ts`, localStorage, namespaced per network and factory): circle, shadow address, chosen
@@ -288,6 +299,11 @@ accounts give unlinkability against chain observers, not anonymity.
 - **Infrastructure changes.** If StarkWare replaces the anonymizer (it is replaceable) or moves the pool,
   the pinned checks stop private mode until the pins are updated and reviewed.
 - **Discovery.** Wallets that only inject a legacy `window.starknet_*` object are not listed.
+- **Repeated identities are caught only within one connection.** The check compares circles bound in
+  the same wallet connection. A wallet that gave two circles the same identity in different sessions,
+  tabs, devices or after a reload is not detected: on purpose, nothing is stored that could follow a
+  member across sessions. The repeat has only been simulated with a mocked wallet; it was not observed
+  in Ready or Xverse.
 - **The leave screen** works for shadow accounts (same calls), but its exact-debt display is the existing
   A-1 logic; nothing private-specific was added there.
 
@@ -382,6 +398,9 @@ normal passkey flow.
     cancelled the request"; try with too little shielded STRK → the private-balance message; reload → the
     same shadow address comes back for the same circle; a second circle gives a different shadow address;
     with two wallet extensions installed, both are listed (a warning appears only if they share a name).
+    With two circles in one connection: bind circle A, then circle B, then A again; expect two different
+    shadow addresses and A's address back at the end. If the wallet ever shows B the same shadow address
+    as A, private mode must stop with "Your private identity for this circle could not be confirmed on-chain. Nothing was sent." and no wallet prompt.
 12. Report the results (wallet name and version, each step pass/fail, transaction hashes) to the agent.
 
 ## 8. Owner actions
@@ -403,4 +422,7 @@ idempotency, write-once); private join with proof, retry, Save my name, NAME_TAK
 payment (incl. retry rules), confirmation and pot return (own round only) through `StarknetCircleService`;
 the private session end to end through the real starknet.js `WalletAccountV6` layer with a mocked Wallet
 Standard wallet (TTL re-check, undeployed account, bind queue, double connect, balances that cannot be
-read); warning-screen content, wallet chooser, Save my name and lazy-loading wiring.
+read; one identity per circle: A → B → A, the same circle in another hex spelling, a repeated full
+commitment sequentially, queued and in an equivalent hex spelling, a failing wallet disconnect, a late
+answer after reconnecting, a fresh connection, an account switch while the commitment is pending);
+warning-screen content, wallet chooser, Save my name and lazy-loading wiring.
