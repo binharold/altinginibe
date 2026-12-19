@@ -174,6 +174,452 @@ describe("private mode through the circle service", () => {
     await register();
   });
 
+  describe("revision checks for concurrent pending claims", () => {
+    it.each(["stored", "proof", "conflict", "retry"])(
+      "keeps a replacement claim after a delayed %s result",
+      async (result) => {
+        const sent = Promise.withResolvers<void>();
+        const ack = Promise.withResolvers<void>();
+        const client = new InProcessMetadataClient(deps);
+        let requests = 0;
+        client.privateClaim = async () => {
+          requests++;
+          sent.resolve();
+          await ack.promise;
+          if (result !== "stored") {
+            throw new MetadataError(result === "conflict" ? 409 : result === "proof" ? 422 : 503, "Test");
+          }
+        };
+        const svc = service(VAULT, undefined, client);
+        const entry = {
+          vault: VAULT,
+          address: SHADOW,
+          displayName: "Example",
+          claimSecret: "0x111",
+          joinTx: "0x1a",
+          createdAt: NOW,
+        };
+        const replacement = {
+          ...entry,
+          displayName: "Replacement",
+          claimSecret: "0x222",
+          joinTx: "0x2b",
+          createdAt: NOW + 1,
+        };
+        claims.put(entry);
+        const prior = svc.submitPendingPrivateClaim(VAULT, SHADOW, COMMITMENT, [0, 5_000]);
+        await sent.promise;
+        claims.put(replacement);
+        ack.resolve();
+        expect(await prior).toEqual({ status: "failed", attempts: 1, reason: "noPending" });
+        expect(claims.get(VAULT, SHADOW)).toEqual(replacement);
+        expect(requests).toBe(1);
+        expect(sleeps).toEqual([]);
+        expect(wallet.submitted).toHaveLength(0);
+        expect(warnings).toHaveLength(0);
+      }
+    );
+
+    it("preserves #41-style unconfirmed HTTP 200 handling when unchanged and when replaced", async () => {
+      const client = new InProcessMetadataClient(deps);
+      let requests = 0;
+      client.privateClaim = async () => {
+        requests++;
+        throw new MetadataError(200, "Private claim was not confirmed by the server.");
+      };
+      const svc = service(VAULT, undefined, client);
+      const entry = {
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Example",
+        claimSecret: "0x111",
+        joinTx: "0x1a",
+        createdAt: NOW,
+      };
+      claims.put(entry);
+      expect(await svc.submitPendingPrivateClaim(VAULT, SHADOW, COMMITMENT, [0, 5_000])).toEqual({
+        status: "failed",
+        attempts: 1,
+        reason: "http",
+        httpStatus: 200,
+      });
+      expect(claims.get(VAULT, SHADOW)).toEqual(entry);
+      expect(requests).toBe(1);
+      expect(wallet.submitted).toHaveLength(0);
+
+      warnings = [];
+      const sent = Promise.withResolvers<void>();
+      const ack = Promise.withResolvers<void>();
+      requests = 0;
+      client.privateClaim = async () => {
+        requests++;
+        sent.resolve();
+        await ack.promise;
+        throw new MetadataError(200, "Private claim was not confirmed by the server.");
+      };
+      const replacement = {
+        ...entry,
+        displayName: "Replacement",
+        claimSecret: "0x222",
+        joinTx: "0x2b",
+        createdAt: NOW + 1,
+      };
+      const prior = svc.submitPendingPrivateClaim(VAULT, SHADOW, COMMITMENT, [0, 5_000]);
+      await sent.promise;
+      claims.put(replacement);
+      ack.resolve();
+      expect(await prior).toEqual({ status: "failed", attempts: 1, reason: "noPending" });
+      expect(claims.get(VAULT, SHADOW)).toEqual(replacement);
+      expect(requests).toBe(1);
+      expect(wallet.submitted).toHaveLength(0);
+      expect(warnings).toHaveLength(0);
+    });
+
+    it("keeps a replacement claim when the slot changes during receipt lookup", async () => {
+      const receiptStarted = Promise.withResolvers<void>();
+      const releaseReceipt = Promise.withResolvers<void>();
+      const client = new InProcessMetadataClient(deps);
+      let requests = 0;
+      client.privateClaim = async () => {
+        requests++;
+      };
+      const entry = {
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Example",
+        claimSecret: "0x111",
+        joinTx: null,
+        createdAt: NOW,
+      };
+      const replacement = {
+        ...entry,
+        displayName: "Replacement",
+        claimSecret: "0x222",
+        joinTx: null,
+        createdAt: NOW + 1,
+      };
+      claims.put(entry);
+      applyJoin(
+        [
+          {
+            type: "shadow_account_invoke",
+            dapp_name: "altinginibe",
+            nonce: "0x2a",
+            calls: [
+              { contractAddress: VAULT, entrypoint: "request_join", calldata: [] },
+              { contractAddress: TOKEN, entrypoint: "transfer", calldata: [claimProofTarget("0x999"), "0", "0"] },
+            ],
+            collect_policy: { type: "exact", amount: "0x0" },
+          },
+        ],
+        "0x5150"
+      );
+      applyJoin(
+        [
+          {
+            type: "shadow_account_invoke",
+            dapp_name: "altinginibe",
+            nonce: "0x2a",
+            calls: [
+              { contractAddress: VAULT, entrypoint: "request_join", calldata: [] },
+              { contractAddress: TOKEN, entrypoint: "transfer", calldata: [claimProofTarget(entry.claimSecret), "0", "0"] },
+            ],
+            collect_policy: { type: "exact", amount: "0x0" },
+          },
+        ],
+        "0x5151"
+      );
+      let receiptReads = 0;
+      const getReceipt = chain.getTransactionReceipt.bind(chain);
+      chain.getTransactionReceipt = async (hash) => {
+        receiptReads++;
+        receiptStarted.resolve();
+        await releaseReceipt.promise;
+        return getReceipt(hash);
+      };
+      const svc = service(VAULT, undefined, client);
+      const prior = svc.submitPendingPrivateClaim(VAULT, SHADOW, COMMITMENT, [0, 0]);
+      await receiptStarted.promise;
+      claims.put(replacement);
+      releaseReceipt.resolve();
+      expect(await prior).toEqual({ status: "failed", attempts: 0, reason: "noPending" });
+      expect(claims.get(VAULT, SHADOW)).toEqual(replacement);
+      expect(requests).toBe(0);
+      expect(receiptReads).toBe(1);
+      expect(wallet.submitted).toHaveLength(0);
+      expect(warnings).toHaveLength(0);
+    });
+
+    it("returns noPending without warning when receipt lookup throws after slot replacement", async () => {
+      const receiptStarted = Promise.withResolvers<void>();
+      const releaseReceipt = Promise.withResolvers<void>();
+      const client = new InProcessMetadataClient(deps);
+      let requests = 0;
+      client.privateClaim = async () => {
+        requests++;
+      };
+      const entry = {
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Example",
+        claimSecret: "0x111",
+        joinTx: null,
+        createdAt: NOW,
+      };
+      const replacement = {
+        ...entry,
+        displayName: "Replacement",
+        claimSecret: "0x222",
+        joinTx: null,
+        createdAt: NOW + 1,
+      };
+      claims.put(entry);
+      chain.events.push({
+        fromAddress: VAULT,
+        keys: [selector("JoinRequested"), SHADOW],
+        data: [],
+        transactionHash: "0x5151",
+      });
+      let receiptReads = 0;
+      chain.getTransactionReceipt = async () => {
+        receiptReads++;
+        receiptStarted.resolve();
+        await releaseReceipt.promise;
+        throw new Error("RPC unavailable");
+      };
+      const svc = service(VAULT, undefined, client);
+      const prior = svc.submitPendingPrivateClaim(VAULT, SHADOW, COMMITMENT, [0, 0]);
+      await receiptStarted.promise;
+      claims.put(replacement);
+      releaseReceipt.resolve();
+      expect(await prior).toEqual({ status: "failed", attempts: 0, reason: "noPending" });
+      expect(claims.get(VAULT, SHADOW)).toEqual(replacement);
+      expect(requests).toBe(0);
+      expect(receiptReads).toBe(1);
+      expect(wallet.submitted).toHaveLength(0);
+      expect(warnings).toHaveLength(0);
+    });
+
+    it("stops a superseded retry during backoff sleep when the member renames the claim", async () => {
+      const sleepStarted = Promise.withResolvers<void>();
+      const releaseSleep = Promise.withResolvers<void>();
+      const client = new InProcessMetadataClient(deps);
+      let requests = 0;
+      const seenNames: string[] = [];
+      client.privateClaim = async (vault, body) => {
+        requests++;
+        seenNames.push(body.displayName);
+        if (body.displayName === "OldName") {
+          throw new MetadataError(503, "Temporary outage");
+        }
+        await store.update(normalizeFelt(vault), (current) => {
+          if (!current) return { record: null, result: undefined };
+          return {
+            record: {
+              ...current,
+              claims: {
+                ...current.claims,
+                [normalizeFelt(body.address)]: {
+                  address: normalizeFelt(body.address),
+                  displayName: body.displayName,
+                  verified: false,
+                  source: "private",
+                  claimedAt: NOW,
+                },
+              },
+            },
+            result: undefined,
+          };
+        });
+      };
+      const signer = createShadowSigner({
+        account: wallet,
+        binding: { vault: VAULT, token: TOKEN, shadowAddress: SHADOW, nonce: "0x2a", dappName: "altinginibe" },
+        commitment: COMMITMENT,
+      });
+      const svc = new StarknetCircleService({
+        config: TEST_CONFIG,
+        rpc: chain,
+        getSigner: () => signer,
+        metadata: client,
+        keyring,
+        now: () => NOW,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          sleepStarted.resolve();
+          await releaseSleep.promise;
+        },
+        warn: (m) => warnings.push(m),
+        privateClaims: claims,
+        displayNames: names,
+      });
+      claims.put({
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "OldName",
+        claimSecret: "0x111",
+        joinTx: "0x1a",
+        createdAt: NOW,
+      });
+      const prior = svc.submitPendingPrivateClaim(VAULT, SHADOW, COMMITMENT, [0, 5_000]);
+      await sleepStarted.promise;
+      expect(await svc.retryPrivateClaim(VAULT, "NewName", [0])).toEqual({ status: "stored", attempts: 1 });
+      releaseSleep.resolve();
+      expect(await prior).toEqual({ status: "failed", attempts: 1, reason: "noPending" });
+      expect(requests).toBe(2);
+      expect(seenNames).toEqual(["OldName", "NewName"]);
+      expect(claims.get(VAULT, SHADOW)).toBeNull();
+      expect((await store.get(normalizeFelt(VAULT)))?.claims[normalizeFelt(SHADOW)]?.displayName).toBe("NewName");
+      expect(wallet.submitted).toHaveLength(0);
+    });
+
+    it("keeps the replacement claim when the member refuses a join in the wallet", async () => {
+      const promptOpen = Promise.withResolvers<void>();
+      const releasePrompt = Promise.withResolvers<void>();
+      const replacement = {
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Replacement",
+        claimSecret: "0x222",
+        joinTx: "0x2b",
+        createdAt: NOW + 1,
+      };
+      wallet.strk20InvokeTransaction = async () => {
+        promptOpen.resolve();
+        await releasePrompt.promise;
+        throw { code: 113, message: "An error occurred (USER_REFUSED_OP)" };
+      };
+      const svc = service();
+      const attempt = svc.requestJoin(VAULT, { address: SHADOW, displayName: "Example" });
+      await promptOpen.promise;
+      claims.put(replacement);
+      releasePrompt.resolve();
+      await expect(attempt).rejects.toMatchObject({ key: "USER_REJECTED" });
+      expect(claims.get(VAULT, SHADOW)).toEqual(replacement);
+      expect(wallet.submitted).toHaveLength(0);
+    });
+
+    it("does not overwrite a replacement claim or start a stale claim when a join succeeds", async () => {
+      const promptOpen = Promise.withResolvers<void>();
+      const releasePrompt = Promise.withResolvers<void>();
+      const replacement = {
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Replacement",
+        claimSecret: "0x222",
+        joinTx: "0x2b",
+        createdAt: NOW + 1,
+      };
+      const origSubmit = wallet.strk20InvokeTransaction.bind(wallet);
+      wallet.onSubmit = (actions, hash) => applyJoin(actions, hash);
+      wallet.strk20InvokeTransaction = async (actions) => {
+        promptOpen.resolve();
+        await releasePrompt.promise;
+        return origSubmit(actions);
+      };
+      const svc = service();
+      const attempt = svc.requestJoin(VAULT, { address: SHADOW, displayName: "Example" });
+      await promptOpen.promise;
+      claims.put(replacement);
+      releasePrompt.resolve();
+      await attempt;
+      expect(claims.get(VAULT, SHADOW)).toEqual(replacement);
+      expect(svc.pendingPrivateClaimForTests()).toBeNull();
+      expect(wallet.submitted).toHaveLength(1);
+    });
+
+    it("rejects privateRequestJoin when a pending claim appears during the name check", async () => {
+      const viewStarted = Promise.withResolvers<void>();
+      const releaseView = Promise.withResolvers<void>();
+      const client = new InProcessMetadataClient(deps);
+      const origView = client.view.bind(client);
+      client.view = async (vault, code) => {
+        viewStarted.resolve();
+        await releaseView.promise;
+        return origView(vault, code);
+      };
+      const replacement = {
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Replacement",
+        claimSecret: "0x222",
+        joinTx: "0x2b",
+        createdAt: NOW + 1,
+      };
+      const svc = service(VAULT, undefined, client);
+      const attempt = svc.requestJoin(VAULT, { address: SHADOW, displayName: "Example" });
+      await viewStarted.promise;
+      claims.put(replacement);
+      releaseView.resolve();
+      await expect(attempt).rejects.toMatchObject({ key: "PRIVATE_CALL_REJECTED" });
+      expect(claims.get(VAULT, SHADOW)).toEqual(replacement);
+      expect(wallet.submitted).toHaveLength(0);
+    });
+
+    it("leaves a replacement claim untouched when alreadyJoined check finishes after slot change", async () => {
+      const checkStarted = Promise.withResolvers<void>();
+      const releaseCheck = Promise.withResolvers<void>();
+      pending.add(BigInt(SHADOW));
+      claims.put({
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Example",
+        claimSecret: "0x111",
+        joinTx: null,
+        createdAt: NOW,
+      });
+      const replacement = {
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Replacement",
+        claimSecret: "0x222",
+        joinTx: "0x2b",
+        createdAt: NOW + 1,
+      };
+      const origCall = chain.callContract.bind(chain);
+      chain.callContract = async (call) => {
+        if (call.entrypoint === "is_pending") {
+          checkStarted.resolve();
+          await releaseCheck.promise;
+        }
+        return origCall(call);
+      };
+      const svc = service();
+      const attempt = svc.requestJoin(VAULT, { address: SHADOW, displayName: "Updated" });
+      await checkStarted.promise;
+      claims.put(replacement);
+      releaseCheck.resolve();
+      await attempt;
+      expect(claims.get(VAULT, SHADOW)).toEqual(replacement);
+      expect(svc.pendingPrivateClaimForTests()).toBeNull();
+      expect(wallet.submitted).toHaveLength(0);
+    });
+
+    it("still deletes a matching pending claim on definitive 409 exists", async () => {
+      const client = new InProcessMetadataClient(deps);
+      client.privateClaim = async () => {
+        throw new MetadataError(409, "Already stored");
+      };
+      claims.put({
+        vault: VAULT,
+        address: SHADOW,
+        displayName: "Example",
+        claimSecret: "0x111",
+        joinTx: "0x1a",
+        createdAt: NOW,
+      });
+      const svc = service(VAULT, undefined, client);
+      expect(await svc.submitPendingPrivateClaim(VAULT, SHADOW, COMMITMENT, [0, 0])).toEqual({
+        status: "failed",
+        attempts: 1,
+        reason: "exists",
+        httpStatus: 409,
+      });
+      expect(claims.get(VAULT, SHADOW)).toBeNull();
+      expect(wallet.submitted).toHaveLength(0);
+    });
+  });
+
   describe("join", () => {
     beforeEach(() => {
       wallet.onSubmit = (actions, hash) => applyJoin(actions, hash);
