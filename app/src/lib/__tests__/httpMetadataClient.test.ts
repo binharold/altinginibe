@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BLOCKED_API_ERROR } from "../countryBlock";
-import { HttpMetadataClient, metadataErrorMessage } from "../metadata/client";
-import { MetadataError } from "../metadata/types";
+import {
+  HttpMetadataClient,
+  METADATA_HTTP_TIMEOUT_MS,
+  metadataErrorMessage,
+  SERVER_TIME_HEADER,
+} from "../metadata/client";
+import { MetadataError, MetadataTransportError } from "../metadata/types";
 
 const VAULT = "0x0123abc";
 const CLAIM = {
@@ -135,5 +140,210 @@ describe("HttpMetadataClient with a host-replaced HTML error page (F1)", () => {
     const client = new HttpMetadataClient();
     mockFetch(() => new Response("", { status: 429, headers: { "retry-after": "30" } }));
     expect((await claimError(client)).message).toBe("Too many requests. Try again later.");
+  });
+});
+
+describe("HttpMetadataClient response contracts and transport constraints", () => {
+  it("claim treats only boolean verified === true as verified and keeps false valid", async () => {
+    const client = new HttpMetadataClient("https://example.test");
+    mockFetch(() => json(200, { verified: true }));
+    await expect(client.claim(VAULT, CLAIM as never)).resolves.toEqual({ verified: true });
+
+    mockFetch(() => json(200, { verified: false }));
+    await expect(client.claim(VAULT, CLAIM as never)).resolves.toEqual({ verified: false });
+
+    const invalidBodies: Array<() => Response> = [
+      () => json(200, { verified: "false" }),
+      () => json(200, { verified: "true" }),
+      () => json(200, { verified: 1 }),
+      () => json(200, { verified: 0 }),
+      () => json(200, {}),
+      () => json(200, null),
+      () => json(200, []),
+      () =>
+        new Response("<!DOCTYPE html><html><body>ok</body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    ];
+    for (const makeResponse of invalidBodies) {
+      mockFetch(makeResponse);
+      await expect(client.claim(VAULT, CLAIM as never)).resolves.toEqual({ verified: false });
+    }
+  });
+
+  it("keeps view, releaseClaim, register, addInviteCode, and rotateInviteCode contracts unchanged", async () => {
+    const client = new HttpMetadataClient("https://example.test");
+    const sampleView = {
+      vault: VAULT,
+      name: "Synthetic Circle",
+      homeTimezone: "UTC",
+      localTime: "12:00",
+      organizer: "0x1",
+      claims: [],
+    };
+    mockFetch(() => json(200, sampleView));
+    await expect(client.view(VAULT, "code")).resolves.toEqual(sampleView);
+
+    mockFetch(() => json(200, { released: true }));
+    await expect(client.releaseClaim(VAULT, { inviteCode: "code", address: "0x1" })).resolves.toEqual({
+      released: true,
+    });
+    mockFetch(() => json(200, { released: false }));
+    await expect(client.releaseClaim(VAULT, { inviteCode: "code", address: "0x1" })).resolves.toEqual({
+      released: false,
+    });
+    mockFetch(() => json(200, null));
+    await expect(client.releaseClaim(VAULT, { inviteCode: "code", address: "0x1" })).resolves.toEqual({
+      released: false,
+    });
+    mockFetch(() => json(200, { released: "true" }));
+    await expect(client.releaseClaim(VAULT, { inviteCode: "code", address: "0x1" })).resolves.toEqual({
+      released: false,
+    });
+
+    // These void methods do not adopt the strict privateClaim { ok: true } rule.
+    for (const body of [{}, { ok: true }]) {
+      mockFetch(() => json(200, body));
+      await expect(client.register({} as never)).resolves.toBeUndefined();
+      mockFetch(() => json(200, body));
+      await expect(client.addInviteCode(VAULT, {} as never)).resolves.toBeUndefined();
+      mockFetch(() => json(200, body));
+      await expect(client.rotateInviteCode(VAULT, {} as never)).resolves.toBeUndefined();
+    }
+  });
+
+  it("sets cache, redirect, referrerPolicy, timeout, baseUrl, and encoded vault on all methods", async () => {
+    const baseUrl = "https://example.test";
+    const vault = "0x7a017/special";
+    const encoded = encodeURIComponent(vault);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const now = 1_900_000_000;
+    const client = new HttpMetadataClient(baseUrl, () => now);
+
+    const calls: Array<{
+      name: string;
+      method: "POST" | "PATCH";
+      url: string;
+      responseBody: unknown;
+      invoke: () => Promise<unknown>;
+    }> = [
+      {
+        name: "register",
+        method: "POST",
+        url: `${baseUrl}/api/circles`,
+        responseBody: { ok: true },
+        invoke: () => client.register({ vault } as never),
+      },
+      {
+        name: "view",
+        method: "POST",
+        url: `${baseUrl}/api/circles/${encoded}/view`,
+        responseBody: { vault, name: "C", homeTimezone: "UTC", localTime: "12:00", organizer: "0x1", claims: [] },
+        invoke: () => client.view(vault, "code"),
+      },
+      {
+        name: "claim",
+        method: "POST",
+        url: `${baseUrl}/api/circles/${encoded}/claims`,
+        responseBody: { verified: true },
+        invoke: () => client.claim(vault, CLAIM as never),
+      },
+      {
+        name: "addInviteCode",
+        method: "POST",
+        url: `${baseUrl}/api/circles/${encoded}/codes`,
+        responseBody: { ok: true },
+        invoke: () => client.addInviteCode(vault, {} as never),
+      },
+      {
+        name: "rotateInviteCode",
+        method: "PATCH",
+        url: `${baseUrl}/api/circles/${encoded}/codes`,
+        responseBody: { ok: true },
+        invoke: () => client.rotateInviteCode(vault, {} as never),
+      },
+      {
+        name: "releaseClaim",
+        method: "POST",
+        url: `${baseUrl}/api/circles/${encoded}/claims/release`,
+        responseBody: { released: true },
+        invoke: () => client.releaseClaim(vault, { inviteCode: "code", address: "0x1" }),
+      },
+      {
+        name: "privateClaim",
+        method: "POST",
+        url: `${baseUrl}/api/circles/${encoded}/private-claims`,
+        responseBody: { ok: true },
+        invoke: () =>
+          client.privateClaim(vault, {
+            address: "0x5ad0",
+            commitment: "0xc0ffee",
+            inviteCode: "code",
+            displayName: "Calm Otter 42",
+            joinTx: "0x7001",
+            claimSecret: "0x5ec2e7",
+          }),
+      },
+    ];
+
+    for (const c of calls) {
+      const fetchMock = vi.fn(
+        async () => new Response(JSON.stringify(c.responseBody), { status: 200, headers: { [SERVER_TIME_HEADER]: String(now + 4) } })
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      await c.invoke();
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url, c.name).toBe(c.url);
+      expect(init.method, c.name).toBe(c.method);
+      expect(init.cache, c.name).toBe("no-store");
+      expect(init.redirect, c.name).toBe("error");
+      expect(init.referrerPolicy, c.name).toBe("no-referrer");
+      expect(init.headers, c.name).toEqual({ "content-type": "application/json" });
+      expect(init.signal, c.name).toBeInstanceOf(AbortSignal);
+      expect(client.serverOffsetSeconds(), c.name).toBe(4);
+    }
+    expect(timeoutSpy).toHaveBeenCalledTimes(calls.length);
+    expect(timeoutSpy).toHaveBeenCalledWith(METADATA_HTTP_TIMEOUT_MS);
+  });
+
+  it("maps a rejected redirect fetch to MetadataTransportError on POST and PATCH", async () => {
+    const client = new HttpMetadataClient("https://example.test");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      })
+    );
+    await expect(client.claim(VAULT, CLAIM as never)).rejects.toBeInstanceOf(MetadataTransportError);
+    await expect(client.rotateInviteCode(VAULT, {} as never)).rejects.toBeInstanceOf(MetadataTransportError);
+  });
+
+  it("preserves 403, 451, 503, and 429 Retry-After behavior across common post()", async () => {
+    const client = new HttpMetadataClient("https://example.test");
+    mockFetch(() => json(403, { error: "Forbidden." }));
+    await expect(client.claim(VAULT, CLAIM as never)).rejects.toMatchObject({
+      status: 403,
+      message: "Forbidden.",
+    });
+
+    mockFetch(() => new Response("", { status: 451 }));
+    await expect(client.claim(VAULT, CLAIM as never)).rejects.toMatchObject({
+      status: 451,
+      message: BLOCKED_API_ERROR,
+    });
+
+    mockFetch(() => new Response("", { status: 503 }));
+    await expect(client.claim(VAULT, CLAIM as never)).rejects.toMatchObject({
+      status: 503,
+      message: "Circle metadata is temporarily unavailable.",
+    });
+
+    mockFetch(() => new Response("", { status: 429, headers: { "retry-after": "33" } }));
+    await expect(client.rotateInviteCode(VAULT, {} as never)).rejects.toMatchObject({
+      status: 429,
+      retryAfterSeconds: 33,
+      message: "Too many requests. Try again later.",
+    });
   });
 });
