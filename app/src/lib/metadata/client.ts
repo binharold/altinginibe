@@ -52,6 +52,13 @@ export function metadataRetryAfter(value: string | null | undefined): number | u
 /** Upper bound on one metadata request, so a stalled server cannot hang a join (R12 F-07). */
 export const METADATA_HTTP_TIMEOUT_MS = 15_000;
 
+/** Fixed message when POST /private-claims returns HTTP 200 without an explicit { ok: true } ack. */
+const PRIVATE_CLAIM_UNCONFIRMED = "Private claim was not confirmed by the server.";
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 /** Every error keeps the server's Retry-After, so callers can wait it out (R12 F-07). */
 function toError(status: number, json: unknown, fallback: string, retryAfterSeconds?: number): MetadataError {
   return new MetadataError(
@@ -104,6 +111,8 @@ export class HttpMetadataClient implements CircleMetadataClient {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
         cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
         signal: AbortSignal.timeout(METADATA_HTTP_TIMEOUT_MS),
       });
     } catch (err) {
@@ -139,14 +148,14 @@ export class HttpMetadataClient implements CircleMetadataClient {
   }
 
   async claim(vault: string, body: ClaimBody): Promise<{ verified: boolean }> {
-    const { status, json, retryAfterSeconds } = await this.post<{ verified?: boolean; error?: string }>(
+    const { status, json, retryAfterSeconds } = await this.post<unknown>(
       `/api/circles/${encodeURIComponent(vault)}/claims`,
       body
     );
     if (status !== 200) {
       throw toError(status, json, "Claim failed", retryAfterSeconds);
     }
-    return { verified: Boolean(json.verified) };
+    return { verified: isJsonObject(json) && json.verified === true };
   }
 
   async addInviteCode(vault: string, body: AddInviteCodeBody): Promise<void> {
@@ -172,24 +181,35 @@ export class HttpMetadataClient implements CircleMetadataClient {
 
   /** Drops a name the chain shows as stale (G1). The server checks the chain itself. */
   async releaseClaim(vault: string, body: ReleaseClaimBody): Promise<{ released: boolean }> {
-    const { status, json, retryAfterSeconds } = await this.post<{ released?: boolean; error?: string }>(
+    const { status, json, retryAfterSeconds } = await this.post<unknown>(
       `/api/circles/${encodeURIComponent(vault)}/claims/release`,
       body
     );
     if (status !== 200) {
       throw toError(status, json, "Releasing the name failed", retryAfterSeconds);
     }
-    return { released: json.released === true };
+    return { released: isJsonObject(json) && json.released === true };
   }
 
   /** Private mode (beta): unsigned name claim for a STRK20 shadow account. */
   async privateClaim(vault: string, body: PrivateClaimBody): Promise<void> {
-    const { status, json, retryAfterSeconds } = await this.post<{ error?: string }>(
+    const payload: PrivateClaimBody = {
+      address: body.address,
+      commitment: body.commitment,
+      inviteCode: body.inviteCode,
+      displayName: body.displayName,
+      joinTx: body.joinTx,
+      claimSecret: body.claimSecret,
+    };
+    const { status, json, retryAfterSeconds } = await this.post<unknown>(
       `/api/circles/${encodeURIComponent(vault)}/private-claims`,
-      body
+      payload
     );
     if (status !== 200) {
       throw toError(status, json, "Private claim failed", retryAfterSeconds);
+    }
+    if (!isJsonObject(json) || json.ok !== true) {
+      throw new MetadataError(status, PRIVATE_CLAIM_UNCONFIRMED);
     }
   }
 }
