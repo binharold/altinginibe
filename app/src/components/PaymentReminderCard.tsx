@@ -5,11 +5,34 @@ import { useState } from "react";
 import { formatDeadlineForViewer, formatMoney } from "@/lib/dates";
 import {
   buildReminderFilename,
+  buildReminderUid,
   buildRoundReminderIcs,
   buildWhatsAppReminderUrl,
   type NextDueRound,
 } from "@/lib/reminders";
 import { IconCalendar, IconCheckCircle, IconLock, IconWhatsApp } from "./Icons";
+
+type ReminderDownloadIdentity = Pick<
+  NextDueRound,
+  "vaultAddress" | "circleId" | "round" | "deadline"
+>;
+
+/** Unique key tying the download confirmation banner to one vault, circle, round, and deadline. */
+export function getReminderDownloadKey(
+  nextDueRound: ReminderDownloadIdentity
+): string {
+  return `${buildReminderUid(nextDueRound.vaultAddress, nextDueRound.round)}:${nextDueRound.circleId}:${nextDueRound.deadline}`;
+}
+
+export function isReminderDownloaded(
+  downloadedKey: string | null,
+  nextDueRound: ReminderDownloadIdentity
+): boolean {
+  return (
+    downloadedKey !== null &&
+    downloadedKey === getReminderDownloadKey(nextDueRound)
+  );
+}
 
 interface PaymentReminderCardProps {
   nextDueRound: NextDueRound;
@@ -20,7 +43,9 @@ export function PaymentReminderCard({
 }: PaymentReminderCardProps) {
   const t = useTranslations("reminders");
   const locale = useLocale();
-  const [downloaded, setDownloaded] = useState(false);
+  const reminderKey = getReminderDownloadKey(nextDueRound);
+  const [downloadedKey, setDownloadedKey] = useState<string | null>(null);
+  const downloaded = isReminderDownloaded(downloadedKey, nextDueRound);
 
   const amount = formatMoney(nextDueRound.contributionBaseUnits);
   const deadlineView = formatDeadlineForViewer(
@@ -55,7 +80,7 @@ export function PaymentReminderCard({
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    setDownloaded(true);
+    setDownloadedKey(reminderKey);
   }
 
   return (
