@@ -1,44 +1,157 @@
 #!/usr/bin/env bash
 # Loaded by keeper.sh, which supplies the guarded RPC and transaction functions.
 
-# Read up to 200 events after a block/index cursor. An index counts eligible events
-# within its block, independently of the RPC provider's page boundaries.
+# Scan limits, per factory and run. Pages are bounded, and a block range counts as read only when the
+# provider returned its last page for that exact range.
+scan_page_limit=50    # starknet_getEvents calls per scan
+scan_batch=200        # circles handed to the processor per scan
+scan_empty_pages=10   # consecutive empty pages with a token before the block window is halved
+scan_window_first=1000
+scan_window_max=128000
+
+scan_error() { echo "FAILED event scan for factory $1: $2" >&2; }
+
+# circles_of <factory> <block> <skip> <head>
+# Reads the factory's CircleCreated events from position (block, skip) up to the verified head block.
+# An index counts this factory's CircleCreated events within one block, so a position does not depend
+# on the provider's page boundaries; skip events of <block> were already handled. Every request names
+# a fixed window [from, to] with to <= head, every event must lie in that window and in block order,
+# and continuation tokens are used only within one window and never stored.
+# Output lines (tab separated):
+#   E block index vault       an event to process (VAULTS-filtered)
+#   P block skip              every event before this position has been read
+#   S end|batch|partial block skip
+#                             end: read up to head; batch: $scan_batch circles; partial: page limit
+#                             reached after some progress (a warning goes to stderr)
+# Returns 1 with a message on stderr after an RPC error, a malformed response, a repeated token, an
+# unreadable block, or when the page limit is reached without progress. Lines printed before a failure
+# stay valid: they describe events that were completely read.
 circles_of() {
-    local f=$1 start=$2 skip=$3 token='' next page=0 filter result events block vault
-    local latest_block='' index=0 count=0
-    while ((page < 50)); do
-        filter=$(jq -cn --arg a "$f" --arg k "$SEL_CREATED" --arg b "$start" --arg t "$token" \
-            '{filter:({address:$a,keys:[[$k]],from_block:{block_number:($b|tonumber)},to_block:"latest",chunk_size:500}
-              + (if $t == "" then {} else {continuation_token:$t} end))}') || return 1
-        result=$(rpc starknet_getEvents "$filter") || return 1
-        events=$(jq -r --arg f "$f" 'def norm: ascii_downcase | sub("^0x0*"; "0x");
-            .events[] | select((.from_address|type=="string") and (.from_address|norm)==($f|norm) and (.keys|length)==3)
-            | select((.block_number|type)=="number" and (.keys[2]|type)=="string")
-            | select(.keys[2]|test("^0x[0-9a-fA-F]{1,64}$"))
-            | [.block_number, .keys[2]] | @tsv' <<<"$result") || return 1
-        while IFS=$'\t' read -r block vault; do
-            [[ $block =~ $uint && $vault =~ $hex ]] || continue
-            if [[ $block != "$latest_block" ]]; then
-                latest_block=$block
-                index=0
+    local f=$1 pos=$2 skip=$3 head=$4 start_pos start_skip window=$scan_window_first pages=0 count=0
+    if ! [[ $f =~ $hex && $SEL_CREATED =~ $hex && $pos =~ $uint && $skip =~ $uint && $head =~ $uint ]]; then
+        scan_error "$f" "invalid scan arguments"
+        return 1
+    fi
+    pos=$((10#$pos))
+    skip=$((10#$skip))
+    head=$((10#$head))
+    start_pos=$pos
+    start_skip=$skip
+    local to from from_skip next seen empty attempt complete filter result parsed rows block vault cur index last
+    while ((pos <= head)); do
+        to=$((pos + window - 1))
+        ((to <= head)) || to=$head
+        from=$pos
+        from_skip=$skip
+        seen=$'\n'
+        empty=0
+        attempt=0
+        complete=0
+        cur=''
+        index=0
+        last=$from
+        # All four values were checked against $hex / $uint above, so printf builds valid JSON.
+        filter=$(printf '{"filter":{"address":"%s","keys":[["%s"]],"from_block":{"block_number":%d},"to_block":{"block_number":%d},"chunk_size":500}}' \
+            "$f" "$SEL_CREATED" "$from" "$to")
+        while ((pages < scan_page_limit)); do
+            pages=$((pages + 1))
+            attempt=$((attempt + 1))
+            if ! result=$(rpc starknet_getEvents "$filter"); then
+                scan_error "$f" "RPC error reading blocks $from-$to"
+                return 1
             fi
-            index=$((index + 1))
-            if [[ $block == "$start" ]] && ((index <= skip)); then continue; fi
-            wanted "$vault" || continue
-            printf '%s\t%s\t%s\n' "$block" "$index" "$vault"
-            count=$((count + 1))
-            if ((count == 200)); then return 0; fi
-        done <<<"$events"
-        next=$(jq -r '.continuation_token // empty' <<<"$result") || return 1
-        if [[ -z $next ]]; then
-            printf 'end\n'
-            return 0
+            # First line: "<token>\t<request for the next page>" or empty; then "<block>\t<vault>" rows.
+            if ! parsed=$(jq -r --arg f "$f" --arg k "$SEL_CREATED" --argjson from "$from" --argjson to "$to" --argjson req "$filter" '
+                def norm: ascii_downcase | sub("^0x0*"; "0x");
+                def felt: type == "string" and test("^0x[0-9a-fA-F]{1,64}$");
+                if type != "object" or (.events | type) != "array" then error("events is not an array")
+                elif .continuation_token != null and ((.continuation_token | type) != "string"
+                    or (.continuation_token | test("^[!-~]{1,1024}$") | not))
+                then error("invalid continuation token")
+                else
+                    (.continuation_token as $tok
+                     | if $tok == null then "" else "\($tok)\t\($req | .filter.continuation_token = $tok | tojson)" end),
+                    (.events[]
+                    | if type != "object" then error("invalid event")
+                      elif (.from_address | felt | not) or (.from_address | norm) != ($f | norm) then error("event from another contract")
+                      elif (.keys | type) != "array" or (.keys | length) != 3 or (.keys | map(felt) | all | not)
+                          or (.keys[0] | norm) != ($k | norm) then error("unexpected event keys")
+                      elif (.block_number | type) != "number" or .block_number != (.block_number | floor)
+                          or .block_number < $from or .block_number > $to then error("event outside the requested blocks")
+                      else "\(.block_number)\t\(.keys[2])" end)
+                end' <<<"$result" 2>&1); then
+                scan_error "$f" "malformed getEvents response for blocks $from-$to (${parsed:0:200})"
+                return 1
+            fi
+            next=${parsed%%$'\n'*}
+            rows=''
+            if [[ $parsed == *$'\n'* ]]; then rows=${parsed#*$'\n'}; fi
+            if [[ -z $rows ]]; then empty=$((empty + 1)); else empty=0; fi
+            while IFS=$'\t' read -r block vault; do
+                [[ -n $block ]] || continue
+                if ! [[ $block =~ $uint && $vault =~ $hex ]] || ((block < last)); then
+                    scan_error "$f" "events out of order in blocks $from-$to"
+                    return 1
+                fi
+                last=$block
+                if [[ $block != "$cur" ]]; then
+                    cur=$block
+                    index=0
+                fi
+                index=$((index + 1))
+                if ((block == from && index <= from_skip)); then continue; fi
+                pos=$block
+                skip=$index
+                if wanted "$vault"; then
+                    printf 'E\t%s\t%s\t%s\n' "$block" "$index" "$vault"
+                    count=$((count + 1))
+                    if ((count >= scan_batch)); then
+                        printf 'S\tbatch\t%s\t%s\n' "$pos" "$skip"
+                        return 0
+                    fi
+                else
+                    printf 'P\t%s\t%s\n' "$block" "$index"
+                fi
+            done <<<"$rows"
+            if [[ -z $next ]]; then
+                complete=1
+                break
+            fi
+            filter=${next#*$'\t'}
+            next=${next%%$'\t'*}
+            if [[ $seen == *$'\n'"$next"$'\n'* ]]; then
+                scan_error "$f" "the provider repeated a continuation token for blocks $from-$to"
+                return 1
+            fi
+            seen+="$next"$'\n'
+            ((empty < scan_empty_pages)) || break
+        done
+        if ((complete)); then
+            # The whole window [from, to] was read: the next position starts after it.
+            pos=$((to + 1))
+            skip=0
+            printf 'P\t%s\t0\n' "$pos"
+            if ((attempt == 1 && window < scan_window_max)); then window=$((window * 2)); fi
+            continue
         fi
-        [[ $next != "$token" ]] || return 1
-        token=$next
-        page=$((page + 1))
+        ((pages < scan_page_limit)) || break
+        # Only empty pages and no end: retry from the last read event with a smaller window.
+        if ((window == 1)); then
+            scan_error "$f" "block $pos could not be read completely (empty pages without an end)"
+            return 1
+        fi
+        window=$((window / 2))
     done
-    echo "WARN: event scan for factory $f reached its 50-page limit" >&2
+    if ((pos > head)); then
+        printf 'S\tend\t%s\t%s\n' "$pos" "$skip"
+        return 0
+    fi
+    if ((pos == start_pos && skip == start_skip)); then
+        scan_error "$f" "no progress within $scan_page_limit pages from block $start_pos (+$start_skip)"
+        return 1
+    fi
+    echo "WARN: event scan for factory $f reached its $scan_page_limit-page limit; it resumes at block $pos (+$skip)" >&2
+    printf 'S\tpartial\t%s\t%s\n' "$pos" "$skip"
 }
 
 process_rotating() {
@@ -105,9 +218,19 @@ wanted() {
     python3 -c 'import sys; v=int(sys.argv[1],16); sys.exit(0 if any(int(x,16)==v for x in sys.argv[2].split(",") if x) else 1)' "$1" "$VAULTS"
 }
 
+# process_factory <factory> <processor>: scans one factory from its cursor and processes each circle.
+# The cursor ("block skip") moves only to positions whose events were completely read and handed to
+# the processor; it is written atomically with --send and without VAULTS. Returns 1 when the scan
+# failed, after processing and saving everything read before the failure.
 process_factory() {
-    local f=$1 process=$2 identity cursor start skip events block index vault cursor_tmp
-    local first=${from_block:-0}
+    local f=$1 process=$2 identity cursor first start skip head out rc=0 status=failed kind block index vault cursor_tmp
+    head=${scan_head:-}
+    if ! [[ $head =~ $uint ]]; then
+        scan_error "$f" "no verified head block"
+        return 1
+    fi
+    head=$((10#$head))
+    first=${from_block:-0}
     first=$((10#$first))
     start=$first
     skip=0
@@ -123,30 +246,61 @@ process_factory() {
             skip=0
         fi
     fi
-    events=$(circles_of "$f" "$start" "$skip") || return 1
-    if [[ $events == end && ( $start != "$first" || $skip != 0 ) ]]; then
-        events=$(circles_of "$f" "$first" 0) || return 1
+    out=$(circles_of "$f" "$start" "$skip" "$head") || rc=$?
+    if ((rc == 0)) && [[ $'\n'$out != *$'\nE\t'* && $'\n'$out == *$'\nS\tend\t'* ]] && ((start != first || skip != 0)); then
+        # Nothing after the cursor up to head: wrap to FROM_BLOCK and start the next lap in this run.
+        start=$first
+        skip=0
+        out=$(circles_of "$f" "$first" 0 "$head") || rc=$?
     fi
-    while IFS=$'\t' read -r block index vault; do
-        if [[ $block == end ]]; then
-            start=$first
-            skip=0
-            break
-        fi
-        [[ -n $vault ]] || continue
-        start=$block
-        skip=$index
-        count=$((count + 1))
-        if ! "$process" "$vault"; then
-            echo "FAILED processing $vault" >&2
-            failed=$((failed + 1))
-        fi
-    done <<<"$events"
+    while IFS=$'\t' read -r kind block index vault; do
+        case $kind in
+            E)
+                start=$block
+                skip=$index
+                count=$((count + 1))
+                if ! "$process" "$vault"; then
+                    echo "FAILED processing $vault" >&2
+                    failed=$((failed + 1))
+                fi
+                ;;
+            P)
+                start=$block
+                skip=$index
+                ;;
+            S)
+                status=$block
+                if [[ $status == end ]]; then
+                    start=$first
+                    skip=0
+                fi
+                ;;
+        esac
+    done <<<"$out"
+    if ((rc == 0)); then
+        echo "SCAN $f: $status, next start block $start (+$skip)"
+    else
+        echo "SCAN $f: failed, next start block $start (+$skip)" >&2
+    fi
     if [[ $send == 1 && -z ${VAULTS:-} ]]; then
         cursor_tmp=$(mktemp "$state_dir/.cursor.XXXXXXXX") || return 1
         if ! printf '%s %s\n' "$start" "$skip" > "$cursor_tmp" || ! mv -f -- "$cursor_tmp" "$cursor"; then
             rm -f -- "$cursor_tmp"
             return 1
         fi
+    fi
+    ((rc == 0))
+}
+
+# process_factories: the rotating factory, then the savings factory. A failure in one is counted and
+# does not stop the other.
+process_factories() {
+    if ! process_factory "$factory" process_rotating; then
+        echo "FAILED scanning rotating factory $factory" >&2
+        failed=$((failed + 1))
+    fi
+    if [[ -n ${savings_factory:-} ]] && ! process_factory "$savings_factory" process_savings; then
+        echo "FAILED scanning savings factory $savings_factory" >&2
+        failed=$((failed + 1))
     fi
 }
