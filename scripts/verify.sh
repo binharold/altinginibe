@@ -121,8 +121,14 @@ verify_app() {
 E2E_PID=""
 E2E_TMP=""
 E2E_DEPLOY_DIR=""
+PRIVATE_PROXY_PID=""
 
 cleanup_e2e() {
+  if [ -n "$PRIVATE_PROXY_PID" ]; then
+    kill "$PRIVATE_PROXY_PID" 2>/dev/null || true
+    wait "$PRIVATE_PROXY_PID" 2>/dev/null || true
+    PRIVATE_PROXY_PID=""
+  fi
   if [ -n "$E2E_PID" ]; then
     kill "$E2E_PID" 2>/dev/null || true
     wait "$E2E_PID" 2>/dev/null || true
@@ -136,6 +142,39 @@ cleanup_e2e() {
     rm -rf -- "$E2E_DEPLOY_DIR"
     E2E_DEPLOY_DIR=""
   fi
+}
+
+# Private mode (STRK20 beta) in the browser: the app runs as on Sepolia, its RPC goes through
+# app/e2e/private/strk20Proxy.mjs (127.0.0.1 only) in front of this devnet (chain id
+# SN_SEPOLIA). No live network, no real wallet, test mUSDC only.
+verify_private_browser() {
+  local devnet_rpc="$1/rpc" proxy_log="$E2E_TMP/strk20-proxy.log" proxy_port="" deadline
+  : >"$proxy_log"
+  (cd "$ROOT/app" && DEVNET_RPC_URL="$devnet_rpc" exec node e2e/private/strk20Proxy.mjs) >"$proxy_log" 2>&1 &
+  PRIVATE_PROXY_PID=$!
+  deadline=$((SECONDS + 15))
+  while (( SECONDS < deadline )); do
+    proxy_port=$(sed -nE 's/^strk20 proxy listening on 127\.0\.0\.1:([0-9]+)$/\1/p' "$proxy_log")
+    [ -n "$proxy_port" ] && break
+    if ! kill -0 "$PRIVATE_PROXY_PID" 2>/dev/null; then break; fi
+    sleep 0.1
+  done
+  if [ -z "$proxy_port" ]; then
+    cat "$proxy_log" >&2
+    record FAIL "e2e: Playwright Chromium private mode (STRK20 test front did not start)"
+    FAILED=1
+    return
+  fi
+  local proxy="http://127.0.0.1:$proxy_port"
+  run "e2e: Playwright Chromium private mode (STRK20 test front)" "$ROOT/app" env \
+    NEXT_PUBLIC_PRIVATE_MODE=1 NEXT_PUBLIC_WALLET_MODE=starkzap NEXT_PUBLIC_STARKNET_NETWORK=sepolia \
+    NEXT_PUBLIC_STARKNET_RPC_URL="$proxy/rpc" NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=1 PRIVATE_E2E_PROXY_URL="$proxy" \
+    PRIVATE_E2E_DEVNET_RPC_URL="$devnet_rpc" METADATA_FILE="$E2E_TMP/private-metadata.json" \
+    NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS= NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH= OFFCHAIN_SEED_FILE= \
+    npx playwright test -c playwright.private.config.ts
+  kill "$PRIVATE_PROXY_PID" 2>/dev/null || true
+  wait "$PRIVATE_PROXY_PID" 2>/dev/null || true
+  PRIVATE_PROXY_PID=""
 }
 
 verify_e2e() {
@@ -271,6 +310,7 @@ verify_e2e() {
       skip "e2e: Playwright Chromium (Chromium missing: cd app && npx playwright install --only-shell chromium)"
     else
       run "e2e: Playwright Chromium" "$ROOT/app" npm run test:e2e
+      verify_private_browser "$base"
     fi
   fi
 

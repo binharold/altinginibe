@@ -395,3 +395,23 @@ payment (incl. retry rules), confirmation and pot return (own round only) throug
 the private session end to end through the real starknet.js `WalletAccountV6` layer with a mocked Wallet
 Standard wallet (TTL re-check, undeployed account, bind queue, double connect, balances that cannot be
 read); warning-screen content, wallet chooser, Save my name and lazy-loading wiring.
+
+`app/e2e/private/journey.private.ts` (Playwright, Chromium, `scripts/verify.sh browser`): the whole member
+journey in the real app against the real circle contracts on a local devnet, with synthetic values only.
+Invite link → warning → wallet → this circle's private identity → testnet mint and shield → join with a
+nickname (join-bound claim proof) → after a reload, reconnect to the same identity → confirm order and
+dates → receive the first pot (released by the last payer's transaction) → return it to the private balance
+→ a refused wallet prompt (nothing paid, no fallback to the normal wallet) → pay round 2 with the exact
+amount. It also checks that the main wallet address is in no vault event, no shadow-account call and not
+in this app's metadata store, that the pending claim secret leaves the device once the name is stored, and
+that the app never asks for private balances on its own.
+
+How it runs without the real STRK20 contracts (`app/e2e/private/strk20Proxy.mjs`, `testWallet.ts`):
+devnet runs with the Sepolia chain id; a local JSON-RPC front answers only the pinned infrastructure reads
+(anonymizer, pool and shadow-account class hashes, `get_privacy_contract`, the address-formula probe and
+`get_shadow_account`) and maps the derived shadow address to a devnet stand-in account in reads. A test
+wallet in the page speaks the Wallet API (`wallet_strk20ShadowAccountCommitment`,
+`wallet_strk20InvokeTransaction`, …) and runs each private action as the stand-in on devnet: a withdraw is
+a mint of the exact amount in the same transaction, an open note is the calls followed by a sweep, and the
+shielded balance is a ledger. What it does not prove: the real pool, proofs, fees, screening, the real
+shadow-account class or Ready and Xverse themselves (section 7 stays the manual test).
