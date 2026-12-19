@@ -475,6 +475,7 @@
     "nameClaimFailed": "Could not save the name. Try again later.",
     "notMemberNote": "This private identity is not a member of this circle. To join privately, open the invite link.",
     "shadowBalance": "Public balance of your private identity: {amount} test USDC",
+    "shadowBalanceError": "Could not read the public balance of your private identity right now.",
     "returnToPrivate": "Return to private balance",
     "returning": "Waiting for your wallet…",
     "returnNote": "Moves the whole balance (your pot) back into your shielded balance in one step. The amount is public on-chain; who receives it is not. Wait before you unshield to your main wallet.",
