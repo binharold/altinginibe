@@ -14,6 +14,7 @@ import { getCircleService } from "@/lib/services";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
 import {
   connectCartridge,
+  disconnectWallet,
   ensureSessionCovers,
   getActiveSigner,
   SessionRefreshError,
@@ -28,7 +29,7 @@ import {
   IconSpinner,
   IconUsers,
 } from "@/components/Icons";
-import { LazyPrivateModePanel } from "@/components/private/LazyPrivateModePanel";
+import { LazyPrivateModePanel, resolveJoinPrivateUi } from "@/components/private/LazyPrivateModePanel";
 import { CardSkeleton } from "@/components/Skeletons";
 
 export default function JoinCirclePage() {
@@ -54,6 +55,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const [email, setEmail] = useState("");
   const [joining, setJoining] = useState(false);
+  const [signingOutPrivate, setSigningOutPrivate] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -145,6 +147,10 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
   }
 
   const { circle, members } = lookup.details;
+  const privateJoinUi = resolveJoinPrivateUi({
+    isPrivateWallet: wallet.kind === "private",
+    circle,
+  });
   const approvedCount = members.filter((m) => m.status === "approved").length;
   const amountUsdc = formatMoney(circle.contribution);
   const periodLabel =
@@ -157,6 +163,16 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
     startOrFirstDeadline > 0
       ? formatLocalDateWithZone(startOrFirstDeadline, locale)
       : null;
+
+  async function handleSignOutPrivate() {
+    if (signingOutPrivate) return;
+    setSigningOutPrivate(true);
+    try {
+      await disconnectWallet();
+    } finally {
+      setSigningOutPrivate(false);
+    }
+  }
 
   async function handleJoin(method: "email" | "passkey") {
     if (joining) return;
@@ -182,7 +198,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
 
   /** Chain modes: sign in (passkey) if needed, refresh session policies for this vault, claim name, then request_join on-chain. */
   async function handleChainJoin() {
-    if (joining) return;
+    if (joining || wallet.kind === "private") return;
     setJoining(true);
     setJoinError(null);
     try {
@@ -317,11 +333,39 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                 />
               </div>
               {wallet.kind === "private" ? (
-                // Private mode (beta) is active: joining rotating circles goes through the panel
-                // below; savings circles do not support STRK20 shadow accounts yet.
-                <p className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs text-violet-900">
-                  {t("privateModeActiveNote")}
-                </p>
+                // Private mode (beta) is active: direct to the panel below only when it will actually render.
+                // Savings and V2 invite-ticket circles do not support STRK20 shadow accounts yet, so offer an
+                // explicit sign-out without automatically switching to a passkey.
+                privateJoinUi.kind === "privatePanelBelow" ? (
+                  <p
+                    data-testid="private-join-active-note"
+                    className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs text-violet-900"
+                  >
+                    {t("privateModeActiveNote")}
+                  </p>
+                ) : (
+                  <div
+                    role="status"
+                    data-testid="private-join-unsupported"
+                    className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-950"
+                  >
+                    <p className="leading-relaxed">
+                      {t(
+                        privateJoinUi.kind === "privateUnsupported"
+                          ? privateJoinUi.noticeKey
+                          : "privateModeUnsupportedNote"
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={signingOutPrivate}
+                      onClick={() => void handleSignOutPrivate()}
+                      className="inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950 shadow-xs transition hover:bg-amber-100/60 disabled:opacity-60"
+                    >
+                      {t("signOutPrivateMode")}
+                    </button>
+                  </div>
+                )
               ) : (
                 <button
                   type="button"
@@ -349,7 +393,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                 </p>
               )}
               <p className="text-center text-xs text-slate-500">{t("passkeyNote")}</p>
-              {circle.mode !== "savings" && (
+              {privateJoinUi.showPrivatePanel && (
                 <LazyPrivateModePanel
                   vault={circle.id}
                   mode="join"

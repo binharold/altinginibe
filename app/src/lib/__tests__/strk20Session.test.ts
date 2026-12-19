@@ -509,4 +509,37 @@ describe("private session with a mocked privacy wallet", () => {
     expect(priv.getPrivateSessionSnapshot().connection).toBe("none");
     expect(session.getWalletSnapshot()).toMatchObject({ kind: null, address: null });
   });
+
+  it("stays off on init and connect when V2 invite tickets are enabled", async () => {
+    vi.stubEnv("NEXT_PUBLIC_INVITE_TICKETS", "1");
+    const mods = await loadModules();
+    const mock = mockPrivacyWallet();
+    mods.priv.setPrivateSessionRpcForTests(infraChain());
+    mods.priv.initPrivateSession();
+    registerWallet(target, mock.wallet);
+    mods.priv.acknowledgePrivateWarning();
+    await mods.priv.connectPrivateWalletById("w-0");
+    expect(mods.priv.getPrivateSessionSnapshot()).toMatchObject({
+      availability: "unsupportedInviteMode",
+      connection: "none",
+      boundVault: null,
+    });
+    expect(mods.session.getActiveSigner()).toBeNull();
+    expect(mock.requests).toEqual([]);
+  });
+
+  it("refuses bindPrivateCircle on a V2 invite-ticket deployment before asking the wallet", async () => {
+    const { priv, session, mock } = await connected();
+    vi.stubEnv("NEXT_PUBLIC_INVITE_TICKETS", "1");
+    const requestsBefore = mock.requests.length;
+    await priv.bindPrivateCircle(VAULT);
+    expect(priv.getPrivateSessionSnapshot()).toMatchObject({
+      errorKey: "PRIVATE_CALL_REJECTED",
+      boundVault: null,
+    });
+    expect(session.getActiveSigner()).toBeNull();
+    expect(
+      mock.requests.slice(requestsBefore).some((r) => r.type === "wallet_strk20ShadowAccountCommitment")
+    ).toBe(false);
+  });
 });

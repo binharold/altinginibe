@@ -1086,7 +1086,9 @@ export async function handlePrivateClaim(
   let linked: boolean;
   try {
     const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
-    if (!pin.ok || pin.mode !== "rotating") return fail(403, PRIVATE_ROTATING_ONLY);
+    if (deps.config.inviteTickets || !pin.ok || pin.mode !== "rotating") {
+      return fail(403, PRIVATE_ROTATING_ONLY);
+    }
     await ensureServerInfra(deps.rpc, infra, nowMs);
     const stored = await cachedShadowAccount(deps.rpc, infra, body.commitment, nowMs);
     if (!stored || !sameFelt(stored, address)) return fail(403, NOT_A_SHADOW_ACCOUNT);

@@ -354,6 +354,11 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
     }
     await assertPrivateWalletNetwork(conn);
     if (connection !== conn) return;
+    if (config.inviteTickets) {
+      throw new CircleTxError("PRIVATE_CALL_REJECTED", {
+        message: "Private mode does not support invite-ticket circles yet.",
+      });
+    }
     // Every bind checks the full vault pin (class hash, factory registry, factory(), token()),
     // not only when a savings factory is configured (2026-12-04 review): a shadow account is
     // never bound to, or funded for, a contract that is not one of our rotating circles.
