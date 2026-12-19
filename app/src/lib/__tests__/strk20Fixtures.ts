@@ -4,9 +4,28 @@
 import { normalizeFelt } from "../chain/config";
 import type { ChainReceipt } from "../chain/rpc";
 import { STRK20_SEPOLIA, type Strk20Infrastructure } from "../strk20/config";
+import { REQUIRED_STARKNET_FEATURES } from "../strk20/discovery";
 import { ADDRESS_FORMULA_PROBE } from "../strk20/shadowIdentity";
 import type { FakeChain } from "./fakeChain";
 import { selector } from "./fakeChain";
+
+/**
+ * The four Starknet Wallet Standard features with the method each one must expose (inert
+ * stubs). `extra` adds fields to a feature, such as the Wallet API id or a real `request`.
+ */
+export function starknetWalletFeatures(
+  extra: Partial<Record<(typeof REQUIRED_STARKNET_FEATURES)[number], Record<string, unknown>>> = {}
+): Record<string, unknown> {
+  const stubs: Record<(typeof REQUIRED_STARKNET_FEATURES)[number], Record<string, unknown>> = {
+    "starknet:walletApi": { request: async () => null },
+    "standard:connect": { connect: async () => ({ accounts: [] }) },
+    "standard:disconnect": { disconnect: async () => undefined },
+    "standard:events": { on: () => () => undefined },
+  };
+  return Object.fromEntries(
+    REQUIRED_STARKNET_FEATURES.map((f) => [f, { version: "1.0.0", ...stubs[f], ...extra[f] }])
+  );
+}
 
 /**
  * get_shadow_accounts(0x1234, 0, 1, false) as the live Sepolia anonymizer answered it on

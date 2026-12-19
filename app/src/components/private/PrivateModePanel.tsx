@@ -12,8 +12,12 @@ import {
   privateCircleActions,
   privateStep,
   releasableRoundsFor,
+  resolveShadowBalanceView,
   shadowBalanceKey,
+  shadowBalanceRequestKey,
   suggestPrivateNickname,
+  type ShadowBalanceRecord,
+  type ShadowBalanceView,
 } from "@/lib/strk20/privateFlow";
 import {
   acknowledgePrivateWarning,
@@ -55,6 +59,49 @@ export interface PrivateModePanelProps {
   onDetailsChanged?: (details: CircleDetails) => void;
 }
 
+export function ShadowBalanceStatus({
+  view,
+  onRetry,
+  retryDisabled = false,
+}: {
+  view: ShadowBalanceView;
+  onRetry: () => void;
+  retryDisabled?: boolean;
+}) {
+  const t = useTranslations("privateMode");
+  if (view.status === "error") {
+    return (
+      <div
+        role="alert"
+        data-testid="shadow-balance-error"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900"
+      >
+        <p className="break-words font-medium leading-relaxed">{t("shadowBalanceError")}</p>
+        <button
+          type="button"
+          disabled={retryDisabled}
+          onClick={onRetry}
+          className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+        >
+          {t("retry")}
+        </button>
+      </div>
+    );
+  }
+  if (view.status === "loaded") {
+    return (
+      <p data-testid="shadow-balance" className="text-xs text-slate-700">
+        {t("shadowBalance", { amount: formatUsdcAmount(view.balance) })}
+      </p>
+    );
+  }
+  return (
+    <p role="status" data-testid="shadow-balance-loading" className="text-xs text-slate-700">
+      {t("shadowBalance", { amount: "…" })}
+    </p>
+  );
+}
+
 /**
  * STRK20 private mode (beta) panel. Load it through LazyPrivateModePanel, which renders
  * nothing (and fetches no code) unless NEXT_PUBLIC_PRIVATE_MODE=1 on Sepolia. Every
@@ -79,8 +126,8 @@ export function PrivateModePanel({
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showWarning, setShowWarning] = useState(false);
-  const [shadowBalance, setShadowBalance] = useState<bigint | null>(null);
-  /** Bumped after an action that changes the shadow balance without changing the details. */
+  const [balanceRecord, setBalanceRecord] = useState<ShadowBalanceRecord | null>(null);
+  /** Bumped after an action or retry that refreshes the shadow balance. */
   const [balanceNonce, setBalanceNonce] = useState(0);
 
   const step = privateStep({
@@ -97,17 +144,25 @@ export function PrivateModePanel({
   // PR1 review O2: re-read the balance only when something that can change it changed,
   // not on every poll that hands over a new (equal) details object.
   const balanceKey = shadowBalanceKey(details, shadowAddress);
+  const balanceRequestKey = shadowBalanceRequestKey(mode, shadowAddress, balanceKey, balanceNonce);
+  const shadowBalanceView = resolveShadowBalanceView(balanceRequestKey, balanceRecord);
 
   useEffect(() => {
-    if (mode !== "home" || !shadowAddress) return;
+    const requestKey = shadowBalanceRequestKey(mode, shadowAddress, balanceKey, balanceNonce);
+    if (!requestKey || !shadowAddress) return;
     let active = true;
-    getChainCircleService()
-      .readTokenBalance(shadowAddress)
+    Promise.resolve()
+      .then(() => getChainCircleService().readTokenBalance(shadowAddress))
       .then((balance) => {
-        if (active) setShadowBalance(balance);
+        if (!active) return;
+        if (typeof balance === "bigint" && balance >= BigInt(0)) {
+          setBalanceRecord({ key: requestKey, status: "loaded", balance });
+        } else {
+          setBalanceRecord({ key: requestKey, status: "error" });
+        }
       })
       .catch(() => {
-        if (active) setShadowBalance(null);
+        if (active) setBalanceRecord({ key: requestKey, status: "error" });
       });
     return () => {
       active = false;
@@ -146,7 +201,7 @@ export function PrivateModePanel({
   const actions = privateCircleActions({
     phase: details?.circle.phase ?? "Forming",
     membership,
-    shadowBalance,
+    shadowBalance: shadowBalanceView.balance,
     releasableRounds: releasable,
   });
   const connected = snap.connection === "connected";
@@ -301,11 +356,11 @@ export function PrivateModePanel({
 
             {mode === "home" && membership !== "none" && (
               <div className="space-y-2">
-                <p className="text-xs text-slate-700">
-                  {t("shadowBalance", {
-                    amount: shadowBalance === null ? "…" : formatUsdcAmount(shadowBalance),
-                  })}
-                </p>
+                <ShadowBalanceStatus
+                  view={shadowBalanceView}
+                  onRetry={() => setBalanceNonce((n) => n + 1)}
+                  retryDisabled={Boolean(busy)}
+                />
                 {actions.canReturnToPrivate && (
                   <>
                     <button

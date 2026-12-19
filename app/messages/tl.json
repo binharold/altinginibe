@@ -48,6 +48,8 @@
     "notMemberNotice": "Hindi miyembro ng paluwagang ito ang wallet na ito. Makikita mo ang status, pero mga miyembro lang ang nagbabayad.",
     "recipientDoesNotPay": "Ikaw ang tatanggap ng pot ngayong round — hindi mo binabayaran ang sarili mong round.",
     "gaslessHelper": "Sponsored na transaksyon — eksaktong approve para sa 1 hulog, walang gas fee.",
+    "privateFeeHelper": "Maaaring maningil ang wallet mo mula sa iyong naka-shield na STRK. Tingnan ang bayad bago kumpirmahin.",
+    "walletFeeHelper": "Tingnan sa wallet mo kung may bayad bago kumpirmahin.",
     "gaslessHelperSimulated": "Simulated na lokal na aksyon — walang pirma ng wallet o on-chain na paglipat.",
     "membersSectionTitle": "Mga hulog ng grupo",
     "membersSectionSubtitle": "Nakikita ng lahat ng nasa paluwagang ito",
@@ -296,7 +298,11 @@
     "requestFailed": "Hindi maipadala ang request mo.",
     "nameTaken": "Ginagamit na ang pangalang iyan sa paluwagang ito. Pumili ng ibang pangalan (halimbawa, magdagdag ng inisyal).",
     "sessionApprovalRequired": "Paki-aprubahan ang passkey session mo para sa paluwagang ito at pindutin ulit ang button.",
-    "privateModeActiveNote": "Naka-on ang private mode (beta). Sumali gamit ang private panel sa ibaba, o mag-sign out sa private mode para magamit ang passkey mo."
+    "privateModeActiveNote": "Naka-on ang private mode (beta). Sumali gamit ang private panel sa ibaba, o mag-sign out sa private mode para magamit ang passkey mo.",
+    "privateModeSavingsUnsupportedNote": "Hindi pa suportado ang private mode (beta) para sa mga naka-lock na ipunan. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
+    "privateModeInviteTicketUnsupportedNote": "Hindi pa suportado ang private mode (beta) para sa mga invite-ticket na paluwagan. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
+    "privateModeUnsupportedNote": "Hindi available ang private mode (beta) para sa paluwagang ito. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
+    "signOutPrivateMode": "Mag-sign out sa private mode"
   },
   "blocked": {
     "title": "Hindi available sa rehiyon mo",
@@ -460,7 +466,7 @@
     "shadowNotDeployed": "Gagawin ito ng una mong pribadong aksyon (ang pagsali).",
     "joinPrivately": "Sumali nang pribado",
     "joiningPrivately": "Hinihintay ang wallet mo (maaaring abutin ng isang minuto ang proof)…",
-    "joinFeeNote": "Binabayaran ng wallet mo ang fee ng pribadong transaksyon mula sa naka-shield mong STRK (mga 2 STRK sa Sepolia ngayon). Magkakaroon ng \"Pribadong miyembro\" na badge ang pangalan mo: hindi ito mabeberipika ng pirma.",
+    "joinFeeNote": "Binabayaran ng wallet mo ang fee ng pribadong transaksyon mula sa naka-shield mong STRK. Magkakaroon ng \"Pribadong miyembro\" na badge ang pangalan mo: hindi ito mabeberipika ng pirma.",
     "nicknameHint": "Tip: gumamit ng palayaw, hindi ang tunay mong pangalan. Nakikita ng lahat ng may invite link, at ng server ng app na ito, ang pangalang ito katabi ng pribado mong pagkakakilanlan, at hindi na ito mababago.",
     "suggestNickname": "Magmungkahi ng palayaw",
     "pendingNote": "Hinihintay ng pribado mong join request ang pag-apruba ng organizer.",
@@ -477,6 +483,7 @@
     "nameClaimFailed": "Hindi ma-save ang pangalan. Subukan ulit mamaya.",
     "notMemberNote": "Hindi miyembro ng paluwagang ito ang pribadong pagkakakilanlang ito. Para sumali nang pribado, buksan ang invite link.",
     "shadowBalance": "Pampublikong balanse ng pribado mong pagkakakilanlan: {amount} test USDC",
+    "shadowBalanceError": "Hindi mabasa ngayon ang pampublikong balanse ng pribado mong pagkakakilanlan.",
     "returnToPrivate": "Ibalik sa pribadong balanse",
     "returning": "Hinihintay ang wallet mo…",
     "returnNote": "Ibinabalik ang buong balanse (ang pot mo) sa naka-shield mong balanse sa isang hakbang. Pampubliko ang halaga on-chain; hindi ang tatanggap. Maghintay muna bago mag-unshield sa pangunahing wallet mo.",

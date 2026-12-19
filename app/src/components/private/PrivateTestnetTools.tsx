@@ -1,22 +1,31 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatUsdcAmount, parseUsdcAmount } from "@/lib/dates";
 import {
+  getPrivateBalanceSessionToken,
   mintTestTokenToPrivateWallet,
   readPrivateBalances,
   shieldTestToken,
-  type PrivateBalances,
+  subscribePrivateBalanceSession,
 } from "@/lib/strk20/privateTools";
+import {
+  attachBalanceVisibilityListeners,
+  createBalanceVisibilityController,
+} from "./balanceVisibility";
 
-/** STRK has 18 decimals; two decimals are enough for a fee check. */
+const STRK_DECIMALS = 18;
+
+/** Exact 18-decimal STRK formatting without rounding or floating-point math. */
 export function formatStrk(baseUnits: bigint): string {
-  const scale = BigInt(10) ** BigInt(16);
-  const hundredths = baseUnits / scale;
-  const whole = hundredths / BigInt(100);
-  const frac = (hundredths % BigInt(100)).toString().padStart(2, "0");
-  return `${whole}.${frac}`;
+  if (baseUnits < BigInt(0)) {
+    throw new RangeError("STRK base units cannot be negative");
+  }
+  const padded = baseUnits.toString().padStart(STRK_DECIMALS + 1, "0");
+  const whole = padded.slice(0, -STRK_DECIMALS);
+  const frac = padded.slice(-STRK_DECIMALS).replace(/0+$/, "");
+  return frac.length > 0 ? `${whole}.${frac}` : whole;
 }
 
 export type RunAction = (label: string, action: () => Promise<void>, fallback: string) => Promise<void>;
@@ -39,11 +48,35 @@ export function PrivateTestnetTools({
 }) {
   const t = useTranslations("privateMode");
   const [shieldAmount, setShieldAmount] = useState("100");
-  const [balances, setBalances] = useState<PrivateBalances | null>(null);
+  const detailsRef = useRef<HTMLDetailsElement | null>(null);
+  const [controller] = useState(() =>
+    createBalanceVisibilityController({
+      readBalances: readPrivateBalances,
+      getSessionToken: getPrivateBalanceSessionToken,
+    })
+  );
+  const { balances } = useSyncExternalStore(
+    controller.subscribe,
+    controller.getState,
+    controller.getState
+  );
   const unreadable = t("balanceUnreadable");
 
+  useEffect(() => {
+    return attachBalanceVisibilityListeners(controller, {
+      document: typeof document === "undefined" ? undefined : document,
+      window: typeof window === "undefined" ? undefined : window,
+      isPanelOpen: () => Boolean(detailsRef.current?.open),
+      subscribeSession: subscribePrivateBalanceSession,
+    });
+  }, [controller]);
+
   return (
-    <details className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700">
+    <details
+      ref={detailsRef}
+      onToggle={(e) => controller.setPanelOpen(e.currentTarget.open)}
+      className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700"
+    >
       <summary className="cursor-pointer font-semibold text-slate-800">{t("testnetTools")}</summary>
       <div className="mt-2 space-y-2">
         <p className="text-slate-500">{t("testnetToolsNote")}</p>
@@ -91,6 +124,7 @@ export function PrivateTestnetTools({
               void run(
                 "shield",
                 async () => {
+                  controller.onShieldStarted();
                   await shieldTestToken(amount);
                   onNotice(t("shieldDone"));
                 },
@@ -109,7 +143,10 @@ export function PrivateTestnetTools({
             void run(
               "balances",
               async () => {
-                setBalances(await readPrivateBalances());
+                if (detailsRef.current?.open && !controller.getState().panelOpen) {
+                  controller.setPanelOpen(true);
+                }
+                await controller.requestRead();
               },
               t("toolFailed")
             )

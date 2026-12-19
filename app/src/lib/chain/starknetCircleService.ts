@@ -99,6 +99,7 @@ import {
   LocalStoragePrivateClaimStore,
   MemoryPrivateClaimStore,
   type PrivateClaimStore,
+  type PendingPrivateClaim,
 } from "../strk20/pendingClaims";
 import { selectorOf, type ChainEvent, type ChainReceipt, type ChainRpc } from "./rpc";
 import { txStatusBus, type CircleSigner } from "./signer";
@@ -629,7 +630,9 @@ export class StarknetCircleService implements CircleService {
 
   /** Invite acceptance pin check (class hash, registry, factory, token). */
   async verifyVault(vaultAddress: Address): Promise<VaultCheck> {
-    return verifyVaultPin(this.rpc, this.config, vaultAddress);
+    const check = await verifyVaultPin(this.rpc, this.config, vaultAddress);
+    if (check.ok) this.vaultModes.set(normalizeFelt(vaultAddress), check.mode);
+    return check;
   }
 
   async getChainTime(): Promise<number> {
@@ -834,7 +837,13 @@ export class StarknetCircleService implements CircleService {
             fromBlock,
           })
         : { events: [], truncated: false },
-      Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m]))),
+      // In Active/Completed, start() already proved every frozen roster member confirmed
+      // orderVersion; in Cancelled or before an order is proposed, no one is confirmed.
+      phase === "Forming" && orderVersion > 0
+        ? Promise.all(roster.map((m) => this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [m])))
+        : phase === "Active" || phase === "Completed"
+          ? roster.map(() => true)
+          : roster.map(() => false),
       // exit_round is always 0 during Forming/Cancelled (leaving while Forming removes from roster).
       phase === "Forming" || phase === "Cancelled"
         ? roster.map(() => 0)
@@ -963,10 +972,13 @@ export class StarknetCircleService implements CircleService {
         );
         // The vault counts each eligible payer only once. A fully funded round with
         // a matching roster proves every eligible member paid. Partial rounds still
-        // need has_paid because arrears do not increment the contribution count.
+        // need has_paid because arrears do not increment the contribution count;
+        // an unsettled round cannot have arrears (pay_arrears requires settled), so
+        // paidCount === 0 there proves nobody paid.
         const allPaid = round.paidCount === round.expectedPayers && eligible.length === round.expectedPayers;
+        const nonePaid = !round.settled && round.paidCount === 0;
         for (const member of eligible) {
-          if (!allPaid) unresolved.push({ index: pairs.length, round: round.round, member });
+          if (!allPaid && !nonePaid) unresolved.push({ index: pairs.length, round: round.round, member });
           pairs.push({ r: round.round, m: member });
           paid.push(allPaid);
         }
@@ -1358,6 +1370,9 @@ export class StarknetCircleService implements CircleService {
       throw new CircleTxError("INVALID_CONFIG");
     }
     const contribution = BigInt(parseUsdcAmount(input.contributionUsdc));
+    if (contribution <= BigInt(0)) {
+      throw new CircleTxError("INVALID_CONFIG");
+    }
     const receipt = await this.send(
       "createCircle",
       [
@@ -1372,7 +1387,11 @@ export class StarknetCircleService implements CircleService {
     );
     const vault = parseCircleCreated(receipt.events, this.config.factoryAddress, signer.address);
     const check = await this.verifyVault(vault);
-    if (!check.ok) throw new Error(`New vault failed the pin check: ${check.reason}`);
+    if (!check.ok || check.mode !== "rotating") {
+      throw new Error(
+        `New vault failed the pin check: ${check.ok ? `unexpected mode ${check.mode}` : check.reason}`
+      );
+    }
 
     const inviteCode = generateInviteCode();
     this.keyring.set(vault, inviteCode);
@@ -1609,16 +1628,23 @@ export class StarknetCircleService implements CircleService {
       }
     }
     if (pending && alreadyJoined) {
+      if (!this.samePendingClaim(pending)) return this.readDetails(vault);
       if (pending.displayName !== clean) this.privateClaims.put({ ...pending, displayName: clean });
       this.keyring.setLastUsed(vault);
       this.startPrivateClaim(vault, address, shadow.commitment);
       return this.readDetails(vault);
     }
+    if (pending && !this.samePendingClaim(pending)) {
+      throw new CircleTxError("PRIVATE_CALL_REJECTED");
+    }
     await this.assertNameFreeForPrivateClaim(vault, code, clean, address);
+    if (pending ? !this.samePendingClaim(pending) : this.privateClaims.get(vault, address) !== null) {
+      throw new CircleTxError("PRIVATE_CALL_REJECTED");
+    }
     // An earlier attempt's secret is reused, so whichever join lands carries the proof the
     // stored entry can open. Saved before the wallet prompt: a page closed mid-join can
     // still claim the name later.
-    const entry = {
+    const entry: PendingPrivateClaim = {
       vault,
       address,
       displayName: clean,
@@ -1636,12 +1662,16 @@ export class StarknetCircleService implements CircleService {
       receipt = await this.send("requestJoin", calls, address);
     } catch (err) {
       // Nothing was sent for a refusal or a private-mode guard error: forget a fresh secret.
-      if (!pending && isNotSubmitted(err)) this.privateClaims.delete(vault, address);
+      if (!pending && isNotSubmitted(err) && this.samePendingClaim(entry)) {
+        this.privateClaims.delete(vault, address);
+      }
       throw err;
     }
-    this.privateClaims.put({ ...entry, joinTx: normalizeFelt(receipt.transactionHash) });
     this.keyring.setLastUsed(vault);
-    this.startPrivateClaim(vault, address, shadow.commitment);
+    if (this.samePendingClaim(entry)) {
+      this.privateClaims.put({ ...entry, joinTx: normalizeFelt(receipt.transactionHash) });
+      this.startPrivateClaim(vault, address, shadow.commitment);
+    }
     return this.readDetails(vault);
   }
 
@@ -1769,6 +1799,21 @@ export class StarknetCircleService implements CircleService {
     return this.submitPendingPrivateClaim(vault, address, shadow.commitment, delaysMs);
   }
 
+  // Another join or a rename can replace this slot while a receipt or HTTP reply
+  // is pending. Only the operation that read this exact revision may update or clean it up.
+  // This is a per-store revision check, not an atomic cross-tab lock.
+  private samePendingClaim(entry: PendingPrivateClaim): boolean {
+    const current = this.privateClaims.get(entry.vault, entry.address);
+    return (
+      current !== null &&
+      current.createdAt === entry.createdAt &&
+      sameFelt(current.claimSecret, entry.claimSecret) &&
+      ((current.joinTx === null && entry.joinTx === null) ||
+        sameFelt(current.joinTx, entry.joinTx)) &&
+      current.displayName === entry.displayName
+    );
+  }
+
   /**
    * Sends the pending private claim of (vault, address) until it is stored. Finds the join
    * transaction by its proof when this device does not know it yet. Deletes the pending
@@ -1809,13 +1854,18 @@ export class StarknetCircleService implements CircleService {
     let joinTx = entry.joinTx;
     if (!joinTx) {
       try {
-        joinTx = await this.findPrivateJoinTx(vault, address, entry.claimSecret);
+        joinTx = await this.findPrivateJoinTx(vault, address, entry.claimSecret, () =>
+          this.samePendingClaim(entry)
+        );
       } catch {
+        if (!this.samePendingClaim(entry)) return { status: "failed", attempts: 0, reason: "noPending" };
         return this.logPrivateClaim(vault, { status: "failed", attempts: 0, reason: "network" });
       }
+      if (!this.samePendingClaim(entry)) return { status: "failed", attempts: 0, reason: "noPending" };
       if (!joinTx) return this.logPrivateClaim(vault, { status: "failed", attempts: 0, reason: "noJoin" });
       this.privateClaims.put({ ...entry, joinTx });
     }
+    const revision: PendingPrivateClaim = { ...entry, joinTx };
     const outcome = await this.submitPrivateClaim(
       vault,
       {
@@ -1826,8 +1876,12 @@ export class StarknetCircleService implements CircleService {
         joinTx,
         claimSecret: entry.claimSecret,
       },
-      delaysMs
+      delaysMs,
+      () => this.samePendingClaim(revision)
     );
+    if (!this.samePendingClaim(revision)) {
+      return { status: "failed", attempts: outcome.attempts, reason: "noPending" };
+    }
     if (
       outcome.status === "stored" ||
       (outcome.status === "failed" && (outcome.reason === "proof" || outcome.reason === "exists"))
@@ -1842,8 +1896,14 @@ export class StarknetCircleService implements CircleService {
    * `secret`, from the vault's JoinRequested events; null when none is visible (yet).
    * Throws on RPC failure.
    */
-  private async findPrivateJoinTx(vault: Address, address: Address, secret: string): Promise<string | null> {
+  private async findPrivateJoinTx(
+    vault: Address,
+    address: Address,
+    secret: string,
+    isCurrent: () => boolean = () => true
+  ): Promise<string | null> {
     const meta = await this.loadMetadata(vault);
+    if (!isCurrent()) return null;
     const { canScan, fromBlock } = this.resolveEventFromBlock(meta?.fromBlock);
     if (!canScan) return null;
     const scan = await this.rpc.getEvents({
@@ -1851,6 +1911,7 @@ export class StarknetCircleService implements CircleService {
       keys: [[SEL.joinRequested], [normalizeFelt(address)]],
       fromBlock,
     });
+    if (!isCurrent()) return null;
     const hashes = [
       ...new Set(
         scan.events
@@ -1860,7 +1921,9 @@ export class StarknetCircleService implements CircleService {
       ),
     ].reverse();
     for (const hash of hashes.slice(0, 5)) {
+      if (!isCurrent()) return null;
       const receipt = await this.rpc.getTransactionReceipt(hash);
+      if (!isCurrent()) return null;
       if (!receipt) continue;
       const verdict = checkClaimProof(receipt, {
         vault,
@@ -1881,7 +1944,8 @@ export class StarknetCircleService implements CircleService {
   async submitPrivateClaim(
     vault: Address,
     body: PrivateClaimBody,
-    delaysMs: readonly number[] = PRIVATE_CLAIM_DELAYS_MS
+    delaysMs: readonly number[] = PRIVATE_CLAIM_DELAYS_MS,
+    isCurrent: () => boolean = () => true
   ): Promise<PrivateClaimOutcome> {
     const send = this.metadata.privateClaim?.bind(this.metadata);
     let outcome: PrivateClaimOutcome = { status: "failed", attempts: 0, reason: "other" };
@@ -1894,13 +1958,17 @@ export class StarknetCircleService implements CircleService {
         try {
           if (delay > 0) await this.sleep(delay);
         } catch {
+          if (!isCurrent()) return { status: "failed", attempts: i, reason: "noPending" };
           break;
         }
+        if (!isCurrent()) return { status: "failed", attempts: i, reason: "noPending" };
         const attempts = i + 1;
         try {
           await send(normalizeFelt(vault), body);
+          if (!isCurrent()) return { status: "failed", attempts, reason: "noPending" };
           return { status: "stored", attempts };
         } catch (err) {
+          if (!isCurrent()) return { status: "failed", attempts, reason: "noPending" };
           outcome = {
             status: "failed",
             attempts,
@@ -2442,11 +2510,12 @@ export class StarknetCircleService implements CircleService {
   /** "savings" when the vault's class is the pinned SavingsVault class (cached per vault). */
   private async vaultMode(vault: Address): Promise<"rotating" | "savings"> {
     if (!this.savingsAvailable()) return "rotating";
-    const cached = this.vaultModes.get(vault);
+    const key = normalizeFelt(vault);
+    const cached = this.vaultModes.get(key);
     if (cached) return cached;
-    const classHash = await this.rpc.getClassHashAt(vault);
+    const classHash = await this.rpc.getClassHashAt(key);
     const mode = sameFelt(classHash, this.config.savingsVaultClassHash) ? "savings" : "rotating";
-    this.vaultModes.set(vault, mode);
+    this.vaultModes.set(key, mode);
     return mode;
   }
 
@@ -2545,6 +2614,10 @@ export class StarknetCircleService implements CircleService {
       this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [organizer]),
       this.viewInt(vault, SAVINGS_VAULT_VIEW_ENTRYPOINTS.scheduleVersion),
     ]);
+    const isConfirmed =
+      isMember && version > 0
+        ? await this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isConfirmed, [organizer])
+        : false;
     const calls: ContractCall[] = [];
     if (!isMember) {
       if (!isPending) calls.push(buildRequestJoinCall(vault));
@@ -2555,7 +2628,9 @@ export class StarknetCircleService implements CircleService {
       calls.push(buildSetScheduleCall(vault, schedule.deadlines, schedule.unlockAt));
       target = 1;
     }
-    if (target > 0) calls.push(buildConfirmScheduleCall(vault, target));
+    if (target > 0 && (version === 0 || !isConfirmed)) {
+      calls.push(buildConfirmScheduleCall(vault, target));
+    }
     if (calls.length > 0) await this.send("savingsSetup", calls, organizerAddress);
     return this.readDetails(vault);
   }

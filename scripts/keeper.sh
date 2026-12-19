@@ -9,6 +9,11 @@
 # It cannot send money anywhere else and never signs for a user. The keeper account is a separate
 # testnet account in ~/.altinginibe-secrets/ (mode 600). Testnet only, never mainnet.
 #
+# Circles come from the factories' CircleCreated events, read in fixed block windows up to the head
+# block verified at the start of the run. The cursor moves only past events that were completely read;
+# an RPC error, a malformed page, a repeated continuation token or a scan with no progress within its
+# page limit is reported and fails the run (scripts/lib/keeper-scan.sh).
+#
 # Usage: scripts/keeper.sh [--sepolia] [--send]     (default: devnet, dry run: lists, sends nothing)
 # Env:   FACTORY=0x...          rotating circle factory (required)
 #        SAVINGS_FACTORY=0x...  savings factory (optional)
@@ -171,6 +176,9 @@ act() {
 now=$(rpc starknet_getBlockWithTxHashes '["latest"]' |
     jq -er '.timestamp | select(type == "number" and . >= 0 and . == floor) | tostring')
 [[ $now =~ $uint ]] || die "Invalid latest block timestamp from RPC"
+# Every event scan in this run stops at this block, so pages and cursors refer to one fixed range.
+scan_head=$(rpc starknet_blockNumber '[]' | jq -er 'select(type == "number" and . >= 0 and . == floor) | tostring')
+[[ $scan_head =~ $uint ]] || die "Invalid latest block number from RPC"
 
 rotating_class=$(factory_class_of "$factory")
 savings_class=''
@@ -185,14 +193,7 @@ if [[ $send == 1 && -z ${VAULTS:-} ]]; then
 fi
 
 count=0
-if ! process_factory "$factory" process_rotating; then
-    echo "FAILED scanning rotating factory $factory" >&2
-    failed=$((failed + 1))
-fi
-if [[ -n $savings_factory ]] && ! process_factory "$savings_factory" process_savings; then
-    echo "FAILED scanning savings factory $savings_factory" >&2
-    failed=$((failed + 1))
-fi
+process_factories
 
 mode=$([[ $send == 1 ]] && echo send || echo "dry run")
 echo "keeper ($network, $mode): $count circles, $planned calls planned, $sent sent, $failed failed"

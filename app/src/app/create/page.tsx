@@ -176,6 +176,7 @@ export default function CreateCirclePage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting || pendingSessionVault || pendingSetupVault) return;
     setError(null);
 
     const cleanedRows = members

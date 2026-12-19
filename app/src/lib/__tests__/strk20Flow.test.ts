@@ -27,7 +27,12 @@ const BASE: PrivateFlowInput = {
 
 describe("private-mode panel steps", () => {
   it("renders nothing unless the flag is on (Cartridge stays the default)", () => {
-    for (const availability of ["off", "unsupportedNetwork", "unsupportedWalletMode"] as const) {
+    for (const availability of [
+      "off",
+      "unsupportedNetwork",
+      "unsupportedWalletMode",
+      "unsupportedInviteMode",
+    ] as const) {
       expect(privateStep({ ...BASE, availability })).toBe("off");
     }
   });

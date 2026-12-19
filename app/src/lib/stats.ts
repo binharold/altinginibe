@@ -130,18 +130,42 @@ const ZERO_FELT = "0x0";
 async function runWithConcurrency<T>(
   items: readonly T[],
   concurrency: number,
-  worker: (item: T) => Promise<void>
+  worker: (item: T) => Promise<void>,
+  options: { signal?: AbortSignal; onError?: (error: unknown) => void } = {}
 ): Promise<void> {
+  options.signal?.throwIfAborted();
+  if (items.length === 0) return;
+
   const limit = Math.max(1, Math.min(concurrency, items.length));
   let index = 0;
+  let stopped = false;
+  let hasFirstError = false;
+  let firstError: unknown;
+
   const runners = Array.from({ length: limit }, async () => {
-    while (index < items.length) {
+    while (!stopped && !options.signal?.aborted && index < items.length) {
       const current = index;
       index += 1;
-      await worker(items[current]);
+      try {
+        await worker(items[current]);
+      } catch (error) {
+        stopped = true;
+        if (!hasFirstError) {
+          hasFirstError = true;
+          firstError = error;
+          options.onError?.(error);
+        }
+        throw error;
+      }
     }
   });
-  await Promise.all(runners);
+
+  try {
+    await Promise.all(runners);
+  } catch (error) {
+    throw hasFirstError ? firstError : error;
+  }
+  options.signal?.throwIfAborted();
 }
 
 /**
@@ -151,6 +175,13 @@ async function runWithConcurrency<T>(
  */
 export async function computeOnChainStats(
   options: ComputeStatsOptions
+): Promise<OnChainStatsOk> {
+  return computeOnChainStatsInternal(options);
+}
+
+async function computeOnChainStatsInternal(
+  options: ComputeStatsOptions,
+  onError?: (error: unknown) => void
 ): Promise<OnChainStatsOk> {
   const {
     config,
@@ -167,24 +198,29 @@ export async function computeOnChainStats(
   const signal = options.signal;
   signal?.throwIfAborted();
   await guardedRpc.getChainId();
+  signal?.throwIfAborted();
 
   const latestBlock: LatestBlockInfo | null = getLatestBlock
     ? await getLatestBlock()
     : null;
-  const fallbackTimestamp = latestBlock ? latestBlock.timestamp : await guardedRpc.getBlockTimestamp();
+  signal?.throwIfAborted();
+  const fallbackTimestamp = latestBlock
+    ? latestBlock.timestamp
+    : await guardedRpc.getBlockTimestamp();
+  signal?.throwIfAborted();
 
   const factoryFromBlock = config.deployBlock ?? 0;
   const toBlock = latestBlock?.blockNumber;
   if (toBlock !== undefined && toBlock < factoryFromBlock) {
     throw new Error("The RPC has not reached the factory deployment block.");
   }
-  signal?.throwIfAborted();
   const factoryScan = await guardedRpc.getEvents({
     address: config.factoryAddress,
     keys: [[SEL.circleCreated]],
     fromBlock: factoryFromBlock,
     toBlock,
   });
+  signal?.throwIfAborted();
   const factoryEvents = factoryScan.events;
 
   // D-6: the RPC layer reports an explicit truncation flag; use it instead of a count heuristic.
@@ -242,67 +278,73 @@ export async function computeOnChainStats(
   let potsPaidOut = 0;
   let totalPaidOut = BigInt(0);
 
-  await runWithConcurrency(vaultsToScan, concurrency, async ([vault, fromBlock]) => {
-    signal?.throwIfAborted();
-    const scan = await guardedRpc.getEvents({
-      address: vault,
-      keys: [vaultSelectors],
-      fromBlock,
-      toBlock,
-    });
-    if (scan.truncated) {
-      partial = true;
-    }
-    // XST-1: the C-01 top-up can emit a second PayoutReleased for an already-settled round,
-    // so pots are counted as unique rounds per vault. Similarly, each vault can start and
-    // complete at most once even if an RPC replays duplicate events.
-    const releasedRounds = new Set<string>();
-    let vaultStarted = false;
-    let vaultCompleted = false;
-    const events = scan.events;
-    for (const event of events) {
-      // Strictly ignore events from any contract other than this factory-registered vault.
-      if (!sameFelt(event.fromAddress, vault) || event.keys.length === 0) {
-        continue;
+  await runWithConcurrency(
+    vaultsToScan,
+    concurrency,
+    async ([vault, fromBlock]) => {
+      signal?.throwIfAborted();
+      const scan = await guardedRpc.getEvents({
+        address: vault,
+        keys: [vaultSelectors],
+        fromBlock,
+        toBlock,
+      });
+      signal?.throwIfAborted();
+      if (scan.truncated) {
+        partial = true;
       }
-      if (
-        typeof event.blockNumber === "number" &&
-        event.blockNumber > maxEventBlock
-      ) {
-        maxEventBlock = event.blockNumber;
+      // XST-1: the C-01 top-up can emit a second PayoutReleased for an already-settled round,
+      // so pots are counted as unique rounds per vault. Similarly, each vault can start and
+      // complete at most once even if an RPC replays duplicate events.
+      const releasedRounds = new Set<string>();
+      let vaultStarted = false;
+      let vaultCompleted = false;
+      const events = scan.events;
+      for (const event of events) {
+        // Strictly ignore events from any contract other than this factory-registered vault.
+        if (!sameFelt(event.fromAddress, vault) || event.keys.length === 0) {
+          continue;
+        }
+        if (
+          typeof event.blockNumber === "number" &&
+          event.blockNumber > maxEventBlock
+        ) {
+          maxEventBlock = event.blockNumber;
+        }
+        const selector = normalizeFelt(event.keys[0]);
+        if (selector === SEL.started) {
+          if (event.keys.length === 1 && event.data.length === 1 && !vaultStarted) {
+            vaultStarted = true;
+            circlesStarted += 1;
+          }
+        } else if (selector === SEL.completed) {
+          if (event.keys.length === 1 && !vaultCompleted) {
+            vaultCompleted = true;
+            circlesCompleted += 1;
+          }
+        } else if (selector === SEL.contributed) {
+          if (event.keys.length === 3 && event.data.length === 2) {
+            contributionsCount += 1;
+          }
+        } else if (selector === SEL.arrearsPaid) {
+          if (event.keys.length === 3 && event.data.length === 2) {
+            arrearsPaymentsCount += 1;
+          }
+        } else if (selector === SEL.payoutReleased) {
+          if (event.keys.length === 2 && event.data.length === 3) {
+            const reader = new FeltReader(event.data);
+            // Recipient is discarded immediately and never stored or returned.
+            reader.address("recipient");
+            const amount = reader.u256("amount");
+            releasedRounds.add(normalizeFelt(event.keys[1]));
+            totalPaidOut += amount;
+          }
+        }
       }
-      const selector = normalizeFelt(event.keys[0]);
-      if (selector === SEL.started) {
-        if (event.keys.length === 1 && event.data.length === 1 && !vaultStarted) {
-          vaultStarted = true;
-          circlesStarted += 1;
-        }
-      } else if (selector === SEL.completed) {
-        if (event.keys.length === 1 && !vaultCompleted) {
-          vaultCompleted = true;
-          circlesCompleted += 1;
-        }
-      } else if (selector === SEL.contributed) {
-        if (event.keys.length === 3 && event.data.length === 2) {
-          contributionsCount += 1;
-        }
-      } else if (selector === SEL.arrearsPaid) {
-        if (event.keys.length === 3 && event.data.length === 2) {
-          arrearsPaymentsCount += 1;
-        }
-      } else if (selector === SEL.payoutReleased) {
-        if (event.keys.length === 2 && event.data.length === 3) {
-          const reader = new FeltReader(event.data);
-          // Recipient is discarded immediately and never stored or returned.
-          reader.address("recipient");
-          const amount = reader.u256("amount");
-          releasedRounds.add(normalizeFelt(event.keys[1]));
-          totalPaidOut += amount;
-        }
-      }
-    }
-    potsPaidOut += releasedRounds.size;
-  });
+      potsPaidOut += releasedRounds.size;
+    },
+    { signal, onError }
+  );
 
   const asOfBlock = latestBlock ? latestBlock.blockNumber : maxEventBlock;
   const asOfTimestamp = latestBlock ? latestBlock.timestamp : fallbackTimestamp;
@@ -340,6 +382,7 @@ async function redisStatsCommand(store: RedisStatsStore, args: string[], signal?
       headers: { authorization: `Bearer ${store.token}`, "content-type": "application/json" },
       body: JSON.stringify(args),
       cache: "no-store",
+      redirect: "error",
       signal: signal ? AbortSignal.any([signal, requestTimeout]) : requestTimeout,
     });
     if (!response.ok) return null;
@@ -360,28 +403,71 @@ export const STATS_CACHE_CLOCK_SKEW_MS = 60_000;
 function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
   if (typeof raw !== "string") return null;
   try {
-    const { value, expiresAt } = JSON.parse(raw) as { value: Record<string, unknown>; expiresAt: number };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const envelope = parsed as Record<string, unknown>;
+    const envelopeKeys = Object.keys(envelope);
     if (
+      envelopeKeys.length !== 2 ||
+      !Object.hasOwn(envelope, "value") ||
+      !Object.hasOwn(envelope, "expiresAt")
+    ) {
+      return null;
+    }
+    const { value: rawValue, expiresAt } = envelope;
+    if (
+      typeof expiresAt !== "number" ||
       !Number.isSafeInteger(expiresAt) ||
       expiresAt <= nowMs ||
       expiresAt > nowMs + STATS_CACHE_TTL_MS + STATS_CACHE_CLOCK_SKEW_MS
     ) {
       return null;
     }
-    if (!value || value.status !== "ok" || value.network !== "sepolia" || typeof value.partial !== "boolean" ||
-        Object.keys(value).length !== ALLOWED_STATS_OK_KEYS.length) return null;
+    if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) return null;
+    const value = rawValue as Record<string, unknown>;
+    if (
+      value.status !== "ok" ||
+      value.network !== "sepolia" ||
+      typeof value.partial !== "boolean" ||
+      Object.keys(value).length !== ALLOWED_STATS_OK_KEYS.length
+    ) {
+      return null;
+    }
     for (const key of ALLOWED_STATS_OK_KEYS) {
+      if (!Object.hasOwn(value, key)) return null;
       if (key === "status" || key === "network" || key === "partial") continue;
       const field = value[key];
       if (key === "totalPaidOutBaseUnits") {
-        if (typeof field !== "string" || !/^\d+$/.test(field)) return null;
+        if (typeof field !== "string" || !/^\d{1,128}$/.test(field)) return null;
       } else if (key === "totalPaidOutUsdc") {
-        if (typeof field !== "string" || !/^\d+(?:\.\d{1,6})?$/.test(field)) return null;
+        if (typeof field !== "string" || !/^\d{1,128}(?:\.\d{1,6})?$/.test(field)) return null;
       } else if (typeof field !== "number" || !Number.isSafeInteger(field) || field < 0) {
         return null;
       }
     }
-    const typed = value as unknown as OnChainStatsOk;
+    const baseUnits = BigInt(value.totalPaidOutBaseUnits as string);
+    if (
+      baseUnits.toString() !== value.totalPaidOutBaseUnits ||
+      formatUsdcAmount(baseUnits) !== value.totalPaidOutUsdc
+    ) {
+      return null;
+    }
+    const typed: OnChainStatsOk = {
+      status: "ok",
+      network: "sepolia",
+      circlesCreated: value.circlesCreated as number,
+      circlesStarted: value.circlesStarted as number,
+      circlesCompleted: value.circlesCompleted as number,
+      paymentsMade: value.paymentsMade as number,
+      contributionsCount: value.contributionsCount as number,
+      arrearsPaymentsCount: value.arrearsPaymentsCount as number,
+      potsPaidOut: value.potsPaidOut as number,
+      totalPaidOutBaseUnits: value.totalPaidOutBaseUnits as string,
+      totalPaidOutUsdc: value.totalPaidOutUsdc as string,
+      asOfBlock: value.asOfBlock as number,
+      asOfTimestamp: value.asOfTimestamp as number,
+      partial: value.partial as boolean,
+    };
     // An entry whose totals contradict each other is not served (R12 F-07).
     if (
       typed.circlesCompleted > typed.circlesStarted ||
@@ -440,28 +526,45 @@ export async function getCachedOnChainStats(
     }, timeoutMs);
   });
   const work = (async () => {
-    if (sharedStore) {
-      const shared = parseStatsCacheEntry(await redisStatsCommand(sharedStore, ["GET", redisKey], signal), nowMs);
-      signal.throwIfAborted();
-      if (shared) {
-        statsCache.set(cacheKey, shared);
-        return shared.value;
+    try {
+      if (sharedStore) {
+        const shared = parseStatsCacheEntry(
+          await redisStatsCommand(sharedStore, ["GET", redisKey], signal),
+          nowMs
+        );
+        signal.throwIfAborted();
+        if (shared) {
+          statsCache.set(cacheKey, shared);
+          return shared.value;
+        }
       }
+      const value = await loader(signal);
+      signal.throwIfAborted();
+      const entry = { value, expiresAt: nowMs + ttlMs };
+      if (sharedStore) {
+        // One refresh may outlast another server instance's lock-free scan.
+        // NX prevents a slower instance from overwriting an already published value.
+        await redisStatsCommand(
+          sharedStore,
+          ["SET", redisKey, JSON.stringify(entry), "PX", String(ttlMs), "NX"],
+          signal
+        );
+        signal.throwIfAborted();
+      }
+      statsCache.set(cacheKey, entry);
+      return value;
+    } catch (error) {
+      if (!signal.aborted) {
+        controller.abort(error);
+      }
+      throw error;
     }
-    const value = await loader(signal);
-    signal.throwIfAborted();
-    const entry = { value, expiresAt: nowMs + ttlMs };
-    statsCache.set(cacheKey, entry);
-    if (sharedStore) {
-      // One refresh may outlast another server instance's lock-free scan.
-      // NX prevents a slower instance from overwriting an already published value.
-      await redisStatsCommand(sharedStore, ["SET", redisKey, JSON.stringify(entry), "PX", String(ttlMs), "NX"], signal);
-    }
-    return value;
   })();
   const promise = Promise.race([work, deadline]).finally(() => {
     if (timer !== undefined) clearTimeout(timer);
-    statsInFlight.delete(cacheKey);
+    if (statsInFlight.get(cacheKey) === promise) {
+      statsInFlight.delete(cacheKey);
+    }
   });
   // Suppress unhandled rejection if work settles after the timeout already rejected callers.
   void work.catch(() => undefined);
@@ -565,16 +668,25 @@ export async function handleStatsGet(
     const stats = await getCachedOnChainStats(
       cacheKey,
       (signal) => {
+        const scanAbort = new AbortController();
+        const scanSignal = AbortSignal.any([signal, scanAbort.signal]);
         const reader = options.rpc
           ? { rpc: options.rpc, getLatestBlock: options.getLatestBlock }
-          : defaultProductionReader(config, signal);
-        return computeOnChainStats({
-          rpc: reader.rpc,
-          config,
-          getLatestBlock: reader.getLatestBlock,
-          maxVaults: options.maxVaults,
-          signal,
-        });
+          : defaultProductionReader(config, scanSignal);
+        return computeOnChainStatsInternal(
+          {
+            rpc: reader.rpc,
+            config,
+            getLatestBlock: reader.getLatestBlock,
+            maxVaults: options.maxVaults,
+            signal: scanSignal,
+          },
+          (error) => {
+            if (!scanAbort.signal.aborted) {
+              scanAbort.abort(error);
+            }
+          }
+        );
       },
       { nowMs: options.nowMs, ttlMs: options.ttlMs, sharedStore }
     );

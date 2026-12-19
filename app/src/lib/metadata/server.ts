@@ -200,10 +200,10 @@ export function decodeVaultParam(raw: string): string | null {
   }
 }
 
-export function methodNotAllowed(): Response {
+export function methodNotAllowed(allow = "POST"): Response {
   // There is deliberately no listing or search endpoint (red line 4).
   return NextResponse.json(
     { error: "Method not allowed." },
-    { status: 405, headers: { allow: "POST", ...serverTimeHeader(), "cache-control": "no-store" } }
+    { status: 405, headers: { allow, ...serverTimeHeader(), "cache-control": "no-store" } }
   );
 }

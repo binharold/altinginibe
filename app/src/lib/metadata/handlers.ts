@@ -588,6 +588,10 @@ export async function handleRegister(
       issuedAt,
       signatureConfirmed: true,
     };
+    const extraInviteCodeHashes = existing?.extraInviteCodeHashes?.filter(
+      (hash) => hash !== inviteCodeHash && isLiveInviteCode(existing, hash, now)
+    );
+    const acceptedCodes = new Set([inviteCodeHash, ...(extraInviteCodeHashes ?? [])]);
     return {
       record: {
         vault,
@@ -595,8 +599,8 @@ export async function handleRegister(
         homeTimezone,
         localTime,
         inviteCodeHash,
-        extraInviteCodeHashes: existing?.extraInviteCodeHashes?.filter((hash) => hash !== inviteCodeHash),
-        inviteCodeExpiresAt: inviteExpirations(existing, inviteCodeHash, now),
+        extraInviteCodeHashes,
+        inviteCodeExpiresAt: inviteExpirations(existing, inviteCodeHash, now, acceptedCodes),
         organizer,
         createdAt: existing?.createdAt ?? now,
         organizerIssuedAt: issuedAt,
@@ -712,7 +716,6 @@ export async function handleAddInviteCode(
       return { record: null, result: fail(429, "Too many invite codes for this circle.") };
     }
     if (!replacingPrimary) extra.push(hash);
-    const expirations = inviteExpirations(existing, hash, now);
     const nextPrimary = replacingPrimary ? hash : primary;
     const accepted = new Set([nextPrimary, ...extra]);
     return {
@@ -720,7 +723,7 @@ export async function handleAddInviteCode(
         ...existing,
         inviteCodeHash: nextPrimary,
         extraInviteCodeHashes: extra,
-        inviteCodeExpiresAt: Object.fromEntries(Object.entries(expirations).filter(([code]) => accepted.has(code))),
+        inviteCodeExpiresAt: inviteExpirations(existing, hash, now, accepted),
         organizerIssuedAt: issuedAt,
       },
       result: { status: 200, body: { ok: true as const } },
@@ -728,13 +731,19 @@ export async function handleAddInviteCode(
   });
 }
 
-function inviteExpirations(existing: CircleMetadataRecord | null, hash: string, now: number): Record<string, number> {
+function inviteExpirations(
+  existing: CircleMetadataRecord | null,
+  hash: string,
+  now: number,
+  accepted?: ReadonlySet<string>
+): Record<string, number> {
   const expirations = { ...existing?.inviteCodeExpiresAt };
-  if (existing?.inviteCodeHash !== hash && !existing?.extraInviteCodeHashes?.includes(hash)) {
+  if (!existing || !matchingCodeHash(existing, hash, now)) {
     expirations[hash] = now + INVITE_CODE_TTL_SECONDS;
   }
-  const accepted = new Set([hash, existing?.inviteCodeHash, ...(existing?.extraInviteCodeHashes ?? [])]);
-  return Object.fromEntries(Object.entries(expirations).filter(([code]) => accepted.has(code)));
+  const allowed =
+    accepted ?? new Set([hash, existing?.inviteCodeHash, ...(existing?.extraInviteCodeHashes ?? [])]);
+  return Object.fromEntries(Object.entries(expirations).filter(([code]) => allowed.has(code)));
 }
 
 function isLiveInviteCode(record: CircleMetadataRecord, hash: string, now: number): boolean {
@@ -1062,7 +1071,9 @@ export async function handlePrivateClaim(
   let linked: boolean;
   try {
     const pin = await verifyVaultPin(deps.rpc, deps.config, vault);
-    if (!pin.ok || pin.mode !== "rotating") return fail(403, PRIVATE_ROTATING_ONLY);
+    if (deps.config.inviteTickets || !pin.ok || pin.mode !== "rotating") {
+      return fail(403, PRIVATE_ROTATING_ONLY);
+    }
     await ensureServerInfra(deps.rpc, infra, nowMs);
     const stored = await cachedShadowAccount(deps.rpc, infra, body.commitment, nowMs);
     if (!stored || !sameFelt(stored, address)) return fail(403, NOT_A_SHADOW_ACCOUNT);

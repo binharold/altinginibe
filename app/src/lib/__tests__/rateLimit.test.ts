@@ -135,7 +135,7 @@ describe("RedisRateLimiter", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(URL_);
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
-    expect(JSON.parse(String(init.body))).toEqual(["EVAL", RATE_LIMIT_SCRIPT, "1", bucketKey(hit[0], T0), "61"]);
+    expect(JSON.parse(String(init.body))).toEqual(["EVAL", RATE_LIMIT_SCRIPT, "1", bucketKey(hit[0], T0), "61", "3"]);
   });
 
   it("X-4: the script sets a TTL on every key that has none, without the Redis 7 NX flag", () => {

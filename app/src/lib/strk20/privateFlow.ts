@@ -121,6 +121,41 @@ export function shadowBalanceKey(details: CircleDetails | null, address: string 
   return [details.circle.phase, membershipOf(details, address), details.contributions.length, rounds].join("|");
 }
 
+export type ShadowBalanceRecord =
+  | { key: string; status: "loaded"; balance: bigint }
+  | { key: string; status: "error" };
+
+export type ShadowBalanceView =
+  | { status: "idle"; balance: null }
+  | { status: "loading"; balance: null }
+  | { status: "loaded"; balance: bigint }
+  | { status: "error"; balance: null };
+
+/** Identity key for one shadow-balance fetch (scopes results to one shadow address and refresh). */
+export function shadowBalanceRequestKey(
+  mode: "join" | "home",
+  shadowAddress: string | null,
+  balanceKey: string,
+  balanceNonce: number
+): string | null {
+  if (mode !== "home" || !shadowAddress) return null;
+  return `${shadowAddress.toLowerCase()}|${balanceKey}|${balanceNonce}`;
+}
+
+/**
+ * Resolves the UI state for the shadow account's public token balance without
+ * conflating "loading" and "error" or carrying a previous circle's balance over.
+ */
+export function resolveShadowBalanceView(
+  requestKey: string | null,
+  record: ShadowBalanceRecord | null
+): ShadowBalanceView {
+  if (!requestKey) return { status: "idle", balance: null };
+  if (!record || record.key !== requestKey) return { status: "loading", balance: null };
+  if (record.status === "error") return { status: "error", balance: null };
+  return { status: "loaded", balance: record.balance };
+}
+
 const NICKNAME_ADJECTIVES = [
   "Calm",
   "Bright",

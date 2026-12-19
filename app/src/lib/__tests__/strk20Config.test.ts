@@ -57,6 +57,20 @@ describe("STRK20 private mode feature flag", () => {
 
   it("exposes the flag to client code through publicEnv (Next.js inlines literal accesses only)", () => {
     expect(Object.keys(publicEnv())).toContain("NEXT_PUBLIC_PRIVATE_MODE");
+    expect(Object.keys(publicEnv())).toContain("NEXT_PUBLIC_INVITE_TICKETS");
+  });
+
+  it("stays off with unsupportedInviteMode when V2 invite tickets are enabled", () => {
+    for (const value of ["1", " 1 "]) {
+      const env = { ...SEPOLIA_STARKZAP, NEXT_PUBLIC_PRIVATE_MODE: "1", NEXT_PUBLIC_INVITE_TICKETS: value };
+      expect(privateModeAvailability(env)).toBe("unsupportedInviteMode");
+      expect(isPrivateModeEnabled(env)).toBe(false);
+    }
+    for (const value of [undefined, "", "0", "true"]) {
+      const env = { ...SEPOLIA_STARKZAP, NEXT_PUBLIC_PRIVATE_MODE: "1", NEXT_PUBLIC_INVITE_TICKETS: value };
+      expect(privateModeAvailability(env)).toBe("on");
+      expect(isPrivateModeEnabled(env)).toBe(true);
+    }
   });
 });
 

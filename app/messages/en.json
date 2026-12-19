@@ -48,6 +48,8 @@
     "notMemberNotice": "This wallet is not a member of this circle. You can see the status, but only members pay.",
     "recipientDoesNotPay": "You receive this round's pot — you do not pay your own round.",
     "gaslessHelper": "Sponsored transaction — exact approve for 1 contribution, no gas fee.",
+    "privateFeeHelper": "Your wallet may charge a fee from your shielded STRK. Check the fee before confirming.",
+    "walletFeeHelper": "Check any transaction fee in your wallet before confirming.",
     "gaslessHelperSimulated": "Simulated local action — no wallet signature or on-chain transfer.",
     "membersSectionTitle": "Group contributions",
     "membersSectionSubtitle": "Visible to everyone in this circle",
@@ -296,7 +298,11 @@
     "requestFailed": "Your request could not be sent.",
     "nameTaken": "That name is already used in this circle. Please pick another name (for example, add an initial).",
     "sessionApprovalRequired": "Please approve your passkey session for this circle and tap the button again.",
-    "privateModeActiveNote": "Private mode (beta) is on. Join with the private panel below, or sign out of private mode to use your passkey."
+    "privateModeActiveNote": "Private mode (beta) is on. Join with the private panel below, or sign out of private mode to use your passkey.",
+    "privateModeSavingsUnsupportedNote": "Private mode (beta) is not supported for date-locked savings circles yet. Sign out of private mode to join with your passkey.",
+    "privateModeInviteTicketUnsupportedNote": "Private mode (beta) is not supported for invite-ticket circles yet. Sign out of private mode to join with your passkey.",
+    "privateModeUnsupportedNote": "Private mode (beta) is not available for this circle. Sign out of private mode to join with your passkey.",
+    "signOutPrivateMode": "Sign out of private mode"
   },
   "blocked": {
     "title": "Not available in your region",
@@ -460,7 +466,7 @@
     "shadowNotDeployed": "Created by your first private action (the join).",
     "joinPrivately": "Join privately",
     "joiningPrivately": "Waiting for your wallet (the proof can take a minute)…",
-    "joinFeeNote": "Your wallet pays a private-transaction fee from your shielded STRK (about 2 STRK on Sepolia today). Your name gets a \"Private member\" badge: it cannot be signature-verified.",
+    "joinFeeNote": "Your wallet pays a private-transaction fee from your shielded STRK. Your name gets a \"Private member\" badge: it cannot be signature-verified.",
     "nicknameHint": "Tip: use a nickname, not your real name. Everyone with the invite link, and this app's server, sees this name next to your private identity, and it cannot be changed later.",
     "suggestNickname": "Suggest a nickname",
     "pendingNote": "Your private join request is waiting for the organizer's approval.",
@@ -477,6 +483,7 @@
     "nameClaimFailed": "Could not save the name. Try again later.",
     "notMemberNote": "This private identity is not a member of this circle. To join privately, open the invite link.",
     "shadowBalance": "Public balance of your private identity: {amount} test USDC",
+    "shadowBalanceError": "Could not read the public balance of your private identity right now.",
     "returnToPrivate": "Return to private balance",
     "returning": "Waiting for your wallet…",
     "returnNote": "Moves the whole balance (your pot) back into your shielded balance in one step. The amount is public on-chain; who receives it is not. Wait before you unshield to your main wallet.",

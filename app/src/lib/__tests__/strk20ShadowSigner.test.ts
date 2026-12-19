@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { STRK20_ACTION } from "starknet";
 import { CircleTxError } from "../chain/errors";
-import { buildContributeMulticall, buildRequestJoinCall } from "../contract/callBuilder";
+import {
+  buildApproveCall,
+  buildContributeCall,
+  buildContributeMulticall,
+  buildPayArrearsCall,
+  buildPayArrearsMulticall,
+  buildReleasePayoutCall,
+  buildRequestJoinCall,
+  type ContractCall,
+} from "../contract/callBuilder";
+import { buildClaimProofCall } from "../strk20/claimProof";
 import { buildCircleActionTypedData } from "../metadata/typedData";
 import {
   createShadowSigner,
@@ -19,9 +29,12 @@ const MAIN = "0xa11ce";
 class MockPrivacyAccount implements Strk20WalletAccount {
   readonly address = MAIN;
   readonly submitted: STRK20_ACTION[][] = [];
+  /** Every strk20InvokeTransaction call, including ones that fail. */
+  invokeCalls = 0;
   failWith: unknown = null;
 
   async strk20InvokeTransaction(actions: STRK20_ACTION[]) {
+    this.invokeCalls += 1;
     if (this.failWith) throw this.failWith;
     this.submitted.push(actions);
     return { transaction_hash: `0x${(0xbeef00 + this.submitted.length).toString(16)}` };
@@ -125,6 +138,64 @@ describe("shadow signer", () => {
     ).rejects.toMatchObject({ key: "PRIVATE_CALL_REJECTED" });
     expect(guards).toBe(0);
     expect(account.submitted).toHaveLength(0);
+  });
+
+  describe("whole-bundle check on the signing path", () => {
+    const approve = buildApproveCall(TOKEN, VAULT, BigInt(5));
+    const invalid: Array<[string, ContractCall[]]> = [
+      ["approve alone", [approve]],
+      ["zero-value marker alone", [buildClaimProofCall(TOKEN, "0x77")]],
+      ["contribute without approve", [buildContributeCall(VAULT, 1)]],
+      ["pay_arrears before approve", [buildPayArrearsCall(VAULT, 1), approve]],
+      ["release of another round", [approve, buildContributeCall(VAULT, 1), buildReleasePayoutCall(VAULT, 2)]],
+      ["two spends for one approve", [approve, buildContributeCall(VAULT, 1), buildPayArrearsCall(VAULT, 1)]],
+      ["marker with a payment", [approve, buildContributeCall(VAULT, 1), buildClaimProofCall(TOKEN, "0x77")]],
+      ["organizer call", [{ contractAddress: VAULT, entrypoint: "set_payout_order", calldata: [] }]],
+    ];
+
+    it.each(invalid)("refuses %s with PRIVATE_CALL_REJECTED, no funds guard and no wallet call", async (_n, calls) => {
+      const account = new MockPrivacyAccount();
+      let guards = 0;
+      const signer = signerFor(account, async () => {
+        guards += 1;
+      });
+      await expect(signer.execute(calls)).rejects.toMatchObject({ key: "PRIVATE_CALL_REJECTED" });
+      expect(guards).toBe(0);
+      expect(account.invokeCalls).toBe(0);
+    });
+
+    it("sends valid bundles unchanged: order, amount, recipient and collect policy", async () => {
+      const account = new MockPrivacyAccount();
+      let guards = 0;
+      const signer = signerFor(account, async () => {
+        guards += 1;
+      });
+      const bundles = [
+        buildContributeMulticall({ tokenAddress: TOKEN, vaultAddress: VAULT, round: 2, contributionBaseUnits: BigInt(5), includeReleasePayout: true }),
+        // The last payer's retry without release_payout, then the release in its own transaction.
+        buildContributeMulticall({ tokenAddress: TOKEN, vaultAddress: VAULT, round: 2, contributionBaseUnits: BigInt(5) }),
+        [buildReleasePayoutCall(VAULT, 2)],
+        buildPayArrearsMulticall({ tokenAddress: TOKEN, vaultAddress: VAULT, round: 1, contributionBaseUnits: BigInt(5) }),
+        [buildRequestJoinCall(VAULT), buildClaimProofCall(TOKEN, "0x77")],
+      ];
+      for (const calls of bundles) await signer.execute(calls);
+      expect(guards).toBe(3);
+      expect(account.invokeCalls).toBe(5);
+      const withdraw = { type: "withdraw", token: TOKEN, amount: "0x5", recipient: SHADOW };
+      expect(account.submitted.map((a) => a.map((x) => x.type))).toEqual([
+        ["withdraw", "shadow_account_invoke"],
+        ["withdraw", "shadow_account_invoke"],
+        ["shadow_account_invoke"],
+        ["withdraw", "shadow_account_invoke"],
+        ["shadow_account_invoke"],
+      ]);
+      for (const i of [0, 1, 3]) expect(account.submitted[i][0]).toEqual(withdraw);
+      account.submitted.forEach((actions, i) => {
+        const invoke = actions[actions.length - 1] as Extract<STRK20_ACTION, { type: "shadow_account_invoke" }>;
+        expect(invoke).toMatchObject({ dapp_name: "altinginibe", nonce: "0x2a", collect_policy: { type: "exact", amount: "0x0" } });
+        expect(invoke.calls.map((c) => c.entrypoint)).toEqual(bundles[i].map((c) => c.entrypoint));
+      });
+    });
   });
 
   it("collects the pot to an open note owned by the member's own account", async () => {

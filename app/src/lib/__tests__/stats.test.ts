@@ -417,17 +417,51 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     try {
       expect((await handleStatsGet(makeRequest(), options)).status).toBe(200);
       expect(getEvents).toHaveBeenCalledTimes(2);
+      expect(redisValue).not.toBeNull();
+      expect(redisValue!).not.toMatch(/0x[0-9a-fA-F]+/);
+      const writtenEnvelope = JSON.parse(redisValue!) as { value: Record<string, unknown>; expiresAt: number };
+      expect(Object.keys(writtenEnvelope).sort()).toEqual(["expiresAt", "value"]);
+      expect(Object.keys(writtenEnvelope.value).sort()).toEqual([...ALLOWED_STATS_OK_KEYS].sort());
+
       resetStatsCacheForTests();
       expect(await (await handleStatsGet(makeRequest(), options)).json()).toMatchObject({ circlesCreated: 1 });
       expect(getEvents).toHaveBeenCalledTimes(2);
 
-      resetStatsCacheForTests();
-      const record = JSON.parse(redisValue!);
-      record.value.memberAddresses = ["0x123"];
-      redisValue = JSON.stringify(record);
-      const recovered = await (await handleStatsGet(makeRequest(), options)).json();
-      expect(recovered).not.toHaveProperty("memberAddresses");
-      expect(getEvents).toHaveBeenCalledTimes(4);
+      const misleadingMutations: Array<(entry: Record<string, unknown>) => void> = [
+        (entry) => {
+          (entry.value as Record<string, unknown>).memberAddresses = ["0x123"];
+        },
+        (entry) => {
+          (entry.value as Record<string, unknown>).vaults = [VAULT_1];
+        },
+        (entry) => {
+          (entry.value as Record<string, unknown>).inviteCode = "invite-secret";
+        },
+        (entry) => {
+          (entry.value as Record<string, unknown>).perMemberAmounts = { [MEMBER_1]: "100" };
+        },
+        (entry) => {
+          (entry.value as Record<string, unknown>).totalPaidOutUsdc = "999";
+        },
+        (entry) => {
+          entry.extraEnvelopeField = [VAULT_1];
+        },
+      ];
+      let expectedCalls = 2;
+      for (const mutate of misleadingMutations) {
+        resetStatsCacheForTests();
+        const record = JSON.parse(redisValue!) as Record<string, unknown>;
+        mutate(record);
+        redisValue = JSON.stringify(record);
+        const recovered = (await (await handleStatsGet(makeRequest(), options)).json()) as Record<string, unknown>;
+        expectedCalls += 2;
+        expect(Object.keys(recovered).sort()).toEqual([...ALLOWED_STATS_OK_KEYS].sort());
+        expect(recovered).not.toHaveProperty("memberAddresses");
+        expect(recovered).not.toHaveProperty("vaults");
+        expect(recovered).not.toHaveProperty("inviteCode");
+        expect(recovered).not.toHaveProperty("perMemberAmounts");
+        expect(getEvents).toHaveBeenCalledTimes(expectedCalls);
+      }
     } finally {
       fetch.mockRestore();
     }
