@@ -62,12 +62,14 @@ export type PrivateModeAvailability =
   | "off"
   | "on"
   | "unsupportedNetwork"
-  | "unsupportedWalletMode";
+  | "unsupportedWalletMode"
+  | "unsupportedInviteMode";
 
 /**
  * Private mode is on only when NEXT_PUBLIC_PRIVATE_MODE is exactly "1", the app runs
- * the browser wallet mode ("starkzap") and the network is Sepolia. The Cartridge
- * passkey flow stays the default either way.
+ * the browser wallet mode ("starkzap"), the network is Sepolia, and V2 invite-ticket
+ * mode (NEXT_PUBLIC_INVITE_TICKETS=1) is not enabled. The Cartridge passkey flow stays
+ * the default either way.
  */
 export function privateModeAvailability(
   env: Record<string, string | undefined>
@@ -82,7 +84,11 @@ export function privateModeAvailability(
   } catch {
     return "unsupportedNetwork";
   }
-  return strk20InfrastructureFor(network) ? "on" : "unsupportedNetwork";
+  if (!strk20InfrastructureFor(network)) return "unsupportedNetwork";
+  if (env.NEXT_PUBLIC_INVITE_TICKETS?.trim() === PRIVATE_MODE_ON_VALUE) {
+    return "unsupportedInviteMode";
+  }
+  return "on";
 }
 
 export function isPrivateModeEnabled(env: Record<string, string | undefined>): boolean {

@@ -294,7 +294,11 @@
     "requestFailed": "Hindi maipadala ang request mo.",
     "nameTaken": "Ginagamit na ang pangalang iyan sa paluwagang ito. Pumili ng ibang pangalan (halimbawa, magdagdag ng inisyal).",
     "sessionApprovalRequired": "Paki-aprubahan ang passkey session mo para sa paluwagang ito at pindutin ulit ang button.",
-    "privateModeActiveNote": "Naka-on ang private mode (beta). Sumali gamit ang private panel sa ibaba, o mag-sign out sa private mode para magamit ang passkey mo."
+    "privateModeActiveNote": "Naka-on ang private mode (beta). Sumali gamit ang private panel sa ibaba, o mag-sign out sa private mode para magamit ang passkey mo.",
+    "privateModeSavingsUnsupportedNote": "Hindi pa suportado ang private mode (beta) para sa mga naka-lock na ipunan. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
+    "privateModeInviteTicketUnsupportedNote": "Hindi pa suportado ang private mode (beta) para sa mga invite-ticket na paluwagan. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
+    "privateModeUnsupportedNote": "Hindi available ang private mode (beta) para sa paluwagang ito. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
+    "signOutPrivateMode": "Mag-sign out sa private mode"
   },
   "blocked": {
     "title": "Hindi available sa rehiyon mo",

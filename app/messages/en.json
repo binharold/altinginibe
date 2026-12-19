@@ -294,7 +294,11 @@
     "requestFailed": "Your request could not be sent.",
     "nameTaken": "That name is already used in this circle. Please pick another name (for example, add an initial).",
     "sessionApprovalRequired": "Please approve your passkey session for this circle and tap the button again.",
-    "privateModeActiveNote": "Private mode (beta) is on. Join with the private panel below, or sign out of private mode to use your passkey."
+    "privateModeActiveNote": "Private mode (beta) is on. Join with the private panel below, or sign out of private mode to use your passkey.",
+    "privateModeSavingsUnsupportedNote": "Private mode (beta) is not supported for date-locked savings circles yet. Sign out of private mode to join with your passkey.",
+    "privateModeInviteTicketUnsupportedNote": "Private mode (beta) is not supported for invite-ticket circles yet. Sign out of private mode to join with your passkey.",
+    "privateModeUnsupportedNote": "Private mode (beta) is not available for this circle. Sign out of private mode to join with your passkey.",
+    "signOutPrivateMode": "Sign out of private mode"
   },
   "blocked": {
     "title": "Not available in your region",
