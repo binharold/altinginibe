@@ -17,6 +17,20 @@ const MAIN = "0x0123456789abcdef";
 const COMMITMENT = "0x4c0ffee";
 const SHADOW = shadowAddressFromCommitment(COMMITMENT, STRK20_SEPOLIA);
 const VAULT_B = "0x602ee971db2ecf42ad9926d527bcc1a3391ab63796ab9e0dc0ec432bc9c8c8a";
+/** Synthetic full commitment the mock wallet returns for VAULT_B's nonce. */
+const COMMITMENT_B = "0x5b0b";
+const SHADOW_B = shadowAddressFromCommitment(COMMITMENT_B, STRK20_SEPOLIA);
+
+/**
+ * Like a real wallet, a different nonce gives a different full commitment: VAULT -> COMMITMENT,
+ * VAULT_B -> COMMITMENT_B, any other nonce -> a synthetic value derived from the nonce.
+ */
+function commitmentPerNonce(params?: Record<string, unknown>): string {
+  const nonce = String(params?.nonce ?? "");
+  if (nonce === shadowNonceForVault(VAULT)) return COMMITMENT;
+  if (nonce === shadowNonceForVault(VAULT_B)) return COMMITMENT_B;
+  return normalizeFelt(BigInt(nonce) + BigInt(0x1000));
+}
 
 const ENV = {
   NEXT_PUBLIC_PRIVATE_MODE: "1",
@@ -40,7 +54,7 @@ function mockPrivacyWallet(name = "Mock Ready", walletApiId = "mock") {
   const answers: Record<string, unknown> = {
     wallet_supportedWalletApi: ["0.10.4"],
     wallet_requestChainId: STRK20_SEPOLIA.chainId,
-    wallet_strk20ShadowAccountCommitment: COMMITMENT,
+    wallet_strk20ShadowAccountCommitment: commitmentPerNonce,
     wallet_strk20InvokeTransaction: { transaction_hash: "0x7a7a" },
   };
   const failures: Record<string, unknown> = {};
@@ -53,7 +67,8 @@ function mockPrivacyWallet(name = "Mock Ready", walletApiId = "mock") {
       accounts: [{ address: MAIN, publicKey: new Uint8Array(), chains: ["starknet:SN_SEPOLIA"], features: [] }],
     }),
   };
-  features["standard:disconnect"] = { version: "1.0.0", disconnect: vi.fn(async () => undefined) };
+  const disconnect = vi.fn(async () => undefined);
+  features["standard:disconnect"] = { version: "1.0.0", disconnect };
   features["standard:events"] = {
     version: "1.0.0",
     on: (_event: string, cb: (change: unknown) => void) => {
@@ -69,7 +84,8 @@ function mockPrivacyWallet(name = "Mock Ready", walletApiId = "mock") {
       requests.push(req);
       if (req.type in failures) throw failures[req.type];
       if (!(req.type in answers)) throw new Error(`unexpected wallet request ${req.type}`);
-      return answers[req.type];
+      const answer = answers[req.type];
+      return typeof answer === "function" ? answer(req.params) : answer;
     },
   };
   return {
@@ -77,6 +93,7 @@ function mockPrivacyWallet(name = "Mock Ready", walletApiId = "mock") {
     requests,
     answers,
     failures,
+    disconnect,
     emitChange: (change: unknown = { accounts: [] }) => {
       for (const l of changeListeners) l(change);
     },
@@ -259,16 +276,27 @@ describe("private session with a mocked privacy wallet", () => {
       .filter((r) => r.type === "wallet_strk20ShadowAccountCommitment")
       .map((r) => r.params?.nonce);
     expect(nonces).toEqual([shadowNonceForVault(VAULT), shadowNonceForVault(VAULT_B)]);
+    expect(priv.getPrivateSessionSnapshot()).toMatchObject({ shadowAddress: SHADOW_B, errorKey: null });
   });
 
   it("asks the wallet again for another circle and gets a different identity", async () => {
-    const { priv, mock } = await connected();
+    const { priv, session, mock } = await connected();
     await priv.bindPrivateCircle(VAULT);
+    const first = priv.getPrivateSessionSnapshot().shadowAddress;
     await priv.bindPrivateCircle(VAULT_B);
     const nonces = mock.requests
       .filter((r) => r.type === "wallet_strk20ShadowAccountCommitment")
       .map((r) => r.params?.nonce);
-    expect(new Set(nonces).size).toBe(2);
+    expect(nonces).toEqual([shadowNonceForVault(VAULT), shadowNonceForVault(VAULT_B)]);
+    expect(first).toBe(SHADOW);
+    expect(priv.getPrivateSessionSnapshot()).toMatchObject({
+      boundVault: normalizeFelt(VAULT_B),
+      shadowAddress: SHADOW_B,
+      errorKey: null,
+    });
+    expect(SHADOW_B).not.toBe(first);
+    expect(session.getActiveSigner()?.address).toBe(SHADOW_B);
+    expect(session.getWalletSnapshot().privateVault).toBe(normalizeFelt(VAULT_B));
   });
 
   it("sends wallet-API-shaped actions for a contribution (withdraw exact amount, then the vault calls)", async () => {
@@ -500,6 +528,208 @@ describe("private session with a mocked privacy wallet", () => {
     vi.stubEnv("NEXT_PUBLIC_STARKNET_NETWORK", "devnet");
     await expect(tools.readPrivateBalances()).rejects.toMatchObject({ key: "PRIVATE_INFRA_CHANGED" });
     expect(priv.getPrivateSessionSnapshot().connection).toBe("connected");
+  });
+
+  describe("one shadow identity per circle within a connection", () => {
+    const commitmentRequests = (mock: ReturnType<typeof mockPrivacyWallet>) =>
+      mock.requests.filter((r) => r.type === "wallet_strk20ShadowAccountCommitment");
+    const registryReads = (chain: FakeChain) =>
+      chain.reads.filter((r) => r.entrypoint === "get_shadow_account");
+    const invokes = (mock: ReturnType<typeof mockPrivacyWallet>) =>
+      mock.requests.filter((r) => r.type === "wallet_strk20InvokeTransaction");
+
+    /** Distinct private identities that became the active signer during the test. */
+    function trackIdentities(session: Awaited<ReturnType<typeof loadModules>>["session"]) {
+      const seen: string[] = [];
+      session.subscribeWallet(() => {
+        const snap = session.getWalletSnapshot();
+        if (snap.kind === "private" && snap.address && !seen.includes(snap.address)) seen.push(snap.address);
+      });
+      return seen;
+    }
+
+    async function expectRejected(
+      mods: Awaited<ReturnType<typeof connected>>,
+      oldSigner: ReturnType<Awaited<ReturnType<typeof loadModules>>["session"]["getActiveSigner"]>
+    ) {
+      const { priv, session, mock } = mods;
+      expect(priv.getPrivateSessionSnapshot()).toMatchObject({
+        connection: "none",
+        boundVault: null,
+        shadowAddress: null,
+        binding: false,
+        errorKey: "PRIVATE_IDENTITY_MISMATCH",
+      });
+      expect(session.getActiveSigner()).toBeNull();
+      expect(session.getWalletSnapshot()).toMatchObject({ kind: null, address: null, privateVault: null });
+      expect(mock.disconnect).toHaveBeenCalled();
+      expect(invokes(mock)).toHaveLength(0);
+      // Even a kept reference to the earlier signer can no longer reach the wallet.
+      if (oldSigner) {
+        const before = mock.requests.length;
+        await expect(oldSigner.execute(CONTRIBUTION_CALLS)).rejects.toMatchObject({ key: "WRONG_ACCOUNT" });
+        await expect(
+          oldSigner.execute([{ contractAddress: VAULT, entrypoint: "request_join", calldata: [] }])
+        ).rejects.toMatchObject({ key: "WRONG_ACCOUNT" });
+        expect(mock.requests.length).toBe(before);
+      }
+    }
+
+    it("A -> B -> A: two different identities, and the first one comes back for A", async () => {
+      const { priv, session, mock, chain } = await connected(infraChain(true));
+      const identities = trackIdentities(session);
+      await priv.bindPrivateCircle(VAULT);
+      await priv.bindPrivateCircle(VAULT_B);
+      await priv.bindPrivateCircle(VAULT);
+      expect(priv.getPrivateSessionSnapshot()).toMatchObject({ boundVault: normalizeFelt(VAULT), shadowAddress: SHADOW, errorKey: null });
+      expect(session.getActiveSigner()?.address).toBe(SHADOW);
+      expect(identities).toEqual([SHADOW, SHADOW_B]);
+      // The wallet is asked once per circle; A's commitment is reused from memory.
+      expect(commitmentRequests(mock).map((r) => r.params?.nonce)).toEqual([
+        shadowNonceForVault(VAULT),
+        shadowNonceForVault(VAULT_B),
+      ]);
+      expect(registryReads(chain)).toHaveLength(3);
+      expect(await session.getActiveSigner()?.execute(CONTRIBUTION_CALLS)).toEqual({ transactionHash: "0x7a7a" });
+      expect(invokes(mock)).toHaveLength(1);
+    });
+
+    it("rebinding the same circle, also written differently, keeps its identity", async () => {
+      const { priv, session, mock } = await connected();
+      const identities = trackIdentities(session);
+      await priv.bindPrivateCircle(VAULT);
+      await priv.bindPrivateCircle(VAULT.replace("0x", "0x000").toUpperCase().replace("0X", "0x"));
+      await priv.bindPrivateCircle(VAULT);
+      expect(priv.getPrivateSessionSnapshot()).toMatchObject({ boundVault: normalizeFelt(VAULT), shadowAddress: SHADOW, errorKey: null });
+      expect(identities).toEqual([SHADOW]);
+      expect(commitmentRequests(mock)).toHaveLength(1);
+    });
+
+    it("stops when the wallet repeats A's full commitment for B (sequential)", async () => {
+      const chain = infraChain();
+      const mods = await connected(chain);
+      const { priv, session, mock } = mods;
+      mock.answers.wallet_strk20ShadowAccountCommitment = COMMITMENT;
+      const identities = trackIdentities(session);
+      await priv.bindPrivateCircle(VAULT);
+      const signerA = session.getActiveSigner();
+      expect(signerA?.address).toBe(SHADOW);
+      const readsBefore = registryReads(chain).length;
+      await priv.bindPrivateCircle(VAULT_B);
+      // No registry query with the repeated identity, no signer for B.
+      expect(registryReads(chain)).toHaveLength(readsBefore);
+      expect(identities).toEqual([SHADOW]);
+      await expectRejected(mods, signerA);
+      expect(invokes(mock)).toHaveLength(0);
+    });
+
+    it("stops when the repeated commitment uses an equivalent hex spelling", async () => {
+      const mods = await connected();
+      const { priv, session, mock } = mods;
+      mock.answers.wallet_strk20ShadowAccountCommitment = (params?: Record<string, unknown>) =>
+        params?.nonce === shadowNonceForVault(VAULT) ? COMMITMENT : "0x0004C0FFEE";
+      const identities = trackIdentities(session);
+      await priv.bindPrivateCircle(VAULT);
+      const signerA = session.getActiveSigner();
+      await priv.bindPrivateCircle(VAULT_B);
+      expect(identities).toEqual([SHADOW]);
+      await expectRejected(mods, signerA);
+    });
+
+    it("stops a queued bind that would reuse the identity, and binds nothing after it", async () => {
+      const mods = await connected();
+      const { priv, session, mock } = mods;
+      mock.answers.wallet_strk20ShadowAccountCommitment = COMMITMENT;
+      const identities = trackIdentities(session);
+      let signerA: ReturnType<typeof session.getActiveSigner> = null;
+      session.subscribeWallet(() => {
+        signerA ??= session.getActiveSigner();
+      });
+      const first = priv.bindPrivateCircle(VAULT);
+      const second = priv.bindPrivateCircle(VAULT_B);
+      await Promise.all([first, second]);
+      await vi.waitFor(() => expect(priv.getPrivateSessionSnapshot().errorKey).toBe("PRIVATE_IDENTITY_MISMATCH"));
+      expect(identities).toEqual([SHADOW]);
+      expect(signerA).not.toBeNull();
+      await expectRejected(mods, signerA);
+      // A third request after the rejection does nothing: the connection is gone.
+      const before = mock.requests.length;
+      await priv.bindPrivateCircle(VAULT);
+      expect(mock.requests.length).toBe(before);
+      expect(session.getActiveSigner()).toBeNull();
+    });
+
+    it("clears the local identity even when the wallet's disconnect fails", async () => {
+      const mods = await connected();
+      const { priv, mock } = mods;
+      mock.answers.wallet_strk20ShadowAccountCommitment = COMMITMENT;
+      mock.disconnect.mockRejectedValue(new Error("wallet refused to disconnect"));
+      await priv.bindPrivateCircle(VAULT);
+      const signerA = mods.session.getActiveSigner();
+      await expect(priv.bindPrivateCircle(VAULT_B)).resolves.toBeUndefined();
+      await expectRejected(mods, signerA);
+    });
+
+    it("a repeated commitment answered after a disconnect does not close the new session", async () => {
+      const mods = await connected();
+      const { priv, session, mock } = mods;
+      await priv.bindPrivateCircle(VAULT);
+      const late = Promise.withResolvers<string>();
+      mock.answers.wallet_strk20ShadowAccountCommitment = late.promise;
+      const staleBind = priv.bindPrivateCircle(VAULT_B);
+      await vi.waitFor(() => expect(commitmentRequests(mock)).toHaveLength(2));
+      await session.disconnectWallet();
+      const fresh = mockPrivacyWallet("New wallet");
+      registerWallet(target, fresh.wallet);
+      await priv.connectPrivateWalletById(walletId(priv, "New wallet"));
+      await priv.bindPrivateCircle(VAULT);
+      const signer = session.getActiveSigner();
+      expect(signer?.address).toBe(SHADOW);
+      late.resolve(COMMITMENT);
+      await staleBind;
+      expect(priv.getPrivateSessionSnapshot()).toMatchObject({
+        connection: "connected",
+        walletName: "New wallet",
+        boundVault: normalizeFelt(VAULT),
+        errorKey: null,
+      });
+      expect(session.getActiveSigner()).toBe(signer);
+      expect(fresh.disconnect).not.toHaveBeenCalled();
+      expect(invokes(mock)).toHaveLength(0);
+      expect(invokes(fresh)).toHaveLength(0);
+    });
+
+    it("a new connection starts with an empty identity map", async () => {
+      const mods = await connected();
+      const { priv, session, mock } = mods;
+      mock.answers.wallet_strk20ShadowAccountCommitment = COMMITMENT;
+      await priv.bindPrivateCircle(VAULT);
+      await priv.bindPrivateCircle(VAULT_B);
+      expect(priv.getPrivateSessionSnapshot().errorKey).toBe("PRIVATE_IDENTITY_MISMATCH");
+      // Reconnecting the same wallet is a new session: nothing from the old one carries over.
+      mock.answers.wallet_strk20ShadowAccountCommitment = commitmentPerNonce;
+      priv.clearPrivateError();
+      await priv.connectPrivateWalletById(walletId(priv));
+      await priv.bindPrivateCircle(VAULT_B);
+      expect(priv.getPrivateSessionSnapshot()).toMatchObject({ boundVault: normalizeFelt(VAULT_B), shadowAddress: SHADOW_B, errorKey: null });
+      expect(session.getActiveSigner()?.address).toBe(SHADOW_B);
+    });
+
+    it("stops when the wallet switches account while the commitment is pending", async () => {
+      const mods = await connected();
+      const { priv, session, mock } = mods;
+      const pending = Promise.withResolvers<string>();
+      mock.answers.wallet_strk20ShadowAccountCommitment = pending.promise;
+      const bind = priv.bindPrivateCircle(VAULT);
+      await vi.waitFor(() => expect(commitmentRequests(mock)).toHaveLength(1));
+      mock.emitChange();
+      pending.resolve(COMMITMENT);
+      await bind;
+      expect(session.getActiveSigner()).toBeNull();
+      expect(priv.getPrivateSessionSnapshot()).toMatchObject({ connection: "none", boundVault: null, errorKey: "PRIVATE_WALLET_CHANGED" });
+      expect(registryReads(mods.chain)).toHaveLength(0);
+      expect(invokes(mock)).toHaveLength(0);
+    });
   });
 
   it("ends private mode when the user signs out from the header", async () => {
