@@ -1,6 +1,6 @@
 // V2 invite tickets (docs/CONTRACT_INTERFACE.md, "Proposed V2"; merged, not deployed).
 // The organizer's wallet signs this SNIP-12 typed data; an applicant sends the ticket and the
-// signature with request_join. The vault recomputes the same hash (invite_hash) and asks the
+// signature with request_join. The ticket is bound to the applicant. The vault recomputes the same hash (invite_hash) and asks the
 // organizer's account to check the signature. These names are identifiers: never change them.
 import { CallData, typedData, type TypedData } from "starknet";
 import type { Address } from "../types";
@@ -13,6 +13,7 @@ export const MAX_INVITE_SIGNATURE_LEN = 128;
 
 export interface InviteTicket {
   vault: Address;
+  applicant: Address;
   /** The vault's invite_epoch() when the organizer signed. */
   epoch: number;
   /** Unix seconds; the ticket stops working after this. */
@@ -37,13 +38,14 @@ export function inviteTicketTypedData(ticket: InviteTicket, chainId: string): Ty
       ],
       InviteTicket: [
         { name: "vault", type: "ContractAddress" },
+        { name: "applicant", type: "ContractAddress" },
         { name: "epoch", type: "u128" },
         { name: "expires_at", type: "timestamp" },
       ],
     },
     primaryType: "InviteTicket",
     domain: { name: INVITE_DOMAIN_NAME, version: INVITE_DOMAIN_VERSION, chainId, revision: "1" },
-    message: { vault: ticket.vault, epoch: ticket.epoch, expires_at: ticket.expiresAt },
+    message: { vault: ticket.vault, applicant: ticket.applicant, epoch: ticket.epoch, expires_at: ticket.expiresAt },
   };
 }
 
@@ -60,18 +62,20 @@ export function buildRequestJoinWithTicketCall(ticket: InviteTicket, signature: 
   return {
     contractAddress: ticket.vault,
     entrypoint: "request_join_with_ticket",
-    calldata: CallData.compile([ticket.vault, ticket.epoch, ticket.expiresAt, signature.length, ...signature]),
+    calldata: CallData.compile([ticket.vault, ticket.applicant, ticket.epoch, ticket.expiresAt, signature.length, ...signature]),
   };
 }
 
-/** A signed ticket as the metadata store keeps it; the vault is the record's own vault. */
+/** A signed ticket in an invite URL. The URL path identifies the vault. */
 export interface SignedInviteTicket {
+  applicant: Address;
   epoch: number;
   expiresAt: number;
   signature: string[];
 }
 
 const FELT_HEX = /^0x[0-9a-f]{1,64}$/;
+const ADDRESS_BOUND = BigInt(1) << BigInt(251);
 const FELT_PRIME = (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
 
 function canonicalFelt(raw: string): string | null {
@@ -82,34 +86,41 @@ function canonicalFelt(raw: string): string | null {
 }
 
 /**
- * The one string form of a signed ticket inside the organizer's signed register fields:
- * `v1:<epoch>:<expiresAt>:<felt>,<felt>,...` with canonical lowercase hex felts.
+ * Signed ticket fragment, independent of the metadata invite code.
+ * `v2:<applicant>:<epoch>:<expiresAt>:<felt>,<felt>,...` in canonical lowercase hex.
  */
 export function encodeSignedInviteTicket(ticket: SignedInviteTicket): string {
   const parsed = parseSignedInviteTicket(
-    `v1:${ticket.epoch}:${ticket.expiresAt}:${ticket.signature.map((f) => canonicalFelt(String(f)) ?? "x").join(",")}`
+    `v2:${canonicalFelt(ticket.applicant) ?? "x"}:${ticket.epoch}:${ticket.expiresAt}:${ticket.signature.map((f) => canonicalFelt(String(f)) ?? "x").join(",")}`
   );
   if (!parsed) throw new RangeError("Invalid signed invite ticket.");
-  return `v1:${parsed.epoch}:${parsed.expiresAt}:${parsed.signature.join(",")}`;
+  return `v2:${parsed.applicant}:${parsed.epoch}:${parsed.expiresAt}:${parsed.signature.join(",")}`;
 }
 
-/** Parses the string form; null for anything malformed (the server answers 400). */
+/** Parses the ticket fragment; rejects legacy unbound and malformed tickets. */
 export function parseSignedInviteTicket(raw: unknown): SignedInviteTicket | null {
   if (typeof raw !== "string" || raw.length > 12_000) return null;
-  const match = /^v1:(\d{1,10}):(\d{1,15}):([0-9a-fx,]+)$/.exec(raw);
+  const match = /^v2:(0x[0-9a-f]{1,64}):(\d{1,10}):(\d{1,15}):([0-9a-fx,]+)$/.exec(raw);
   if (!match) return null;
-  const epoch = Number(match[1]);
-  const expiresAt = Number(match[2]);
+  const applicant = match[1];
+  if (canonicalFelt(applicant) !== applicant || applicant === "0x0" || BigInt(applicant) >= ADDRESS_BOUND) return null;
+  const epoch = Number(match[2]);
+  const expiresAt = Number(match[3]);
   if (epoch > 0xffffffff || !Number.isSafeInteger(expiresAt) || expiresAt <= 0) return null;
-  const parts = match[3].split(",");
+  if (String(epoch) !== match[2] || String(expiresAt) !== match[3]) return null;
+  const parts = match[4].split(",");
   if (parts.length < 1 || parts.length > MAX_INVITE_SIGNATURE_LEN) return null;
   const signature: string[] = [];
   for (const part of parts) {
     if (!FELT_HEX.test(part) || canonicalFelt(part) !== part) return null;
     signature.push(part);
   }
-  return { epoch, expiresAt, signature };
+  return { applicant, epoch, expiresAt, signature };
 }
 
 /** A ticket is valid as long as the invite link (30 days); the organizer signs a new one after. */
 export const INVITE_TICKET_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+export function inviteTicketFromHash(hash: string): SignedInviteTicket | null {
+  return parseSignedInviteTicket(new URLSearchParams(hash.replace(/^#/, "")).get("ticket"));
+}

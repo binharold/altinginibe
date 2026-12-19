@@ -9,6 +9,7 @@
  * seconds. If it is lost before that (storage cleared, another device), the member stays
  * "Private member" without a name: the server accepts a private name only with the proof.
  */
+import { BrowserEntries } from "../browserEntries";
 import { normalizeFelt } from "../chain/config";
 import { validateDisplayName } from "../metadata/typedData";
 
@@ -81,57 +82,113 @@ export class MemoryPrivateClaimStore implements PrivateClaimStore {
       if (oldest === undefined) break;
       this.entries.delete(oldest);
     }
-    this.persist();
   }
 
   delete(vault: string, address: string): void {
-    if (this.entries.delete(keyOf(vault, address))) this.persist();
+    this.entries.delete(keyOf(vault, address));
   }
-
-  protected persist(): void {}
 }
 
 const STORAGE_KEY = "altinginibe:private-claims:v1";
 
 /** Browser store, namespaced per network and deployment like the invite keyring. */
 export class LocalStoragePrivateClaimStore extends MemoryPrivateClaimStore {
-  constructor(
-    private readonly namespace: string,
-    nowSeconds: number = Math.floor(Date.now() / 1000)
-  ) {
+  private readonly storage: BrowserEntries;
+  private readonly legacyKey: string;
+  private readonly legacy = new Map<string, PendingPrivateClaim>();
+  private readonly now: () => number;
+
+  constructor(namespace: string, nowSeconds?: number) {
     super();
+    this.legacyKey = `${STORAGE_KEY}:${namespace}`;
+    this.storage = new BrowserEntries(`${this.legacyKey}:entry:`);
+    this.now = () => nowSeconds ?? Math.floor(Date.now() / 1000);
+    this.refreshLegacy();
+  }
+
+  private refreshLegacy(): void {
     try {
-      const raw = window.localStorage.getItem(this.storageKey());
+      const raw = window.localStorage.getItem(this.legacyKey);
       const parsed: unknown = raw ? JSON.parse(raw) : null;
+      this.legacy.clear();
       if (Array.isArray(parsed)) {
         for (const item of parsed.slice(-MAX_PENDING_CLAIMS)) {
           const entry = parsePendingClaim(item);
-          if (entry && nowSeconds - entry.createdAt <= PENDING_CLAIM_MAX_AGE_SECONDS) {
-            this.entries.set(keyOf(entry.vault, entry.address), entry);
+          if (entry && this.now() - entry.createdAt <= PENDING_CLAIM_MAX_AGE_SECONDS) {
+            this.legacy.set(keyOf(entry.vault, entry.address), entry);
           }
         }
-        if (this.entries.size !== parsed.length) this.persist();
-      } else if (raw !== null) {
-        this.persist();
+        if (this.legacy.size !== parsed.length) {
+          this.writeLegacy([...this.legacy.values()]);
+        }
       }
     } catch {
-      // Unreadable storage: start empty.
+      // Ignore unavailable or invalid legacy data.
     }
   }
 
-  private storageKey(): string {
-    return `${STORAGE_KEY}:${this.namespace}`;
+  private refresh(): void {
+    this.refreshLegacy();
+    const now = this.now();
+    const current = new Map(this.legacy);
+    for (const [key, raw] of this.storage.read()) {
+      if (raw === "null") {
+        current.delete(key);
+        continue;
+      }
+      try {
+        const entry = parsePendingClaim(JSON.parse(raw));
+        if (entry && key === keyOf(entry.vault, entry.address)) current.set(key, entry);
+      } catch {
+        // Ignore an invalid record.
+      }
+    }
+    for (const [key, entry] of current) {
+      if (now - entry.createdAt <= PENDING_CLAIM_MAX_AGE_SECONDS) continue;
+      this.forget(key);
+      current.delete(key);
+    }
+    this.entries = new Map([...current].sort(([, a], [, b]) => a.createdAt - b.createdAt));
   }
 
-  protected persist(): void {
+  private writeLegacy(entries: PendingPrivateClaim[]): void {
+    if (entries.length) window.localStorage.setItem(this.legacyKey, JSON.stringify(entries));
+    else window.localStorage.removeItem(this.legacyKey);
+  }
+
+  private forget(key: string): void {
+    const wasLegacy = this.legacy.has(key);
+    this.storage.write(key, wasLegacy ? "null" : null);
+    if (!wasLegacy) return;
     try {
-      if (this.entries.size === 0) {
-        window.localStorage.removeItem(this.storageKey());
-      } else {
-        window.localStorage.setItem(this.storageKey(), JSON.stringify([...this.entries.values()]));
-      }
+      const saved: unknown = JSON.parse(window.localStorage.getItem(this.legacyKey) ?? "null");
+      if (!Array.isArray(saved)) return;
+      const remaining = saved.flatMap((raw) => {
+        const entry = parsePendingClaim(raw);
+        return entry && keyOf(entry.vault, entry.address) !== key ? [entry] : [];
+      });
+      this.writeLegacy(remaining);
     } catch {
-      // Storage full or blocked: the entry stays in memory for this page load.
+      // The tombstone still prevents a stale tab from loading the old proof.
     }
+  }
+
+  override get(vault: string, address: string): PendingPrivateClaim | null {
+    this.refresh();
+    return super.get(vault, address);
+  }
+
+  override put(entry: PendingPrivateClaim): void {
+    this.refresh();
+    const previous = [...this.entries.keys()];
+    super.put(entry);
+    const key = keyOf(entry.vault, entry.address);
+    this.storage.write(key, JSON.stringify(this.entries.get(key)));
+    for (const old of previous) if (!this.entries.has(old)) this.forget(old);
+  }
+
+  override delete(vault: string, address: string): void {
+    this.refreshLegacy();
+    this.forget(keyOf(vault, address));
   }
 }

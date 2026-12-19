@@ -74,7 +74,7 @@ fn forming_v2(n: u32) -> V2 {
     fund(@e, organizer, FUNDS);
     for i in 2..n + 1 {
         cheat(@e, m(i));
-        request(@v);
+        request(@v, m(i));
         cheat(@e, organizer);
         e.vault.approve_member(m(i));
         fund(@e, m(i), FUNDS);
@@ -82,9 +82,10 @@ fn forming_v2(n: u32) -> V2 {
     v
 }
 
-fn ticket(v: @V2) -> InviteTicket {
+fn ticket(v: @V2, applicant: ContractAddress) -> InviteTicket {
     InviteTicket {
         vault: *v.e.vault.contract_address,
+        applicant,
         epoch: (*v.invites).invite_epoch(),
         expires_at: T0 + TICKET_LIFETIME,
     }
@@ -96,14 +97,14 @@ fn sign(v: @V2, t: InviteTicket) -> Array<felt252> {
 }
 
 // request_join_with_ticket with a fresh valid ticket, as the currently cheated caller.
-fn request(v: @V2) {
-    let t = ticket(v);
+fn request(v: @V2, applicant: ContractAddress) {
+    let t = ticket(v, applicant);
     (*v.invites).request_join_with_ticket(t, sign(v, t).span());
 }
 
 #[feature("safe_dispatcher")]
-fn request_safe(v: @V2) -> Result<(), Array<felt252>> {
-    let t = ticket(v);
+fn request_safe(v: @V2, applicant: ContractAddress) -> Result<(), Array<felt252>> {
+    let t = ticket(v, applicant);
     (*v.safe).request_join_with_ticket(t, sign(v, t).span())
 }
 
@@ -119,12 +120,17 @@ fn members_join_with_a_ticket_and_only_the_organizer_without_one() {
     // Without a ticket, anyone but the organizer is refused.
     as_(@v, addr(777));
     assert_eq!(err(v.e.safe.request_join()), 'BAD_TICKET');
-    request(@v);
+    let t = ticket(@v, addr(777));
+    let sig = sign(@v, t);
+    as_(@v, addr(776));
+    assert_eq!(err(v.safe.request_join_with_ticket(t, sig.span())), 'BAD_TICKET');
+    as_(@v, addr(777));
+    v.invites.request_join_with_ticket(t, sig.span());
     assert!(v.e.vault.is_pending(addr(777)));
     // The organizer may also use the ticket entry point, with any ticket.
     as_(@v, v.e.organizer);
     v.e.vault.remove_member(v.e.organizer);
-    let empty = InviteTicket { vault: addr(0), epoch: 0, expires_at: 0 };
+    let empty = InviteTicket { vault: addr(0), applicant: addr(0), epoch: 0, expires_at: 0 };
     v.invites.request_join_with_ticket(empty, array![].span());
     assert!(v.e.vault.is_pending(v.e.organizer));
 }
@@ -134,7 +140,7 @@ fn members_join_with_a_ticket_and_only_the_organizer_without_one() {
 fn a_request_without_a_valid_ticket_reverts_bad_ticket() {
     let v = forming_v2(2);
     as_(@v, addr(778));
-    let good = ticket(@v);
+    let good = ticket(@v, addr(778));
     let sig = sign(@v, good);
     // No signature, a one-felt signature, an oversized one and a tampered one.
     assert_eq!(err(v.safe.request_join_with_ticket(good, array![].span())), 'BAD_TICKET');
@@ -165,13 +171,13 @@ fn a_request_without_a_valid_ticket_reverts_bad_ticket() {
 #[feature("safe_dispatcher")]
 fn a_ticket_expires_at_its_time() {
     let v = forming_v2(2);
-    let t = ticket(@v);
+    let t = ticket(@v, addr(779));
     let sig = sign(@v, t);
     warp(T0 + TICKET_LIFETIME);
     as_(@v, addr(779));
     v.invites.request_join_with_ticket(t, sig.span());
+    v.e.vault.leave();
     warp(T0 + TICKET_LIFETIME + 1);
-    as_(@v, addr(780));
     assert_eq!(err(v.safe.request_join_with_ticket(t, sig.span())), 'BAD_TICKET');
 }
 
@@ -179,7 +185,7 @@ fn a_ticket_expires_at_its_time() {
 #[feature("safe_dispatcher")]
 fn revoking_invites_stops_every_old_ticket() {
     let v = forming_v2(2);
-    let old = ticket(@v);
+    let old = ticket(@v, addr(781));
     let old_sig = sign(@v, old);
     as_(@v, addr(781));
     v.invites.request_join_with_ticket(old, old_sig.span());
@@ -200,10 +206,11 @@ fn revoking_invites_stops_every_old_ticket() {
         );
     // Earlier requests stay pending; the old link no longer works; a new one does.
     assert!(v.e.vault.is_pending(addr(781)));
-    as_(@v, addr(782));
+    as_(@v, addr(781));
+    v.e.vault.leave();
     assert_eq!(err(v.safe.request_join_with_ticket(old, old_sig.span())), 'BAD_TICKET');
-    request(@v);
-    assert!(v.e.vault.is_pending(addr(782)));
+    request(@v, addr(781));
+    assert!(v.e.vault.is_pending(addr(781)));
 }
 
 #[test]
@@ -217,7 +224,7 @@ fn only_the_organizer_revokes_and_only_while_forming() {
     as_(@v, v.e.organizer);
     assert_eq!(err(v.safe.revoke_invites()), 'WRONG_PHASE');
     as_(@v, addr(785));
-    assert_eq!(err(request_safe(@v)), 'WRONG_PHASE');
+    assert_eq!(err(request_safe(@v, addr(785))), 'WRONG_PHASE');
     assert_eq!(v.e.vault.phase(), Phase::Active);
 }
 
@@ -227,24 +234,24 @@ fn a_rejected_address_stays_rejected_but_a_withdrawn_one_may_return() {
     let v = forming_v2(2);
     let spammer = addr(783);
     as_(@v, spammer);
-    request(@v);
+    request(@v, spammer);
     as_(@v, v.e.organizer);
     v.e.vault.reject_request(spammer);
     assert!(v.invites.is_rejected(spammer));
     as_(@v, spammer);
-    assert_eq!(err(request_safe(@v)), 'REJECTED');
+    assert_eq!(err(request_safe(@v, spammer)), 'REJECTED');
     // Even after a revocation and with a brand-new ticket.
     as_(@v, v.e.organizer);
     v.invites.revoke_invites();
     as_(@v, spammer);
-    assert_eq!(err(request_safe(@v)), 'REJECTED');
+    assert_eq!(err(request_safe(@v, spammer)), 'REJECTED');
     // Withdrawing one's own request is not a rejection.
     let shy = addr(784);
     as_(@v, shy);
-    request(@v);
+    request(@v, shy);
     v.e.vault.leave();
     assert!(!v.invites.is_rejected(shy));
-    request(@v);
+    request(@v, shy);
     assert!(v.e.vault.is_pending(shy));
 }
 
@@ -261,14 +268,17 @@ fn the_rest_of_the_lifecycle_is_unchanged() {
 #[test]
 fn the_ticket_hash_is_the_snip12_hash_starknet_js_computes() {
     // Fixed vector shared with app/src/lib/__tests__/inviteTicket.test.ts (starknet.js
-    // typedData.getMessageHash): vault 0x1234, epoch 7, expires_at 1700086400, signer = the
-    // organizer m(1) = 0x3e9, chain SN_SEPOLIA, domain 'Circle Invite' / 'v1' / revision 1.
+    // typedData.getMessageHash): vault 0x1234, applicant 0x3ea, epoch 7, expires_at 1700086400,
+    // signer = the organizer m(1) = 0x3e9, chain SN_SEPOLIA, domain 'Circle Invite' / 'v1' /
+    // revision 1.
     let v = forming_v2(2);
     start_cheat_chain_id_global('SN_SEPOLIA');
-    let t = InviteTicket { vault: addr(0x1234), epoch: 7, expires_at: 1700086400 };
+    let t = InviteTicket {
+        vault: addr(0x1234), applicant: addr(0x3ea), epoch: 7, expires_at: 1700086400,
+    };
     assert_eq!(v.e.organizer, addr(0x3e9));
     assert_eq!(v.invites.invite_hash(t), INVITE_VECTOR_HASH);
 }
 
 const INVITE_VECTOR_HASH: felt252 =
-    0x5c40ec0d81e5f6551af24075cc6031784512ede1e9e4e41285007cf97e2e6d3;
+    0x4491fac0edb83e5813de343bd657ce5d50de194b97c7aff8ee3f87efe0f47b;

@@ -1,3 +1,4 @@
+import { hash } from "starknet";
 /**
  * Date-locked savings mode against a fake chain: the pin check tells the two vault classes apart
  * and binds each to its own factory, savings vaults are read with SavingsVault views, and the
@@ -174,6 +175,18 @@ describe("reading a savings vault", () => {
     const rotatingOnly = new Set(["payout_owed", "owes", "grace_seconds", "order_version", "size"]);
     expect(chain.reads.filter((r) => rotatingOnly.has(r.entrypoint))).toEqual([]);
   });
+});
+
+it("rejects savings dates that do not match the same block's schedule hash", async () => {
+  const chain = Object.assign(new FakeChain(), { getLatestBlockHash: async () => "0x124" });
+  const deadline = 1_900_100_000;
+  const unlockAt = deadline + 86_400;
+  installSavingsVault(chain, { deadlines: [deadline], unlockAt, version: 2 });
+  chain.setView(SAVINGS_VAULT, "schedule_hash", [hash.computePoseidonHashOnElements([1, deadline, unlockAt])]);
+  const service = makeService(chain, null);
+  expect((await service.readDetails(SAVINGS_VAULT, null)).savings).toMatchObject({ scheduleVersion: 2, unlockAt });
+  chain.setView(SAVINGS_VAULT, "schedule_hash", [hash.computePoseidonHashOnElements([1, deadline, unlockAt + 86_400])]);
+  await expect(service.readDetails(SAVINGS_VAULT, null)).rejects.toMatchObject({ key: "STALE_VERSION" });
 });
 
 describe("savings writes", () => {

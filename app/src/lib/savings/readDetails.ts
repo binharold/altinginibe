@@ -24,6 +24,7 @@ interface SavingsReader {
   viewBool(entrypoint: string, calldata?: string[]): Promise<boolean>;
   eventBounds(fromBlock?: number): { canScan: boolean; fromBlock?: number };
   readPending(candidates: readonly Address[]): Promise<boolean[]>;
+  readProposal(): Promise<{ version: number; schedule: string[] }>;
   viewerAddress(): Address | undefined;
   inviteCode(): string;
   hasPaid(round: number, member: Address): Promise<boolean>;
@@ -34,7 +35,7 @@ export async function readSavingsDetails(vault: Address, reader: SavingsReader):
   const SV = SAVINGS_VAULT_VIEW_ENTRYPOINTS;
   const u256Of = (entrypoint: string, calldata: string[] = []) =>
     reader.view(entrypoint, calldata).then((f) => new FeltReader(f).u256(entrypoint));
-  const [metadata, cfg, phase, approvedCount, currentRound, startedAt, roster, version, schedule, roundCount, totalSaved, now] =
+  const [metadata, cfg, phase, approvedCount, currentRound, startedAt, roster, proposal, totalSaved, now] =
     await Promise.all([
       reader.loadMetadata(),
       reader.readVaultConfig(),
@@ -43,12 +44,13 @@ export async function readSavingsDetails(vault: Address, reader: SavingsReader):
       reader.viewInt(VAULT_VIEW_ENTRYPOINTS.currentRound),
       reader.viewInt(VAULT_VIEW_ENTRYPOINTS.startedAt),
       reader.view(VAULT_VIEW_ENTRYPOINTS.members).then((f) => new FeltReader(f).addressArray("members")),
-      reader.viewInt(SV.scheduleVersion),
-      reader.view(VAULT_VIEW_ENTRYPOINTS.proposedSchedule).then(decodeSavingsSchedule),
-      reader.viewInt(SV.roundCount),
+      reader.readProposal(),
       u256Of(SV.totalSaved),
       reader.rpc.getBlockTimestamp(),
     ]);
+  const { version } = proposal;
+  const schedule = decodeSavingsSchedule(proposal.schedule);
+  const roundCount = schedule.deadlines.length;
   const forming = phase === "Forming";
   const started = phase === "Active" || phase === "Completed";
   const [confirmed, exitRounds, saved] = await Promise.all([

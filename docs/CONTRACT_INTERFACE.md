@@ -223,7 +223,7 @@ From the independent round-3 review [reviews/F0-contract-review-r3.md](reviews/F
 
 ## Proposed V2: organizer-signed invites and a rejected list (CircleVaultV2, merged, not deployed)
 
-Status: merged into `main` on 2026-12-04 ([PR #28](https://github.com/binharold/altinginibe/pull/28)). **Not deployed**, and the app does not use it yet.
+Status: merged into `main` on 2026-12-04 ([PR #28](https://github.com/binharold/altinginibe/pull/28)). **Not deployed on Sepolia.** The app supports it behind `NEXT_PUBLIC_INVITE_TICKETS`.
 
 - `CircleVaultV2` (`contracts/src/circle_vault_v2.cairo`) is a separate class. It is `CircleVault` with only the join path changed, so `diff src/circle_vault.cairo src/circle_vault_v2.cairo` shows the whole change.
 - `CircleVault` (V1) is byte-for-byte unchanged, and so are its deployed vaults and the app's V1 flows.
@@ -235,11 +235,12 @@ Status: merged into `main` on 2026-12-04 ([PR #28](https://github.com/binharold/
 - G4: an invite link can be neither revoked nor expired.
 - Audit Bulgu 9: a rejected applicant can apply again.
 
-V2 keeps the circle invite-only on-chain (red line 4). A join request needs a ticket that the organizer signed. The organizer can cancel every ticket at once, a ticket has an expiry time, and a rejected address stays rejected.
+V2 keeps the circle invite-only on-chain (red line 4). A join request needs a ticket that the organizer signed for the calling account. The ticket and signature become public when used. Only that account can use them. The organizer can cancel every ticket at once, a ticket has an expiry time, and a rejected address stays rejected.
 
 ```cairo
 pub struct InviteTicket {
     pub vault: ContractAddress,
+    pub applicant: ContractAddress,
     pub epoch: u32,
     pub expires_at: u64,
 }
@@ -261,15 +262,15 @@ pub trait IInvites<T> {
 | Part | Value |
 |---|---|
 | Domain | `name: 'Circle Invite'`, `version: 'v1'` (not '1': some SNIP-12 libraries read a numeric-looking shortstring as a number), `chainId` = the transaction's chain ID, `revision: 1` |
-| Type | `"InviteTicket"("vault":"ContractAddress","epoch":"u128","expires_at":"timestamp")` |
-| Struct hash | Poseidon(type hash, vault, epoch, expires_at) |
+| Type | `"InviteTicket"("vault":"ContractAddress","applicant":"ContractAddress","epoch":"u128","expires_at":"timestamp")` |
+| Struct hash | Poseidon(type hash, vault, applicant, epoch, expires_at) |
 | Message hash | Poseidon('StarkNet Message', domain struct hash, organizer, struct hash) |
 
 `invite_hash` returns that message hash, so a client can check its own computation. A wallet's `signTypedData` produces the signature. The vault asks the organizer's account to check it with SRC-6 `is_valid_signature(hash, signature)` and accepts only `'VALID'`. That is an external view call into the organizer's own account, made inside the reentrancy guard. The domain name is an identifier like a storage key: it never changes after deployment.
 
 | Call | Phase and caller | Preconditions, changes and other errors |
 |---|---|---|
-| request_join_with_ticket | Forming, applicant | The V1 checks apply: a nonzero caller with no pending request and no membership (`BAD_MEMBER`). Then the caller must not be rejected (`REJECTED`). A caller other than the organizer needs a ticket with `vault` = this vault, `epoch` = `invite_epoch()` and `now ≤ expires_at`, and a signature of 1 to 128 felts that the organizer's account accepts; anything else reverts `BAD_TICKET`. The organizer needs no ticket (they sign the tickets). Marks the request pending and emits `JoinRequested`. |
+| request_join_with_ticket | Forming, applicant | The V1 checks apply: a nonzero caller with no pending request and no membership (`BAD_MEMBER`). Then the caller must not be rejected (`REJECTED`). A caller other than the organizer needs a ticket with `vault` = this vault, `applicant` = caller, `epoch` = `invite_epoch()` and `now ≤ expires_at`, and a signature of 1 to 128 felts that the organizer's account accepts; anything else reverts `BAD_TICKET`. The organizer needs no ticket (they sign the tickets). Marks the request pending and emits `JoinRequested`. |
 | request_join | Forming, organizer only | The organizer's own request, as in V1 (the app's create flow keeps working). Anyone else reverts `BAD_TICKET`. |
 | reject_request | Forming, organizer | As in V1, and also marks the address rejected for this vault for good. A rejected address can never request again. |
 | revoke_invites | Forming, organizer | Increments `invite_epoch`, so every outstanding ticket stops working. Pending requests and members are unchanged. Emits `InvitesRevoked`. |
