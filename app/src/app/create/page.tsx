@@ -638,9 +638,10 @@ export default function CreateCirclePage() {
               {previewDeadlines.map((ts, idx) => (
                 <li
                   key={idx}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/60 bg-white px-3 py-2"
+                  // Wraps the date under the label on narrow phones instead of cutting the label to "R…".
+                  className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-xl border border-slate-200/60 bg-white px-3 py-2"
                 >
-                  <span className="truncate font-medium text-slate-800">
+                  <span className="min-w-0 max-w-full truncate font-medium text-slate-800">
                     {t("scheduleRoundLabel", { round: idx + 1 })}
                     {members[idx]?.name.trim() ? (
                       <>
