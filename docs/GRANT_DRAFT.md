@@ -39,6 +39,8 @@ We do not cite market-size or user numbers; we have no reputable source with a U
 
 ## 3. Solution and RFP fit
 
+Requirement-by-requirement test evidence (contract, unit, devnet and browser tests, with the gaps that are still manual): [docs/RFP_EVIDENCE.md](RFP_EVIDENCE.md).
+
 | RFP requirement / red line (AGENTS.md) | How it is enforced or upheld | Where |
 |---|---|---|
 | Never hold or move the money, and never be able to (red line 1) | One vault per circle. Factory and vault have no owner, admin, backup signer, upgrade, pause, withdrawal, rescue or sweep. Payouts go only to the scheduled recipient. | `contracts/src/circle_factory.cairo`, `contracts/src/circle_vault.cairo`, `docs/CONTRACT_INTERFACE.md` (Trust boundary) |

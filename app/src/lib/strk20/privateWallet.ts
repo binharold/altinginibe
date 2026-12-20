@@ -64,10 +64,57 @@ export interface WalletApiPort {
   subscribe(wallet: StarknetStandardWallet, callback: (change: unknown) => void): () => void;
 }
 
+/**
+ * Longest balance-read authorization the app asks for, in seconds (Wallet API 0.10.4
+ * `wallet_strk20Balances.valid_until`). Without it the wallet applies its own default window,
+ * which may let this site read the private balance again later without a new prompt. The
+ * app reads only on an explicit tap, so a short window costs nothing.
+ */
+export const BALANCE_READ_WINDOW_SECONDS = 10 * 60;
+
+/** The `wallet_strk20Balances` request for `tokens`, valid for BALANCE_READ_WINDOW_SECONDS from `nowMs`. */
+export function balanceReadRequest(tokens: readonly string[], nowMs: number) {
+  return {
+    type: "wallet_strk20Balances" as const,
+    params: {
+      tokens: [...tokens],
+      valid_until: Math.floor(nowMs / 1000) + BALANCE_READ_WINDOW_SECONDS,
+    },
+  };
+}
+
+type BalanceReader = Pick<WalletAccountV6, "strk20Balances">;
+
+/**
+ * starknet.js 10.8.0 `WalletAccountV6.strk20Balances(tokens)` sends no `valid_until`. On this
+ * account object only, balance reads go to the wallet's own `starknet:walletApi` feature with
+ * the short window instead. The object stays the same (identity checks compare it).
+ */
+export function withShortBalanceReads<A extends BalanceReader>(
+  account: A,
+  wallet: StarknetStandardWallet,
+  now: () => number = Date.now
+): A {
+  const strk20Balances: BalanceReader["strk20Balances"] = (tokens) => {
+    const api = (wallet.features as unknown as Record<string, { request(req: unknown): Promise<unknown> }>)[
+      "starknet:walletApi"
+    ];
+    return api.request(balanceReadRequest(tokens, now())) as ReturnType<BalanceReader["strk20Balances"]>;
+  };
+  Object.defineProperty(account, "strk20Balances", {
+    value: strk20Balances,
+    configurable: true,
+    writable: true,
+    enumerable: false,
+  });
+  return account;
+}
+
 export const STARKNET_JS_WALLET_PORT: WalletApiPort = {
   supportedWalletApi: (wallet) => walletV6.supportedWalletApi(wallet) as Promise<string[]>,
   requestChainId: (wallet) => walletV6.requestChainId(wallet) as Promise<string>,
-  connect: (rpcUrl, wallet) => WalletAccountV6.connect({ nodeUrl: rpcUrl }, wallet),
+  connect: async (rpcUrl, wallet) =>
+    withShortBalanceReads(await WalletAccountV6.connect({ nodeUrl: rpcUrl }, wallet), wallet),
   subscribe: (wallet, callback) => walletV6.subscribeWalletEvent(wallet, (change) => callback(change)),
 };
 

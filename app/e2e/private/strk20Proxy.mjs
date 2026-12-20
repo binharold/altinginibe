@@ -12,6 +12,9 @@
  * - One devnet account (the stand-in) plays the shadow account: every read is rewritten
  *   stand-in -> shadow address in answers and shadow address -> stand-in in requests, so
  *   the app sees the address it derived. Signed transactions never pass through here.
+ * - The vault's order_hash is the hash of proposed_schedule. Since that schedule is shown
+ *   with the shadow address, order_hash is answered for the schedule as shown, but only
+ *   when devnet's stored hash matches devnet's own schedule (see orderHashAsShown).
  * - Every request is recorded for the privacy assertions (GET /__control/log).
  *
  * Listens on 127.0.0.1 only. Usage: DEVNET_RPC_URL=http://127.0.0.1:PORT/rpc node strk20Proxy.mjs
@@ -32,6 +35,8 @@ const SELECTOR = Object.fromEntries(
     n,
   ])
 );
+const ORDER_HASH = BigInt(hash.getSelectorFromName("order_hash"));
+const PROPOSED_SCHEDULE = hash.getSelectorFromName("proposed_schedule");
 const MAX_BODY = 1_000_000;
 const MAX_LOG = 5_000;
 
@@ -106,21 +111,56 @@ function answerInfra(req) {
   return undefined;
 }
 
-async function forward(req) {
-  const shadow = state?.shadow;
-  const outgoing = shadow ? rewrite(req, shadow.address, shadow.standIn) : req;
+async function devnet(body) {
   const res = await fetch(DEVNET_RPC_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(outgoing),
+    body: JSON.stringify(body),
   });
-  const json = await res.json();
+  return res.json();
+}
+
+async function forward(req) {
+  const shadow = state?.shadow;
+  const outgoing = shadow ? rewrite(req, shadow.address, shadow.standIn) : req;
+  const json = await devnet(outgoing);
   return shadow ? rewrite(json, shadow.standIn, shadow.address) : json;
+}
+
+/**
+ * The app checks order_hash against the Poseidon hash of proposed_schedule (both read at one
+ * block). devnet stored the hash over the schedule with the stand-in, but the app is shown
+ * the shadow address, which a real shadow member would have in both. So an order_hash answer
+ * is replaced by the hash of the schedule as shown, read at the same block id, and only when
+ * devnet's stored hash equals the hash of devnet's own schedule: any real mismatch still
+ * reaches the app's check unchanged. Returns undefined to keep the forwarded answer.
+ */
+async function orderHashAsShown(req, answer) {
+  const shadow = state?.shadow;
+  if (!shadow || req.method !== "starknet_call") return undefined;
+  if (!Array.isArray(answer?.result) || answer.result.length !== 1) return undefined;
+  const byPosition = Array.isArray(req.params);
+  const call = byPosition ? req.params[0] : req.params?.request;
+  if (!call || !same(call.entry_point_selector, ORDER_HASH)) return undefined;
+  const scheduleCall = { ...call, entry_point_selector: PROPOSED_SCHEDULE, calldata: [] };
+  const scheduleReq = {
+    ...req,
+    params: byPosition ? [scheduleCall, ...req.params.slice(1)] : { ...req.params, request: scheduleCall },
+  };
+  const raw = (await devnet(rewrite(scheduleReq, shadow.address, shadow.standIn)))?.result;
+  if (!Array.isArray(raw) || !raw.every(isFelt)) return undefined;
+  const shown = rewrite(raw, shadow.standIn, shadow.address);
+  if (shown.every((v, i) => same(v, raw[i]))) return undefined;
+  if (!same(answer.result[0], hash.computePoseidonHashOnElements(raw))) return undefined;
+  return rpcResult(req.id, [hash.computePoseidonHashOnElements(shown)]);
 }
 
 async function handleOne(req) {
   if (log.length < MAX_LOG) log.push({ method: req.method, params: req.params ?? null });
-  return answerInfra(req) ?? (await forward(req));
+  const infra = answerInfra(req);
+  if (infra) return infra;
+  const answer = await forward(req);
+  return (await orderHashAsShown(req, answer)) ?? answer;
 }
 
 function readBody(request) {
