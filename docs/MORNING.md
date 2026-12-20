@@ -1,65 +1,55 @@
-# Sabah notu · 20 Aralık 2026
+# Sabah notu · 20 Aralık 2026 (akşam)
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
+Dün geceki çalışmanın notu arşive taşındı: [archive/MORNING-history.md](archive/MORNING-history.md).
 
-## 19–20 Aralık gecesi: otonom çalışma (00:19 → ~10:19 UTC)
+## 20 Aralık: ikinci otonom çalışma (13:56 UTC → ~20:00 UTC)
 
-- **Ne yapıldı:** STRK20 gizli mod, RFP kanıtları, sunucu güvenliği ve test altyapısı üzerinde ayrı dallarda paralel çalışıldı. Mainnet yok, gerçek para veya özel anahtar kullanılmadı.
-- **Birleştirildi (20 Aralık, sizin isteğinizle):** #54, #57, #53, #58, #55, #56, #59, #51, #61 ve #60 bu sırayla `main`'e birleştirildi. Tek çakışma `DECISIONS.md` sonundaki satırlardı; iki taraf da korundu.
-  - `main` (`3d0eb85`) üzerinde `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
-  - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod testi). GitHub CI'daki üç kontrol de yeşil.
-  - #52 (başka ajanın istatistik ve RPC önbelleği işi) incelendi; iki sorun düzeltilip birleştirildi (`main` `19dbe84`, CI yeşil).
-  - İki küçük sorun [#63](https://github.com/binharold/altinginibe/pull/63) ile düzeltildi (aşağıda 5. madde).
-- **Kesinti:** gece kullanım sınırına takıldık. Ajanlar 07:40 UTC civarında kaldıkları yerden devam etti; o arada iş yapılmadı.
-- **Önemli bulgu:** `main`'de özel mod (STRK20) tarayıcı testi zaten bozuktu.
-  - Sebep uygulama değil, yerel test sunucusu (ödeme sırası hash'i). Düzeltme #54'te.
-  - Ayrıca testlerin bazen ilk sayfada takılması, eski geliştirme önbelleğinden kaynaklanıyordu. Düzeltme #58'de.
+- **Kurallar:** Kod `main`'e **birleştirilmedi**; her iş ayrı bir PR. Mainnet, gerçek para veya özel anahtar kullanılmadı. Kontratlara (`contracts/`) **dokunulmadı**, yani bağımsız inceleme gerektiren bir değişiklik yok.
+- **Kesinti:** 15:00–18:20 UTC arasında kullanım sınırı yüzünden ajanlar durdu, sonra kaldıkları yerden devam etti.
+- **Önceki ajanların işi:** "bitti" denilen şeyler koddan tekrar kontrol edildi. Bulunan hatalar aşağıdaki tabloda. Kontrat, STRK20 sabitleri ve RFP kanıtlarında yanlış atıflar dışında hata çıkmadı.
 
-### Bu gecenin PR'ları (hepsi birleştirildi)
+### Açılan PR'lar (hepsi açık, birleştirilmedi; hepsinde GitHub CI yeşil, çakışma yok)
 
-| PR | Ne yapıyor | Yerel test sonucu |
+| PR | Ne düzeltiyor / temizliyor | Kendi dalında yerel test |
 |---|---|---|
-| [#51](https://github.com/binharold/altinginibe/pull/51) | Telefonda davet, katılma ve passkey girişindeki çıkmazlar. `main` ile çakışma çözüldü. `/create` sayfasındaki saat dilimi "hydration" hatası da düzeltildi (yeni tarayıcı testiyle). | `verify.sh` OK (114 kontrat, 1435 uygulama testi) |
-| [#53](https://github.com/binharold/altinginibe/pull/53) | Gizli cüzdan onayından sonra ağın tekrar kontrolü, kasa tutarının doğrulanması | `verify.sh` OK |
-| [#54](https://github.com/binharold/altinginibe/pull/54) | Ready/Xverse hata kodları, 10 dakikalık bakiye izni, viewing key yedek rehberi, shield tutarı uyarısı. `main`'deki bozuk özel mod testini düzeltir. | `verify.sh` OK (1452 test), `browser` OK (5 + 2) |
-| [#55](https://github.com/binharold/altinginibe/pull/55) | "Create"a tekrar basınca ikinci kasa açılmaması, gecikmiş ödemenin zincirden okunması, ülke listesinde yazım hatasında IN/GH/ZA'nın engelli kalması | `verify.sh` OK (1437 test) |
-| [#56](https://github.com/binharold/altinginibe/pull/56) | Yeni tarayıcı testleri: kilitli birikim modu, gecikme, borç, çıkış kuralları, ödeme ayı, admin/upgrade/sweep olmadığı. RFP kanıt tablosu (`docs/RFP_EVIDENCE.md`). | `verify.sh` OK; `browser`: 8/8 genel test geçti |
-| [#57](https://github.com/binharold/altinginibe/pull/57) | Gizli üyenin gecikmiş ödemesi, çıkışı, başkasının kapattığı turun potu. Hata düzeltmesi: gizli üyeye yapılan borç ödemesi "Refresh"te görünmüyordu. **#54'ün üzerine kurulu.** | `verify.sh` OK (1453 test), `browser` OK (5 + 4) |
-| [#58](https://github.com/binharold/altinginibe/pull/58) | Özel mod tarayıcı testleri temiz geliştirme önbelleğiyle başlıyor (ilk sayfada sonsuz yenileme sorunu) | #54 + #56 ile birlikte `browser` OK (8 + 2) |
-| [#61](https://github.com/binharold/altinginibe/pull/61) | Yüklü uygulamanın çevrimdışı sayfasına "Try again" düğmesi; internet gelince sayfa kendini yeniliyor (davet linkindeki `#t=` bilet kısmı korunuyor) | `verify.sh` OK; Chromium'da elle denendi |
-| [#52](https://github.com/binharold/altinginibe/pull/52) | (başka ajanın işi) İstatistik sayfası yalnız yeni blokları tarıyor; değişmeyen zincir bilgileri sınırlı önbellekte. İncelemede düzeltildi: gizli ödeme, kasa okunamazsa yine reddediliyor; istatistikte bir olay iki kez sayılamıyor. | `verify.sh` OK (1511 test), `browser` OK (10 + 5) |
-| [#59](https://github.com/binharold/altinginibe/pull/59) | Ana ekran hataları: çember olmayan bir link artık "çember bulunamadı" diyor (önceden "henüz çemberiniz yok" çıkıyordu); sıra okuma sırasında değişirse bir kez daha okunuyor; internet geri gelince ekran kendini yeniliyor. Sayfa boyutları ölçüldü (değişiklik yok). | 1431 uygulama testi geçti; bir betik testi (`interrupt-INT`) yük altında bir kez kaldı, tek başına 22/22 geçti; `browser`: 5/5 genel test |
+| [#64](https://github.com/binharold/altinginibe/pull/64) | **Bağımlılık uyarıları.** Büyük sürüm atlamadan güncellendi: `cdp-sdk` 1.65, `semver`, `cross-spawn`, `minimatch`. `npm audit --omit=dev` 12 → 11 uyarı; kalan uyarıların hepsi tek bir sorun: Reown cüzdan kütüphanesinin sabitlediği eski `zod`. O da ancak büyük sürüm atlamayla düzelir ve yayınlanan uygulama koduna girmiyor. Kullanılmayan bağımlılık bulunmadı. | `verify.sh` OK (1515 test), `browser` OK |
+| [#65](https://github.com/binharold/altinginibe/pull/65) | **STRK20 ve RFP tekrar kontrolü.** STRK20 ağ/sınıf sabitleri ve gizli adres türetmesi artık tam değerleriyle test ediliyor; RFP'nin 7 kırmızı çizgisi için yeni koruma testi (`rfpRedLineGuards.test.ts`). `RFP_EVIDENCE.md`'de yanlış dosya/satır atıfları düzeltildi. STRK20 kodunda hata bulunmadı; gizli mod varsayılan kapalı, otomatik normal cüzdana geçiş yok. | `verify.sh` OK (1518), `browser` OK |
+| [#66](https://github.com/binharold/altinginibe/pull/66) | **V2 davet sistemi eksikleri.** Organizatör imzaladığı davetleri ve durumlarını görüyor (liste sadece kendi cihazında); "tüm davetleri iptal et"; süresi dolan için "yeni davet imzala". Katılma sayfası bileti isim sormadan önce kontrol ediyor (süresi dolmuş, iptal, başka hesaba ait, reddedilmiş) ve davetliye kendi adresini kopyalama düğmesi gösteriyor. Reddedilen hesap imzadan önce durduruluyor; "reddetmek kalıcıdır" notu eklendi. Yeni tarayıcı testi (V2 fabrikasıyla). | `verify.sh` OK (1527), `browser` OK (11 + 5 + 1) |
+| [#67](https://github.com/binharold/altinginibe/pull/67) | **Kararsız iki test.** `keeper` testi yük altında 5 saniye sınırına takılıyordu (`main`'de 6 çalıştırmanın 3'ünde kaldı; düzeltmeden sonra 4/4 geçti). STRK20 servis testinde bir testin bekleme kayıtları diğerine sızıyordu (CI'da görüldü, yerelde tekrarlanamadı; her test artık kendi listesini tutuyor). Hiçbir test gevşetilmedi. | `verify.sh` OK, CI yeşil |
+| [#68](https://github.com/binharold/altinginibe/pull/68) | **Yayın hazırlığı.** Hata: `ALLOW_MOCK_IN_PRODUCTION=1` ile kurulan deneme sitesi tarayıcıda çöküyordu; düzeltildi. `DEPLOY.md` artık bütün ortam değişkenlerini listeliyor ve bunu bir test kontrol ediyor (kodda okunan her değişken belgede var; hiçbir gizli değer `NEXT_PUBLIC_` değil). README, PLAN ve WHITE_LABEL'daki eski bilgiler düzeltildi; iki eski Netlify notu arşive taşındı (silinmedi). | `verify.sh` OK (1521), `browser` OK |
+| [#69](https://github.com/binharold/altinginibe/pull/69) | **Mobil kullanım.** Katıl düğmesine iki kez basılınca ikinci istek gidiyordu; birikim modunda "Çemberden ayrıl"a hızlı çift dokunuş çemberden çıkarıyordu; onay pencerelerinde odak kayboluyor, Escape çalışmıyordu; Haftalık/Aylık seçimi sadece renkle belli oluyordu; dil seçici 30 px'ti (artık 44 px). Davet ve çember sayfaları arama motorlarına "indeksleme" diyor (`noindex`). 375/390/1280 px ve sağdan sola (Urduca) kontrol edildi. | `verify.sh` OK (1514), `browser` OK (14 + 5) |
+| [#70](https://github.com/binharold/altinginibe/pull/70) | **Temizlik.** Hiçbir yerde kullanılmayan 9 dışa aktarım silindi; iki kopya yardımcı (`KeyedSerialQueue`, sınırlı önbellek) tek dosyaya alındı. Net −43 satır. Hiçbir test silinmedi veya değiştirilmedi. | `verify.sh` OK (1513), `browser` OK |
 
-### Gerçek cüzdan veya sizin müdahaleniz gerektirenler
+### Hepsi birlikte test edildi (yerel, devnet)
 
-1. **STRK20 gizli mod, gerçek Ready veya Xverse ile (Sepolia):** [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md) 7. bölüm ve 7.1 listesi. Özellikle şunlar:
-   - cüzdan 10 dakikalık bakiye iznine uyuyor mu;
-   - hangi hata kodunu döndürüyor;
-   - test USDC'yi shield ediyor mu;
-   - `pay_arrears`, `leave` ve potun özel bakiyeye dönüşü gerçek gizli hesapla çalışıyor mu;
-   - yetersiz shield edilmiş STRK'de 119 hatası geliyor mu;
-   - hesap değiştirme olayları nasıl işleniyor.
-2. **Telefonda passkey ve gas'sız ödeme testi** (Netlify kurulduktan sonra; aşağıdaki eski listede 4. ve 5. madde).
-3. **Ülke engeli:** Netlify önizlemesinde VPN ile IN/GH/ZA'dan deneyin.
-   - Bilinmeyen konumlarda Netlify'ın hangi ülke kodunu gönderdiği (ör. `XX`) bilinmiyor; şu an izinli sayılıyor (#55, N-4).
-4. **Karar sizde:** çember bilgileri (isimler, üye adresleri) Redis'te süresiz kalıyor, çember bittikten sonra bile. Ne kadar tutulacağına avukatla karar verin ([LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 8. soru; #55, N-3).
-5. **Bilinen küçük sorunlar, [#63](https://github.com/binharold/altinginibe/pull/63) ile düzeltildi:**
-   - ana ekranda giriş yapınca çember artık yeniden okunmuyor (devnet'te hesap değişince kasaya 50 okuma gidiyordu, şimdi 0);
-   - gizli üye çıkıp hemen sayfadan ayrılsa bile tekrar katılınca yeni ismi kaydediliyor.
-   - `verify.sh` OK (1513 test), `browser` OK (11 genel + 5 gizli mod testi). Yeni testler eski kodda kalıyor, yenisinde geçiyor.
+- #64–#69 `main` üzerine sırayla birleştirildi. Tek çakışma `DECISIONS.md` sonundaki satırlardı (iki taraf da korundu), birleştirme sırası önemli değil.
+  - `verify.sh`: **RESULT OK**. 114 kontrat testi; 115 dosyada 1543 uygulama testi; lint, tip kontrolü, build.
+  - `verify.sh browser`: **RESULT OK**. 14 genel + 5 gizli mod + 1 V2 davet tarayıcı testi.
+- #70 de eklenince (yedi PR birlikte): `verify.sh` **RESULT OK** (114 kontrat, 1543 uygulama testi), `verify.sh browser` **RESULT OK** (14 + 5 + 1).
+- **Yapılmadı:** gerçek cüzdan, gerçek passkey, telefon, Sepolia veya Netlify üzerinde test. Bunlar aşağıda sizin listenizde.
 
-### Test sonuçları (bu gece, yerel; Sepolia'da işlem yapılmadı)
+### Kalan işler (bilerek yapılmadı)
 
-- **Her PR'da:** `scripts/verify.sh` RESULT OK. 114 kontrat testi geçti. Uygulama testleri PR'a göre 1423–1453.
-- **Tarayıcı:** #54 + #56 + #58 birlikte 8 genel + 2 gizli mod testi geçti. #57 kendi dalında 5 genel + 4 gizli mod testi geçti.
-- **Hepsi birlikte:** bu sırayla yerelde birleştirildi (#52 sonradan, ayrıca); tek çakışma `DECISIONS.md` sonundaki satırlardı.
-  - `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
-  - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod tarayıcı testi, hepsi geçti).
-- **Bağımlılıklar:** `npm audit` cüzdan kütüphanelerinin (Cartridge, Reown, Coinbase) alt paketlerinde 10 yüksek, 2 orta uyarı gösteriyor (zod, semver). Bunlar doğrudan bağımlılığımız değil. Güncellemek gerçek cüzdan testi gerektirdiği için dokunulmadı (daha önce de biliniyordu).
+- **`zod` uyarısı** (#64): Reown/AppKit büyük sürüm güncellemesi gerekiyor; gerçek cüzdan testi olmadan yapılmadı.
+- **`/blocked` sayfası ~298 KiB JavaScript yüklüyor** (#69): uygulama iskeletinin bölünmesi gerekir; risk/fayda için sonraya kaldı.
+- **Çevrimdışı sayfa** (`sw.js`) sadece İngilizce ve stilsiz düğmeli.
+- **Bazı 34 px düğmeler** (yenile, kaldır) duruyor; erişilebilirlik alt sınırı olan 24 px'in üstünde.
+- **`scripts/ci/github-ci.yml`** artık `.github/workflows/ci.yml` ile birebir aynı. `enable-ci.sh` ve AGENTS.md ona bağlı; silmek sizin kararınız.
+- **Sadece testlerde çağrılan bazı yardımcı fonksiyonlar** kuralları belgeledikleri için silinmedi (#70 gövdesinde liste).
+- **#70'in `DECISIONS.md` satırı:** bütün açık PR'lar o dosyaya dokunduğu için eklenmedi; hazır satır PR gövdesinde.
 
-## Önceki yapılacaklar listesi (4 Aralık; bu gece yeniden kontrol edilmedi)
+### Sizin yapmanız gerekenler (bu çalışmadan)
 
-1. **Kontrat V2:** uygulamaya bağlandı (varsayılan kapalı). Sepolia'ya kurmadan önce gerçek bir Cartridge passkey ile denenmeli: imza 128 alana sığıyor mu, organizatör hesabı `'VALID'` döndürüyor mu? Sonra ajana: "V2'yi Sepolia'ya kur".
+1. **PR'ları inceleyip birleştirin.** Kural gereği ajan `main`'e birleştirmedi. Önerilen sıra: #67, #64, #65, #68, #70, #66, #69 (her birleştirmede sadece `DECISIONS.md` sonunda çakışma çıkabilir; iki tarafı da tutun). İsterseniz ajana "PR'ları sırayla birleştir" deyin. Kontrat değişikliği olmadığı için ikinci hesap incelemesi gerekmiyor; yine de ikinci bir göz iyi olur.
+2. **V2 davetleri gerçek passkey ile:** Cartridge passkey imzası 128 alana sığıyor mu, organizatör hesabı `'VALID'` döndürüyor mu? Sonra V2'yi Sepolia'ya kurmak için ajana: "V2'yi Sepolia'ya kur".
+3. **STRK20 gizli mod, gerçek Ready veya Xverse ile** (aşağıda 6. madde). Kod tarafında hata bulunmadı ama gerçek cüzdanla hiç denenmedi.
+4. **Netlify + Upstash kurulumu** (aşağıda "Sizin yapmanız gerekenler" 1. madde; ayrıntılar #68 ile güncellenen [DEPLOY.md](DEPLOY.md)). Değişken eklemeden yapılan ilk yayında her sayfa 500 hatası verir; bu normal, değişkenleri girip tekrar yayınlayın.
+5. **VPN ile ülke engeli** (IN/GH/ZA), **telefonda passkey testi**, **birikim kasası `--resume`** (kilit 3 Aralık'ta açıldı, hâlâ çalıştırılmadı), **avukat**, **dış güvenlik denetimi** ve **hibe alanları**: aşağıdaki listeler hâlâ geçerli.
+
+## Önceki yapılacaklar listesi (4 Aralık; hâlâ geçerli)
+
+1. **Kontrat V2:** uygulamaya bağlandı (varsayılan kapalı); davet listesi ve iptal ekranı #66 ile geldi. Sepolia'ya kurmadan önce gerçek bir Cartridge passkey ile denenmeli: imza 128 alana sığıyor mu, organizatör hesabı `'VALID'` döndürüyor mu? Sonra ajana: "V2'yi Sepolia'ya kur".
 2. **Eski dalları silmek (isteğe bağlı, ~5 dakika):**
    - https://github.com/binharold/altinginibe/branches adresinde [archive/branches.md](archive/branches.md) tablosundaki 50 dalın yanındaki çöp kutusu simgesine basın. `main` ve açık PR'ın dalı `claude/friendly-heisenberg-ogufcr` kalsın.
    - Hiçbir şey kaybolmaz: liste ve geri getirme komutu [archive/branches.md](archive/branches.md)'de.
@@ -180,7 +170,7 @@ Yerel test ağını açar, örnek çemberleri kurar ve http://127.0.0.1:3000 adr
 ## Açık kalan işler
 Hiçbiri acil değil, para kaybı riski yok. Ayrıntılar: [reviews/R7-owner-audit-response.md](reviews/R7-owner-audit-response.md) · [reviews/R8-owner-review-response.md](reviews/R8-owner-review-response.md).
 - R8'de istenmeyenler (A-6 artımlı istatistik taraması, F-2, F-4) sonraya kaldı. A-5 (tam CSP) 2 Aralık'ta anahtarlı (nonce) olarak geldi; telefon testinden sonra tek ayarla zorunlu yapılır (PR #25). "Verify my name" düğmesi ve `SECURITY.md` 1 Aralık düzeltmeleriyle geldi (PR #12, `main`'de). A-8 paymaster kotası PR #6 ile `main`'de; site geneli günlük sınır 1 Aralık düzeltmesinde.
-- **Davet iptali ve süresi (G4), reddedilenin tekrar başvurması (Bulgu 9):** V2 kontratta çözüldü ([PR #28](https://github.com/binharold/altinginibe/pull/28), `main`'de). Uygulamaya bağlanması Sepolia kurulumundan sonra.
+- **Davet iptali ve süresi (G4), reddedilenin tekrar başvurması (Bulgu 9):** V2 kontratta çözüldü ([PR #28](https://github.com/binharold/altinginibe/pull/28), `main`'de); uygulama ekranları [#66](https://github.com/binharold/altinginibe/pull/66)'da. Kullanıma açılması gerçek passkey testi ve V2'nin Sepolia kurulumundan sonra.
 - **Davet spamı (XR4-1):** Çok sahte katılma isteği ödeme geçmişinin bir kısmını "bilinmiyor" gösterebilir; para, "kim ödedi" ve borç tutarları etkilenmez. Tam engelleme V2 önerisinde (PR #28): imzalı bilet olmadan istek gönderilemiyor.
 - **Canlı AVNU testi** yapılmadı (`PAYMASTER_API_KEY`, 1. madde); küçük test/kalite işleri sonraya kaldı (XCF-7, XCF-8, XST-3, XST-7..9, XR4-3..6).
 - **E-posta ile giriş:** Cartridge 0.13.16'da e-posta seçeneği yok; Google, SMS ve şifre var (anahtar Cartridge tarafında, bizde değil). Privy gibi e-posta çözümleri imzayı sunucumuzdan attığı için kapalı kalıyor.

@@ -1,5 +1,62 @@
 > Bu dosya `docs/MORNING.md` dosyasının eski sürümüdür; geçmiş kayıt için saklanmıştır. Güncel rehber: [MORNING.md](../MORNING.md).
 
+# Sabah notu · 20 Aralık 2026 (gece çalışması, arşivlendi 20 Aralık akşamı)
+
+## 19–20 Aralık gecesi: otonom çalışma (00:19 → ~10:19 UTC)
+
+- **Ne yapıldı:** STRK20 gizli mod, RFP kanıtları, sunucu güvenliği ve test altyapısı üzerinde ayrı dallarda paralel çalışıldı. Mainnet yok, gerçek para veya özel anahtar kullanılmadı.
+- **Birleştirildi (20 Aralık, sizin isteğinizle):** #54, #57, #53, #58, #55, #56, #59, #51, #61 ve #60 bu sırayla `main`'e birleştirildi. Tek çakışma `DECISIONS.md` sonundaki satırlardı; iki taraf da korundu.
+  - `main` (`3d0eb85`) üzerinde `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
+  - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod testi). GitHub CI'daki üç kontrol de yeşil.
+  - #52 (başka ajanın istatistik ve RPC önbelleği işi) incelendi; iki sorun düzeltilip birleştirildi (`main` `19dbe84`, CI yeşil).
+  - İki küçük sorun [#63](https://github.com/binharold/altinginibe/pull/63) ile düzeltildi (aşağıda 5. madde).
+- **Kesinti:** gece kullanım sınırına takıldık. Ajanlar 07:40 UTC civarında kaldıkları yerden devam etti; o arada iş yapılmadı.
+- **Önemli bulgu:** `main`'de özel mod (STRK20) tarayıcı testi zaten bozuktu.
+  - Sebep uygulama değil, yerel test sunucusu (ödeme sırası hash'i). Düzeltme #54'te.
+  - Ayrıca testlerin bazen ilk sayfada takılması, eski geliştirme önbelleğinden kaynaklanıyordu. Düzeltme #58'de.
+
+### Bu gecenin PR'ları (hepsi birleştirildi)
+
+| PR | Ne yapıyor | Yerel test sonucu |
+|---|---|---|
+| [#51](https://github.com/binharold/altinginibe/pull/51) | Telefonda davet, katılma ve passkey girişindeki çıkmazlar. `main` ile çakışma çözüldü. `/create` sayfasındaki saat dilimi "hydration" hatası da düzeltildi (yeni tarayıcı testiyle). | `verify.sh` OK (114 kontrat, 1435 uygulama testi) |
+| [#53](https://github.com/binharold/altinginibe/pull/53) | Gizli cüzdan onayından sonra ağın tekrar kontrolü, kasa tutarının doğrulanması | `verify.sh` OK |
+| [#54](https://github.com/binharold/altinginibe/pull/54) | Ready/Xverse hata kodları, 10 dakikalık bakiye izni, viewing key yedek rehberi, shield tutarı uyarısı. `main`'deki bozuk özel mod testini düzeltir. | `verify.sh` OK (1452 test), `browser` OK (5 + 2) |
+| [#55](https://github.com/binharold/altinginibe/pull/55) | "Create"a tekrar basınca ikinci kasa açılmaması, gecikmiş ödemenin zincirden okunması, ülke listesinde yazım hatasında IN/GH/ZA'nın engelli kalması | `verify.sh` OK (1437 test) |
+| [#56](https://github.com/binharold/altinginibe/pull/56) | Yeni tarayıcı testleri: kilitli birikim modu, gecikme, borç, çıkış kuralları, ödeme ayı, admin/upgrade/sweep olmadığı. RFP kanıt tablosu (`docs/RFP_EVIDENCE.md`). | `verify.sh` OK; `browser`: 8/8 genel test geçti |
+| [#57](https://github.com/binharold/altinginibe/pull/57) | Gizli üyenin gecikmiş ödemesi, çıkışı, başkasının kapattığı turun potu. Hata düzeltmesi: gizli üyeye yapılan borç ödemesi "Refresh"te görünmüyordu. **#54'ün üzerine kurulu.** | `verify.sh` OK (1453 test), `browser` OK (5 + 4) |
+| [#58](https://github.com/binharold/altinginibe/pull/58) | Özel mod tarayıcı testleri temiz geliştirme önbelleğiyle başlıyor (ilk sayfada sonsuz yenileme sorunu) | #54 + #56 ile birlikte `browser` OK (8 + 2) |
+| [#61](https://github.com/binharold/altinginibe/pull/61) | Yüklü uygulamanın çevrimdışı sayfasına "Try again" düğmesi; internet gelince sayfa kendini yeniliyor (davet linkindeki `#t=` bilet kısmı korunuyor) | `verify.sh` OK; Chromium'da elle denendi |
+| [#52](https://github.com/binharold/altinginibe/pull/52) | (başka ajanın işi) İstatistik sayfası yalnız yeni blokları tarıyor; değişmeyen zincir bilgileri sınırlı önbellekte. İncelemede düzeltildi: gizli ödeme, kasa okunamazsa yine reddediliyor; istatistikte bir olay iki kez sayılamıyor. | `verify.sh` OK (1511 test), `browser` OK (10 + 5) |
+| [#59](https://github.com/binharold/altinginibe/pull/59) | Ana ekran hataları: çember olmayan bir link artık "çember bulunamadı" diyor (önceden "henüz çemberiniz yok" çıkıyordu); sıra okuma sırasında değişirse bir kez daha okunuyor; internet geri gelince ekran kendini yeniliyor. Sayfa boyutları ölçüldü (değişiklik yok). | 1431 uygulama testi geçti; bir betik testi (`interrupt-INT`) yük altında bir kez kaldı, tek başına 22/22 geçti; `browser`: 5/5 genel test |
+
+### Gerçek cüzdan veya sizin müdahaleniz gerektirenler
+
+1. **STRK20 gizli mod, gerçek Ready veya Xverse ile (Sepolia):** [STRK20_PRIVATE_MODE.md](../STRK20_PRIVATE_MODE.md) 7. bölüm ve 7.1 listesi. Özellikle şunlar:
+   - cüzdan 10 dakikalık bakiye iznine uyuyor mu;
+   - hangi hata kodunu döndürüyor;
+   - test USDC'yi shield ediyor mu;
+   - `pay_arrears`, `leave` ve potun özel bakiyeye dönüşü gerçek gizli hesapla çalışıyor mu;
+   - yetersiz shield edilmiş STRK'de 119 hatası geliyor mu;
+   - hesap değiştirme olayları nasıl işleniyor.
+2. **Telefonda passkey ve gas'sız ödeme testi** (Netlify kurulduktan sonra; aşağıdaki eski listede 4. ve 5. madde).
+3. **Ülke engeli:** Netlify önizlemesinde VPN ile IN/GH/ZA'dan deneyin.
+   - Bilinmeyen konumlarda Netlify'ın hangi ülke kodunu gönderdiği (ör. `XX`) bilinmiyor; şu an izinli sayılıyor (#55, N-4).
+4. **Karar sizde:** çember bilgileri (isimler, üye adresleri) Redis'te süresiz kalıyor, çember bittikten sonra bile. Ne kadar tutulacağına avukatla karar verin ([LEGAL_QUESTIONS.md](../LEGAL_QUESTIONS.md) 8. soru; #55, N-3).
+5. **Bilinen küçük sorunlar, [#63](https://github.com/binharold/altinginibe/pull/63) ile düzeltildi:**
+   - ana ekranda giriş yapınca çember artık yeniden okunmuyor (devnet'te hesap değişince kasaya 50 okuma gidiyordu, şimdi 0);
+   - gizli üye çıkıp hemen sayfadan ayrılsa bile tekrar katılınca yeni ismi kaydediliyor.
+   - `verify.sh` OK (1513 test), `browser` OK (11 genel + 5 gizli mod testi). Yeni testler eski kodda kalıyor, yenisinde geçiyor.
+
+### Test sonuçları (bu gece, yerel; Sepolia'da işlem yapılmadı)
+
+- **Her PR'da:** `scripts/verify.sh` RESULT OK. 114 kontrat testi geçti. Uygulama testleri PR'a göre 1423–1453.
+- **Tarayıcı:** #54 + #56 + #58 birlikte 8 genel + 2 gizli mod testi geçti. #57 kendi dalında 5 genel + 4 gizli mod testi geçti.
+- **Hepsi birlikte:** bu sırayla yerelde birleştirildi (#52 sonradan, ayrıca); tek çakışma `DECISIONS.md` sonundaki satırlardı.
+  - `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
+  - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod tarayıcı testi, hepsi geçti).
+- **Bağımlılıklar:** `npm audit` cüzdan kütüphanelerinin (Cartridge, Reown, Coinbase) alt paketlerinde 10 yüksek, 2 orta uyarı gösteriyor (zod, semver). Bunlar doğrudan bağımlılığımız değil. Güncellemek gerçek cüzdan testi gerektirdiği için dokunulmadı (daha önce de biliniyordu).
+
 # Sabah notu · 30 Kasım 2026 (R8 bitti)
 
 Bu dosya sizin tek rehberiniz. Teknik bilgi gerekmez: komutları olduğu gibi kopyalayıp yapıştırın.
