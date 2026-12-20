@@ -1,49 +1,59 @@
-# Sabah notu · 4 Aralık 2026
+# Sabah notu · 20 Aralık 2026
 
 Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır (Mac: `Cmd + Boşluk` → "Terminal" → Enter); olduğu gibi kopyalayıp yapıştırın.
 
-## Yeni: 4 Aralık takip PR'ı (açık, birleştirilmedi)
+## 19–20 Aralık gecesi: otonom çalışma (00:19 → ~10:19 UTC)
 
-- **PR #33 birleşti** (14 bulguluk incelemenin düzeltmeleri).
-- **Bu PR'da:**
-  - Davet linki olan biri, bir çemberdeki isim kaydı ve görüntüleme sınırını doldurup diğer üyeleri engelleyemiyor (bulgu 4).
-  - Sayfa güvenlik kuralı (CSP) artık varsayılan olarak **zorunlu** (bulgu 14). Telefonda giriş/ödeme bozulursa Netlify'da `CSP_SCRIPT_POLICY` = `report` girip **Clear cache and deploy** yapın ve ajana söyleyin.
-  - Cüzdan, gizli mod (STRK20) ve ortak (partner) kodu baştan sona okundu:
-    - gizli mod artık her çemberi bağlamadan önce kasayı tam doğruluyor;
-    - ortak istemciye tutarı zincirden okuyan güvenli ödeme fonksiyonu eklendi.
-  - **V2 davet biletleri uygulamaya bağlandı**, ama varsayılan kapalı (`NEXT_PUBLIC_INVITE_TICKETS`). Yerel zincirde uçtan uca çalışıyor.
-- **Yapamadıklarım:**
-  - V2'yi Sepolia'ya kurmak: deployer anahtarınız burada yok.
-  - Cartridge passkey imzasının 128 alan sınırına sığdığını gerçek cüzdan olmadan doğrulamak. Tarayıcıya göre imza uzayabiliyor; sığmazsa uygulama bileti kaydetmiyor.
-  - 50 eski dalı silmek: oturumun GitHub erişimi silmeyi reddetti (403). Dalları https://github.com/binharold/altinginibe/branches adresinden siz silin; liste [archive/branches.md](archive/branches.md)'de.
-- Ayrıntılar: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
+- **Ne yapıldı:** STRK20 gizli mod, RFP kanıtları, sunucu güvenliği ve test altyapısı üzerinde ayrı dallarda paralel çalışıldı. **Hiçbir şey `main`'e birleştirilmedi**, mainnet yok, gerçek para veya özel anahtar kullanılmadı.
+- **Kesinti:** gece kullanım sınırına takıldık. Ajanlar 07:40 UTC civarında kaldıkları yerden devam etti; o arada iş yapılmadı.
+- **Önemli bulgu:** `main`'de özel mod (STRK20) tarayıcı testi zaten bozuktu.
+  - Sebep uygulama değil, yerel test sunucusu (ödeme sırası hash'i). Düzeltme #54'te.
+  - Ayrıca testlerin bazen ilk sayfada takılması, eski geliştirme önbelleğinden kaynaklanıyordu. Düzeltme #58'de.
 
-## Şu anki durum (2 Aralık akşam)
+### Açık PR'lar (hepsi CI'da yeşil, hiçbiri birleştirilmedi)
 
-- **Ad: Crewturn.** Alan adlarını almak ve marka araştırması sizde (aşağıda **Marka**). Depo adı ve klasörler `altinginibe` olarak kaldı.
-- **Bugün eksik listesinin tamamı ele alındı.** 5 PR birleşti: #22, #23, #25, #26, #27 (#24 README sizin hesabınızdan). Hepsinde GitHub testleri yeşildi.
-- **Yeni gelenler (`main`'de):**
-  - kilitli birikim modunun uygulama ekranları ([PR #22](https://github.com/binharold/altinginibe/pull/22));
-  - son kişi ödemese de turu kapatıp parayı sırası gelene gönderen otomatik kapatıcı ([PR #23](https://github.com/binharold/altinginibe/pull/23); [DEPLOY.md → Round keeper](DEPLOY.md#round-keeper-scriptskeepersh));
-  - her açılışta değişen anahtarlı sayfa güvenlik kuralı (CSP) ve sponsorlu işlemlerin tam bir kez sayılması ([PR #25](https://github.com/binharold/altinginibe/pull/25));
-  - tutarlar "$25" olarak ([PR #26](https://github.com/binharold/altinginibe/pull/26));
-  - lisanslı para yatırma/çekme altyapısı, ortak (white-label) istemcisi ve e-posta girişi kontrolü ([PR #27](https://github.com/binharold/altinginibe/pull/27)).
-- **Kontrat V2 `main`'de (4 Aralık, sizin isteğinizle birleşti):** [PR #28](https://github.com/binharold/altinginibe/pull/28).
-  - Ne yapıyor: davetler organizatörün imzaladığı, süresi dolan ve iptal edilebilen biletlerle; reddedilen kişi tekrar başvuramıyor.
-  - Eski kontrat hiç değişmedi. V2 hiçbir yere kurulmadı, uygulama henüz kullanmıyor.
-- **Testler:**
-  - 106 kontrat testi (V2 PR'ında 114);
-  - 95 dosyada 1154 uygulama testi;
-  - 5 tarayıcı testi;
-  - yerel zincirde uçtan uca test: **RESULT: OK**.
-- **Yapamadıklarım:**
-  - Eski dalları silmek oturumun güvenlik kontrolüne ikinci kez takıldı; adımlar aşağıda 2. maddede.
-  - Gerçek cüzdanla STRK20 testi ve telefon testi sizde. Gizli mod için 213 sahte cüzdan testi geçiyor.
-- **Birikim kasası:** Sepolia'da kilit 3 Aralık 15:53'te (Türkiye saati) açılıyor (aşağıda 3. madde).
-- **Vercel kaldırıldı (2 Aralık):** Vercel'i iptal ettiğiniz için Vercel desteği koddan ve rehberlerden silindi; site yalnızca Netlify'da çalışır. Vercel hesabında bir şey yapmanız gerekmiyor.
-- Önceki durum notları kelimesi kelimesine arşivde: [archive/MORNING-history.md](archive/MORNING-history.md).
+| PR | Ne yapıyor | Yerel test sonucu |
+|---|---|---|
+| [#51](https://github.com/binharold/altinginibe/pull/51) | Telefonda davet, katılma ve passkey girişindeki çıkmazlar. `main` ile çakışma çözüldü. | `verify.sh` OK (114 kontrat, 1435 uygulama testi) |
+| [#53](https://github.com/binharold/altinginibe/pull/53) | Gizli cüzdan onayından sonra ağın tekrar kontrolü, kasa tutarının doğrulanması | `verify.sh` OK |
+| [#54](https://github.com/binharold/altinginibe/pull/54) | Ready/Xverse hata kodları, 10 dakikalık bakiye izni, viewing key yedek rehberi, shield tutarı uyarısı. `main`'deki bozuk özel mod testini düzeltir. | `verify.sh` OK (1452 test), `browser` OK (5 + 2) |
+| [#55](https://github.com/binharold/altinginibe/pull/55) | "Create"a tekrar basınca ikinci kasa açılmaması, gecikmiş ödemenin zincirden okunması, ülke listesinde yazım hatasında IN/GH/ZA'nın engelli kalması | `verify.sh` OK (1437 test) |
+| [#56](https://github.com/binharold/altinginibe/pull/56) | Yeni tarayıcı testleri: kilitli birikim modu, gecikme, borç, çıkış kuralları, ödeme ayı, admin/upgrade/sweep olmadığı. RFP kanıt tablosu (`docs/RFP_EVIDENCE.md`). | `verify.sh` OK; `browser`: 8/8 genel test geçti |
+| [#57](https://github.com/binharold/altinginibe/pull/57) | Gizli üyenin gecikmiş ödemesi, çıkışı, başkasının kapattığı turun potu. Hata düzeltmesi: gizli üyeye yapılan borç ödemesi "Refresh"te görünmüyordu. **#54'ün üzerine kurulu.** | `verify.sh` OK (1453 test), `browser` OK (5 + 4) |
+| [#58](https://github.com/binharold/altinginibe/pull/58) | Özel mod tarayıcı testleri temiz geliştirme önbelleğiyle başlıyor (ilk sayfada sonsuz yenileme sorunu) | #54 + #56 ile birlikte `browser` OK (8 + 2) |
+| [#52](https://github.com/binharold/altinginibe/pull/52) | (başka ajanın işi) İstatistik ve RPC önbellekleri | — |
+| [#59](https://github.com/binharold/altinginibe/pull/59) | Ana ekran hataları: çember olmayan bir link artık "çember bulunamadı" diyor (önceden "henüz çemberiniz yok" çıkıyordu); sıra okuma sırasında değişirse bir kez daha okunuyor; internet geri gelince ekran kendini yeniliyor. Sayfa boyutları ölçüldü (değişiklik yok). | 1431 uygulama testi geçti; bir betik testi (`interrupt-INT`) yük altında bir kez kaldı, tek başına 22/22 geçti; `browser`: 5/5 genel test |
 
-## Sabah yapılacaklar
+**Önerilen birleştirme sırası:** #54 → #57 → #53 → #58 → #55 → #56 → #59 → #51, sonra #52.
+- #57'nin tabanı #54'ün dalı. #54 birleşip dalı silinirse GitHub tabanı kendiliğinden `main` yapar. Silinmezse #57'de **Edit → base: main** seçin.
+- Birkaç PR `docs/DECISIONS.md` sonuna satır ekliyor. Sonraki PR'da çakışma çıkarsa ajana "PR #N'de main'i birleştir, çakışmayı çöz" deyin.
+
+### Gerçek cüzdan veya sizin müdahaleniz gerektirenler
+
+1. **STRK20 gizli mod, gerçek Ready veya Xverse ile (Sepolia):** [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md) 7. bölüm ve 7.1 listesi (PR'lar birleşince güncel hâli `main`'de). Özellikle şunlar:
+   - cüzdan 10 dakikalık bakiye iznine uyuyor mu;
+   - hangi hata kodunu döndürüyor;
+   - test USDC'yi shield ediyor mu;
+   - `pay_arrears`, `leave` ve potun özel bakiyeye dönüşü gerçek gizli hesapla çalışıyor mu;
+   - yetersiz shield edilmiş STRK'de 119 hatası geliyor mu;
+   - hesap değiştirme olayları nasıl işleniyor.
+2. **Telefonda passkey ve gas'sız ödeme testi** (Netlify kurulduktan sonra; aşağıdaki eski listede 4. ve 5. madde).
+3. **Ülke engeli:** Netlify önizlemesinde VPN ile IN/GH/ZA'dan deneyin.
+   - Bilinmeyen konumlarda Netlify'ın hangi ülke kodunu gönderdiği (ör. `XX`) bilinmiyor; şu an izinli sayılıyor (#55, N-4).
+4. **Karar sizde:** çember bilgileri (isimler, üye adresleri) Redis'te süresiz kalıyor, çember bittikten sonra bile. Ne kadar tutulacağına avukatla karar verin ([LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 8. soru; #55, N-3).
+5. **Bilinen küçük sorunlar (para riski yok):**
+   - kullanıcı ana ekranda giriş yapınca çember bir kez daha okunuyor (gereksiz RPC çağrısı, kısa bir yükleniyor görüntüsü; #59 raporu);
+   - yüklü uygulamanın çevrimdışı sayfasında "yeniden dene" düğmesi yok;
+   - `/create` sayfasında saat dilimi yüzünden React "hydration" uyarısı (#51'in dosyası, sonra düzeltilecek);
+   - gizli üye çıkıştan hemen sonra sayfadan ayrılıp tekrar katılırsa eski ismi kalabiliyor (#57).
+
+### Test sonuçları (bu gece, yerel; Sepolia'da işlem yapılmadı)
+
+- **Her PR'da:** `scripts/verify.sh` RESULT OK. 114 kontrat testi geçti. Uygulama testleri PR'a göre 1423–1453.
+- **Tarayıcı:** #54 + #56 + #58 birlikte 8 genel + 2 gizli mod testi geçti. #57 kendi dalında 5 genel + 4 gizli mod testi geçti.
+- **`main` tek başına:** gizli mod yolculuk testi kalıyor. #54 birleşince düzelir.
+
+## Önceki yapılacaklar listesi (4 Aralık; bu gece yeniden kontrol edilmedi)
 
 1. **Kontrat V2:** uygulamaya bağlandı (varsayılan kapalı). Sepolia'ya kurmadan önce gerçek bir Cartridge passkey ile denenmeli: imza 128 alana sığıyor mu, organizatör hesabı `'VALID'` döndürüyor mu? Sonra ajana: "V2'yi Sepolia'ya kur".
 2. **Eski dalları silmek (isteğe bağlı, ~5 dakika):**
