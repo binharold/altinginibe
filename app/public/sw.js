@@ -1,4 +1,9 @@
 // Never cache API, RPC, paymaster, or circle data. The offline page is generic.
+// An installed app has no browser reload button, so the page offers "Try again" and reloads by
+// itself when the connection returns. location.reload() keeps the URL fragment (an invite
+// link's #t= ticket). OFFLINE_SCRIPT_HASH is the sha256 of that one inline script; the page's
+// policy allows only it.
+const OFFLINE_SCRIPT_HASH = "sha256-CbHaAZDMM8OuXWNsZSsI+kbowwUXX2GClUBR22GSIr4=";
 const OFFLINE_PAGE = `<!doctype html>
 <html lang="en">
 <head>
@@ -9,8 +14,10 @@ const OFFLINE_PAGE = `<!doctype html>
 <body>
   <main>
     <h1>You are offline</h1>
-    <p>Reconnect to the internet, then reload this page to check your circle.</p>
+    <p>Reconnect to the internet. This page reloads by itself when you are back online.</p>
+    <p><button id="retry" type="button">Try again</button></p>
   </main>
+  <script>document.getElementById("retry").addEventListener("click",()=>location.reload());addEventListener("online",()=>location.reload());</script>
 </body>
 </html>`;
 
@@ -44,7 +51,7 @@ self.addEventListener("fetch", (event) => {
       headers: {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
-        "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+        "content-security-policy": `default-src 'none'; script-src '${OFFLINE_SCRIPT_HASH}'; frame-ancestors 'none'`,
         "referrer-policy": "no-referrer",
       },
     }))
