@@ -119,3 +119,19 @@ async function expectNoSideScroll(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 }
+
+test("the create page renders without a hydration mismatch in a phone's own time zone", async ({ browser }) => {
+  const origin = `http://127.0.0.1:${process.env.APP_PORT}`;
+  // The server renders in UTC; a phone elsewhere must not get a server/client text mismatch.
+  const context = await browser.newContext({ ...PHONE, timezoneId: "Asia/Karachi" });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (err) => problems.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") problems.push(msg.text());
+  });
+  await page.goto(origin + "/create");
+  await expect(page.getByLabel("Circle home timezone")).toHaveValue("Asia/Karachi");
+  expect(problems.filter((p) => /hydrat|did(?:n't| not) match/i.test(p))).toEqual([]);
+  await context.close();
+});

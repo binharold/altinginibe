@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   MAX_MEMBER_COUNT,
   MIN_MEMBER_COUNT,
@@ -36,6 +36,9 @@ import {
   IconX,
 } from "@/components/Icons";
 
+const subscribeNever = () => () => {};
+const serverTimeZone = () => "UTC";
+
 function defaultFirstDeadlineIso(): string {
   const nextMonth = new Date(Date.now() + 30 * 86_400 * 1000);
   return nextMonth.toISOString().slice(0, 10);
@@ -66,7 +69,9 @@ export default function CreateCirclePage() {
     : getCurrentUser();
   const [organizerName, setOrganizerName] = useState("");
   const [organizerIsMember, setOrganizerIsMember] = useState(true);
-  const deviceTimezone = useMemo(() => getDeviceTimeZone(), []);
+  // The server renders in its own zone (UTC). Hydrate with that same value, then switch to the
+  // device's zone, so a phone elsewhere gets no server/client text mismatch.
+  const deviceTimezone = useSyncExternalStore(subscribeNever, getDeviceTimeZone, serverTimeZone);
   const timezoneOptions = useMemo(() => {
     const list = [deviceTimezone, ...COMMON_TIMEZONES];
     return Array.from(new Set(list));
@@ -76,7 +81,8 @@ export default function CreateCirclePage() {
   const [memberCapacity, setMemberCapacity] = useState(10);
   const [contributionUsdc, setContributionUsdc] = useState("100");
   const [periodKind, setPeriodKind] = useState<PeriodKind>("Monthly");
-  const [homeTimezone, setHomeTimezone] = useState(deviceTimezone);
+  const [chosenTimezone, setHomeTimezone] = useState<string | null>(null);
+  const homeTimezone = chosenTimezone ?? deviceTimezone;
   const [firstDeadlineDate, setFirstDeadlineDate] = useState(
     defaultFirstDeadlineIso
   );
