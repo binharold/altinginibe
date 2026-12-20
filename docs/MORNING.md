@@ -21,10 +21,11 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 | [#56](https://github.com/binharold/altinginibe/pull/56) | Yeni tarayıcı testleri: kilitli birikim modu, gecikme, borç, çıkış kuralları, ödeme ayı, admin/upgrade/sweep olmadığı. RFP kanıt tablosu (`docs/RFP_EVIDENCE.md`). | `verify.sh` OK; `browser`: 8/8 genel test geçti |
 | [#57](https://github.com/binharold/altinginibe/pull/57) | Gizli üyenin gecikmiş ödemesi, çıkışı, başkasının kapattığı turun potu. Hata düzeltmesi: gizli üyeye yapılan borç ödemesi "Refresh"te görünmüyordu. **#54'ün üzerine kurulu.** | `verify.sh` OK (1453 test), `browser` OK (5 + 4) |
 | [#58](https://github.com/binharold/altinginibe/pull/58) | Özel mod tarayıcı testleri temiz geliştirme önbelleğiyle başlıyor (ilk sayfada sonsuz yenileme sorunu) | #54 + #56 ile birlikte `browser` OK (8 + 2) |
+| [#61](https://github.com/binharold/altinginibe/pull/61) | Yüklü uygulamanın çevrimdışı sayfasına "Try again" düğmesi; internet gelince sayfa kendini yeniliyor (davet linkindeki `#t=` bilet kısmı korunuyor) | `verify.sh` OK; Chromium'da elle denendi |
 | [#52](https://github.com/binharold/altinginibe/pull/52) | (başka ajanın işi) İstatistik ve RPC önbellekleri | — |
 | [#59](https://github.com/binharold/altinginibe/pull/59) | Ana ekran hataları: çember olmayan bir link artık "çember bulunamadı" diyor (önceden "henüz çemberiniz yok" çıkıyordu); sıra okuma sırasında değişirse bir kez daha okunuyor; internet geri gelince ekran kendini yeniliyor. Sayfa boyutları ölçüldü (değişiklik yok). | 1431 uygulama testi geçti; bir betik testi (`interrupt-INT`) yük altında bir kez kaldı, tek başına 22/22 geçti; `browser`: 5/5 genel test |
 
-**Önerilen birleştirme sırası:** #54 → #57 → #53 → #58 → #55 → #56 → #59 → #51, sonra #52.
+**Önerilen birleştirme sırası:** #54 → #57 → #53 → #58 → #55 → #56 → #59 → #51 → #61 → #60 (bu not), sonra #52.
 - #57'nin tabanı #54'ün dalı. #54 birleşip dalı silinirse GitHub tabanı kendiliğinden `main` yapar. Silinmezse #57'de **Edit → base: main** seçin.
 - Birkaç PR `docs/DECISIONS.md` sonuna satır ekliyor. Sonraki PR'da çakışma çıkarsa ajana "PR #N'de main'i birleştir, çakışmayı çöz" deyin.
 
@@ -43,7 +44,6 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 4. **Karar sizde:** çember bilgileri (isimler, üye adresleri) Redis'te süresiz kalıyor, çember bittikten sonra bile. Ne kadar tutulacağına avukatla karar verin ([LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 8. soru; #55, N-3).
 5. **Bilinen küçük sorunlar (para riski yok):**
    - kullanıcı ana ekranda giriş yapınca çember bir kez daha okunuyor (gereksiz RPC çağrısı, kısa bir yükleniyor görüntüsü; #59 raporu);
-   - yüklü uygulamanın çevrimdışı sayfasında "yeniden dene" düğmesi yok;
    - gizli üye çıkıştan hemen sonra sayfadan ayrılıp tekrar katılırsa eski ismi kalabiliyor (#57).
 
 ### Test sonuçları (bu gece, yerel; Sepolia'da işlem yapılmadı)
@@ -51,6 +51,10 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 - **Her PR'da:** `scripts/verify.sh` RESULT OK. 114 kontrat testi geçti. Uygulama testleri PR'a göre 1423–1453.
 - **Tarayıcı:** #54 + #56 + #58 birlikte 8 genel + 2 gizli mod testi geçti. #57 kendi dalında 5 genel + 4 gizli mod testi geçti.
 - **`main` tek başına:** gizli mod yolculuk testi kalıyor. #54 birleşince düzelir.
+- **Hepsi birlikte:** bu sırayla yerelde birleştirildi (#52 hariç); tek çakışma `DECISIONS.md` sonundaki satırlardı.
+  - `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
+  - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod tarayıcı testi, hepsi geçti).
+- **Bağımlılıklar:** `npm audit` cüzdan kütüphanelerinin (Cartridge, Reown, Coinbase) alt paketlerinde 10 yüksek, 2 orta uyarı gösteriyor (zod, semver). Bunlar doğrudan bağımlılığımız değil. Güncellemek gerçek cüzdan testi gerektirdiği için dokunulmadı (daha önce de biliniyordu).
 
 ## Önceki yapılacaklar listesi (4 Aralık; bu gece yeniden kontrol edilmedi)
 
