@@ -337,7 +337,17 @@ accounts give unlinkability against chain observers, not anonymity.
   member across sessions. The repeat has only been simulated with a mocked wallet; it was not observed
   in Ready or Xverse.
 - **The leave screen** works for shadow accounts (same calls), but its exact-debt display is the existing
-  A-1 logic; nothing private-specific was added there.
+  A-1 logic; nothing private-specific was added there. Checked in the browser on 2026-12-20
+  (`offPath.private.ts`): leaving in Forming withdraws the request, and leaving after start shows $0
+  forfeited, $0 returned, the lost slot and the unpaid round, which the left member can still pay.
+- **Leave, navigate, join again.** After a private member leaves while Forming, the page releases the old
+  name on the server in the background (about 1 s later, retried). If the member navigates away before
+  that and joins again with the same identity, the old name stays and the new join's name claim answers
+  409 (`A name already exists for this account`): the member keeps the first name. No funds or
+  identities are affected; staying on the page until the release runs avoids it.
+- **"Send pot" on the member's own round** (dashboard button, permissionless `release_payout`) puts the pot
+  on the public shadow account and costs a private fee; **Return to private balance** then costs a second
+  one. Return alone releases and collects in one transaction, so it is the cheaper path for one's own round.
 
 ## 5. Token support check: can MockUSDC be shielded?
 
@@ -457,6 +467,12 @@ Checked with mocked wallets and the local test wallet only; each needs the manua
   disconnects (safe, but annoying).
 - **Viewing-key export paths:** the menu labels in the warning and the backup panel follow StarkWare's
   guide as read on 2026-12-19; wallets may move them.
+- **Off-path money flows (2026-12-20, `offPath.private.ts`):** whether the wallet answers
+  `INSUFFICIENT_PRIVATE_BALANCE` before proving when shielded mUSDC or the STRK fee is short; `pay_arrears`
+  and `leave` through a real shadow account; `transfer OPEN` + `release_payout` with `collect_policy: all`
+  in one transaction; a second `request_join` by an already deployed shadow account after a Forming leave;
+  a late payment proven shortly before `closes_at` and included after it (expected: the vault reverts
+  `WRONG_ROUND` and nothing is paid).
 - **Wallet API version pinning:** the app accepts any reported version >= 0.10.4 and sends no
   `api_version` (starknet.js 10.8.0 does not). A wallet whose default is a newer version with other
   request shapes could refuse the request, for example with `INVALID_REQUEST_PAYLOAD`, which now has its
@@ -495,6 +511,25 @@ dates → receive the first pot (released by the last payer's transaction) → r
 amount. It also checks that the main wallet address is in no vault event, no shadow-account call and not
 in this app's metadata store, that the pending claim secret leaves the device once the name is stored, and
 that the app never asks for private balances on its own.
+
+`app/e2e/private/offPath.private.ts` (same set-up, 2026-12-20): the private member's money paths off
+the happy path. (1) Late and arrears: round 1 is closed by a keeper with the private member unpaid; the
+arrears button asks the wallet for `withdraw(exactly one contribution)` + `[approve, pay_arrears(1)]`;
+with only 1 test mUSDC shielded the wallet answers `INSUFFICIENT_PRIVATE_BALANCE` (119), the page says
+"Not enough private balance", nothing reaches the vault or the shadow account, there is one wallet
+request and no fallback; after shielding more, the same button pays exactly one contribution to round 1's
+recipient. (2) Round 2 (the private member's pot) closed by a keeper but not released: **Return to
+private balance** sends `transfer OPEN` + `[release_payout(2)]` with `collect_policy: all`, the pot ends in
+the private balance and nothing stays on the shadow account. (3) The other member's later arrears for
+round 2 go straight to the shadow account; **Refresh circle** shows them and the return collects them
+(this failed before the 2026-12-20 fix of `shadowBalanceKey`, which did not change when an existing
+contribution flipped to paid). (4) A late contribution (after the deadline, within the grace period) that is
+the last payment of the final round: `[approve, contribute, release_payout]`, late flag on-chain, circle
+Completed. (5) Exit: a refused leave prompt sends nothing; leaving in Forming withdraws the request; the
+stale name is released and the same identity joins again with a new nickname; after start the member leaves
+with round 1 unpaid (A-1 terms shown), its slot is forfeited, round 2 is no longer owed, and the left
+member still pays round 1 (last payer, releasing the organizer's pot). Both tests check that the main
+account appears in no vault event, shadow-account call or server record.
 
 `app/e2e/private/walletCompat.private.ts` (same set-up, 2026-12-19): the viewing-key backup panel after the
 warning (both export paths, StarkWare link, no input field); a shield of exactly two contributions waits
