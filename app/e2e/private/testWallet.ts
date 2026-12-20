@@ -33,7 +33,7 @@ export interface WalletRequestRecord {
   params: unknown;
 }
 
-interface WalletApiError {
+export interface WalletApiError {
   code: number;
   message: string;
 }
@@ -98,6 +98,12 @@ export class TestPrivacyWallet {
   readonly standInCalls: ContractCall[][] = [];
   /** When set, the next private transaction prompt is refused as if the member tapped Reject. */
   refuseNextInvoke = false;
+  /**
+   * When set, the next private transaction fails with this Wallet API error before anything is
+   * signed or sent (for example 114 INVALID_REQUEST_PAYLOAD, as a wallet that cannot read the
+   * request would answer).
+   */
+  failNextInvoke: WalletApiError | null = null;
   /** Every request the wallet refused or failed, with the wallet error it returned. */
   readonly errors: { type: string; code: number; message: string }[] = [];
   private deployed = false;
@@ -302,6 +308,11 @@ export class TestPrivacyWallet {
           // The member taps "Reject" in the wallet: nothing is signed or sent.
           this.refuseNextInvoke = false;
           throw { code: WALLET_API_ERRORS.USER_REFUSED_OP, message: "(USER_REFUSED_OP)" } satisfies WalletApiError;
+        }
+        if (this.failNextInvoke) {
+          const error = this.failNextInvoke;
+          this.failNextInvoke = null;
+          throw error;
         }
         return this.invoke((params.actions as Strk20Action[] | undefined) ?? []);
       default:

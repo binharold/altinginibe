@@ -74,6 +74,23 @@ Pinned Sepolia infrastructure (verified 2026-11-30, see [Evidence](#6-evidence))
   the STRK20 methods is only found when the first STRK20 request fails. `strk20Balances` is never
   used as a probe (it asks the user to reveal balances); it only runs on the explicit
   "Check my private balance" tap.
+- **Balance-read window (2026-12-19):** starknet.js 10.8.0 `strk20Balances(tokens)` sends no
+  `valid_until`, so the wallet would pick its own authorization window. On the connected account only,
+  the app sends `wallet_strk20Balances` itself with `valid_until` = now + 10 minutes
+  (`BALANCE_READ_WINDOW_SECONDS`), so a tap does not leave a long-lived read permission behind. The
+  account object stays the same; the request goes to the wallet's own `starknet:walletApi` feature.
+- **Wallet API errors (2026-12-19):** every 0.10.4 error the STRK20 methods can return has its own
+  message: `USER_REFUSED_OP` (113) "You cancelled the request"; `NOT_REGISTERED` (118);
+  `INSUFFICIENT_PRIVATE_BALANCE` (119); `PRIVACY_LEAK` (120); `INVALID_REQUEST_PAYLOAD` (114)
+  `PRIVATE_WALLET_BAD_REQUEST` ("could not process this private request, so nothing was sent");
+  `NOT_ERC20` (111) `PRIVATE_TOKEN_UNSUPPORTED` (the wallet does not accept the circle token);
+  `UNLISTED_NETWORK` (112) `PRIVATE_WRONG_NETWORK`; `API_VERSION_NOT_SUPPORTED` (162),
+  `CHAIN_ID_NOT_SUPPORTED` (117) and the JSON-RPC code -32601 (method not found: a wallet that reports
+  0.10.4 without the method) `PRIVATE_WALLET_UNSUPPORTED`. Codes are read from `code`, `data.code` or
+  `cause.code`, or the exact `(NAME)` form; -32601 by code only. `UNKNOWN_ERROR` (163) keeps the contract
+  and network mapping, because proof generation runs the calls and its message can carry a vault revert.
+  All of these count as "not submitted" (no join retry, no release-free payment retry). Before this,
+  114, 111 and -32601 showed "Something went wrong" and 112 showed a connection error.
 - One identity at a time: connecting private mode ends a passkey or devnet session; signing in with
   the passkey or signing out ends private mode. An account or network switch in the wallet drops every
   private identity. A second tap on "Connect" while a connection is pending is ignored (review S3).
@@ -226,6 +243,19 @@ being public, fixed amounts and dates weakening privacy, **use a nickname** (unv
 later, visible to invite holders and our server), who can still observe (wallet, prover, relayer, RPC,
 our server), and testnet beta.
 
+After the warning, the backup guidance stays on the panel while a privacy wallet is connected
+(`PrivateViewingKeyBackup`, 2026-12-19; STRK20 docs: "Make backup guidance discoverable"): the same
+Ready and Xverse export paths and a link to StarkWare's guide
+(https://strk20.starknet.io/docs/viewing-keys). It has no input field; the app never asks for the key.
+"Not a member of this circle" now says that each wallet account has its own private identity, so a
+member who joined with another account in the same wallet knows to switch back.
+
+**Shield amount (2026-12-19):** the testnet "Shield test USDC" tool asks for a second tap when the amount
+is an exact multiple (1 to 30) of this circle's contribution (`shieldAmountMatchesContribution`). The
+deposit leg is public, and a deposit of exactly N contributions shortly before a payment is the
+"distinctive amount" pattern of the STRK20 privacy limits. The warning explains this; a second tap on the
+same amount shields anyway.
+
 ### 2.7 Code map
 
 | File | Role |
@@ -299,13 +329,25 @@ accounts give unlinkability against chain observers, not anonymity.
 - **Infrastructure changes.** If StarkWare replaces the anonymizer (it is replaceable) or moves the pool,
   the pinned checks stop private mode until the pins are updated and reviewed.
 - **Discovery.** Wallets that only inject a legacy `window.starknet_*` object are not listed.
+- **Shield-amount warning covers the app's tool only.** A member who shields in Ready or Xverse directly
+  gets no warning from this app; the warning screen's amount-and-timing item is the only guidance there.
 - **Repeated identities are caught only within one connection.** The check compares circles bound in
   the same wallet connection. A wallet that gave two circles the same identity in different sessions,
   tabs, devices or after a reload is not detected: on purpose, nothing is stored that could follow a
   member across sessions. The repeat has only been simulated with a mocked wallet; it was not observed
   in Ready or Xverse.
 - **The leave screen** works for shadow accounts (same calls), but its exact-debt display is the existing
-  A-1 logic; nothing private-specific was added there.
+  A-1 logic; nothing private-specific was added there. Checked in the browser on 2026-12-20
+  (`offPath.private.ts`): leaving in Forming withdraws the request, and leaving after start shows $0
+  forfeited, $0 returned, the lost slot and the unpaid round, which the left member can still pay.
+- **Leave, navigate, join again.** After a private member leaves while Forming, the page releases the old
+  name on the server in the background (about 1 s later, retried). If the member navigates away before
+  that and joins again with the same identity, the old name stays and the new join's name claim answers
+  409 (`A name already exists for this account`): the member keeps the first name. No funds or
+  identities are affected; staying on the page until the release runs avoids it.
+- **"Send pot" on the member's own round** (dashboard button, permissionless `release_payout`) puts the pot
+  on the public shadow account and costs a private fee; **Return to private balance** then costs a second
+  one. Return alone releases and collects in one transaction, so it is the cheaper path for one's own round.
 
 ## 5. Token support check: can MockUSDC be shielded?
 
@@ -401,7 +443,40 @@ normal passkey flow.
     With two circles in one connection: bind circle A, then circle B, then A again; expect two different
     shadow addresses and A's address back at the end. If the wallet ever shows B the same shadow address
     as A, private mode must stop with "Your private identity for this circle could not be confirmed on-chain. Nothing was sent." and no wallet prompt.
-12. Report the results (wallet name and version, each step pass/fail, transaction hashes) to the agent.
+12. Viewing-key backup and amounts (2026-12-19): after the warning, open **Back up your viewing key first.**
+    on the panel, follow the path for your wallet and record whether the menu labels still match; the
+    guide link opens StarkWare's page. In Testnet tools, shield exactly two contributions: a warning appears
+    and nothing is sent until **Shield anyway**.
+13. Report the results (wallet name and version, each step pass/fail, transaction hashes) to the agent.
+
+### 7.1 Open points only a real Ready or Xverse can settle
+
+Checked with mocked wallets and the local test wallet only; each needs the manual test above:
+
+- **Balance-read window:** whether the wallet honours `valid_until` (10 minutes) or applies its own window,
+  and whether a second tap within the window prompts again.
+- **Error shapes:** which codes the wallets really return, and in which field (`code`, `data.code`,
+  `cause.code`), for a refusal, an unreadable request (114), a token it will not shield (111), a missing
+  method (-32601) and the wrong network (112 / 117).
+- **mUSDC:** whether the wallets accept a dapp `deposit` of mUSDC and show its shielded balance (section 5);
+  a refusal should now read "does not accept this circle's test USDC".
+- **Shadow-account steps:** the zero-value claim-proof transfer in the join bundle, `exact 0x0` and `all`
+  collect policies, and the wallet's own fee action.
+- **Change events:** a multi-account or multi-chain wallet (Xverse also holds Bitcoin accounts) must not
+  emit a "change" whose first account is not the connected Starknet account; if it does, private mode
+  disconnects (safe, but annoying).
+- **Viewing-key export paths:** the menu labels in the warning and the backup panel follow StarkWare's
+  guide as read on 2026-12-19; wallets may move them.
+- **Off-path money flows (2026-12-20, `offPath.private.ts`):** whether the wallet answers
+  `INSUFFICIENT_PRIVATE_BALANCE` before proving when shielded mUSDC or the STRK fee is short; `pay_arrears`
+  and `leave` through a real shadow account; `transfer OPEN` + `release_payout` with `collect_policy: all`
+  in one transaction; a second `request_join` by an already deployed shadow account after a Forming leave;
+  a late payment proven shortly before `closes_at` and included after it (expected: the vault reverts
+  `WRONG_ROUND` and nothing is paid).
+- **Wallet API version pinning:** the app accepts any reported version >= 0.10.4 and sends no
+  `api_version` (starknet.js 10.8.0 does not). A wallet whose default is a newer version with other
+  request shapes could refuse the request, for example with `INVALID_REQUEST_PAYLOAD`, which now has its
+  own message.
 
 ## 8. Owner actions
 
@@ -437,11 +512,40 @@ amount. It also checks that the main wallet address is in no vault event, no sha
 in this app's metadata store, that the pending claim secret leaves the device once the name is stored, and
 that the app never asks for private balances on its own.
 
+`app/e2e/private/offPath.private.ts` (same set-up, 2026-12-20): the private member's money paths off
+the happy path. (1) Late and arrears: round 1 is closed by a keeper with the private member unpaid; the
+arrears button asks the wallet for `withdraw(exactly one contribution)` + `[approve, pay_arrears(1)]`;
+with only 1 test mUSDC shielded the wallet answers `INSUFFICIENT_PRIVATE_BALANCE` (119), the page says
+"Not enough private balance", nothing reaches the vault or the shadow account, there is one wallet
+request and no fallback; after shielding more, the same button pays exactly one contribution to round 1's
+recipient. (2) Round 2 (the private member's pot) closed by a keeper but not released: **Return to
+private balance** sends `transfer OPEN` + `[release_payout(2)]` with `collect_policy: all`, the pot ends in
+the private balance and nothing stays on the shadow account. (3) The other member's later arrears for
+round 2 go straight to the shadow account; **Refresh circle** shows them and the return collects them
+(this failed before the 2026-12-20 fix of `shadowBalanceKey`, which did not change when an existing
+contribution flipped to paid). (4) A late contribution (after the deadline, within the grace period) that is
+the last payment of the final round: `[approve, contribute, release_payout]`, late flag on-chain, circle
+Completed. (5) Exit: a refused leave prompt sends nothing; leaving in Forming withdraws the request; the
+stale name is released and the same identity joins again with a new nickname; after start the member leaves
+with round 1 unpaid (A-1 terms shown), its slot is forfeited, round 2 is no longer owed, and the left
+member still pays round 1 (last payer, releasing the organizer's pot). Both tests check that the main
+account appears in no vault event, shadow-account call or server record.
+
+`app/e2e/private/walletCompat.private.ts` (same set-up, 2026-12-19): the viewing-key backup panel after the
+warning (both export paths, StarkWare link, no input field); a shield of exactly two contributions waits
+for a second tap and sends nothing before it, a non-multiple shields at once; the balance read happens only
+on the tap and carries `valid_until` within 10 minutes; a wallet that answers the join with
+`INVALID_REQUEST_PAYLOAD` shows "could not process this private request", nothing reaches the vault, the
+normal wallet is never used, and the next tap joins. Unit tests for the same points:
+`app/src/lib/__tests__/strk20WalletCompat.test.ts`.
+
 How it runs without the real STRK20 contracts (`app/e2e/private/strk20Proxy.mjs`, `testWallet.ts`):
 devnet runs with the Sepolia chain id; a local JSON-RPC front answers only the pinned infrastructure reads
 (anonymizer, pool and shadow-account class hashes, `get_privacy_contract`, the address-formula probe and
-`get_shadow_account`) and maps the derived shadow address to a devnet stand-in account in reads. A test
-wallet in the page speaks the Wallet API (`wallet_strk20ShadowAccountCommitment`,
+`get_shadow_account`) and maps the derived shadow address to a devnet stand-in account in reads. Because
+the payout order is shown with the shadow address, the front answers the vault's `order_hash` for the
+order as shown, and only when devnet's stored hash matches devnet's own `proposed_schedule` (the app's
+proposal check stays unchanged). A test wallet in the page speaks the Wallet API (`wallet_strk20ShadowAccountCommitment`,
 `wallet_strk20InvokeTransaction`, …) and runs each private action as the stand-in on devnet: a withdraw is
 a mint of the exact amount in the same transaction, an open note is the calls followed by a sweep, and the
 shielded balance is a ledger. What it does not prove: the real pool, proofs, fees, screening, the real

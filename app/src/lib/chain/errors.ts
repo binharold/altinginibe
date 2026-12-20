@@ -15,8 +15,9 @@ export type TxErrorKey =
   | PrivateTxErrorKey;
 
 /**
- * STRK20 private mode (beta) failures. Wallet API 0.10.4 codes map to the first three;
- * the others are the app's own fail-closed stops (nothing is sent to the wallet).
+ * STRK20 private mode (beta) failures. Wallet API 0.10.4 codes map to NOT_REGISTERED,
+ * INSUFFICIENT_BALANCE, PRIVACY_LEAK, WALLET_UNSUPPORTED, WRONG_NETWORK, WALLET_BAD_REQUEST and
+ * TOKEN_UNSUPPORTED; the others are the app's own fail-closed stops (nothing is sent to the wallet).
  */
 export type PrivateTxErrorKey =
   | "PRIVATE_NOT_REGISTERED"
@@ -26,7 +27,11 @@ export type PrivateTxErrorKey =
   | "PRIVATE_WRONG_NETWORK"
   | "PRIVATE_IDENTITY_MISMATCH"
   | "PRIVATE_INFRA_CHANGED"
-  | "PRIVATE_CALL_REJECTED";
+  | "PRIVATE_CALL_REJECTED"
+  /** Wallet API INVALID_REQUEST_PAYLOAD: the wallet could not process the request; nothing was sent. */
+  | "PRIVATE_WALLET_BAD_REQUEST"
+  /** Wallet API NOT_ERC20: the wallet does not accept the circle token for private use. */
+  | "PRIVATE_TOKEN_UNSUPPORTED";
 
 export const PRIVATE_TX_ERROR_KEYS: readonly PrivateTxErrorKey[] = [
   "PRIVATE_NOT_REGISTERED",
@@ -37,6 +42,8 @@ export const PRIVATE_TX_ERROR_KEYS: readonly PrivateTxErrorKey[] = [
   "PRIVATE_IDENTITY_MISMATCH",
   "PRIVATE_INFRA_CHANGED",
   "PRIVATE_CALL_REJECTED",
+  "PRIVATE_WALLET_BAD_REQUEST",
+  "PRIVATE_TOKEN_UNSUPPORTED",
 ];
 
 function shortStringHexBody(name: string): string {

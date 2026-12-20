@@ -14,6 +14,7 @@ import { buildMockMintCall, TEST_USDC_MINT_AMOUNT } from "../contract/callBuilde
 import { canMintTestUsdc } from "../wallets/starkzapWallet";
 import { buildShieldActions } from "./actions";
 import {
+  checkBalanceReadNetwork,
   currentPrivateAccount,
   currentPrivateAddress,
   getPrivateSessionSnapshot,
@@ -242,6 +243,8 @@ export async function readPrivateBalances(): Promise<PrivateBalances | null> {
       const entries = await submitPrivateWalletTool(account, () =>
         account.strk20Balances([config.tokenAddress, infra.strkToken])
       );
+      if (!isStillValidRead()) return null;
+      await checkBalanceReadNetwork(account);
       if (!isStillValidRead()) return null;
       return {
         token: balanceFromEntries(entries, config.tokenAddress),

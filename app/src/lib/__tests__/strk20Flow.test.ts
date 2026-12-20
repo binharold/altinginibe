@@ -159,6 +159,18 @@ describe("shadow balance refresh key (review O2)", () => {
       expect(shadowBalanceKey(changed, SHADOW)).not.toBe(before);
     }
   });
+
+  it("changes when another member's arrears to this identity flip an unpaid entry to paid", () => {
+    // readDetails lists every eligible payer of an opened round, paid or not. pay_arrears sends
+    // the contribution straight to the round's recipient and leaves settled and payout_owed as
+    // they were, so only the paid flag shows that the shadow balance changed.
+    const owed = clone();
+    owed.rounds[0].settled = true;
+    owed.contributions = [{ round: 1, member: "0xb0b", paid: false, late: false }];
+    const arrearsPaid = JSON.parse(JSON.stringify(owed)) as CircleDetails;
+    arrearsPaid.contributions[0].paid = true;
+    expect(shadowBalanceKey(arrearsPaid, SHADOW)).not.toBe(shadowBalanceKey(owed, SHADOW));
+  });
 });
 
 describe("nickname suggestion (review A2)", () => {
