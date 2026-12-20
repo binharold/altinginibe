@@ -121,26 +121,44 @@ function getCurrentUnixSeconds(): number {
   return Math.floor(Date.now() / 1000);
 }
 
+/** The circle details last shown on the home screen, for the circle the link asks for. */
+interface ShownCircle {
+  requestedCircleId: string | null;
+  details: CircleDetails;
+  fetchedAt: number;
+}
+
 export function HomeDashboard() {
   const searchParams = useSearchParams();
   const requestedCircleId = searchParams.get("circle");
   const wallet = useWallet();
+  // The dashboard remounts when the account changes, so nothing of the earlier account (an open
+  // dialog, an error, a payment in progress) carries over. The circle details do not depend on
+  // the account (they come from the chain and this device's invite codes), so signing in reuses
+  // the details already on screen instead of reading the whole circle again.
+  const [shown, setShown] = useState<ShownCircle | null>(null);
+  const reusable = shown && shown.requestedCircleId === requestedCircleId ? shown : null;
   return <CircleDashboard key={JSON.stringify([requestedCircleId, wallet.address])}
-    requestedCircleId={requestedCircleId} wallet={wallet} />;
+    requestedCircleId={requestedCircleId} wallet={wallet} shown={reusable} onShown={setShown} />;
 }
 
-function CircleDashboard({ requestedCircleId, wallet }: {
+function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
   requestedCircleId: string | null;
   wallet: ReturnType<typeof useWallet>;
+  /** Details the previous dashboard (another account, same circle) already had on screen. */
+  shown: ShownCircle | null;
+  onShown: (next: ShownCircle) => void;
 }) {
   const tHome = useTranslations("home");
   const tCommon = useTranslations("common");
   // Bulgu 10: dates in the active language (Urdu, Tagalog), not always English.
   const locale = useLocale();
 
-  const [details, setDetails] = useState<CircleDetails | null>(null);
+  // Read once at mount: later updates of `shown` come from this dashboard itself.
+  const [reusedDetails] = useState(() => shown !== null);
+  const [details, setDetails] = useState<CircleDetails | null>(() => shown?.details ?? null);
   const [detailsFetchedAt, setDetailsFetchedAt] = useState<number>(
-    getCurrentUnixSeconds
+    () => shown?.fetchedAt ?? getCurrentUnixSeconds()
   );
   const [wallNowSeconds, setWallNowSeconds] = useState<number>(
     getCurrentUnixSeconds
@@ -151,7 +169,9 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const [leaveImpactChangedNotice, setLeaveImpactChangedNotice] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [settlingRound, setSettlingRound] = useState<number | null>(null);
-  const [loadState, setLoadState] = useState<"loading" | "refreshing" | "ready" | "config" | "network" | "notFound">("loading");
+  const [loadState, setLoadState] = useState<"loading" | "refreshing" | "ready" | "config" | "network" | "notFound">(
+    () => (shown ? "ready" : "loading")
+  );
   const [refreshRequest, setRefreshRequest] = useState(0);
   const detailsRevision = useRef(0);
   const [actionError, setActionError] = useState<ActionErrorUi | null>(null);
@@ -183,7 +203,15 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const walletConnected = wallet.status === "connected" && Boolean(wallet.address);
   const user = { address: walletConnected && wallet.address ? wallet.address : "0x0" };
 
+  // Hand the details on screen to the next dashboard (after an account change).
   useEffect(() => {
+    if (details) onShown({ requestedCircleId, details, fetchedAt: detailsFetchedAt });
+  }, [details, detailsFetchedAt, onShown, requestedCircleId]);
+
+  useEffect(() => {
+    // Details reused from the previous account's dashboard: no first read. "Refresh circle",
+    // the back-online retry and every action still read the chain as before.
+    if (reusedDetails && refreshRequest === 0) return;
     let active = true;
     const revision = detailsRevision.current;
     async function load() {
@@ -204,7 +232,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     return () => {
       active = false;
     };
-  }, [applyDetails, refreshRequest, requestedCircleId]);
+  }, [applyDetails, refreshRequest, requestedCircleId, reusedDetails]);
 
   // A load that failed (e.g. no signal) is retried by itself once the phone is back online.
   const hasDetails = details !== null;

@@ -430,6 +430,13 @@ test("a private member leaves in Forming, joins again, then leaves after start a
   await button("Confirm leave", page).click();
   await expect(page.getByText("You cancelled the request.").first()).toBeVisible();
   expect(await c.isTrue("is_pending", [standIn.address])).toBe(true);
+  // Leave, then leave the page before the detached name release after the leave reaches the
+  // server (here: that release request fails, as when the page is closed within a second).
+  let droppedReleases = 0;
+  await page.route("**/claims/release", (route) => {
+    droppedReleases += 1;
+    return route.abort();
+  });
   await button("Confirm leave", page).click();
   await expect.poll(() => c.isTrue("is_pending", [standIn.address])).toBe(false);
   const leaveForming = c.lastInvoke();
@@ -437,21 +444,23 @@ test("a private member leaves in Forming, joins again, then leaves after start a
   expect((leaveForming[0].calls as WalletCall[]).map((call) => call.entry_point)).toEqual(["leave"]);
   await expect(panel.getByText(/This private identity is not a member of this circle\./)).toBeVisible();
 
-  // The page releases the stale name on the server in the background (the chain no longer
-  // links the identity). Stay on the page until it is gone: a navigation before the release
-  // keeps the first name and the next join's claim answers 409 (see the doc's limits).
+  await expect.poll(() => droppedReleases, { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.unroute("**/claims/release");
+  // The earlier name is still stored when the member joins again.
   const storedNames = () => readFileSync(env("METADATA_FILE"), "utf8").toLowerCase();
-  await expect.poll(() => storedNames().includes("quiet heron 17"), { timeout: 30_000 }).toBe(false);
+  expect(storedNames().includes("quiet heron 17")).toBe(true);
   const claimFailures: string[] = [];
   page.on("console", (m) => {
     if (m.text().includes("private name claim")) claimFailures.push(m.text());
   });
 
   // --- 2. the same private identity joins again from the invite link with a new nickname;
-  // the new join's claim proof stores it
+  // the page drops the earlier name before the join (the chain does not link the identity
+  // then), and the new join's claim proof stores the new one
   await c.joinPrivately("Gentle Lynx 58", "1", false);
   expect(await c.isTrue("is_pending", [standIn.address])).toBe(true);
   await expect.poll(() => storedNames().includes("gentle lynx 58"), { timeout: 30_000 }).toBe(true);
+  expect(storedNames().includes("quiet heron 17")).toBe(false);
   expect(claimFailures).toEqual([]);
 
   await c.bea.requestJoin(vault, { address: other.address, displayName: "Bo" });
