@@ -14,7 +14,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 | PR | Ne yapıyor | Yerel test sonucu |
 |---|---|---|
-| [#51](https://github.com/binharold/altinginibe/pull/51) | Telefonda davet, katılma ve passkey girişindeki çıkmazlar. `main` ile çakışma çözüldü. | `verify.sh` OK (114 kontrat, 1435 uygulama testi) |
+| [#51](https://github.com/binharold/altinginibe/pull/51) | Telefonda davet, katılma ve passkey girişindeki çıkmazlar. `main` ile çakışma çözüldü. `/create` sayfasındaki saat dilimi "hydration" hatası da düzeltildi (yeni tarayıcı testiyle). | `verify.sh` OK (114 kontrat, 1435 uygulama testi) |
 | [#53](https://github.com/binharold/altinginibe/pull/53) | Gizli cüzdan onayından sonra ağın tekrar kontrolü, kasa tutarının doğrulanması | `verify.sh` OK |
 | [#54](https://github.com/binharold/altinginibe/pull/54) | Ready/Xverse hata kodları, 10 dakikalık bakiye izni, viewing key yedek rehberi, shield tutarı uyarısı. `main`'deki bozuk özel mod testini düzeltir. | `verify.sh` OK (1452 test), `browser` OK (5 + 2) |
 | [#55](https://github.com/binharold/altinginibe/pull/55) | "Create"a tekrar basınca ikinci kasa açılmaması, gecikmiş ödemenin zincirden okunması, ülke listesinde yazım hatasında IN/GH/ZA'nın engelli kalması | `verify.sh` OK (1437 test) |
@@ -44,7 +44,6 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 5. **Bilinen küçük sorunlar (para riski yok):**
    - kullanıcı ana ekranda giriş yapınca çember bir kez daha okunuyor (gereksiz RPC çağrısı, kısa bir yükleniyor görüntüsü; #59 raporu);
    - yüklü uygulamanın çevrimdışı sayfasında "yeniden dene" düğmesi yok;
-   - `/create` sayfasında saat dilimi yüzünden React "hydration" uyarısı (#51'in dosyası, sonra düzeltilecek);
    - gizli üye çıkıştan hemen sonra sayfadan ayrılıp tekrar katılırsa eski ismi kalabiliyor (#57).
 
 ### Test sonuçları (bu gece, yerel; Sepolia'da işlem yapılmadı)
