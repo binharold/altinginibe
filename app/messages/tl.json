@@ -27,7 +27,8 @@
     "retry": "Subukan ulit",
     "loading": "Nilo-load ang paluwagan...",
     "moneyNote": "Nasa US dollar ang mga halaga at binabayaran sa USDC, isang digital na dolyar (1 USDC = $1).",
-    "testMoneyNote": "Test dollar lang ang gamit ng test na bersyong ito, walang totoong pera."
+    "testMoneyNote": "Test dollar lang ang gamit ng test na bersyong ito, walang totoong pera.",
+    "copyFailedHint": "Hindi ito nakopya nang awtomatiko. Pindutin nang matagal ang link para kopyahin ito."
   },
   "home": {
     "summaryLine": "{circleName} · {memberCount} {membersLabel} · {amount}/{period} · ang payout mo: {payout}",
@@ -302,7 +303,12 @@
     "privateModeSavingsUnsupportedNote": "Hindi pa suportado ang private mode (beta) para sa mga naka-lock na ipunan. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
     "privateModeInviteTicketUnsupportedNote": "Hindi pa suportado ang private mode (beta) para sa mga invite-ticket na paluwagan. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
     "privateModeUnsupportedNote": "Hindi available ang private mode (beta) para sa paluwagang ito. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
-    "signOutPrivateMode": "Mag-sign out sa private mode"
+    "signOutPrivateMode": "Mag-sign out sa private mode",
+    "inAppTitle": "Buksan ang imbitasyong ito sa browser ng iyong telepono",
+    "inAppBody": "Binuksan mo ang link sa loob ng ibang app. Madalas hindi gumagana roon ang passkey sign-in, at ang passkey na ginawa roon ay nananatili sa app na iyon. I-tap ang menu (⋯ o ⋮) at piliin ang “Open in browser”, o kopyahin ang link at i-paste sa Safari o Chrome.",
+    "copyInviteLink": "Kopyahin ang link ng imbitasyon",
+    "copiedInviteLink": "Nakopya! I-paste ito ngayon sa iyong browser.",
+    "nameRequired": "Ilagay ang pangalan mo sa paluwagang ito para sumali."
   },
   "blocked": {
     "title": "Hindi available sa rehiyon mo",
@@ -323,7 +329,7 @@
     "readOnly": "Pagtingin lang",
     "notConfigured": "Hindi pa nakakonekta ang app na ito sa isang network. Makakatingin ka, pero hindi ka makakapirma ng anuman.",
     "devnetUnavailable": "Hindi maabot ang lokal na devnet, kaya naka-off ang test wallet. Simulan ang starknet-devnet at i-reload.",
-    "cartridgeUnavailable": "Hindi available ngayon ang passkey sign-in. Pagtingin lang ang app hangga't hindi ka makapag-sign in.",
+    "cartridgeUnavailable": "Hindi natapos ang passkey sign-in, kaya pagtingin lang muna ang app. I-tap ang “Mag-sign in gamit ang passkey” para subukan ulit.",
     "fallbackDevnet": "Hindi available ang passkey sign-in sa lokal na devnet; ang lokal na test wallet ang gagamitin.",
     "gaslessBadge": "Walang gas fee",
     "signInRequired": "Mag-sign in para magpatuloy.",

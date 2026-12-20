@@ -27,7 +27,8 @@
     "retry": "Try again",
     "loading": "Loading circle...",
     "moneyNote": "Amounts are in US dollars, paid in USDC, a digital dollar (1 USDC = $1).",
-    "testMoneyNote": "This test version uses test dollars only, no real money."
+    "testMoneyNote": "This test version uses test dollars only, no real money.",
+    "copyFailedHint": "Could not copy automatically. Press and hold the link to copy it."
   },
   "home": {
     "summaryLine": "{circleName} · {memberCount} {membersLabel} · {amount}/{period} · your payout: {payout}",
@@ -302,7 +303,12 @@
     "privateModeSavingsUnsupportedNote": "Private mode (beta) is not supported for date-locked savings circles yet. Sign out of private mode to join with your passkey.",
     "privateModeInviteTicketUnsupportedNote": "Private mode (beta) is not supported for invite-ticket circles yet. Sign out of private mode to join with your passkey.",
     "privateModeUnsupportedNote": "Private mode (beta) is not available for this circle. Sign out of private mode to join with your passkey.",
-    "signOutPrivateMode": "Sign out of private mode"
+    "signOutPrivateMode": "Sign out of private mode",
+    "inAppTitle": "Open this invite in your phone's browser",
+    "inAppBody": "You opened the link inside another app. Passkey sign-in often does not work there, and a passkey made there stays in that app. Tap the menu (⋯ or ⋮) and choose “Open in browser”, or copy the link and paste it into Safari or Chrome.",
+    "copyInviteLink": "Copy invite link",
+    "copiedInviteLink": "Copied! Now paste it into your browser.",
+    "nameRequired": "Enter your name in this circle to join."
   },
   "blocked": {
     "title": "Not available in your region",
@@ -323,7 +329,7 @@
     "readOnly": "Read-only",
     "notConfigured": "This app is not connected to a network yet. You can look around, but you cannot sign anything.",
     "devnetUnavailable": "The local devnet is not reachable, so the test wallet is off. Start starknet-devnet and reload.",
-    "cartridgeUnavailable": "Passkey sign-in is unavailable right now. The app is read-only until you can sign in.",
+    "cartridgeUnavailable": "Passkey sign-in did not finish, so the app is read-only for now. Tap “Sign in with passkey” to try again.",
     "fallbackDevnet": "Passkey sign-in is not available on a local devnet; using the local test wallet instead.",
     "gaslessBadge": "No gas fees",
     "signInRequired": "Sign in to continue.",
