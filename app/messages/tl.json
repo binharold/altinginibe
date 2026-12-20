@@ -27,7 +27,8 @@
     "retry": "Subukan ulit",
     "loading": "Nilo-load ang paluwagan...",
     "moneyNote": "Nasa US dollar ang mga halaga at binabayaran sa USDC, isang digital na dolyar (1 USDC = $1).",
-    "testMoneyNote": "Test dollar lang ang gamit ng test na bersyong ito, walang totoong pera."
+    "testMoneyNote": "Test dollar lang ang gamit ng test na bersyong ito, walang totoong pera.",
+    "copyFailedHint": "Hindi ito nakopya nang awtomatiko. Pindutin nang matagal ang link para kopyahin ito."
   },
   "home": {
     "summaryLine": "{circleName} · {memberCount} {membersLabel} · {amount}/{period} · ang payout mo: {payout}",
@@ -302,7 +303,12 @@
     "privateModeSavingsUnsupportedNote": "Hindi pa suportado ang private mode (beta) para sa mga naka-lock na ipunan. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
     "privateModeInviteTicketUnsupportedNote": "Hindi pa suportado ang private mode (beta) para sa mga invite-ticket na paluwagan. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
     "privateModeUnsupportedNote": "Hindi available ang private mode (beta) para sa paluwagang ito. Mag-sign out sa private mode para makasali gamit ang passkey mo.",
-    "signOutPrivateMode": "Mag-sign out sa private mode"
+    "signOutPrivateMode": "Mag-sign out sa private mode",
+    "inAppTitle": "Buksan ang imbitasyong ito sa browser ng iyong telepono",
+    "inAppBody": "Binuksan mo ang link sa loob ng ibang app. Madalas hindi gumagana roon ang passkey sign-in, at ang passkey na ginawa roon ay nananatili sa app na iyon. I-tap ang menu (⋯ o ⋮) at piliin ang “Open in browser”, o kopyahin ang link at i-paste sa Safari o Chrome.",
+    "copyInviteLink": "Kopyahin ang link ng imbitasyon",
+    "copiedInviteLink": "Nakopya! I-paste ito ngayon sa iyong browser.",
+    "nameRequired": "Ilagay ang pangalan mo sa paluwagang ito para sumali."
   },
   "blocked": {
     "title": "Hindi available sa rehiyon mo",
@@ -323,7 +329,7 @@
     "readOnly": "Pagtingin lang",
     "notConfigured": "Hindi pa nakakonekta ang app na ito sa isang network. Makakatingin ka, pero hindi ka makakapirma ng anuman.",
     "devnetUnavailable": "Hindi maabot ang lokal na devnet, kaya naka-off ang test wallet. Simulan ang starknet-devnet at i-reload.",
-    "cartridgeUnavailable": "Hindi available ngayon ang passkey sign-in. Pagtingin lang ang app hangga't hindi ka makapag-sign in.",
+    "cartridgeUnavailable": "Hindi natapos ang passkey sign-in, kaya pagtingin lang muna ang app. I-tap ang “Mag-sign in gamit ang passkey” para subukan ulit.",
     "fallbackDevnet": "Hindi available ang passkey sign-in sa lokal na devnet; ang lokal na test wallet ang gagamitin.",
     "gaslessBadge": "Walang gas fee",
     "signInRequired": "Mag-sign in para magpatuloy.",
@@ -407,6 +413,8 @@
     "PRIVATE_WRONG_NETWORK": "Ilipat ang wallet mo sa Starknet Sepolia at kumonekta ulit. Walang naipadala.",
     "PRIVATE_INFRA_CHANGED": "Nagbago ang mga pribadong contract ng STRK20. Naka-pause ang private mode hanggang ma-update ang app. Walang naipadala.",
     "PRIVATE_CALL_REJECTED": "Hindi pinapayagan ang aksyong ito para sa pribadong pagkakakilanlan (sa sarili nitong paluwagan lang ito puwedeng kumilos). Walang naipadala.",
+    "PRIVATE_WALLET_BAD_REQUEST": "Hindi naproseso ng wallet mo ang pribadong request na ito, kaya walang naipadala. I-update ang Ready o Xverse at subukang muli.",
+    "PRIVATE_TOKEN_UNSUPPORTED": "Hindi tinatanggap ng wallet mo ang test USDC ng paluwagang ito para sa pribadong paggamit. Walang naipadala.",
     "METADATA_PENDING": "Nasa on-chain na ang paluwagan mo, pero hindi pa na-save ang pangalan at detalye ng imbitasyon. I-tap ang “Tapusin ang setup” para subukan ulit.",
     "BAD_TICKET": "Hindi na balido ang invite link na ito. Humingi ng bago sa organizer.",
     "REJECTED": "Tinanggihan ng organizer ang hiling mo para sa paluwagang ito."
@@ -481,7 +489,7 @@
     "nameClaimFinal": "Hindi na maise-save ang pangalang ito para sa pribado mong pagkakakilanlan.",
     "nameClaimNotYet": "Hindi pa nakikita ng server ang pagsali mo. Subukan ulit pagkalipas ng isang minuto.",
     "nameClaimFailed": "Hindi ma-save ang pangalan. Subukan ulit mamaya.",
-    "notMemberNote": "Hindi miyembro ng paluwagang ito ang pribadong pagkakakilanlang ito. Para sumali nang pribado, buksan ang invite link.",
+    "notMemberNote": "Hindi miyembro ng paluwagang ito ang pribadong pagkakakilanlang ito. May sariling pribadong pagkakakilanlan ang bawat account ng wallet: kung pribado kang sumali, ikonekta ang account na ginamit mo sa pagsali. Para sumali, buksan ang invite link.",
     "shadowBalance": "Pampublikong balanse ng pribado mong pagkakakilanlan: {amount} test USDC",
     "shadowBalanceError": "Hindi mabasa ngayon ang pampublikong balanse ng pribado mong pagkakakilanlan.",
     "returnToPrivate": "Ibalik sa pribadong balanse",
@@ -498,6 +506,8 @@
     "shieldAmountLabel": "Halaga ng test USDC na ishi-shield",
     "shieldAmountInvalid": "Maglagay ng positibong halaga na may hanggang 6 na decimal.",
     "shieldButton": "I-shield ang test USDC",
+    "shieldAnyway": "I-shield pa rin",
+    "shieldPatternWarning": "Eksaktong multiple ng hulog ng paluwagang ito ang halagang ito. Kapag in-shield mo ito nang publiko bago ka magbayad, maaaring maiugnay ang pangunahing wallet mo sa pribadong pagkakakilanlan mo. Gumamit ng ibang halaga, o pindutin ulit para i-shield pa rin.",
     "shieldDone": "Na-shield na. Magagamit ito pagkalipas ng mga 10 block.",
     "readBalances": "Tingnan ang pribado kong balanse (tatanungin ang wallet mo)",
     "balancesResult": "Pribadong balanse: {token} test USDC · {strk} STRK",
@@ -510,6 +520,7 @@
     "warningTitle": "Bago gamitin ang private mode (beta)",
     "warningViewingKeyTitle": "I-back up muna ang viewing key mo.",
     "warningViewingKeyBody": "Nasa wallet mo ito. I-export ito para sa account na ito (Ready: Settings, ang account, Export viewing key. Xverse: Settings, Advanced, Export private viewing key) at itago ito na parang seed phrase. Kung wala ito, maaari kang mawalan ng access sa pribado mong balanse. Huwag itong i-paste sa app na ito o sa anumang website.",
+    "viewingKeyGuideLink": "Paano ito i-export at itago (gabay ng StarkWare)",
     "warningPublicTitle": "Nananatiling pampubliko ang mga halaga ng paluwagan.",
     "warningPublicBody": "Pampublikong contract ang vault: nakikita ng lahat ang address ng pribado mong pagkakakilanlan sa paluwagang ito, bawat hulog, ang pot, ang pagkakasunod ng payout at ang mga petsa. Ang ugnayan lang ng address na iyon at ng pangunahing wallet mo ang itinatago ng private mode.",
     "warningPatternTitle": "Pinapahina ng nakatakdang halaga at petsa ang privacy.",

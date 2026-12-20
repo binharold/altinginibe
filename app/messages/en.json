@@ -27,7 +27,8 @@
     "retry": "Try again",
     "loading": "Loading circle...",
     "moneyNote": "Amounts are in US dollars, paid in USDC, a digital dollar (1 USDC = $1).",
-    "testMoneyNote": "This test version uses test dollars only, no real money."
+    "testMoneyNote": "This test version uses test dollars only, no real money.",
+    "copyFailedHint": "Could not copy automatically. Press and hold the link to copy it."
   },
   "home": {
     "summaryLine": "{circleName} · {memberCount} {membersLabel} · {amount}/{period} · your payout: {payout}",
@@ -302,7 +303,12 @@
     "privateModeSavingsUnsupportedNote": "Private mode (beta) is not supported for date-locked savings circles yet. Sign out of private mode to join with your passkey.",
     "privateModeInviteTicketUnsupportedNote": "Private mode (beta) is not supported for invite-ticket circles yet. Sign out of private mode to join with your passkey.",
     "privateModeUnsupportedNote": "Private mode (beta) is not available for this circle. Sign out of private mode to join with your passkey.",
-    "signOutPrivateMode": "Sign out of private mode"
+    "signOutPrivateMode": "Sign out of private mode",
+    "inAppTitle": "Open this invite in your phone's browser",
+    "inAppBody": "You opened the link inside another app. Passkey sign-in often does not work there, and a passkey made there stays in that app. Tap the menu (⋯ or ⋮) and choose “Open in browser”, or copy the link and paste it into Safari or Chrome.",
+    "copyInviteLink": "Copy invite link",
+    "copiedInviteLink": "Copied! Now paste it into your browser.",
+    "nameRequired": "Enter your name in this circle to join."
   },
   "blocked": {
     "title": "Not available in your region",
@@ -323,7 +329,7 @@
     "readOnly": "Read-only",
     "notConfigured": "This app is not connected to a network yet. You can look around, but you cannot sign anything.",
     "devnetUnavailable": "The local devnet is not reachable, so the test wallet is off. Start starknet-devnet and reload.",
-    "cartridgeUnavailable": "Passkey sign-in is unavailable right now. The app is read-only until you can sign in.",
+    "cartridgeUnavailable": "Passkey sign-in did not finish, so the app is read-only for now. Tap “Sign in with passkey” to try again.",
     "fallbackDevnet": "Passkey sign-in is not available on a local devnet; using the local test wallet instead.",
     "gaslessBadge": "No gas fees",
     "signInRequired": "Sign in to continue.",
@@ -407,6 +413,8 @@
     "PRIVATE_WRONG_NETWORK": "Switch your wallet to Starknet Sepolia and connect again. Nothing was sent.",
     "PRIVATE_INFRA_CHANGED": "The STRK20 private contracts changed. Private mode is paused until the app is updated. Nothing was sent.",
     "PRIVATE_CALL_REJECTED": "This action is not allowed for a private identity (it may only act on its own circle). Nothing was sent.",
+    "PRIVATE_WALLET_BAD_REQUEST": "Your wallet could not process this private request, so nothing was sent. Update Ready or Xverse and try again.",
+    "PRIVATE_TOKEN_UNSUPPORTED": "Your wallet does not accept this circle's test USDC for private use. Nothing was sent.",
     "METADATA_PENDING": "Your circle is on-chain, but its name and invite details could not be saved yet. Tap “Finish setup” to try again.",
     "BAD_TICKET": "This invite link is no longer valid. Ask the organizer for a new one.",
     "REJECTED": "The organizer declined your request for this circle."
@@ -481,7 +489,7 @@
     "nameClaimFinal": "This name can no longer be saved for your private identity.",
     "nameClaimNotYet": "Your join is not visible to the server yet. Try again in a minute.",
     "nameClaimFailed": "Could not save the name. Try again later.",
-    "notMemberNote": "This private identity is not a member of this circle. To join privately, open the invite link.",
+    "notMemberNote": "This private identity is not a member of this circle. Each wallet account has its own private identity: if you joined privately, connect the account you joined with. To join, open the invite link.",
     "shadowBalance": "Public balance of your private identity: {amount} test USDC",
     "shadowBalanceError": "Could not read the public balance of your private identity right now.",
     "returnToPrivate": "Return to private balance",
@@ -498,6 +506,8 @@
     "shieldAmountLabel": "Amount of test USDC to shield",
     "shieldAmountInvalid": "Enter a positive amount with at most 6 decimals.",
     "shieldButton": "Shield test USDC",
+    "shieldAnyway": "Shield anyway",
+    "shieldPatternWarning": "This amount is an exact multiple of this circle's contribution. Shielding it publicly shortly before you pay can link your main wallet to your private identity. Use a different amount, or tap again to shield anyway.",
     "shieldDone": "Shielded. It becomes spendable after about 10 blocks.",
     "readBalances": "Check my private balance (asks your wallet)",
     "balancesResult": "Private balance: {token} test USDC · {strk} STRK",
@@ -510,6 +520,7 @@
     "warningTitle": "Before you use private mode (beta)",
     "warningViewingKeyTitle": "Back up your viewing key first.",
     "warningViewingKeyBody": "Your wallet keeps it. Export it for this account (Ready: Settings, the account, Export viewing key. Xverse: Settings, Advanced, Export private viewing key) and store it like a seed phrase. Without it you can lose access to your private balance. Never paste it into this app or any website.",
+    "viewingKeyGuideLink": "How to export and store it (StarkWare guide)",
     "warningPublicTitle": "Circle amounts stay public.",
     "warningPublicBody": "The vault is a public contract: everyone sees your private identity's address in this circle, every contribution, the pot, the payout order and the dates. Private mode hides only the link between that address and your main wallet.",
     "warningPatternTitle": "Fixed amounts and dates weaken privacy.",

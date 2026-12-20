@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeFelt } from "../chain/config";
-import { buildContributeMulticall } from "../contract/callBuilder";
+import { buildContributeMulticall, buildPayArrearsMulticall } from "../contract/callBuilder";
 import { STRK20_SEPOLIA } from "../strk20/config";
 import { REQUIRED_STARKNET_FEATURES } from "../strk20/discovery";
 import { shadowAddressFromCommitment, shadowNonceForVault } from "../strk20/shadowIdentity";
@@ -105,6 +105,9 @@ function infraChain(deployed = false) {
   const chain = new FakeChain();
   installAnonymizer(chain);
   installPinnedRotatingVaults(chain, [VAULT, VAULT_B], { token: TOKEN });
+  for (const vault of [VAULT, VAULT_B]) {
+    chain.setView(vault, "config", ["0xa11", TOKEN, "0x3", "0xf4240", "0x0"]);
+  }
   if (deployed) chain.classHashes.set(normalizeFelt(SHADOW), STRK20_SEPOLIA.shadowAccountClassHash);
   chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", (cd) =>
     deployed && BigInt(cd[0]) === BigInt(COMMITMENT) ? [SHADOW] : ["0x0"]
@@ -380,6 +383,121 @@ describe("private session with a mocked privacy wallet", () => {
     registry.resolve([SHADOW]);
     await stopped;
     expect(mock.requests.some((r) => r.type === "wallet_strk20InvokeTransaction")).toBe(false);
+  });
+
+  it("rejects a silent network switch while resolving the shadow identity", async () => {
+    const { priv, session, mock, chain } = await connected();
+    const reply = Promise.withResolvers<string>();
+    mock.answers.wallet_strk20ShadowAccountCommitment = reply.promise;
+    const bind = priv.bindPrivateCircle(VAULT);
+    await vi.waitFor(() => expect(mock.requests.some(
+      (r) => r.type === "wallet_strk20ShadowAccountCommitment"
+    )).toBe(true));
+    mock.answers.wallet_requestChainId = "SN_OTHER";
+    reply.resolve(COMMITMENT);
+    await bind;
+    expect(session.getActiveSigner()).toBeNull();
+    expect(priv.getPrivateSessionSnapshot().errorKey).toBe("PRIVATE_WRONG_NETWORK");
+    expect(chain.reads.some((call) => call.entrypoint === "get_shadow_account")).toBe(false);
+  });
+
+  it("discards a shielded balance if the network changed during the wallet prompt", async () => {
+    const { mock } = await connected();
+    const { readPrivateBalances } = await import("../strk20/privateTools");
+    const reply = Promise.withResolvers<unknown>();
+    mock.answers.wallet_strk20Balances = reply.promise;
+    const pending = readPrivateBalances();
+    await vi.waitFor(() =>
+      expect(mock.requests.some((r) => r.type === "wallet_strk20Balances")).toBe(true)
+    );
+    mock.answers.wallet_requestChainId = "SN_OTHER";
+    reply.resolve([{ token: TOKEN, balance: "1" }]);
+    await expect(pending).rejects.toMatchObject({ key: "PRIVATE_WRONG_NETWORK" });
+  });
+
+  it.each(["0x7a120", "0x1e8480"])("requires the exact vault contribution (%s)", async (amount) => {
+    const { priv, session, chain, mock } = await connected(infraChain(true));
+    chain.setView(VAULT, "config", ["0xa11", TOKEN, "0x3", amount, "0x0"]);
+    await priv.bindPrivateCircle(VAULT);
+    await expect(session.getActiveSigner()?.execute(CONTRIBUTION_CALLS)).rejects.toMatchObject({
+      key: "PRIVATE_CALL_REJECTED",
+    });
+    expect(mock.requests.some((r) => r.type === "wallet_strk20InvokeTransaction")).toBe(false);
+  });
+
+  it("checks arrears as well and leaves pot collection independent of the contribution", async () => {
+    const { priv, session, chain, mock } = await connected(infraChain(true));
+    await priv.bindPrivateCircle(VAULT);
+    const signer = session.getActiveSigner()!;
+    const arrears = (amount: bigint) => buildPayArrearsMulticall({
+      vaultAddress: VAULT, tokenAddress: TOKEN, contributionBaseUnits: amount, round: 1,
+    });
+    await expect(signer.execute(arrears(BigInt(1_000_001)))).rejects.toMatchObject({
+      key: "PRIVATE_CALL_REJECTED",
+    });
+    await signer.execute(arrears(BigInt(1_000_000)));
+    chain.setView(VAULT, "config", []);
+    await expect(signer.execute(CONTRIBUTION_CALLS)).rejects.toMatchObject({ key: "NETWORK" });
+    await signer.privateShadow!.collectToPrivate([]);
+    expect(mock.requests.filter((r) => r.type === "wallet_strk20InvokeTransaction")).toHaveLength(2);
+  });
+
+  it("publishes no signer when the network changes during the registry lookup", async () => {
+    const { priv, session, mock, chain } = await connected();
+    chain.setView(STRK20_SEPOLIA.anonymizer, "get_shadow_account", () => {
+      mock.answers.wallet_requestChainId = "SN_OTHER";
+      return ["0x0"];
+    });
+    await priv.bindPrivateCircle(VAULT);
+    expect(session.getActiveSigner()).toBeNull();
+    expect(priv.getPrivateSessionSnapshot()).toMatchObject({
+      boundVault: null,
+      errorKey: "PRIVATE_WRONG_NETWORK",
+    });
+  });
+
+  it("sends nothing when the network changes silently while the amount is checked", async () => {
+    const { priv, session, chain, mock } = await connected(infraChain(true));
+    await priv.bindPrivateCircle(VAULT);
+    chain.setView(VAULT, "config", () => {
+      mock.answers.wallet_requestChainId = "SN_OTHER";
+      return ["0xa11", TOKEN, "0x3", "0xf4240", "0x0"];
+    });
+    await expect(session.getActiveSigner()?.execute(CONTRIBUTION_CALLS)).rejects.toMatchObject({
+      key: "PRIVATE_WRONG_NETWORK",
+    });
+    expect(mock.requests.some((r) => r.type === "wallet_strk20InvokeTransaction")).toBe(false);
+  });
+
+  it("a balance network check answered after a reconnect returns nothing and keeps the new session", async () => {
+    const { priv, session, mock } = await connected();
+    const { readPrivateBalances } = await import("../strk20/privateTools");
+    const lateChainId = Promise.withResolvers<string>();
+    let balancesAnswered = false;
+    mock.answers.wallet_strk20Balances = () => {
+      balancesAnswered = true;
+      return [{ token: TOKEN, balance: "1" }];
+    };
+    mock.answers.wallet_requestChainId = () =>
+      balancesAnswered ? lateChainId.promise : STRK20_SEPOLIA.chainId;
+    const pending = readPrivateBalances();
+    await vi.waitFor(() => {
+      expect(balancesAnswered).toBe(true);
+      expect(mock.requests.at(-1)?.type).toBe("wallet_requestChainId");
+    });
+    await session.disconnectWallet();
+    const fresh = mockPrivacyWallet("New wallet");
+    registerWallet(target, fresh.wallet);
+    await priv.connectPrivateWalletById(walletId(priv, "New wallet"));
+    lateChainId.resolve("SN_OTHER");
+    await expect(pending).resolves.toBeNull();
+    expect(priv.getPrivateSessionSnapshot()).toMatchObject({
+      connection: "connected",
+      walletName: "New wallet",
+      errorKey: null,
+    });
+    expect(fresh.disconnect).not.toHaveBeenCalled();
+    expect(fresh.requests.some((r) => r.type === "wallet_strk20Balances")).toBe(false);
   });
 
   it("rechecks the wallet network before a confirm or join", async () => {

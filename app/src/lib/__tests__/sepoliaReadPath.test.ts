@@ -108,7 +108,8 @@ describe("home load errors", () => {
   it("keeps a missing explicit circle separate from the saved default", async () => {
     const service = okService(async () => null);
     service.getDefaultCircle = async () => { throw new Error("Unexpected default lookup"); };
-    expect(await loadCircleForHome(() => service, VAULT)).toEqual({ kind: "ok", details: null });
+    // The chain answered "not a circle": a precise result, never the saved default circle.
+    expect(await loadCircleForHome(() => service, VAULT)).toEqual({ kind: "notFound" });
   });
 
   it("returns the loaded circle", async () => {

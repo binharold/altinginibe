@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatUsdcAmount, parseUsdcAmount } from "@/lib/dates";
+import { shieldAmountMatchesContribution } from "@/lib/strk20/privateFlow";
 import {
   getPrivateBalanceSessionToken,
   mintTestTokenToPrivateWallet,
@@ -34,20 +35,26 @@ export type RunAction = (label: string, action: () => Promise<void>, fallback: s
  * Private mode (beta) testnet tools (split out of PrivateModePanel, PR1 review O3): public
  * actions of the member's own wallet on Sepolia and the explicit private-balance read.
  * A balance the wallet does not report readably shows "could not read", never 0 (S5).
+ * A shield of exactly N contributions of this circle needs a second tap (privacy pattern).
  */
 export function PrivateTestnetTools({
   busy,
   run,
   onNotice,
   onError,
+  contribution = null,
 }: {
   busy: string | null;
   run: RunAction;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
+  /** This circle's contribution in base units, when known (shield-amount warning). */
+  contribution?: bigint | null;
 }) {
   const t = useTranslations("privateMode");
   const [shieldAmount, setShieldAmount] = useState("100");
+  /** Base-unit amount whose pattern warning is showing; the next tap on it shields. */
+  const [patternWarningFor, setPatternWarningFor] = useState<string | null>(null);
   const detailsRef = useRef<HTMLDetailsElement | null>(null);
   const [controller] = useState(() =>
     createBalanceVisibilityController({
@@ -103,7 +110,10 @@ export function PrivateTestnetTools({
             inputMode="decimal"
             aria-label={t("shieldAmountLabel")}
             value={shieldAmount}
-            onChange={(e) => setShieldAmount(e.target.value)}
+            onChange={(e) => {
+              setShieldAmount(e.target.value);
+              setPatternWarningFor(null);
+            }}
             className="w-24 rounded-lg border border-slate-300 px-2 py-1.5"
           />
           <button
@@ -121,6 +131,13 @@ export function PrivateTestnetTools({
                 onError(t("shieldAmountInvalid"));
                 return;
               }
+              const key = amount.toString();
+              if (shieldAmountMatchesContribution(amount, contribution) && patternWarningFor !== key) {
+                // First tap: explain the pattern; a second tap on the same amount shields.
+                setPatternWarningFor(key);
+                return;
+              }
+              setPatternWarningFor(null);
               void run(
                 "shield",
                 async () => {
@@ -133,9 +150,18 @@ export function PrivateTestnetTools({
             }}
             className="flex-1 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 font-semibold text-violet-900 disabled:opacity-60"
           >
-            {busy === "shield" ? t("working") : t("shieldButton")}
+            {busy === "shield" ? t("working") : patternWarningFor ? t("shieldAnyway") : t("shieldButton")}
           </button>
         </div>
+        {patternWarningFor && (
+          <p
+            role="status"
+            data-testid="shield-pattern-warning"
+            className="rounded-lg bg-amber-50 px-2.5 py-2 text-amber-900"
+          >
+            {t("shieldPatternWarning")}
+          </p>
+        )}
         <button
           type="button"
           disabled={Boolean(busy)}

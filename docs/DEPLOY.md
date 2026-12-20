@@ -226,7 +226,7 @@ PAYMASTER_DAILY_EXECUTION_BUDGET=<number>
 
 Before you set `PAYMASTER_API_KEY`, also set a spending cap in the paymaster provider's own dashboard. The app's daily budget is counted in Redis and refuses sponsored executions (HTTP 503) when Redis is missing or failing, but the provider's cap is the outer limit on real cost.
 
-Leave `BLOCKED_COUNTRIES` unset to keep the default `IN,GH,ZA`. If you set it (or `GEO_MISSING_POLICY`), use **All scopes** so both the edge function and the server functions see it. Do not set `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV` or `ALLOW_MOCK_IN_PRODUCTION` on Netlify.
+Leave `BLOCKED_COUNTRIES` unset to keep the default `IN,GH,ZA`. If you set it (or `GEO_MISSING_POLICY`), use **All scopes** so both the edge function and the server functions see it. Write two-letter codes separated by commas (for example `IN,GH,ZA,PK`); if any entry is malformed, the valid entries are added to `IN,GH,ZA` and a warning is logged once, so a typo never unblocks a default country. Do not set `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV` or `ALLOW_MOCK_IN_PRODUCTION` on Netlify.
 
 ### 4. Redeploy and check
 

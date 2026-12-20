@@ -8,6 +8,7 @@ import { formatUsdcAmount } from "@/lib/dates";
 import { MetadataError } from "@/lib/metadata/types";
 import { getChainCircleService, getCircleService } from "@/lib/services";
 import {
+  contributionOf,
   membershipOf,
   privateCircleActions,
   privateStep,
@@ -32,6 +33,7 @@ import type { CircleDetails } from "@/lib/types";
 import { PrivateModeWarning } from "./PrivateModeWarning";
 import { PrivateNameClaim } from "./PrivateNameClaim";
 import { PrivateTestnetTools } from "./PrivateTestnetTools";
+import { PrivateViewingKeyBackup } from "./PrivateViewingKeyBackup";
 import { PrivateWalletChooser } from "./PrivateWalletChooser";
 
 /** Private-mode keys that are not transaction errors (wallet connection problems). */
@@ -402,8 +404,16 @@ export function PrivateModePanel({
           </p>
         )}
 
+        {connected && (step === "ready" || step === "needsBinding") && <PrivateViewingKeyBackup />}
+
         {connected && (step === "ready" || step === "needsBinding") && (
-          <PrivateTestnetTools busy={busy} run={run} onNotice={setNotice} onError={setActionError} />
+          <PrivateTestnetTools
+            busy={busy}
+            run={run}
+            onNotice={setNotice}
+            onError={setActionError}
+            contribution={contributionOf(details)}
+          />
         )}
 
         {step !== "intro" && (

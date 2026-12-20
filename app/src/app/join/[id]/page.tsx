@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CircleTxError } from "@/lib/chain/errors";
+import { copyText } from "@/lib/clipboard";
 import type { InviteLookupResult } from "@/lib/circleService";
 import { formatLocalDateWithZone, formatMoney } from "@/lib/dates";
 import { sameAddress } from "@/lib/homeActions";
 import { MetadataError } from "@/lib/metadata/types";
 import { inviteTicketFromHash } from "@/lib/contract/inviteTicket";
 import { extractInviteCodeFromHash } from "@/lib/circleRules";
+import { currentInAppBrowser } from "@/lib/inAppBrowser";
 import { getCircleService } from "@/lib/services";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
 import {
@@ -33,6 +35,9 @@ import {
 import { LazyPrivateModePanel, resolveJoinPrivateUi } from "@/components/private/LazyPrivateModePanel";
 import { CardSkeleton } from "@/components/Skeletons";
 
+/** The user agent does not change while the page is open. */
+const noSubscription = () => () => {};
+
 export default function JoinCirclePage() {
   const params = useParams<{ id: string }>();
   const vault = params?.id ?? "";
@@ -47,6 +52,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
   const tSavings = useTranslations("savings");
   const tNav = useTranslations("nav");
   const tErr = useTranslations("txErrors");
+  const tInvite = useTranslations("invite");
   const wallet = useWallet();
   const chainMode = wallet.mode !== "mock";
   const [joinName, setJoinName] = useState("");
@@ -57,6 +63,14 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
   const [email, setEmail] = useState("");
   const [joining, setJoining] = useState(false);
   const [signingOutPrivate, setSigningOutPrivate] = useState(false);
+  // False during server rendering and hydration, then read from the user agent.
+  const inAppBrowser = useSyncExternalStore(
+    noSubscription,
+    () => currentInAppBrowser() !== null,
+    () => false
+  );
+  const [inviteCopy, setInviteCopy] = useState<"idle" | "copied" | "failed">("idle");
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -165,6 +179,30 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
       ? formatLocalDateWithZone(startOrFirstDeadline, locale)
       : null;
 
+  const isListedMember = (address: string) =>
+    members.some(
+      (m) => (m.status === "approved" || m.status === "pending") && sameAddress(m.address, address)
+    );
+  // A member who opens the invite link again goes straight to the circle: no name needed.
+  const signedInMember =
+    wallet.status === "connected" &&
+    wallet.kind !== "private" &&
+    wallet.address !== null &&
+    isListedMember(wallet.address);
+  // Passkey sign-in often fails inside chat and social apps' built-in browsers (lib/inAppBrowser).
+  const showInAppBrowserHint =
+    wallet.mode === "starkzap" && inAppBrowser && wallet.kind !== "cartridge" && wallet.kind !== "private";
+
+  function askForName() {
+    setJoinError(t("nameRequired"));
+    nameInputRef.current?.focus();
+  }
+
+  async function handleCopyInviteLink() {
+    const ok = await copyText(window.location.href);
+    setInviteCopy(ok ? "copied" : "failed");
+  }
+
   async function handleSignOutPrivate() {
     if (signingOutPrivate) return;
     setSigningOutPrivate(true);
@@ -200,6 +238,13 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
   /** Chain modes: sign in (passkey) if needed, refresh session policies for this vault, claim name, then request_join on-chain. */
   async function handleChainJoin() {
     if (joining || wallet.kind === "private") return;
+    const nameMissing = joinName.trim().length === 0;
+    const current = getActiveSigner();
+    // Signed in and not yet in the circle: the name is needed before anything is signed.
+    if (nameMissing && current && !isListedMember(current.address) && circle.phase === "Forming") {
+      askForName();
+      return;
+    }
     setJoining(true);
     setJoinError(null);
     try {
@@ -213,12 +258,14 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
         setJoinError(t("signInFirst"));
         return;
       }
-      const alreadyIn = members.some(
-        (m) =>
-          (m.status === "approved" || m.status === "pending") &&
-          sameAddress(m.address, signer.address)
-      );
+      const alreadyIn = isListedMember(signer.address);
       if (!alreadyIn && circle.phase === "Forming") {
+        if (nameMissing) {
+          // Signed in just now: a returning member went through above; a new member names
+          // themselves first (the passkey is not asked again).
+          askForName();
+          return;
+        }
         await getCircleService().requestJoin(circle.id, {
           address: signer.address,
           displayName: joinName,
@@ -320,79 +367,141 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
 
           {chainMode ? (
             <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
-              <div>
-                <label htmlFor="join-name" className="block text-xs font-semibold text-slate-700">
-                  {t("nameLabel")}
-                </label>
-                <input
-                  id="join-name"
-                  type="text"
-                  maxLength={40}
-                  value={joinName}
-                  onChange={(e) => setJoinName(e.target.value)}
-                  placeholder={t("namePlaceholder")}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 transition focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                />
-              </div>
-              {wallet.kind === "private" ? (
-                // Private mode (beta) is active: direct to the panel below only when it will actually render.
-                // Savings and V2 invite-ticket circles do not support STRK20 shadow accounts yet, so offer an
-                // explicit sign-out without automatically switching to a passkey.
-                privateJoinUi.kind === "privatePanelBelow" ? (
-                  <p
-                    data-testid="private-join-active-note"
-                    className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs text-violet-900"
-                  >
-                    {t("privateModeActiveNote")}
-                  </p>
-                ) : (
-                  <div
-                    role="status"
-                    data-testid="private-join-unsupported"
-                    className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-950"
-                  >
-                    <p className="leading-relaxed">
-                      {t(
-                        privateJoinUi.kind === "privateUnsupported"
-                          ? privateJoinUi.noticeKey
-                          : "privateModeUnsupportedNote"
-                      )}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={signingOutPrivate}
-                      onClick={() => void handleSignOutPrivate()}
-                      className="inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950 shadow-xs transition hover:bg-amber-100/60 disabled:opacity-60"
-                    >
-                      {t("signOutPrivateMode")}
-                    </button>
-                  </div>
-                )
-              ) : (
-                <button
-                  type="button"
-                  disabled={joining || joinName.trim().length === 0}
-                  onClick={handleChainJoin}
-                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.985] disabled:opacity-60"
+              {showInAppBrowserHint && (
+                <div
+                  role="note"
+                  data-testid="in-app-browser-hint"
+                  className="space-y-2 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-xs text-sky-950"
                 >
-                  {joining && <IconSpinner className="h-4 w-4" />}
-                  <span>
-                    {joining
-                      ? t("joining")
-                      : wallet.kind === "devnet"
-                        ? t("continueDevnet")
-                        : t("continuePasskey")}
-                  </span>
-                </button>
+                  <p className="font-semibold">{t("inAppTitle")}</p>
+                  <p className="leading-relaxed">{t("inAppBody")}</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyInviteLink()}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-sky-300 bg-white px-4 py-2 text-xs font-semibold text-sky-950 shadow-xs transition hover:bg-sky-100/60"
+                  >
+                    {inviteCopy === "copied" ? t("copiedInviteLink") : t("copyInviteLink")}
+                  </button>
+                  {inviteCopy === "failed" && (
+                    <>
+                      <p role="status">{tCommon("copyFailedHint")}</p>
+                      <input
+                        type="text"
+                        readOnly
+                        dir="ltr"
+                        aria-label={t("copyInviteLink")}
+                        value={typeof window === "undefined" ? "" : window.location.href}
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="min-h-[44px] w-full rounded-xl border border-sky-200 bg-white px-3 py-2 font-mono text-[11px] text-slate-800"
+                      />
+                    </>
+                  )}
+                </div>
               )}
-              {joinError && (
-                <p
-                  role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+              {signedInMember ? (
+                // Opened the invite again after joining: no name and no second request.
+                <div role="status" className="space-y-2.5">
+                  <p className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs font-medium text-teal-900">
+                    {t("alreadyMember")}
+                  </p>
+                  <Link
+                    href={`/?circle=${encodeURIComponent(circle.id)}`}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800"
+                  >
+                    {tInvite("backToHomeButton")}
+                  </Link>
+                </div>
+              ) : (
+                <form
+                  className="space-y-3"
+                  noValidate
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleChainJoin();
+                  }}
                 >
-                  <IconAlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                  <span>{joinError}</span>
-                </p>
+                  <div>
+                    <label htmlFor="join-name" className="block text-xs font-semibold text-slate-700">
+                      {t("nameLabel")}
+                    </label>
+                    <input
+                      id="join-name"
+                      ref={nameInputRef}
+                      type="text"
+                      maxLength={40}
+                      autoComplete="nickname"
+                      autoCapitalize="words"
+                      enterKeyHint="go"
+                      value={joinName}
+                      onChange={(e) => {
+                        setJoinName(e.target.value);
+                        if (joinError === t("nameRequired")) setJoinError(null);
+                      }}
+                      aria-invalid={joinError === t("nameRequired") ? true : undefined}
+                      placeholder={t("namePlaceholder")}
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-base text-slate-900 transition focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 sm:text-sm"
+                    />
+                  </div>
+                  {wallet.kind === "private" ? (
+                    // Private mode (beta) is active: direct to the panel below only when it will actually render.
+                    // Savings and V2 invite-ticket circles do not support STRK20 shadow accounts yet, so offer an
+                    // explicit sign-out without automatically switching to a passkey.
+                    privateJoinUi.kind === "privatePanelBelow" ? (
+                      <p
+                        data-testid="private-join-active-note"
+                        className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-xs text-violet-900"
+                      >
+                        {t("privateModeActiveNote")}
+                      </p>
+                    ) : (
+                      <div
+                        role="status"
+                        data-testid="private-join-unsupported"
+                        className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-950"
+                      >
+                        <p className="leading-relaxed">
+                          {t(
+                            privateJoinUi.kind === "privateUnsupported"
+                              ? privateJoinUi.noticeKey
+                              : "privateModeUnsupportedNote"
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={signingOutPrivate}
+                          onClick={() => void handleSignOutPrivate()}
+                          className="inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950 shadow-xs transition hover:bg-amber-100/60 disabled:opacity-60"
+                        >
+                          {t("signOutPrivateMode")}
+                        </button>
+                      </div>
+                    )
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={joining}
+                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.985] disabled:opacity-60"
+                    >
+                      {joining && <IconSpinner className="h-4 w-4" />}
+                      <span>
+                        {joining
+                          ? t("joining")
+                          : wallet.kind === "devnet"
+                            ? t("continueDevnet")
+                            : t("continuePasskey")}
+                      </span>
+                    </button>
+                  )}
+                  {joinError && (
+                    <p
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+                    >
+                      <IconAlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                      <span>{joinError}</span>
+                    </p>
+                  )}
+                </form>
               )}
               <p className="text-center text-xs text-slate-500">{t("passkeyNote")}</p>
               {privateJoinUi.showPrivatePanel && (

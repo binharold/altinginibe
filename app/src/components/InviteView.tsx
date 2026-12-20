@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatMoney } from "@/lib/dates";
 import { DEFAULT_CIRCLE_ID } from "@/lib/circleRules";
+import { copyText } from "@/lib/clipboard";
 import { CircleTxError } from "@/lib/chain/errors";
 import { sameAddress } from "@/lib/homeActions";
 import { getChainCircleService, getCircleService, isChainMode } from "@/lib/services";
@@ -38,6 +39,8 @@ export function InviteView({ circleId }: { circleId?: string }) {
   const [origin, setOrigin] = useState<string | undefined>(undefined);
   const [webShareAvailable, setWebShareAvailable] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const linkInputRef = useRef<HTMLInputElement>(null);
   const [applicant, setApplicant] = useState("");
   const [signedTicket, setSignedTicket] = useState<{ vault: string; code: string; ticket: string } | null>(null);
   const [signingTicket, setSigningTicket] = useState(false);
@@ -210,6 +213,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
       const ticket = await getChainCircleService().signInviteTicket(circle.vaultAddress, applicant);
       setSignedTicket({ vault: circle.vaultAddress, code: circle.inviteCode, ticket });
       setCopied(false);
+      setCopyFailed(false);
     } catch {
       setTicketError(true);
     } finally {
@@ -225,6 +229,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
       setDetails(await getChainCircleService().rotateDeviceInviteCode(circle.vaultAddress));
       setSignedTicket(null);
       setCopied(false);
+      setCopyFailed(false);
     } catch (err) {
       setAddCodeError(err instanceof CircleTxError ? tErr(err.key) : t("replaceCodeFailed"));
     } finally {
@@ -233,13 +238,18 @@ export function InviteView({ circleId }: { circleId?: string }) {
   }
 
   async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
+    if (await copyText(inviteUrl)) {
+      setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
+      return;
     }
+    // No clipboard here (some in-app browsers, older phones): select the link so a long
+    // press copies it, and say so instead of doing nothing.
+    setCopied(false);
+    setCopyFailed(true);
+    linkInputRef.current?.focus();
+    linkInputRef.current?.select();
   }
 
   async function handleWebShare() {
@@ -305,9 +315,11 @@ export function InviteView({ circleId }: { circleId?: string }) {
             </span>
             <div className="mt-1.5 flex items-center gap-2">
               <input
+                ref={linkInputRef}
                 type="text"
                 readOnly
                 value={inviteUrl}
+                onFocus={(e) => e.currentTarget.select()}
                 dir="ltr"
                 aria-label={t("linkLabel")}
                 className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs text-slate-800"
@@ -323,6 +335,11 @@ export function InviteView({ circleId }: { circleId?: string }) {
                 <span>{copied ? t("copiedButton") : t("copyButton")}</span>
               </button>
             </div>
+            {copyFailed && (
+              <p role="status" className="mt-2 text-xs font-medium text-amber-800">
+                {tCommon("copyFailedHint")}
+              </p>
+            )}
             <p className="mt-2.5 flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
               <IconShield className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" />
               <span>{t("noDirectTransferNote")}</span>
