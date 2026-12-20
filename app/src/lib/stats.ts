@@ -179,9 +179,82 @@ export async function computeOnChainStats(
   return computeOnChainStatsInternal(options);
 }
 
+interface VaultStatsState {
+  started: boolean;
+  completed: boolean;
+  releasedRounds: Set<string>;
+}
+
+/**
+ * In-process incremental scan cursor for /api/stats (A-6).
+ * Strictly server-local memory: NEVER serialized to Redis or returned by any HTTP route (Red Line 4).
+ */
+interface StatsCheckpoint {
+  asOfBlock: number;
+  asOfTimestamp: number;
+  vaults: Map<string, VaultStatsState>;
+  circlesStarted: number;
+  circlesCompleted: number;
+  contributionsCount: number;
+  arrearsPaymentsCount: number;
+  potsPaidOut: number;
+  totalPaidOut: bigint;
+}
+
+function buildStatsResponse(
+  network: SupportedNetwork,
+  totals: {
+    circlesCreated: number;
+    circlesStarted: number;
+    circlesCompleted: number;
+    contributionsCount: number;
+    arrearsPaymentsCount: number;
+    potsPaidOut: number;
+    totalPaidOut: bigint;
+  },
+  asOfBlock: number,
+  asOfTimestamp: number,
+  partial: boolean
+): OnChainStatsOk {
+  return {
+    status: "ok",
+    network,
+    circlesCreated: totals.circlesCreated,
+    circlesStarted: totals.circlesStarted,
+    circlesCompleted: totals.circlesCompleted,
+    paymentsMade: totals.contributionsCount + totals.arrearsPaymentsCount,
+    contributionsCount: totals.contributionsCount,
+    arrearsPaymentsCount: totals.arrearsPaymentsCount,
+    potsPaidOut: totals.potsPaidOut,
+    totalPaidOutBaseUnits: totals.totalPaidOut.toString(),
+    totalPaidOutUsdc: formatUsdcAmount(totals.totalPaidOut),
+    asOfBlock,
+    asOfTimestamp,
+    partial,
+  };
+}
+
+function cloneCheckpointVaults(
+  source: Map<string, VaultStatsState>
+): Map<string, VaultStatsState> {
+  const cloned = new Map<string, VaultStatsState>();
+  for (const [vault, state] of source) {
+    cloned.set(vault, {
+      started: state.started,
+      completed: state.completed,
+      releasedRounds: new Set(state.releasedRounds),
+    });
+  }
+  return cloned;
+}
+
 async function computeOnChainStatsInternal(
   options: ComputeStatsOptions,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
+  incremental?: {
+    checkpoint?: StatsCheckpoint;
+    onCheckpoint?: (next: StatsCheckpoint) => void;
+  }
 ): Promise<OnChainStatsOk> {
   const {
     config,
@@ -214,53 +287,24 @@ async function computeOnChainStatsInternal(
   if (toBlock !== undefined && toBlock < factoryFromBlock) {
     throw new Error("The RPC has not reached the factory deployment block.");
   }
-  const factoryScan = await guardedRpc.getEvents({
-    address: config.factoryAddress,
-    keys: [[SEL.circleCreated]],
-    fromBlock: factoryFromBlock,
-    toBlock,
-  });
-  signal?.throwIfAborted();
-  const factoryEvents = factoryScan.events;
 
-  // D-6: the RPC layer reports an explicit truncation flag; use it instead of a count heuristic.
-  let partial = factoryScan.truncated;
-  let maxEventBlock = latestBlock?.blockNumber ?? 0;
-
-  // Deduplicate vaults by normalized address; record each vault's earliest known block.
-  const vaultStartBlock = new Map<string, number>();
-  for (const event of factoryEvents) {
-    if (
-      !sameFelt(event.fromAddress, config.factoryAddress) ||
-      event.keys.length !== 3 ||
-      !sameFelt(event.keys[0], SEL.circleCreated)
-    ) {
-      continue;
-    }
-    const vault = normalizeFelt(event.keys[2]);
-    if (vault === ZERO_FELT) continue;
-    const blockNum =
-      typeof event.blockNumber === "number" && event.blockNumber >= 0
-        ? event.blockNumber
-        : undefined;
-    if (blockNum !== undefined && blockNum > maxEventBlock) {
-      maxEventBlock = blockNum;
-    }
-    const startBlock =
-      blockNum !== undefined ? Math.max(factoryFromBlock, blockNum) : factoryFromBlock;
-    const prev = vaultStartBlock.get(vault);
-    if (prev === undefined || startBlock < prev) {
-      vaultStartBlock.set(vault, startBlock);
-    }
-  }
-
-  const allVaults = Array.from(vaultStartBlock.entries());
-  const circlesCreated = allVaults.length;
-
-  let vaultsToScan = allVaults;
-  if (allVaults.length > maxVaults) {
-    partial = true;
-    vaultsToScan = allVaults.slice(0, maxVaults);
+  const checkpoint = incremental?.checkpoint;
+  if (checkpoint && latestBlock !== null && latestBlock.blockNumber === checkpoint.asOfBlock) {
+    return buildStatsResponse(
+      config.network,
+      {
+        circlesCreated: checkpoint.vaults.size,
+        circlesStarted: checkpoint.circlesStarted,
+        circlesCompleted: checkpoint.circlesCompleted,
+        contributionsCount: checkpoint.contributionsCount,
+        arrearsPaymentsCount: checkpoint.arrearsPaymentsCount,
+        potsPaidOut: checkpoint.potsPaidOut,
+        totalPaidOut: checkpoint.totalPaidOut,
+      },
+      checkpoint.asOfBlock,
+      latestBlock.timestamp,
+      false
+    );
   }
 
   const vaultSelectors = [
@@ -271,100 +315,226 @@ async function computeOnChainStatsInternal(
     SEL.payoutReleased,
   ];
 
-  let circlesStarted = 0;
-  let circlesCompleted = 0;
-  let contributionsCount = 0;
-  let arrearsPaymentsCount = 0;
-  let potsPaidOut = 0;
-  let totalPaidOut = BigInt(0);
+  const runScan = async (isDelta: boolean): Promise<OnChainStatsOk | null> => {
+    const scanFromBlock = isDelta ? checkpoint!.asOfBlock + 1 : factoryFromBlock;
+    const factoryScan = await guardedRpc.getEvents({
+      address: config.factoryAddress,
+      keys: [[SEL.circleCreated]],
+      fromBlock: scanFromBlock,
+      toBlock,
+    });
+    signal?.throwIfAborted();
 
-  await runWithConcurrency(
-    vaultsToScan,
-    concurrency,
-    async ([vault, fromBlock]) => {
-      signal?.throwIfAborted();
-      const scan = await guardedRpc.getEvents({
-        address: vault,
-        keys: [vaultSelectors],
-        fromBlock,
-        toBlock,
-      });
-      signal?.throwIfAborted();
-      if (scan.truncated) {
-        partial = true;
+    // D-6: the RPC layer reports an explicit truncation flag; use it instead of a count heuristic.
+    let partial = factoryScan.truncated;
+    let sawUnnumberedEvent = false;
+    let maxEventBlock = latestBlock?.blockNumber ?? 0;
+
+    const nextVaults: Map<string, VaultStatsState> = isDelta
+      ? cloneCheckpointVaults(checkpoint!.vaults)
+      : new Map();
+    const newVaultStartBlock = new Map<string, number>();
+
+    for (const event of factoryScan.events) {
+      if (
+        !sameFelt(event.fromAddress, config.factoryAddress) ||
+        event.keys.length !== 3 ||
+        !sameFelt(event.keys[0], SEL.circleCreated)
+      ) {
+        continue;
       }
-      // XST-1: the C-01 top-up can emit a second PayoutReleased for an already-settled round,
-      // so pots are counted as unique rounds per vault. Similarly, each vault can start and
-      // complete at most once even if an RPC replays duplicate events.
-      const releasedRounds = new Set<string>();
-      let vaultStarted = false;
-      let vaultCompleted = false;
-      const events = scan.events;
-      for (const event of events) {
-        // Strictly ignore events from any contract other than this factory-registered vault.
-        if (!sameFelt(event.fromAddress, vault) || event.keys.length === 0) {
+      const vault = normalizeFelt(event.keys[2]);
+      if (vault === ZERO_FELT) continue;
+      const blockNum =
+        typeof event.blockNumber === "number" && event.blockNumber >= 0
+          ? event.blockNumber
+          : undefined;
+      if (blockNum === undefined) {
+        if (isDelta) return null;
+        sawUnnumberedEvent = true;
+      } else {
+        if (isDelta && (blockNum < scanFromBlock || blockNum > toBlock!)) {
           continue;
         }
-        if (
-          typeof event.blockNumber === "number" &&
-          event.blockNumber > maxEventBlock
-        ) {
-          maxEventBlock = event.blockNumber;
-        }
-        const selector = normalizeFelt(event.keys[0]);
-        if (selector === SEL.started) {
-          if (event.keys.length === 1 && event.data.length === 1 && !vaultStarted) {
-            vaultStarted = true;
-            circlesStarted += 1;
-          }
-        } else if (selector === SEL.completed) {
-          if (event.keys.length === 1 && !vaultCompleted) {
-            vaultCompleted = true;
-            circlesCompleted += 1;
-          }
-        } else if (selector === SEL.contributed) {
-          if (event.keys.length === 3 && event.data.length === 2) {
-            contributionsCount += 1;
-          }
-        } else if (selector === SEL.arrearsPaid) {
-          if (event.keys.length === 3 && event.data.length === 2) {
-            arrearsPaymentsCount += 1;
-          }
-        } else if (selector === SEL.payoutReleased) {
-          if (event.keys.length === 2 && event.data.length === 3) {
-            const reader = new FeltReader(event.data);
-            // Recipient is discarded immediately and never stored or returned.
-            reader.address("recipient");
-            const amount = reader.u256("amount");
-            releasedRounds.add(normalizeFelt(event.keys[1]));
-            totalPaidOut += amount;
-          }
+        if (blockNum > maxEventBlock) {
+          maxEventBlock = blockNum;
         }
       }
-      potsPaidOut += releasedRounds.size;
-    },
-    { signal, onError }
-  );
+      if (isDelta && nextVaults.has(vault)) {
+        continue;
+      }
+      const startBlock =
+        blockNum !== undefined ? Math.max(factoryFromBlock, blockNum) : factoryFromBlock;
+      const prev = newVaultStartBlock.get(vault);
+      if (prev === undefined || startBlock < prev) {
+        newVaultStartBlock.set(vault, startBlock);
+      }
+    }
 
-  const asOfBlock = latestBlock ? latestBlock.blockNumber : maxEventBlock;
-  const asOfTimestamp = latestBlock ? latestBlock.timestamp : fallbackTimestamp;
+    const existingCount = isDelta ? nextVaults.size : 0;
+    const circlesCreated = existingCount + newVaultStartBlock.size;
+    const remainingCapacity = Math.max(0, maxVaults - existingCount);
 
-  return {
-    status: "ok",
-    network: config.network,
-    circlesCreated,
-    circlesStarted,
-    circlesCompleted,
-    paymentsMade: contributionsCount + arrearsPaymentsCount,
-    contributionsCount,
-    arrearsPaymentsCount,
-    potsPaidOut,
-    totalPaidOutBaseUnits: totalPaidOut.toString(),
-    totalPaidOutUsdc: formatUsdcAmount(totalPaidOut),
-    asOfBlock,
-    asOfTimestamp,
-    partial,
+    let newVaultsToScan = Array.from(newVaultStartBlock.entries());
+    if (newVaultsToScan.length > remainingCapacity) {
+      partial = true;
+      newVaultsToScan = newVaultsToScan.slice(0, remainingCapacity);
+    }
+
+    const existingVaultsToScan: Array<[string, number]> = isDelta
+      ? Array.from(nextVaults.keys(), (vault) => [vault, scanFromBlock])
+      : [];
+    const vaultsToScan = isDelta
+      ? [...existingVaultsToScan, ...newVaultsToScan]
+      : newVaultsToScan;
+
+    let circlesStarted = isDelta ? checkpoint!.circlesStarted : 0;
+    let circlesCompleted = isDelta ? checkpoint!.circlesCompleted : 0;
+    let contributionsCount = isDelta ? checkpoint!.contributionsCount : 0;
+    let arrearsPaymentsCount = isDelta ? checkpoint!.arrearsPaymentsCount : 0;
+    let potsPaidOut = isDelta ? checkpoint!.potsPaidOut : 0;
+    let totalPaidOut = isDelta ? checkpoint!.totalPaidOut : BigInt(0);
+
+    for (const [vault] of newVaultsToScan) {
+      if (!nextVaults.has(vault)) {
+        nextVaults.set(vault, {
+          started: false,
+          completed: false,
+          releasedRounds: new Set<string>(),
+        });
+      }
+    }
+
+    await runWithConcurrency(
+      vaultsToScan,
+      concurrency,
+      async ([vault, fromBlock]) => {
+        signal?.throwIfAborted();
+        if (isDelta && sawUnnumberedEvent) return;
+        const scan = await guardedRpc.getEvents({
+          address: vault,
+          keys: [vaultSelectors],
+          fromBlock,
+          toBlock,
+        });
+        signal?.throwIfAborted();
+        if (isDelta && sawUnnumberedEvent) return;
+        if (scan.truncated) {
+          partial = true;
+        }
+        // XST-1: the C-01 top-up can emit a second PayoutReleased for an already-settled round,
+        // so pots are counted as unique rounds per vault. Similarly, each vault can start and
+        // complete at most once even if an RPC replays duplicate events.
+        let state = nextVaults.get(vault);
+        if (!state) {
+          state = { started: false, completed: false, releasedRounds: new Set<string>() };
+          nextVaults.set(vault, state);
+        }
+        for (const event of scan.events) {
+          // Strictly ignore events from any contract other than this factory-registered vault.
+          if (!sameFelt(event.fromAddress, vault) || event.keys.length === 0) {
+            continue;
+          }
+          const blockNum =
+            typeof event.blockNumber === "number" && event.blockNumber >= 0
+              ? event.blockNumber
+              : undefined;
+          if (blockNum === undefined) {
+            sawUnnumberedEvent = true;
+            if (isDelta) return;
+          } else {
+            if (isDelta && (blockNum < fromBlock || blockNum > toBlock!)) {
+              continue;
+            }
+            if (blockNum > maxEventBlock) {
+              maxEventBlock = blockNum;
+            }
+          }
+          const selector = normalizeFelt(event.keys[0]);
+          if (selector === SEL.started) {
+            if (event.keys.length === 1 && event.data.length === 1 && !state.started) {
+              state.started = true;
+              circlesStarted += 1;
+            }
+          } else if (selector === SEL.completed) {
+            if (event.keys.length === 1 && !state.completed) {
+              state.completed = true;
+              circlesCompleted += 1;
+            }
+          } else if (selector === SEL.contributed) {
+            if (event.keys.length === 3 && event.data.length === 2) {
+              contributionsCount += 1;
+            }
+          } else if (selector === SEL.arrearsPaid) {
+            if (event.keys.length === 3 && event.data.length === 2) {
+              arrearsPaymentsCount += 1;
+            }
+          } else if (selector === SEL.payoutReleased) {
+            if (event.keys.length === 2 && event.data.length === 3) {
+              const reader = new FeltReader(event.data);
+              // Recipient is discarded immediately and never stored or returned.
+              reader.address("recipient");
+              const amount = reader.u256("amount");
+              const roundKey = normalizeFelt(event.keys[1]);
+              if (!state.releasedRounds.has(roundKey)) {
+                state.releasedRounds.add(roundKey);
+                potsPaidOut += 1;
+              }
+              totalPaidOut += amount;
+            }
+          }
+        }
+      },
+      { signal, onError }
+    );
+
+    if (isDelta && sawUnnumberedEvent) {
+      return null;
+    }
+
+    const asOfBlock = latestBlock ? latestBlock.blockNumber : maxEventBlock;
+    const asOfTimestamp = latestBlock ? latestBlock.timestamp : fallbackTimestamp;
+
+    if (!partial && latestBlock !== null && !sawUnnumberedEvent && incremental?.onCheckpoint) {
+      incremental.onCheckpoint({
+        asOfBlock,
+        asOfTimestamp,
+        vaults: nextVaults,
+        circlesStarted,
+        circlesCompleted,
+        contributionsCount,
+        arrearsPaymentsCount,
+        potsPaidOut,
+        totalPaidOut,
+      });
+    }
+
+    return buildStatsResponse(
+      config.network,
+      {
+        circlesCreated,
+        circlesStarted,
+        circlesCompleted,
+        contributionsCount,
+        arrearsPaymentsCount,
+        potsPaidOut,
+        totalPaidOut,
+      },
+      asOfBlock,
+      asOfTimestamp,
+      partial
+    );
   };
+
+  const canDelta = Boolean(
+    checkpoint && latestBlock !== null && latestBlock.blockNumber > checkpoint.asOfBlock
+  );
+  if (canDelta) {
+    const deltaResult = await runScan(true);
+    if (deltaResult !== null) return deltaResult;
+    signal?.throwIfAborted();
+  }
+  return (await runScan(false))!;
 }
 
 interface CacheEntry {
@@ -482,15 +652,30 @@ function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
   }
 }
 
+/** Upper bound on in-memory stats cache and checkpoint entries. */
+export const MAX_STATS_CACHE_ENTRIES = 16;
+
+function setBoundedEntry<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
 const statsCache = new Map<string, CacheEntry>();
+const statsCheckpoints = new Map<string, StatsCheckpoint>();
 const statsInFlight = new Map<string, Promise<OnChainStatsOk>>();
 
 /** Upper bound on one full /api/stats scan so statsInFlight can never wedge permanently. */
 export const STATS_SCAN_TIMEOUT_MS = 20_000;
 
-/** Test-only: clears the in-memory stats cache and in-flight map. */
+/** Test-only: clears the in-memory stats cache, checkpoints, and in-flight map. */
 export function resetStatsCacheForTests(): void {
   statsCache.clear();
+  statsCheckpoints.clear();
   statsInFlight.clear();
 }
 
@@ -534,7 +719,7 @@ export async function getCachedOnChainStats(
         );
         signal.throwIfAborted();
         if (shared) {
-          statsCache.set(cacheKey, shared);
+          setBoundedEntry(statsCache, cacheKey, shared, MAX_STATS_CACHE_ENTRIES);
           return shared.value;
         }
       }
@@ -551,7 +736,7 @@ export async function getCachedOnChainStats(
         );
         signal.throwIfAborted();
       }
-      statsCache.set(cacheKey, entry);
+      setBoundedEntry(statsCache, cacheKey, entry, MAX_STATS_CACHE_ENTRIES);
       return value;
     } catch (error) {
       if (!signal.aborted) {
@@ -685,6 +870,14 @@ export async function handleStatsGet(
             if (!scanAbort.signal.aborted) {
               scanAbort.abort(error);
             }
+          },
+          {
+            checkpoint: statsCheckpoints.get(cacheKey),
+            onCheckpoint: (next) => {
+              if (!scanSignal.aborted) {
+                setBoundedEntry(statsCheckpoints, cacheKey, next, MAX_STATS_CACHE_ENTRIES);
+              }
+            },
           }
         );
       },

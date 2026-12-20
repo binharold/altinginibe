@@ -64,6 +64,7 @@ export async function getMetadataDeps(): Promise<MetadataDeps | null> {
       // STRK20 private mode (beta): the private-claim route stays 404 unless it is on.
       strk20: isPrivateModeEnabled(process.env) ? strk20InfrastructureFor(config.network) : null,
       limitVault: (kind, vault, subject) => limitVault(kind, vault, { subject }),
+      cacheImmutableChainReads: true,
     };
     cached = { deps, seeded: seed(deps) };
   }
