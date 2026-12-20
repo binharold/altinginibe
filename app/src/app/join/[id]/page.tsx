@@ -216,6 +216,9 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
   async function handleJoin(method: "email" | "passkey") {
     if (joining) return;
     setJoining(true);
+    // After a successful request the button stays busy until the home screen replaces this page:
+    // a second tap during a slow navigation would send the join request again.
+    let navigating = false;
     try {
       const session =
         method === "email"
@@ -229,9 +232,10 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
         });
       }
 
+      navigating = true;
       router.push(`/?circle=${encodeURIComponent(circle.id)}`);
     } finally {
-      setJoining(false);
+      if (!navigating) setJoining(false);
     }
   }
 
@@ -247,6 +251,8 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
     }
     setJoining(true);
     setJoinError(null);
+    // Stays busy after a successful request until the home screen replaces this page (see handleJoin).
+    let navigating = false;
     try {
       if (!getActiveSigner()) {
         await connectCartridge([circle.id]);
@@ -272,6 +278,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
           ticket: inviteTicketFromHash(window.location.hash) ?? undefined,
         });
       }
+      navigating = true;
       router.push(`/?circle=${encodeURIComponent(circle.id)}`);
     } catch (err) {
       if (err instanceof MetadataError && err.code === "NAME_TAKEN") {
@@ -284,7 +291,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
         );
       }
     } finally {
-      setJoining(false);
+      if (!navigating) setJoining(false);
     }
   }
 

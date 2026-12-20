@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
-import { securityHeaders } from "./src/lib/securityHeaders";
+import { NOINDEX_HEADER, NOINDEX_PAGE_SOURCES, securityHeaders } from "./src/lib/securityHeaders";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
@@ -9,10 +9,14 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
     const values = securityHeaders();
-    return [{
-      source: "/:path*",
-      headers: Object.entries(values).map(([key, value]) => ({ key, value })),
-    }];
+    return [
+      {
+        source: "/:path*",
+        headers: Object.entries(values).map(([key, value]) => ({ key, value })),
+      },
+      // Invite-only: circle and invite pages are never indexed (src/lib/securityHeaders.ts).
+      ...NOINDEX_PAGE_SOURCES.map((source) => ({ source, headers: [NOINDEX_HEADER] })),
+    ];
   },
   // Server-side hosting marker, baked at build time (see src/lib/hostingPlatform.ts).
   // Netlify sets NETLIFY=true during the build but not inside functions at runtime, so the

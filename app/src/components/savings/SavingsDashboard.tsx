@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toCircleTxError } from "@/lib/chain/errors";
 import {
   eventHistoryNotice,
@@ -64,6 +64,7 @@ export function SavingsDashboard({
   const [refreshingSession, setRefreshingSession] = useState(false);
   const [sessionRefreshed, setSessionRefreshed] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const restoreLeaveFocus = useRef(false);
   const [mountedAt] = useState(() => Math.floor(Date.now() / 1000));
   const [newFirstDate, setNewFirstDate] = useState(() => {
     const defaultDays = details.circle.periodKind === "Weekly" ? 3 : 14;
@@ -575,18 +576,43 @@ export function SavingsDashboard({
             <>
               <p className="text-xs text-slate-600">{t("leaveHint")}</p>
               {!confirmLeave ? (
-                <button type="button" className={SECONDARY} onClick={() => setConfirmLeave(true)}>
-                  {t("leaveButton")}
-                </button>
-              ) : (
                 <button
                   type="button"
                   className={SECONDARY}
-                  disabled={actionBusy}
-                  onClick={() => run("leave", () => service.leaveCircle(circle.id, me.address))}
+                  ref={(el) => {
+                    // Back from "Stay in circle": keyboard focus returns to this button.
+                    if (el && restoreLeaveFocus.current) {
+                      restoreLeaveFocus.current = false;
+                      el.focus();
+                    }
+                  }}
+                  onClick={() => setConfirmLeave(true)}
                 >
-                  {t("leaveConfirm")}
+                  {t("leaveButton")}
                 </button>
+              ) : (
+                // "Stay" takes the place of the first button, so a double tap cannot confirm.
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={SECONDARY}
+                    autoFocus
+                    onClick={() => {
+                      restoreLeaveFocus.current = true;
+                      setConfirmLeave(false);
+                    }}
+                  >
+                    {tHome("leaveCancelButton")}
+                  </button>
+                  <button
+                    type="button"
+                    className={SECONDARY}
+                    disabled={actionBusy}
+                    onClick={() => run("leave", () => service.leaveCircle(circle.id, me.address))}
+                  >
+                    {t("leaveConfirm")}
+                  </button>
+                </div>
               )}
             </>
           ) : (

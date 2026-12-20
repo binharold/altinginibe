@@ -284,12 +284,18 @@ export function SavingsCreateForm({
         </div>
       </div>
       <div>
-        <span className={LABEL_CLASS}>{tCreate("periodLabel")}</span>
-        <div className="mt-1.5 grid min-h-[44px] grid-cols-2 rounded-xl bg-slate-100 p-1">
+        <span id="savings-period-label" className={LABEL_CLASS}>{tCreate("periodLabel")}</span>
+        <div
+          role="group"
+          aria-labelledby="savings-period-label"
+          className="mt-1.5 grid min-h-[44px] grid-cols-2 rounded-xl bg-slate-100 p-1"
+        >
           {(["Weekly", "Monthly"] as const).map((kind) => (
             <button
               key={kind}
               type="button"
+              // The choice is shown by colour only; screen readers hear "pressed".
+              aria-pressed={periodKind === kind}
               onClick={() => handlePeriodChange(kind)}
               className={`rounded-lg py-2 text-xs font-semibold transition-all ${
                 periodKind === kind ? "bg-teal-700 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
