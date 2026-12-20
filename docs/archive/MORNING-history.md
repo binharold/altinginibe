@@ -408,3 +408,48 @@ Genel temizlikte `docs/MORNING.md` sadeleştirilirken buraya kelimesi kelimesine
   - sağlayıcı işlemi açıkça reddederse sponsor kotasının geri verilmesi.
 - Değiştirilmeyen 2 madde ve nedenleri: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
 - İsterseniz PR'ı GitHub'da inceleyip birleştirin.
+
+---
+
+# Sabah notu · 4 Aralık 2026 (20 Aralık'ta buraya taşındı)
+
+## Yeni: 4 Aralık takip PR'ı (açık, birleştirilmedi)
+
+- **PR #33 birleşti** (14 bulguluk incelemenin düzeltmeleri).
+- **Bu PR'da:**
+  - Davet linki olan biri, bir çemberdeki isim kaydı ve görüntüleme sınırını doldurup diğer üyeleri engelleyemiyor (bulgu 4).
+  - Sayfa güvenlik kuralı (CSP) artık varsayılan olarak **zorunlu** (bulgu 14). Telefonda giriş/ödeme bozulursa Netlify'da `CSP_SCRIPT_POLICY` = `report` girip **Clear cache and deploy** yapın ve ajana söyleyin.
+  - Cüzdan, gizli mod (STRK20) ve ortak (partner) kodu baştan sona okundu:
+    - gizli mod artık her çemberi bağlamadan önce kasayı tam doğruluyor;
+    - ortak istemciye tutarı zincirden okuyan güvenli ödeme fonksiyonu eklendi.
+  - **V2 davet biletleri uygulamaya bağlandı**, ama varsayılan kapalı (`NEXT_PUBLIC_INVITE_TICKETS`). Yerel zincirde uçtan uca çalışıyor.
+- **Yapamadıklarım:**
+  - V2'yi Sepolia'ya kurmak: deployer anahtarınız burada yok.
+  - Cartridge passkey imzasının 128 alan sınırına sığdığını gerçek cüzdan olmadan doğrulamak. Tarayıcıya göre imza uzayabiliyor; sığmazsa uygulama bileti kaydetmiyor.
+  - 50 eski dalı silmek: oturumun GitHub erişimi silmeyi reddetti (403). Dalları https://github.com/binharold/altinginibe/branches adresinden siz silin; liste [archive/branches.md](archive/branches.md)'de.
+- Ayrıntılar: [reviews/audit-2026-12-04-response.md](reviews/audit-2026-12-04-response.md).
+
+## Şu anki durum (2 Aralık akşam)
+
+- **Ad: Crewturn.** Alan adlarını almak ve marka araştırması sizde (aşağıda **Marka**). Depo adı ve klasörler `altinginibe` olarak kaldı.
+- **Bugün eksik listesinin tamamı ele alındı.** 5 PR birleşti: #22, #23, #25, #26, #27 (#24 README sizin hesabınızdan). Hepsinde GitHub testleri yeşildi.
+- **Yeni gelenler (`main`'de):**
+  - kilitli birikim modunun uygulama ekranları ([PR #22](https://github.com/binharold/altinginibe/pull/22));
+  - son kişi ödemese de turu kapatıp parayı sırası gelene gönderen otomatik kapatıcı ([PR #23](https://github.com/binharold/altinginibe/pull/23); [DEPLOY.md → Round keeper](DEPLOY.md#round-keeper-scriptskeepersh));
+  - her açılışta değişen anahtarlı sayfa güvenlik kuralı (CSP) ve sponsorlu işlemlerin tam bir kez sayılması ([PR #25](https://github.com/binharold/altinginibe/pull/25));
+  - tutarlar "$25" olarak ([PR #26](https://github.com/binharold/altinginibe/pull/26));
+  - lisanslı para yatırma/çekme altyapısı, ortak (white-label) istemcisi ve e-posta girişi kontrolü ([PR #27](https://github.com/binharold/altinginibe/pull/27)).
+- **Kontrat V2 `main`'de (4 Aralık, sizin isteğinizle birleşti):** [PR #28](https://github.com/binharold/altinginibe/pull/28).
+  - Ne yapıyor: davetler organizatörün imzaladığı, süresi dolan ve iptal edilebilen biletlerle; reddedilen kişi tekrar başvuramıyor.
+  - Eski kontrat hiç değişmedi. V2 hiçbir yere kurulmadı, uygulama henüz kullanmıyor.
+- **Testler:**
+  - 106 kontrat testi (V2 PR'ında 114);
+  - 95 dosyada 1154 uygulama testi;
+  - 5 tarayıcı testi;
+  - yerel zincirde uçtan uca test: **RESULT: OK**.
+- **Yapamadıklarım:**
+  - Eski dalları silmek oturumun güvenlik kontrolüne ikinci kez takıldı; adımlar aşağıda 2. maddede.
+  - Gerçek cüzdanla STRK20 testi ve telefon testi sizde. Gizli mod için 213 sahte cüzdan testi geçiyor.
+- **Birikim kasası:** Sepolia'da kilit 3 Aralık 15:53'te (Türkiye saati) açılıyor (aşağıda 3. madde).
+- **Vercel kaldırıldı (2 Aralık):** Vercel'i iptal ettiğiniz için Vercel desteği koddan ve rehberlerden silindi; site yalnızca Netlify'da çalışır. Vercel hesabında bir şey yapmanız gerekmiyor.
+- Önceki durum notları kelimesi kelimesine arşivde: [archive/MORNING-history.md](archive/MORNING-history.md).
