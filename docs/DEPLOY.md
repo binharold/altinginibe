@@ -178,7 +178,7 @@ The repo-root `netlify.toml` sets the base directory (`base = "app"`), the build
 1. Open https://app.netlify.com/signup and sign up with your GitHub account. Choose the **Free** plan (300 credits/month with a hard limit; "You'll never be charged for the Free plan").
 2. In the dashboard choose **Add new project** → **Import a Git repository** → **GitHub**, follow the authorization prompts, and pick `binharold/altinginibe`.
    - If the repo is not in the list, select **Configure Netlify on GitHub** and grant the Netlify GitHub App access to `binharold/altinginibe` ("Only select repositories" is enough). Access can be changed later at https://github.com/settings/installations. ([Repository permissions](https://docs.netlify.com/build/git-workflows/repo-permissions-linking/))
-3. Keep the detected settings (they come from `netlify.toml`) and deploy. The first deploy runs without the variables below and shows a mock or read-only app; that is expected. The project gets an address `https://<name>.netlify.app`; you can change `<name>` in the project settings.
+3. Keep the detected settings (they come from `netlify.toml`) and deploy. The project gets an address `https://<name>.netlify.app`; you can change `<name>` in the project settings. Until the variables of step 3 are set and the site is redeployed, every page answers HTTP 500 ("Mock wallet mode is disabled in production"): without `NEXT_PUBLIC_WALLET_MODE` the app would fall back to its simulated mode, which a production build refuses. That is expected.
 
 ### 2. Free Upstash Redis (off-chain metadata store)
 
@@ -226,7 +226,7 @@ PAYMASTER_DAILY_EXECUTION_BUDGET=<number>
 
 Before you set `PAYMASTER_API_KEY`, also set a spending cap in the paymaster provider's own dashboard. The app's daily budget is counted in Redis and refuses sponsored executions (HTTP 503) when Redis is missing or failing, but the provider's cap is the outer limit on real cost.
 
-Leave `BLOCKED_COUNTRIES` unset to keep the default `IN,GH,ZA`. If you set it (or `GEO_MISSING_POLICY`), use **All scopes** so both the edge function and the server functions see it. Write two-letter codes separated by commas (for example `IN,GH,ZA,PK`); if any entry is malformed, the valid entries are added to `IN,GH,ZA` and a warning is logged once, so a typo never unblocks a default country. Do not set `PAYMASTER_ALLOW_SELF_HOSTED`, `TRUST_GEO_HEADER_IN_DEV` or `ALLOW_MOCK_IN_PRODUCTION` on Netlify.
+Leave `BLOCKED_COUNTRIES` unset to keep the default `IN,GH,ZA`. If you set it (or `GEO_MISSING_POLICY`), use **All scopes** so both the edge function and the server functions see it. Write two-letter codes separated by commas (for example `IN,GH,ZA,PK`). A valid list replaces the default, so always keep `IN,GH,ZA` in it. If any entry is malformed, the valid entries are added to `IN,GH,ZA` and a warning is logged once, so a typo never unblocks a default country. Do not set `PAYMASTER_ALLOW_SELF_HOSTED`, `ALLOW_MOCK_IN_PRODUCTION`, `METADATA_STORE`, `METADATA_FILE` or `OFFCHAIN_SEED_FILE` on Netlify.
 
 ### 4. Redeploy and check
 
@@ -243,7 +243,7 @@ Check each item after the first real deploy:
 - **(c) Optional VPN check (`IN`, `GH` or `ZA`):** with a VPN exit in India, Ghana or South Africa, pages redirect to `/blocked` and `/api/paymaster` returns HTTP `451`.
 - **(d) If everyone is redirected to `/blocked`:** check that the deploy is from the latest `main` and that `country-gate` appears in the deploy's Edge Functions list. Do not work around this with `GEO_MISSING_POLICY=allow`.
 - **(e) If gasless (sponsored) transactions return HTTP `429` for everyone:** open **Netlify → Logs → Functions** and look for the text `[paymaster] Netlify edge meta header is not bound to this request`; it means the edge and server request IDs differ — record it as a bug to fix.
-- **(f) Optional API 404 check:** `curl -s -i -X POST -H 'content-type: application/json' --data '{}' https://<name>.netlify.app/api/circles/0x0123abc/view | head -5` returns HTTP `404`. A JSON body (`{"error":"Not found."}`) or the HTML not-found page are both fine: the app reads the status code, so a wrong invite is still handled as "not found" (finding F1 in [notes/netlify-local-smoke.md](notes/netlify-local-smoke.md)). Record which one you saw.
+- **(f) Optional API 404 check:** `curl -s -i -X POST -H 'content-type: application/json' --data '{}' https://<name>.netlify.app/api/circles/0x0123abc/view | head -5` returns HTTP `404`. A JSON body (`{"error":"Not found."}`) or the HTML not-found page are both fine: the app reads the status code, so a wrong invite is still handled as "not found" (finding F1 in the [archived local smoke note](archive/notes/netlify-local-smoke-2026-11-29.md)). Record which one you saw.
 - **(g) Security headers check (no duplicates):** run `curl -sI https://<site>/` and verify that each security header (`x-frame-options`, `x-content-type-options`, `referrer-policy`, `strict-transport-security`, `permissions-policy`, `content-security-policy`, `content-security-policy-report-only`) appears **exactly once**. The report-only line holds the page script policy with a `'nonce-…'` that changes on every request ([Page script policy](#page-script-policy-csp_script_policy)):
 
   ```sh
@@ -262,9 +262,30 @@ Every page response carries a script policy with a fresh nonce (`src/proxy.ts`, 
 
 - **Everyone lands on `/blocked`.** The country block fails closed in production when no trusted geo data is present. On Netlify the `country-gate` edge function reads Netlify's own geo data; see [notes/netlify-hosting.md](notes/netlify-hosting.md) for how it is detected and which data is trusted. Check that the site is deployed from this repo with `netlify.toml` (not a manual upload of a build folder) and that the deploy log lists `country-gate`. Do not "fix" it with `GEO_MISSING_POLICY=allow`: that would let blocked countries through whenever geo data is missing. Visitors from `IN`, `GH` and `ZA` (or the `BLOCKED_COUNTRIES` list) are blocked on purpose; a VPN exit in one of those countries is blocked too.
 - **HTTP 503 `metadata store not configured`.** On Netlify, metadata writes need a complete Upstash pair. Check that both `UPSTASH_REDIS_REST_URL` (starting with `https://`) and `UPSTASH_REDIS_REST_TOKEN` are set, have no extra spaces or quotes, are not prefixed with `NEXT_PUBLIC_`, and are saved with **All scopes** (which includes Functions). Then trigger a new deploy. The app never falls back to an ephemeral file on Netlify.
-- **Paymaster 503 (`/api/paymaster`).** Sponsorship is off unless both `PAYMASTER_API_KEY` and `PAYMASTER_URL` are set as server-only variables; `GET /api/paymaster` then reports `{ "sponsored": false }`. Set both and redeploy. Requests over the per-client or overall rate limit are refused too; wait a minute and retry. Details: [Paymaster sponsorship](#paymaster-sponsorship-apipaymaster-and-shared-rate-limiting) and [notes/netlify-hosting.md](notes/netlify-hosting.md).
+- **Paymaster 501 or 503 (`/api/paymaster`).** Sponsorship is off unless both `PAYMASTER_API_KEY` and `PAYMASTER_URL` are set as server-only variables: `GET /api/paymaster` reports `{ "sponsored": false }` and sponsored calls answer 501 `Paymaster sponsorship is not configured.` Set both and redeploy. A 503 means Redis is missing or failing (the daily budgets are counted there). A 429 means a rate limit (wait a minute) or a daily budget is used up (the reply says which). Details: [Paymaster sponsorship](#paymaster-sponsorship-apipaymaster-and-shared-rate-limiting) and [notes/netlify-hosting.md](notes/netlify-hosting.md).
 - **App shows old addresses or mock mode.** A `NEXT_PUBLIC_*` value changed but the build cache was reused. Use **Trigger deploy** → clear cache and deploy.
 - **"history unavailable" for join requests, late flags or payouts.** `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` is missing; add it and clear cache and deploy.
+
+## Environment variable reference
+
+Every variable the app reads, with the template in `app/.env.example` (a Vitest check keeps the three lists in step). "Build" values are baked in by `npm run build`, so change them and then **Clear cache and deploy**; "runtime" values are read by the server functions on each request. Only `NEXT_PUBLIC_*` values reach the browser, plus the two build flags marked below; no secret may ever get a `NEXT_PUBLIC_` name.
+
+| Variable | Read | Netlify (Sepolia) |
+| --- | --- | --- |
+| `NEXT_PUBLIC_WALLET_MODE`, `NEXT_PUBLIC_STARKNET_NETWORK`, `NEXT_PUBLIC_STARKNET_RPC_URL`, `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS`, `NEXT_PUBLIC_USDC_TOKEN_ADDRESS`, `NEXT_PUBLIC_VAULT_CLASS_HASH`, `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK`, `NEXT_PUBLIC_APP_URL` | build, browser and server | required: values in [step 3](#3-environment-variables) |
+| `NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS`, `NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH`, `NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK` | build | optional, all three or none: date-locked savings circles (Sepolia values in `app/.env.example`) |
+| `NEXT_PUBLIC_INVITE_TICKETS` | build | leave empty: V2 is not deployed on Sepolia ([V2 invite tickets](#v2-invite-tickets-next_public_invite_tickets-off-by-default)) |
+| `NEXT_PUBLIC_PRIVATE_MODE` | build | leave empty (STRK20 beta, off by default; [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md)) |
+| `NEXT_PUBLIC_BRAND_NAME`, `NEXT_PUBLIC_BRAND_COLOR` | build | optional white-label ([WHITE_LABEL.md](WHITE_LABEL.md)) |
+| `NEXT_PUBLIC_RAMP_PROVIDER` | build | leave empty; `mock` is a testnet demo that mints test USDC ([RAMPS.md](RAMPS.md)) |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | runtime, server only (secret) | required ([step 2](#2-free-upstash-redis-off-chain-metadata-store)) |
+| `PAYMASTER_FORWARDER_ADDRESS`, `PAYMASTER_API_KEY`, `PAYMASTER_URL`, `PAYMASTER_DAILY_EXECUTION_BUDGET` | runtime, server only (key is secret) | optional sponsorship ([Paymaster](#paymaster-sponsorship-apipaymaster-and-shared-rate-limiting)) |
+| `BLOCKED_COUNTRIES`, `GEO_MISSING_POLICY` | runtime, edge function and server | leave unset (default `IN,GH,ZA`, fail closed) |
+| `CSP_SCRIPT_POLICY` | build, server | leave unset; `report` only as a rollback ([Page script policy](#page-script-policy-csp_script_policy)) |
+| `ALLOW_MOCK_IN_PRODUCTION` | build, browser and server | never on a public site; `1` only for a private mock preview on devnet or Sepolia |
+| `PAYMASTER_ALLOW_SELF_HOSTED`, `METADATA_STORE`, `METADATA_FILE`, `OFFCHAIN_SEED_FILE` | runtime, server | never on Netlify (local trials, devnet demo data) |
+
+Local production check without an account (Node 22, from `app/`): export the public values of step 3, run `npx next build`, then `GEO_MISSING_POLICY=allow METADATA_STORE=memory npx next start -p 3000`. Without `GEO_MISSING_POLICY=allow` every page redirects to `/blocked` and `/api/*` answers 451, because off Netlify no country is trusted ([notes/netlify-hosting.md](notes/netlify-hosting.md)).
 
 ## Off-chain metadata store (Redis)
 

@@ -35,8 +35,8 @@ flowchart LR
     UI["Next.js + Tailwind + i18n (EN)"]
   end
 
-  subgraph Edge["Edge / server (Next.js middleware + API routes)"]
-    GEO["Country gate<br/>IP country header vs BLOCKED_COUNTRIES"]
+  subgraph Edge["Edge / server (Netlify edge function + Next.js API routes)"]
+    GEO["Country gate<br/>Netlify geo vs BLOCKED_COUNTRIES"]
     INV["Invite service<br/>invite codes, display names (off-chain)"]
   end
 
@@ -68,13 +68,13 @@ Text summary:
   - `CircleFactory` deploys one `CircleVault` per circle. It has no owner and no upgrade path. The token (USDC, mock USDC on testnets) is fixed when the factory is deployed; `is_circle(vault)` proves a vault came from this factory.
   - `CircleVault` holds the contributions of one circle and runs its rules: membership, order confirmation, deadlines, independent rounds, late flags, payout release, exit.
   - No admin, pause, upgrade or sweep. Bugs cannot be patched after deploy, so contracts must be small and heavily tested.
-- **App (`/app`)**: Next.js PWA, Tailwind, i18n (EN only for now, structure ready for more locales).
-  - Login and gasless transactions via Starkzap SDK with an AVNU or Cartridge paymaster. Keys are read from env vars; with no key the app falls back to a local test wallet (devnet).
+- **App (`/app`)**: Next.js PWA, Tailwind, i18n (English, Urdu, Tagalog).
+  - Sign-in and gasless transactions on Sepolia via Starkzap with the Cartridge Controller passkey (Cartridge sponsors its session policies; no app key). A server-only AVNU paymaster proxy (`/api/paymaster`) is optional. On devnet the app uses a local test wallet over the predeployed accounts.
   - Times stored on-chain as UTC unix seconds. The app computes the deadline schedule in the circle's home timezone and renders dates in each user's local timezone.
   - Trust boundary: neither we, our backend nor any API key can sign for a user's account; the paymaster only sponsors calls the user signed (signer: Cartridge Controller passkey first; email login stays open until a non-custodial option is cleared, see DECISIONS.md D11 and the 2026-11-29 signer line).
 - **Edge**: Netlify's edge function reads the platform's country (`context.geo`) and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`); off Netlify, production fails closed.
 - **Off-chain store**: invite codes, display names and the circle's home timezone only. It never holds money or keys.
-- **Keeper (Phase 3+)**: an app-run job may call the permissionless `settle_round` / `release_payout`; it has no special rights, anyone can do the same.
+- **Keeper**: `scripts/keeper.sh`, run by the owner (for example from cron), calls the permissionless `settle_round` / `release_payout`; it has no special rights, anyone can do the same. No hosted scheduler.
 - **Networks**: starknet-devnet first (end-to-end), then Sepolia. Never mainnet.
 - **On/off-ramps**: out of the app's custody path; members use licensed exchanges / on-ramps. See `docs/RAMPS.md`.
 
@@ -148,7 +148,7 @@ This plan only summarizes it.
 | Money | Only in each vault and in members' own accounts | Red line 1: never in our accounts |
 
 Privacy note: on-chain data (addresses, amounts, who paid) is public on Starknet in the MVP.
-STRK20 privacy is planned for the next version to hide balances and membership from the public.
+STRK20 private mode (beta, off by default) lets a member use a per-circle shadow account so the main wallet is not linked to the vault: [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md).
 
 ## 5. RFP to product mapping
 
@@ -162,13 +162,13 @@ STRK20 privacy is planned for the next version to hide balances and membership f
 | Invite-only, no listing/search/matching/advertising | Invite links via WhatsApp/Telegram/SMS; no discovery UI or API | app |
 | No bidding circles | No auction or discount-for-early-payout feature | contracts, app |
 | No yield; no money-convertible credits | No DeFi integrations; no points system | contracts, app |
-| Block countries that license organizers: IN, GH, ZA (a start, not complete) | Edge country gate with configurable `BLOCKED_COUNTRIES`; list reviewed with lawyers | app (middleware), LEGAL_QUESTIONS.md |
-| App hides crypto: email/passkey, no seed phrase, no gas | Starkzap SDK + AVNU or Cartridge paymaster; local test wallet fallback | app |
-| Date-locked savings mode | Next version | Phase 5+ backlog |
+| Block countries that license organizers: IN, GH, ZA (a start, not complete) | Edge country gate with configurable `BLOCKED_COUNTRIES`; list reviewed with lawyers | app (Netlify edge function), LEGAL_QUESTIONS.md |
+| App hides crypto: email/passkey, no seed phrase, no gas | Starkzap + Cartridge passkey (email sign-in "coming soon"); local test wallet on devnet | app |
+| Date-locked savings mode | `SavingsVault`, in the app and on Sepolia | contracts, app |
 | Licensed money companies for bank <-> digital dollar and identity checks | Members use licensed ramps; we document which ones per country | RAMPS.md |
 | First corridors: UK <-> Pakistan, Gulf <-> Philippines | Ramps and legal research start with UK, Pakistan, Gulf, Philippines | RAMPS.md, LEGAL_QUESTIONS.md |
-| Optional privacy (hide balances/membership publicly) | STRK20 privacy in next version | backlog |
-| A rail existing circle companies can adopt | Open contracts and interface doc; white-label later | backlog |
+| Optional privacy (hide balances/membership publicly) | STRK20 private mode (beta, off by default) | app, STRK20_PRIVATE_MODE.md |
+| A rail existing circle companies can adopt | Open contracts and interface doc; white-label build settings and partner client | WHITE_LABEL.md, PARTNER_SDK.md |
 
 ## 6. "What if the recipient runs away?"
 
@@ -194,7 +194,7 @@ Rejected options: credit lines, loans, insurance products, interest, collateral 
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **0. Setup** | Repo rules (AGENTS.md, CLAUDE.md, GEMINI.md), `.gitignore`, `scripts/setup.sh`, `scripts/verify.sh`, GitHub Actions CI (staged at `scripts/ci/github-ci.yml` until the token has `workflow` scope); docs (PLAN, DECISIONS, STATUS, MORNING); Scarb / Starknet Foundry / starknet-devnet install and `/contracts` skeleton; `docs/CONTRACT_INTERFACE.md`; `/app` PWA skeleton with mock data; RAMPS.md and LEGAL_QUESTIONS.md | `scripts/verify.sh` passes locally and in CI |
+| **0. Setup** | Repo rules (AGENTS.md, CLAUDE.md, GEMINI.md), `.gitignore`, `scripts/setup.sh`, `scripts/verify.sh`, GitHub Actions CI (template `scripts/ci/github-ci.yml`, live in `.github/workflows/ci.yml`); docs (PLAN, DECISIONS, STATUS, MORNING); Scarb / Starknet Foundry / starknet-devnet install and `/contracts` skeleton; `docs/CONTRACT_INTERFACE.md`; `/app` PWA skeleton with mock data; RAMPS.md and LEGAL_QUESTIONS.md | `scripts/verify.sh` passes locally and in CI |
 | **1. Contracts + review** | `CircleFactory`, `CircleVault`, mock USDC; full snforge test suite; independent review by a different account than the author | Tests cover: late payment, never paying, recipient stops paying after payout, exit, double payment, wrong amount, out-of-order withdrawal, reentrancy, rounding, closing the last round. Review findings resolved |
 | **2. App + Starkzap** | Real contract calls; Starkzap email/passkey login; AVNU or Cartridge paymaster behind env vars; local test wallet fallback; country gate middleware | Lint, build and app tests pass; works with fallback wallet without any API key |
 | **3. Devnet e2e** | Full circle lifecycle on starknet-devnet: create, invite, join, approve, order + confirm, start, contribute, release, late, settle, exit, complete; optional keeper | Automated e2e script passes in `verify.sh e2e` (a Phase 0 smoke test already runs there) |
@@ -205,11 +205,12 @@ Never mainnet in any phase. No real money, no paid services.
 
 ## 8. Next version (after MVP)
 
-- Date-locked savings mode (contributions locked until a chosen date: holiday, wedding, Eid).
-- STRK20 privacy for balances and membership.
+Already built since this plan was written: date-locked savings mode (`SavingsVault`), STRK20 private
+mode (beta), Urdu and Tagalog, white-label build settings and a partner client. Still open:
+
 - Recipient-protection options from section 6.
-- More UI languages (i18n is ready).
-- White-label support for licensed circle companies.
+- More UI languages, reviewed by native speakers.
+- A real-phone passkey test and a first public testnet deploy (docs/STATUS.md, open items).
 
 ## 9. Brand name proposals
 

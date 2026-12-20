@@ -10,13 +10,13 @@ Both settings are read when the app is built. See `app/.env.example`.
 
 | Setting | Example | Effect |
 |---|---|---|
-| `NEXT_PUBLIC_BRAND_NAME` | `Oraan Circles` | Product name in the header, browser tab, home-screen app (`/manifest.webmanifest`), blocked page, invite warnings and calendar reminders. It must be 1 to 40 characters: letters of any script, digits, spaces and `. ' & -`. Leave it empty to use the default name in each language ("Savings Circle", "بچت کمیٹی", "Paluwagan"). An invalid value falls back to the default. |
+| `NEXT_PUBLIC_BRAND_NAME` | `Oraan Circles` | Product name in the header, browser tab, home-screen app (`/manifest.webmanifest`), blocked page, invite warnings and calendar reminders. It must be 1 to 40 characters: letters of any script, digits, spaces and `. ' & -`. Leave it empty to use the default name, Crewturn (the same in every language). An invalid value falls back to the default. |
 | `NEXT_PUBLIC_BRAND_COLOR` | `#1d4ed8` | Primary colour, which becomes the app's accent. The other shades are mixed from it. It must be `#rrggbb`; anything else falls back to the default `#0f766e`. |
 
 A partner can also:
 - replace the app icons in `app/public/icons/`;
 - choose its own domain;
-- set the blocked-country list (`BLOCKED_COUNTRIES`, see `docs/DEPLOY.md`). The list replaces the default `IN,GH,ZA`, so a partner should keep those three and add the countries its own legal review requires.
+- set the blocked-country list (`BLOCKED_COUNTRIES`, see `docs/DEPLOY.md`). A valid list replaces the default `IN,GH,ZA`, so a partner must keep those three and add the countries its own legal review requires.
 
 ## What never changes
 

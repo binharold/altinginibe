@@ -15,7 +15,7 @@ import {
 /**
  * Messages used when an error response has no JSON `error` field. Some hosts replace the
  * route's JSON error body: the Netlify Next.js adapter was seen serving the HTML not-found
- * page for a JSON 404 (docs/notes/netlify-local-smoke.md, F1). The status code still
+ * page for a JSON 404 (docs/archive/notes/netlify-local-smoke-2026-11-29.md, F1). The status code still
  * arrives, so the client keeps the server's meaning instead of a generic failure.
  */
 const STATUS_MESSAGES: Readonly<Record<number, string>> = {
