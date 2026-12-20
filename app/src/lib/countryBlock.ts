@@ -21,10 +21,15 @@ export interface GeoEnv {
   [HOSTING_PLATFORM_ENV]?: string;
 }
 
+/** Configured values already warned about, so a typo is logged once, not on every request. */
+const warnedBlockedValues = new Set<string>();
+
 /**
  * Parses a comma-separated ISO 3166-1 alpha-2 country code list.
- * Invalid entries are warned and ignored; empty or all-invalid input falls back
- * to DEFAULT_BLOCKED_COUNTRIES ("IN,GH,ZA").
+ * Empty input falls back to DEFAULT_BLOCKED_COUNTRIES ("IN,GH,ZA"). A list with any invalid
+ * entry is a broken setting: it is warned (once per value) and the valid entries are added to
+ * the defaults, so a typo such as "IN,GH;ZA" can never unblock a default country (audit
+ * 2026-12-20, S-3). A list in which every entry is valid is used as written.
  */
 export function parseBlockedCountries(envValue?: string): Set<string> {
   const raw =
@@ -32,19 +37,30 @@ export function parseBlockedCountries(envValue?: string): Set<string> {
       ? envValue
       : DEFAULT_BLOCKED_COUNTRIES;
   const validCodes: string[] = [];
+  const invalid: string[] = [];
 
   for (const part of raw.split(",")) {
     const code = part.trim().toUpperCase();
     if (code.length === 0) continue;
     if (!ISO_ALPHA2_RE.test(code)) {
-      console.warn(
-        `[countryBlock] Ignoring invalid ISO-3166-1 alpha-2 country code: "${part.trim()}"`
-      );
+      invalid.push(part.trim());
       continue;
     }
     validCodes.push(code);
   }
 
+  if (invalid.length > 0) {
+    if (!warnedBlockedValues.has(raw)) {
+      if (warnedBlockedValues.size >= 16) warnedBlockedValues.clear();
+      warnedBlockedValues.add(raw);
+      console.warn(
+        `[countryBlock] Ignoring invalid ISO-3166-1 alpha-2 country code(s): ${invalid
+          .map((entry) => `"${entry}"`)
+          .join(", ")}; the default blocked countries (${DEFAULT_BLOCKED_COUNTRIES}) stay blocked.`
+      );
+    }
+    return new Set([...validCodes, ...DEFAULT_BLOCKED_COUNTRIES.split(",")]);
+  }
   if (validCodes.length === 0) {
     return new Set(DEFAULT_BLOCKED_COUNTRIES.split(","));
   }

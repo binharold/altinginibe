@@ -22,6 +22,11 @@ export interface ChainReceipt {
   transactionHash: string;
   /** "SUCCEEDED" | "REVERTED" */
   executionStatus: string;
+  /**
+   * "ACCEPTED_ON_L2" | "ACCEPTED_ON_L1" once final; "PRE_CONFIRMED" (or another value) while the
+   * node only holds a pre-confirmed block. Absent when the node did not say.
+   */
+  finalityStatus?: string;
   revertReason?: string;
   events: ChainEvent[];
 }
@@ -141,6 +146,7 @@ function toChainReceipt(transactionHash: string, raw: unknown): ChainReceipt {
   return {
     transactionHash,
     executionStatus: String(value.execution_status ?? "UNKNOWN"),
+    ...(typeof value.finality_status === "string" ? { finalityStatus: value.finality_status } : {}),
     revertReason: typeof value.revert_reason === "string" ? value.revert_reason : undefined,
     events,
   };
