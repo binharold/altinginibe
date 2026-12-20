@@ -32,11 +32,12 @@ describe("countryBlock & proxy.ts regional gate (A-06, A-17)", () => {
     expect(parseBlockedCountries("   ")).toEqual(blocked);
   });
 
-  it("logs a warning and ignores invalid ISO-3166-1 alpha-2 entries", () => {
+  it("logs a warning and ignores invalid ISO-3166-1 alpha-2 entries (defaults stay blocked)", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const parsed = parseBlockedCountries("IND, India, GB, 12");
     expect(warnSpy).toHaveBeenCalled();
-    expect(Array.from(parsed)).toEqual(["GB"]);
+    // Audit 2026-12-20 S-3: a broken list adds its valid entries to the defaults.
+    expect(Array.from(parsed)).toEqual(["GB", "IN", "GH", "ZA"]);
     warnSpy.mockRestore();
   });
 

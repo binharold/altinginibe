@@ -444,6 +444,9 @@ export function predictNetPayout(
   return totalAfter - netted * contribution;
 }
 
+/** Finality statuses after which a receipt no longer changes (RPC 0.9). */
+const FINAL_TX_STATUSES: ReadonlySet<string> = new Set(["ACCEPTED_ON_L2", "ACCEPTED_ON_L1"]);
+
 /**
  * Failures that come from approve/contribute themselves, so a resubmission
  * without release_payout would fail the same way (no pointless second prompt).
@@ -525,6 +528,12 @@ export class StarknetCircleService implements CircleService {
   private readonly sleep: (ms: number) => Promise<void>;
   /** Vaults created on this device whose register write has not succeeded yet (F-B). */
   private readonly pendingSetups = new Map<Address, PendingSetup>();
+  /**
+   * create_circle transactions whose receipt wait failed after the wallet returned a hash,
+   * keyed by organizer, factory and calldata (audit 2026-12-20, S-1). Kept in memory for the
+   * open tab, like pendingSetups.
+   */
+  private readonly unconfirmedCreates = new Map<string, string>();
   private readonly slotWaitTimeoutMs: number;
   private readonly ensureSessionCovers?: (vault: Address) => Promise<void>;
   private readonly displayNames: DisplayNameStore;
@@ -1109,14 +1118,15 @@ export class StarknetCircleService implements CircleService {
   private async trackSubmission(
     id: number,
     label: string,
-    submit: () => Promise<{ transactionHash: string }>
+    submit: () => Promise<{ transactionHash: string }>,
+    wait: (transactionHash: string) => Promise<ChainReceipt> = (h) => this.rpc.waitForTransaction(h)
   ): Promise<ChainReceipt> {
     txStatusBus.emit({ id, label, status: "pending" });
     let transactionHash: string | undefined;
     try {
       ({ transactionHash } = await submit());
       txStatusBus.emit({ id, label, status: "pending", transactionHash });
-      const receipt = await this.rpc.waitForTransaction(transactionHash);
+      const receipt = await wait(transactionHash);
       if (receipt.executionStatus !== "SUCCEEDED") {
         throw new Error(receipt.revertReason ?? "Transaction reverted");
       }
@@ -1132,6 +1142,57 @@ export class StarknetCircleService implements CircleService {
   /** Submits calls, emits pending/confirmed/failed and returns the successful receipt. */
   async send(label: string, calls: ContractCall[], expected?: Address): Promise<ChainReceipt> {
     return this.sendTracked(txStatusBus.newId(), label, calls, expected);
+  }
+
+  /**
+   * Sends factory.create_circle (audit 2026-12-20, S-1). Unlike every other write, a repeated
+   * create does not revert: it deploys a second vault. So when the receipt wait fails after the
+   * wallet returned a hash (timeout, node unreachable), the hash is kept, and the next create
+   * with the same organizer, factory and parameters first asks the node about that transaction:
+   * - final and SUCCEEDED: its receipt is used, nothing new is sent;
+   * - final and REVERTED, or unknown to the node: a new create is sent;
+   * - known but not final yet, or the lookup fails: NETWORK again, nothing is sent.
+   */
+  private async sendCreate(factory: Address, call: ContractCall, organizerAddress: Address): Promise<ChainReceipt> {
+    const signer = this.requireSigner(organizerAddress);
+    const key = [normalizeFelt(signer.address), normalizeFelt(factory), ...call.calldata].join(":");
+    const earlier = this.unconfirmedCreates.get(key);
+    if (earlier) {
+      const receipt = await this.earlierCreateReceipt(key, earlier);
+      if (receipt) {
+        txStatusBus.emit({ id: txStatusBus.newId(), label: "createCircle", status: "confirmed", transactionHash: earlier });
+        return receipt;
+      }
+    }
+    return this.trackSubmission(
+      txStatusBus.newId(),
+      "createCircle",
+      () => signer.execute([call]),
+      async (transactionHash) => {
+        try {
+          return await this.rpc.waitForTransaction(transactionHash);
+        } catch (err) {
+          this.unconfirmedCreates.set(key, transactionHash);
+          throw err;
+        }
+      }
+    );
+  }
+
+  /** The earlier create's successful final receipt, or null when a new create may be sent. */
+  private async earlierCreateReceipt(key: string, transactionHash: string): Promise<ChainReceipt | null> {
+    let receipt: ChainReceipt | null;
+    try {
+      receipt = await this.rpc.getTransactionReceipt(transactionHash);
+    } catch (err) {
+      throw toCircleTxError(err);
+    }
+    const final = receipt?.finalityStatus === undefined || FINAL_TX_STATUSES.has(receipt.finalityStatus);
+    if (receipt && !final) {
+      throw new CircleTxError("NETWORK", { message: "The earlier create transaction is not final yet" });
+    }
+    this.unconfirmedCreates.delete(key);
+    return receipt?.executionStatus === "SUCCEEDED" ? receipt : null;
   }
 
   /** XCF-4: throws WRONG_ACCOUNT unless both the captured and the current signer are `expected`. */
@@ -1373,16 +1434,9 @@ export class StarknetCircleService implements CircleService {
     if (contribution <= BigInt(0)) {
       throw new CircleTxError("INVALID_CONFIG");
     }
-    const receipt = await this.send(
-      "createCircle",
-      [
-        buildCreateCircleCall(
-          this.config.factoryAddress,
-          input.memberCapacity,
-          contribution,
-          input.periodKind
-        ),
-      ],
+    const receipt = await this.sendCreate(
+      this.config.factoryAddress,
+      buildCreateCircleCall(this.config.factoryAddress, input.memberCapacity, contribution, input.periodKind),
       organizerAddress
     );
     const vault = parseCircleCreated(receipt.events, this.config.factoryAddress, signer.address);
@@ -2491,8 +2545,24 @@ export class StarknetCircleService implements CircleService {
       round,
       contributionBaseUnits: cfg.contribution,
     });
-    const receipt = await this.send("payArrears", calls, memberAddress);
-    return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+    try {
+      const receipt = await this.send("payArrears", calls, memberAddress);
+      return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+    } catch (err) {
+      if (isUserStop(err)) throw err;
+      // Audit 2026-12-20, S-2: as for payContribution, a lost receipt after inclusion (or
+      // ALREADY_PAID from another device) is read back from the chain, so the member is not
+      // told to pay a debt that is already settled.
+      const paid = await this.hasPaid(vault, round, memberAddress).catch(() => false);
+      if (!paid) throw err;
+      txStatusBus.emit({ id: txStatusBus.newId(), label: "payArrears", status: "recorded" });
+      return {
+        // The late flag belongs to whichever transaction paid; it is unknown here.
+        contribution: { round, member: memberAddress, paid: true, late: null, paidAt: this.now() },
+        calls,
+        alreadyOnChain: true,
+      };
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -2566,9 +2636,9 @@ export class StarknetCircleService implements CircleService {
     });
     if (validateSavingsSchedule(schedule, input.periodKind)) throw new CircleTxError("BAD_SCHEDULE");
 
-    const receipt = await this.send(
-      "createCircle",
-      [buildCreateCircleCall(factory, input.memberCapacity, contribution, input.periodKind)],
+    const receipt = await this.sendCreate(
+      factory,
+      buildCreateCircleCall(factory, input.memberCapacity, contribution, input.periodKind),
       organizerAddress
     );
     const vault = parseCircleCreated(receipt.events, factory, signer.address);
