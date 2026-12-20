@@ -1,5 +1,6 @@
 // Server-only module: talks to an Upstash Redis REST endpoint with plain fetch.
 import { normalizeFelt } from "../chain/config";
+import { KeyedSerialQueue } from "./keyedSerialQueue";
 import type { MetadataStore, StoreUpdate } from "./store";
 import type { CircleMetadataRecord } from "./types";
 
@@ -48,22 +49,6 @@ export interface RedisRestOptions {
 
 export function redisKey(vault: string): string {
   return `${REDIS_KEY_PREFIX}${normalizeFelt(vault).toLowerCase()}`;
-}
-
-/** Per-key in-process mutex so updates on one circle do not stall unrelated circles. */
-class KeyedSerialQueue {
-  private readonly tails = new Map<string, Promise<unknown>>();
-
-  run<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const previous = this.tails.get(key) ?? Promise.resolve();
-    const next = previous.then(task, task);
-    const settled = next.catch(() => undefined);
-    this.tails.set(key, settled);
-    void settled.then(() => {
-      if (this.tails.get(key) === settled) this.tails.delete(key);
-    });
-    return next;
-  }
 }
 
 function defaultBackoff(attempt: number): Promise<void> {
