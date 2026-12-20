@@ -4,13 +4,17 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 ## 19–20 Aralık gecesi: otonom çalışma (00:19 → ~10:19 UTC)
 
-- **Ne yapıldı:** STRK20 gizli mod, RFP kanıtları, sunucu güvenliği ve test altyapısı üzerinde ayrı dallarda paralel çalışıldı. **Hiçbir şey `main`'e birleştirilmedi**, mainnet yok, gerçek para veya özel anahtar kullanılmadı.
+- **Ne yapıldı:** STRK20 gizli mod, RFP kanıtları, sunucu güvenliği ve test altyapısı üzerinde ayrı dallarda paralel çalışıldı. Mainnet yok, gerçek para veya özel anahtar kullanılmadı.
+- **Birleştirildi (20 Aralık, sizin isteğinizle):** #54, #57, #53, #58, #55, #56, #59, #51, #61 ve #60 bu sırayla `main`'e birleştirildi. Tek çakışma `DECISIONS.md` sonundaki satırlardı; iki taraf da korundu.
+  - `main` (`3d0eb85`) üzerinde `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
+  - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod testi). GitHub CI'daki üç kontrol de yeşil.
+  - Açık kalan tek PR: #52 (başka ajanın işi, incelenmedi).
 - **Kesinti:** gece kullanım sınırına takıldık. Ajanlar 07:40 UTC civarında kaldıkları yerden devam etti; o arada iş yapılmadı.
 - **Önemli bulgu:** `main`'de özel mod (STRK20) tarayıcı testi zaten bozuktu.
   - Sebep uygulama değil, yerel test sunucusu (ödeme sırası hash'i). Düzeltme #54'te.
   - Ayrıca testlerin bazen ilk sayfada takılması, eski geliştirme önbelleğinden kaynaklanıyordu. Düzeltme #58'de.
 
-### Açık PR'lar (hepsi CI'da yeşil, hiçbiri birleştirilmedi)
+### Bu gecenin PR'ları (#52 dışında hepsi birleştirildi)
 
 | PR | Ne yapıyor | Yerel test sonucu |
 |---|---|---|
@@ -25,13 +29,9 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 | [#52](https://github.com/binharold/altinginibe/pull/52) | (başka ajanın işi) İstatistik ve RPC önbellekleri | — |
 | [#59](https://github.com/binharold/altinginibe/pull/59) | Ana ekran hataları: çember olmayan bir link artık "çember bulunamadı" diyor (önceden "henüz çemberiniz yok" çıkıyordu); sıra okuma sırasında değişirse bir kez daha okunuyor; internet geri gelince ekran kendini yeniliyor. Sayfa boyutları ölçüldü (değişiklik yok). | 1431 uygulama testi geçti; bir betik testi (`interrupt-INT`) yük altında bir kez kaldı, tek başına 22/22 geçti; `browser`: 5/5 genel test |
 
-**Önerilen birleştirme sırası:** #54 → #57 → #53 → #58 → #55 → #56 → #59 → #51 → #61 → #60 (bu not), sonra #52.
-- #57'nin tabanı #54'ün dalı. #54 birleşip dalı silinirse GitHub tabanı kendiliğinden `main` yapar. Silinmezse #57'de **Edit → base: main** seçin.
-- Birkaç PR `docs/DECISIONS.md` sonuna satır ekliyor. Sonraki PR'da çakışma çıkarsa ajana "PR #N'de main'i birleştir, çakışmayı çöz" deyin.
-
 ### Gerçek cüzdan veya sizin müdahaleniz gerektirenler
 
-1. **STRK20 gizli mod, gerçek Ready veya Xverse ile (Sepolia):** [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md) 7. bölüm ve 7.1 listesi (PR'lar birleşince güncel hâli `main`'de). Özellikle şunlar:
+1. **STRK20 gizli mod, gerçek Ready veya Xverse ile (Sepolia):** [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md) 7. bölüm ve 7.1 listesi. Özellikle şunlar:
    - cüzdan 10 dakikalık bakiye iznine uyuyor mu;
    - hangi hata kodunu döndürüyor;
    - test USDC'yi shield ediyor mu;
@@ -50,7 +50,6 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 
 - **Her PR'da:** `scripts/verify.sh` RESULT OK. 114 kontrat testi geçti. Uygulama testleri PR'a göre 1423–1453.
 - **Tarayıcı:** #54 + #56 + #58 birlikte 8 genel + 2 gizli mod testi geçti. #57 kendi dalında 5 genel + 4 gizli mod testi geçti.
-- **`main` tek başına:** gizli mod yolculuk testi kalıyor. #54 birleşince düzelir.
 - **Hepsi birlikte:** bu sırayla yerelde birleştirildi (#52 hariç); tek çakışma `DECISIONS.md` sonundaki satırlardı.
   - `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
   - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod tarayıcı testi, hepsi geçti).
