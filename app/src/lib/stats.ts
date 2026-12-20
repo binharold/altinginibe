@@ -353,7 +353,10 @@ async function computeOnChainStatsInternal(
         if (isDelta) return null;
         sawUnnumberedEvent = true;
       } else {
-        if (isDelta && (blockNum < scanFromBlock || blockNum > toBlock!)) {
+        // Events outside the requested range (an RPC that ignores fromBlock/toBlock) are
+        // dropped in both modes: a full scan that counted an event past toBlock would store it
+        // in the checkpoint and the next delta scan would count it a second time.
+        if ((isDelta && blockNum < scanFromBlock) || (toBlock !== undefined && blockNum > toBlock)) {
           continue;
         }
         if (blockNum > maxEventBlock) {
@@ -443,7 +446,7 @@ async function computeOnChainStatsInternal(
             sawUnnumberedEvent = true;
             if (isDelta) return;
           } else {
-            if (isDelta && (blockNum < fromBlock || blockNum > toBlock!)) {
+            if ((isDelta && blockNum < fromBlock) || (toBlock !== undefined && blockNum > toBlock)) {
               continue;
             }
             if (blockNum > maxEventBlock) {

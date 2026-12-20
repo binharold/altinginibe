@@ -223,14 +223,7 @@ export async function readVaultOrganizerCached(rpc: ChainRpc, vault: Address): P
   return organizer;
 }
 
-export async function readVaultContribution(rpc: ChainRpc, vault: Address): Promise<bigint> {
-  const key = normalizeFelt(vault);
-  const cache = weakMapFor(contributionCaches, rpc);
-  const hit = cache.get(key);
-  if (hit !== undefined) {
-    setBoundedMap(cache, key, hit, MAX_VAULT_CACHE_ENTRIES);
-    return hit;
-  }
+function readContributionLive(rpc: ChainRpc, key: string): Promise<bigint> {
   const inFlight = weakMapFor(contributionInFlight, rpc);
   const running = inFlight.get(key);
   if (running) return running;
@@ -239,16 +232,39 @@ export async function readVaultContribution(rpc: ChainRpc, vault: Address): Prom
       contractAddress: key,
       entrypoint: VAULT_VIEW_ENTRYPOINTS.config,
     })
-    .then((felts) => {
-      const contribution = decodeConfig(felts).contribution;
-      if (contribution > BigInt(0)) {
-        setBoundedMap(cache, key, contribution, MAX_VAULT_CACHE_ENTRIES);
-      }
-      return contribution;
-    })
+    .then((felts) => decodeConfig(felts).contribution)
     .finally(() => {
       inFlight.delete(key);
     });
   inFlight.set(key, task);
   return task;
+}
+
+/**
+ * Live read of the vault's per-round contribution from vault.config(); concurrent reads of the
+ * same vault share one call. Not cached, so a caller that must fail closed when the vault
+ * cannot be read (the private payment pre-check) always sees the RPC's current answer.
+ */
+export async function readVaultContribution(rpc: ChainRpc, vault: Address): Promise<bigint> {
+  return readContributionLive(rpc, normalizeFelt(vault));
+}
+
+/**
+ * Same read as readVaultContribution, with a bounded positive LRU cache keyed per ChainRpc.
+ * The contribution is a constructor value that no vault function changes; errors and zero
+ * results are never cached. Use only after the vault pin has been verified.
+ */
+export async function readVaultContributionCached(rpc: ChainRpc, vault: Address): Promise<bigint> {
+  const key = normalizeFelt(vault);
+  const cache = weakMapFor(contributionCaches, rpc);
+  const hit = cache.get(key);
+  if (hit !== undefined) {
+    setBoundedMap(cache, key, hit, MAX_VAULT_CACHE_ENTRIES);
+    return hit;
+  }
+  const contribution = await readContributionLive(rpc, key);
+  if (contribution > BigInt(0)) {
+    setBoundedMap(cache, key, contribution, MAX_VAULT_CACHE_ENTRIES);
+  }
+  return contribution;
 }

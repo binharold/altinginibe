@@ -9,6 +9,7 @@ import type { ChainEvent, ChainRpc, EventScan } from "../chain/rpc";
 import {
   MAX_VAULT_CACHE_ENTRIES,
   readVaultContribution,
+  readVaultContributionCached,
   readVaultOrganizer,
   readVaultOrganizerCached,
   verifyVaultPin,
@@ -361,6 +362,52 @@ describe("stats incremental checkpointing (A-6)", () => {
     });
   });
 
+  it("never counts an event twice when the full scan's RPC returns events past its reported head", async () => {
+    const v1 = vaultAddr(1);
+    const chain = new FakeChain();
+    // The head the server reports is block 50, but the RPC (e.g. a load-balanced pool whose
+    // nodes are at different heights) ignores toBlock and already returns an event at block 55.
+    chain.events = [
+      circleCreatedEvent(v1, 10),
+      startedEvent(v1, 15),
+      contributedEvent(v1, 1, 20),
+      contributedEvent(v1, 2, 55),
+      circleCreatedEvent(vaultAddr(2), 56),
+    ];
+    const env = testnetEnv();
+    const limiter = new MemoryRateLimiter();
+
+    const first = await handleStatsGet(makeStatsRequest(), {
+      env,
+      limiter,
+      rpc: chain,
+      nowMs: 1_000,
+      getLatestBlock: async () => ({ blockNumber: 50, timestamp: 1_900_000_000 }),
+    });
+    expect(await first.json()).toMatchObject({
+      circlesCreated: 1,
+      contributionsCount: 1,
+      asOfBlock: 50,
+      partial: false,
+    });
+
+    const second = await handleStatsGet(makeStatsRequest(), {
+      env,
+      limiter,
+      rpc: chain,
+      nowMs: 1_000 + STATS_CACHE_TTL_MS,
+      getLatestBlock: async () => ({ blockNumber: 60, timestamp: 1_900_000_300 }),
+    });
+    expect(await second.json()).toMatchObject({
+      circlesCreated: 2,
+      circlesStarted: 1,
+      contributionsCount: 2,
+      paymentsMade: 2,
+      asOfBlock: 60,
+      partial: false,
+    });
+  });
+
   it("keeps checkpoint intact on delta failure, lagging RPC, and partial/truncated delta scans", async () => {
     const v1 = vaultAddr(1);
     const v2 = vaultAddr(2);
@@ -612,13 +659,24 @@ describe("vault pin batching, coalescing, and immutable view caches", () => {
     expect([oc1, oc2, oc3]).toEqual([normalizedOrg, normalizedOrg, normalizedOrg]);
     expect(chain.reads.filter((r) => r.entrypoint === "organizer")).toHaveLength(3);
 
+    // Default readVaultContribution coalesces concurrent reads, then reads live again, so a
+    // caller that must fail closed on an unreadable vault never gets a cached answer.
     const [c1, c2] = await Promise.all([
       readVaultContribution(chain, VAULT),
       readVaultContribution(chain, VAULT),
     ]);
     const c3 = await readVaultContribution(chain, VAULT);
     expect([c1, c2, c3]).toEqual([BigInt(25_000_000), BigInt(25_000_000), BigInt(25_000_000)]);
-    expect(chain.reads.filter((r) => r.entrypoint === "config")).toHaveLength(1);
+    expect(chain.reads.filter((r) => r.entrypoint === "config")).toHaveLength(2);
+
+    // Opt-in readVaultContributionCached serves warm hits with 0 RPC calls.
+    const [cc1, cc2] = await Promise.all([
+      readVaultContributionCached(chain, VAULT),
+      readVaultContributionCached(chain, VAULT),
+    ]);
+    const cc3 = await readVaultContributionCached(chain, VAULT);
+    expect([cc1, cc2, cc3]).toEqual([BigInt(25_000_000), BigInt(25_000_000), BigInt(25_000_000)]);
+    expect(chain.reads.filter((r) => r.entrypoint === "config")).toHaveLength(3);
 
     // Failures are never cached.
     const failing = new FakeChain();
@@ -630,10 +688,13 @@ describe("vault pin batching, coalescing, and immutable view caches", () => {
       return origCall(call);
     };
     await expect(readVaultOrganizerCached(failing, VAULT)).rejects.toThrow("transient RPC failure");
-    await expect(readVaultContribution(failing, VAULT)).rejects.toThrow("transient RPC failure");
+    await expect(readVaultContributionCached(failing, VAULT)).rejects.toThrow("transient RPC failure");
     shouldFail = false;
     expect(await readVaultOrganizerCached(failing, VAULT)).toBe(normalizedOrg);
-    expect(await readVaultContribution(failing, VAULT)).toBe(BigInt(5_000_000));
+    expect(await readVaultContributionCached(failing, VAULT)).toBe(BigInt(5_000_000));
+    // A warm cached contribution never masks a later failure of the live read.
+    shouldFail = true;
+    await expect(readVaultContribution(failing, VAULT)).rejects.toThrow("transient RPC failure");
   });
 
   it("verifyVaultPinCached serves warm verified vaults with 0 RPCs, isolates configs, never caches failures, and bounds LRU size", async () => {

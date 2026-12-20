@@ -9,7 +9,7 @@ import { stark, type TypedData } from "starknet";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
 import type { CircleSigner } from "../chain/signer";
-import { readVaultContribution, verifyVaultPinCached, type VaultMode } from "../chain/vaultPin";
+import { readVaultContributionCached, verifyVaultPinCached, type VaultMode } from "../chain/vaultPin";
 import {
   ERC20_ENTRYPOINTS,
   FACTORY_ENTRYPOINTS,
@@ -229,7 +229,7 @@ async function readVerifiedSessionVaults(
       try {
         const pin = await verifyVaultPinCached(rpc, config, vault);
         if (!pin.ok) return null;
-        const amount = await readVaultContribution(rpc, vault);
+        const amount = await readVaultContributionCached(rpc, vault);
         return amount > BigInt(0) ? { spender: vault, amount, mode: pin.mode } : null;
       } catch {
         return null;
