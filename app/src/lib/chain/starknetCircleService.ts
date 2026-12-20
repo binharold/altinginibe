@@ -1785,6 +1785,29 @@ export class StarknetCircleService implements CircleService {
       }
       if (linked) throw taken();
     }
+    const ownEarlierName = view.claims.some(
+      (c) => typeof c?.address === "string" && sameFelt(c.address, account)
+    );
+    if (ownEarlierName) await this.releaseOwnEarlierName(vault, code, account);
+  }
+
+  /**
+   * Leave, navigate, join again (private mode): this identity's name from its earlier
+   * membership is still stored when the detached release after the leave did not run (the
+   * member left the page within a second). The private claim of the new join could not replace
+   * it (a private name is write-once per join), so the member would keep the first name. Before
+   * the new join, while the chain does not link the account, ask the server to drop it; the
+   * server releases it only after checking on-chain that the account is neither a member nor
+   * pending. Best effort: a failed release leaves the earlier behaviour (the first name stays).
+   */
+  private async releaseOwnEarlierName(vault: Address, code: string, account: Address): Promise<void> {
+    const release = this.metadata.releaseClaim?.bind(this.metadata);
+    if (!release) return;
+    try {
+      await release(normalizeFelt(vault), { inviteCode: code, address: normalizeFelt(account) });
+    } catch {
+      // Not released: the join goes ahead, and the server keeps the earlier name.
+    }
   }
 
   /** XCF-6 style: the private claim runs detached after the join and never throws. */

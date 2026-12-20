@@ -341,10 +341,13 @@ accounts give unlinkability against chain observers, not anonymity.
   (`offPath.private.ts`): leaving in Forming withdraws the request, and leaving after start shows $0
   forfeited, $0 returned, the lost slot and the unpaid round, which the left member can still pay.
 - **Leave, navigate, join again.** After a private member leaves while Forming, the page releases the old
-  name on the server in the background (about 1 s later, retried). If the member navigates away before
-  that and joins again with the same identity, the old name stays and the new join's name claim answers
-  409 (`A name already exists for this account`): the member keeps the first name. No funds or
-  identities are affected; staying on the page until the release runs avoids it.
+  name on the server in the background (about 1 s later, retried). If the member leaves the page before
+  that, the old name stays stored. Since 2026-12-20 a new private join from the same identity first asks
+  the server to drop that earlier name (before `request_join`, while the chain links the identity to
+  nothing; the server checks this on-chain itself), so the new join's claim stores the new name. If that
+  release request fails, the join still goes ahead and the member keeps the first name, as before. Checked
+  in the browser (`offPath.private.ts`, the background release blocked) and in
+  `strk20PrivateService.test.ts`.
 - **"Send pot" on the member's own round** (dashboard button, permissionless `release_payout`) puts the pot
   on the public shadow account and costs a private fee; **Return to private balance** then costs a second
   one. Return alone releases and collects in one transaction, so it is the cheaper path for one's own round.

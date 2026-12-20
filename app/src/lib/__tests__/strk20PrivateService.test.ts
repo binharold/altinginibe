@@ -709,6 +709,41 @@ describe("private mode through the circle service", () => {
       expect(record?.claims[normalizeFelt(SHADOW)]).toMatchObject({ displayName: "bob", source: "private" });
     });
 
+    it("leave, navigate, join again: the identity's earlier name is released before the new join", async () => {
+      const first = service();
+      await first.requestJoin(VAULT, { address: SHADOW, displayName: "Quiet Heron" });
+      expect(await first.pendingPrivateClaimForTests()).toEqual({ status: "stored", attempts: 1 });
+      const firstJoin = normalizeFelt(felt(0x7001));
+      // The member leaves while Forming and leaves the page at once: the detached release
+      // after the leave never runs, so the earlier name is still stored.
+      pending.delete(BigInt(SHADOW));
+      expect((await store.get(normalizeFelt(VAULT)))?.claims[normalizeFelt(SHADOW)]).toMatchObject({
+        displayName: "Quiet Heron",
+      });
+
+      const second = service(); // a new page, same private identity
+      await second.requestJoin(VAULT, { address: SHADOW, displayName: "Gentle Lynx" });
+      expect(wallet.submitted).toHaveLength(2);
+      expect(await second.pendingPrivateClaimForTests()).toEqual({ status: "stored", attempts: 1 });
+      const record = await store.get(normalizeFelt(VAULT));
+      expect(record?.claims[normalizeFelt(SHADOW)]).toMatchObject({ displayName: "Gentle Lynx", source: "private" });
+      // The earlier join's proof stays spent: it can never bring the first name back.
+      expect(Object.keys(record?.spentPrivateProofTxs ?? {})).toContain(firstJoin);
+      expect(warnings).toEqual([]);
+    });
+
+    it("does not release the earlier name of an identity the chain still links", async () => {
+      const first = service();
+      await first.requestJoin(VAULT, { address: SHADOW, displayName: "Quiet Heron" });
+      expect(await first.pendingPrivateClaimForTests()).toEqual({ status: "stored", attempts: 1 });
+      // Still pending (joined from another device meanwhile): the server keeps the name.
+      const before = await store.get(normalizeFelt(VAULT));
+      const second = service();
+      await second.requestJoin(VAULT, { address: SHADOW, displayName: "Gentle Lynx" }).catch(() => null);
+      const record = await store.get(normalizeFelt(VAULT));
+      expect(record?.claims[normalizeFelt(SHADOW)]).toEqual(before?.claims[normalizeFelt(SHADOW)]);
+    });
+
     it("Bulgu 3: the organizer's name still blocks before anything is sent", async () => {
       const err = await service()
         .requestJoin(VAULT, { address: SHADOW, displayName: "ada" })

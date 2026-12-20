@@ -8,13 +8,14 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 - **Birleştirildi (20 Aralık, sizin isteğinizle):** #54, #57, #53, #58, #55, #56, #59, #51, #61 ve #60 bu sırayla `main`'e birleştirildi. Tek çakışma `DECISIONS.md` sonundaki satırlardı; iki taraf da korundu.
   - `main` (`3d0eb85`) üzerinde `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
   - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod testi). GitHub CI'daki üç kontrol de yeşil.
-  - Açık kalan tek PR: #52 (başka ajanın işi, incelenmedi).
+  - #52 (başka ajanın istatistik ve RPC önbelleği işi) incelendi; iki sorun düzeltilip birleştirildi (`main` `19dbe84`, CI yeşil).
+  - İki küçük sorun [#63](https://github.com/binharold/altinginibe/pull/63) ile düzeltildi (aşağıda 5. madde).
 - **Kesinti:** gece kullanım sınırına takıldık. Ajanlar 07:40 UTC civarında kaldıkları yerden devam etti; o arada iş yapılmadı.
 - **Önemli bulgu:** `main`'de özel mod (STRK20) tarayıcı testi zaten bozuktu.
   - Sebep uygulama değil, yerel test sunucusu (ödeme sırası hash'i). Düzeltme #54'te.
   - Ayrıca testlerin bazen ilk sayfada takılması, eski geliştirme önbelleğinden kaynaklanıyordu. Düzeltme #58'de.
 
-### Bu gecenin PR'ları (#52 dışında hepsi birleştirildi)
+### Bu gecenin PR'ları (hepsi birleştirildi)
 
 | PR | Ne yapıyor | Yerel test sonucu |
 |---|---|---|
@@ -26,7 +27,7 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 | [#57](https://github.com/binharold/altinginibe/pull/57) | Gizli üyenin gecikmiş ödemesi, çıkışı, başkasının kapattığı turun potu. Hata düzeltmesi: gizli üyeye yapılan borç ödemesi "Refresh"te görünmüyordu. **#54'ün üzerine kurulu.** | `verify.sh` OK (1453 test), `browser` OK (5 + 4) |
 | [#58](https://github.com/binharold/altinginibe/pull/58) | Özel mod tarayıcı testleri temiz geliştirme önbelleğiyle başlıyor (ilk sayfada sonsuz yenileme sorunu) | #54 + #56 ile birlikte `browser` OK (8 + 2) |
 | [#61](https://github.com/binharold/altinginibe/pull/61) | Yüklü uygulamanın çevrimdışı sayfasına "Try again" düğmesi; internet gelince sayfa kendini yeniliyor (davet linkindeki `#t=` bilet kısmı korunuyor) | `verify.sh` OK; Chromium'da elle denendi |
-| [#52](https://github.com/binharold/altinginibe/pull/52) | (başka ajanın işi) İstatistik ve RPC önbellekleri | — |
+| [#52](https://github.com/binharold/altinginibe/pull/52) | (başka ajanın işi) İstatistik sayfası yalnız yeni blokları tarıyor; değişmeyen zincir bilgileri sınırlı önbellekte. İncelemede düzeltildi: gizli ödeme, kasa okunamazsa yine reddediliyor; istatistikte bir olay iki kez sayılamıyor. | `verify.sh` OK (1511 test), `browser` OK (10 + 5) |
 | [#59](https://github.com/binharold/altinginibe/pull/59) | Ana ekran hataları: çember olmayan bir link artık "çember bulunamadı" diyor (önceden "henüz çemberiniz yok" çıkıyordu); sıra okuma sırasında değişirse bir kez daha okunuyor; internet geri gelince ekran kendini yeniliyor. Sayfa boyutları ölçüldü (değişiklik yok). | 1431 uygulama testi geçti; bir betik testi (`interrupt-INT`) yük altında bir kez kaldı, tek başına 22/22 geçti; `browser`: 5/5 genel test |
 
 ### Gerçek cüzdan veya sizin müdahaleniz gerektirenler
@@ -42,15 +43,16 @@ Bu dosya sizin tek rehberiniz. Komutlar **Terminal** uygulamasında çalışır 
 3. **Ülke engeli:** Netlify önizlemesinde VPN ile IN/GH/ZA'dan deneyin.
    - Bilinmeyen konumlarda Netlify'ın hangi ülke kodunu gönderdiği (ör. `XX`) bilinmiyor; şu an izinli sayılıyor (#55, N-4).
 4. **Karar sizde:** çember bilgileri (isimler, üye adresleri) Redis'te süresiz kalıyor, çember bittikten sonra bile. Ne kadar tutulacağına avukatla karar verin ([LEGAL_QUESTIONS.md](LEGAL_QUESTIONS.md) 8. soru; #55, N-3).
-5. **Bilinen küçük sorunlar (para riski yok):**
-   - kullanıcı ana ekranda giriş yapınca çember bir kez daha okunuyor (gereksiz RPC çağrısı, kısa bir yükleniyor görüntüsü; #59 raporu);
-   - gizli üye çıkıştan hemen sonra sayfadan ayrılıp tekrar katılırsa eski ismi kalabiliyor (#57).
+5. **Bilinen küçük sorunlar, [#63](https://github.com/binharold/altinginibe/pull/63) ile düzeltildi:**
+   - ana ekranda giriş yapınca çember artık yeniden okunmuyor (devnet'te hesap değişince kasaya 50 okuma gidiyordu, şimdi 0);
+   - gizli üye çıkıp hemen sayfadan ayrılsa bile tekrar katılınca yeni ismi kaydediliyor.
+   - `verify.sh` OK (1513 test), `browser` OK (11 genel + 5 gizli mod testi). Yeni testler eski kodda kalıyor, yenisinde geçiyor.
 
 ### Test sonuçları (bu gece, yerel; Sepolia'da işlem yapılmadı)
 
 - **Her PR'da:** `scripts/verify.sh` RESULT OK. 114 kontrat testi geçti. Uygulama testleri PR'a göre 1423–1453.
 - **Tarayıcı:** #54 + #56 + #58 birlikte 8 genel + 2 gizli mod testi geçti. #57 kendi dalında 5 genel + 4 gizli mod testi geçti.
-- **Hepsi birlikte:** bu sırayla yerelde birleştirildi (#52 hariç); tek çakışma `DECISIONS.md` sonundaki satırlardı.
+- **Hepsi birlikte:** bu sırayla yerelde birleştirildi (#52 sonradan, ayrıca); tek çakışma `DECISIONS.md` sonundaki satırlardı.
   - `verify.sh`: RESULT OK (114 kontrat testi, 110 dosyada 1495 uygulama testi).
   - `verify.sh browser`: RESULT OK (10 genel + 5 gizli mod tarayıcı testi, hepsi geçti).
 - **Bağımlılıklar:** `npm audit` cüzdan kütüphanelerinin (Cartridge, Reown, Coinbase) alt paketlerinde 10 yüksek, 2 orta uyarı gösteriyor (zod, semver). Bunlar doğrudan bağımlılığımız değil. Güncellemek gerçek cüzdan testi gerektirdiği için dokunulmadı (daha önce de biliniyordu).
