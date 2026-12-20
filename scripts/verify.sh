@@ -150,6 +150,10 @@ cleanup_e2e() {
 verify_private_browser() {
   local devnet_rpc="$1/rpc" proxy_log="$E2E_TMP/strk20-proxy.log" proxy_port="" deadline
   : >"$proxy_log"
+  # The public suite's dev server compiled the app with other NEXT_PUBLIC_* values (devnet
+  # wallet mode). Reusing its dev cache made the private suite's first page load reload in a
+  # loop (dev server ECONNRESET). Start the private dev server from a fresh dev cache.
+  rm -rf -- "$ROOT/app/.next/dev"
   (cd "$ROOT/app" && DEVNET_RPC_URL="$devnet_rpc" exec node e2e/private/strk20Proxy.mjs) >"$proxy_log" 2>&1 &
   PRIVATE_PROXY_PID=$!
   deadline=$((SECONDS + 15))

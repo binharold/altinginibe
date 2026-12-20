@@ -30,7 +30,7 @@ import {
   eventHistoryNotice,
   eventHistoryNoticeBodyKey,
 } from "@/lib/circleRules";
-import { loadCircleForHome } from "@/lib/circleLoad";
+import { loadCircleForHome, retryWhenBackOnline } from "@/lib/circleLoad";
 import { paymentFeeHint } from "@/lib/paymentFeeHint";
 import { getHomeActions, isRoundSettleable, sameAddress, withConfirmedContribution } from "@/lib/homeActions";
 import { getCircleService } from "@/lib/services";
@@ -151,7 +151,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const [leaveImpactChangedNotice, setLeaveImpactChangedNotice] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [settlingRound, setSettlingRound] = useState<number | null>(null);
-  const [loadState, setLoadState] = useState<"loading" | "refreshing" | "ready" | "config" | "network">("loading");
+  const [loadState, setLoadState] = useState<"loading" | "refreshing" | "ready" | "config" | "network" | "notFound">("loading");
   const [refreshRequest, setRefreshRequest] = useState(0);
   const detailsRevision = useRef(0);
   const [actionError, setActionError] = useState<ActionErrorUi | null>(null);
@@ -160,6 +160,7 @@ function CircleDashboard({ requestedCircleId, wallet }: {
   const [signingIn, setSigningIn] = useState(false);
   const tErr = useTranslations("txErrors");
   const tJoin = useTranslations("join");
+  const tInvite = useTranslations("invite");
   const tWallet = useTranslations("wallet");
   const tForming = useTranslations("forming");
 
@@ -205,6 +206,16 @@ function CircleDashboard({ requestedCircleId, wallet }: {
     };
   }, [applyDetails, refreshRequest, requestedCircleId]);
 
+  // A load that failed (e.g. no signal) is retried by itself once the phone is back online.
+  const hasDetails = details !== null;
+  useEffect(() => {
+    if (loadState !== "network") return;
+    return retryWhenBackOnline(typeof window === "undefined" ? undefined : window, () => {
+      setLoadState(hasDetails ? "refreshing" : "loading");
+      setRefreshRequest((request) => request + 1);
+    });
+  }, [loadState, hasDetails]);
+
   async function runTx(action: () => Promise<void>) {
     setActionError(null);
     setSessionRefreshed(false);
@@ -241,6 +252,24 @@ function CircleDashboard({ requestedCircleId, wallet }: {
           <IconAlertTriangle className="h-5 w-5" />
         </div>
         <p className="font-medium">{tHome("configError")}</p>
+      </div>
+    );
+  }
+
+  if (loadState === "notFound") {
+    return (
+      <div role="alert" className="surface-card border-amber-200 p-6 text-center text-sm text-amber-900">
+        <div className="mx-auto mb-3 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+          <IconAlertTriangle className="h-5 w-5" />
+        </div>
+        <p className="font-semibold">{tInvite("notFoundTitle")}</p>
+        <p className="mt-1 leading-relaxed">{tInvite("notFoundBody")}</p>
+        <Link
+          href="/create"
+          className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-teal-700 px-5 py-2.5 font-semibold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.985]"
+        >
+          {tHome("createCta")}
+        </Link>
       </div>
     );
   }

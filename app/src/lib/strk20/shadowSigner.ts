@@ -75,7 +75,7 @@ export function createShadowSigner(input: {
    * STRK20 infrastructure and that the anonymizer registry maps this commitment to this
    * deployed shadow address. Actions that move no funds (join, confirm) skip it.
    */
-  beforeFundsMove?: () => Promise<void>;
+  beforeFundsMove?: (withdrawal: bigint | null) => Promise<void>;
   assertNetwork?: () => Promise<void>;
   assertActive?: () => void;
 }): ShadowSigner {
@@ -86,11 +86,11 @@ export function createShadowSigner(input: {
       throw new CircleTxError("WRONG_ACCOUNT", { message: "The connected privacy wallet account changed." });
     }
   };
-  const guardFunds = async (): Promise<void> => {
+  const guardFunds = async (withdrawal: bigint | null): Promise<void> => {
     assertWalletAddress();
     if (!input.beforeFundsMove) return;
     try {
-      await input.beforeFundsMove();
+      await input.beforeFundsMove(withdrawal);
     } catch (err) {
       throw err instanceof CircleTxError
         ? err
@@ -112,7 +112,7 @@ export function createShadowSigner(input: {
       const actions = buildOrReject(() =>
         buildReturnToPrivateActions({ binding, recipient: boundRecipient, releaseRounds })
       );
-      await guardFunds();
+      await guardFunds(null);
       return submit(actions);
     },
   };
@@ -121,7 +121,8 @@ export function createShadowSigner(input: {
     privateShadow,
     async execute(calls: ContractCall[]) {
       const actions = buildOrReject(() => buildShadowInvokeActions(calls, binding));
-      if (actions.some((a) => a.type === "withdraw")) await guardFunds();
+      const withdrawal = actions.find((action) => action.type === "withdraw");
+      if (withdrawal) await guardFunds(BigInt(withdrawal.amount));
       return submit(actions);
     },
     // A shadow account has no keys: every signature request fails, whatever the message.
