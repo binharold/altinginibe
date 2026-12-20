@@ -19,7 +19,7 @@
  */
 import { normalizeFelt, publicEnv, readChainConfig, sameFelt, type ChainConfig } from "../chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
-import { readVaultContribution, verifyVaultPin } from "../chain/vaultPin";
+import { readVaultContribution, verifyVaultPinCached } from "../chain/vaultPin";
 import { CircleTxError } from "../chain/errors";
 import {
   beginPrivateWalletSelection,
@@ -414,7 +414,7 @@ async function bindNow(conn: PrivateWalletConnection, vault: string): Promise<vo
     // Every bind checks the full vault pin (class hash, factory registry, factory(), token()),
     // not only when a savings factory is configured (2026-12-04 review): a shadow account is
     // never bound to, or funded for, a contract that is not one of our rotating circles.
-    const pin = await verifyVaultPin(rpc, config, vault);
+    const pin = await verifyVaultPinCached(rpc, config, vault);
     if (connection !== conn) return;
     if (!pin.ok || pin.mode !== "rotating") {
       throw new CircleTxError("PRIVATE_CALL_REJECTED", {

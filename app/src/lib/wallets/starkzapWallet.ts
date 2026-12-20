@@ -9,7 +9,7 @@ import { stark, type TypedData } from "starknet";
 import { normalizeFelt, sameFelt, type ChainConfig } from "../chain/config";
 import { createGuardedChainRpc, type ChainRpc } from "../chain/rpc";
 import type { CircleSigner } from "../chain/signer";
-import { readVaultContribution, verifyVaultPin, type VaultMode } from "../chain/vaultPin";
+import { readVaultContributionCached, verifyVaultPinCached, type VaultMode } from "../chain/vaultPin";
 import {
   ERC20_ENTRYPOINTS,
   FACTORY_ENTRYPOINTS,
@@ -198,17 +198,38 @@ interface VerifiedSessionVault extends SessionApproval {
   mode: VaultMode;
 }
 
+const MAX_SESSION_RPCS = 4;
+const sessionRpcCache = new Map<string, ChainRpc>();
+
+function getSessionRpc(config: ChainConfig): ChainRpc {
+  const key = `${config.network}:${config.rpcUrl}`;
+  const existing = sessionRpcCache.get(key);
+  if (existing) {
+    sessionRpcCache.delete(key);
+    sessionRpcCache.set(key, existing);
+    return existing;
+  }
+  const rpc = createGuardedChainRpc(config);
+  while (sessionRpcCache.size >= MAX_SESSION_RPCS) {
+    const oldest = sessionRpcCache.keys().next().value;
+    if (oldest === undefined) break;
+    sessionRpcCache.delete(oldest);
+  }
+  sessionRpcCache.set(key, rpc);
+  return rpc;
+}
+
 async function readVerifiedSessionVaults(
   config: ChainConfig,
   vaults: readonly string[],
-  rpc: ChainRpc = createGuardedChainRpc(config)
+  rpc: ChainRpc = getSessionRpc(config)
 ): Promise<VerifiedSessionVault[]> {
   const results = await Promise.all(
     normalizeSessionVaults(vaults, MAX_SESSION_VAULTS).map(async (vault) => {
       try {
-        const pin = await verifyVaultPin(rpc, config, vault);
+        const pin = await verifyVaultPinCached(rpc, config, vault);
         if (!pin.ok) return null;
-        const amount = await readVaultContribution(rpc, vault);
+        const amount = await readVaultContributionCached(rpc, vault);
         return amount > BigInt(0) ? { spender: vault, amount, mode: pin.mode } : null;
       } catch {
         return null;

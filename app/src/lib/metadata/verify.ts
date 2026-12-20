@@ -43,11 +43,36 @@ function normalizeSignatureFelt(value: unknown): string | null {
  *   is_valid_signature failure that is not the account's own answer (network error,
  *   timeout, 5xx, other RPC errors; R8 A-4), so an outage is a 503, never a 401.
  */
+/** Maximum deployed account addresses cached per ChainRpc (oldest evicted first). */
+export const MAX_DEPLOYED_ACCOUNT_CACHE = 4_096;
+
+const deployedAccounts = new WeakMap<ChainRpc, Set<string>>();
+
+function deployedSetFor(rpc: ChainRpc): Set<string> {
+  let set = deployedAccounts.get(rpc);
+  if (!set) {
+    set = new Set();
+    deployedAccounts.set(rpc, set);
+  }
+  return set;
+}
+
+function rememberDeployed(set: Set<string>, address: string): void {
+  set.delete(address);
+  set.add(address);
+  while (set.size > MAX_DEPLOYED_ACCOUNT_CACHE) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) break;
+    set.delete(oldest);
+  }
+}
+
 export async function verifyAccountSignature(
   rpc: ChainRpc,
   address: string,
   typedData: TypedData,
-  signature: readonly string[]
+  signature: readonly string[],
+  options: { cacheDeployedAccounts?: boolean } = {}
 ): Promise<SignatureVerdict> {
   if (!Array.isArray(signature) || signature.length === 0 || signature.length > MAX_ACCOUNT_SIGNATURE_FELTS) {
     return "invalid";
@@ -66,11 +91,18 @@ export async function verifyAccountSignature(
   } catch {
     return "invalid";
   }
-  try {
-    await rpc.getClassHashAt(normalizedAddress);
-  } catch (err) {
-    if (isContractNotFoundError(err)) return "unverifiable";
-    throw new SignatureCheckUnavailableError();
+  const useCache = options.cacheDeployedAccounts === true;
+  const deployed = useCache ? deployedSetFor(rpc) : null;
+  if (deployed?.has(normalizedAddress)) {
+    rememberDeployed(deployed, normalizedAddress);
+  } else {
+    try {
+      await rpc.getClassHashAt(normalizedAddress);
+      if (deployed) rememberDeployed(deployed, normalizedAddress);
+    } catch (err) {
+      if (isContractNotFoundError(err)) return "unverifiable";
+      throw new SignatureCheckUnavailableError();
+    }
   }
   let result: string[];
   try {
