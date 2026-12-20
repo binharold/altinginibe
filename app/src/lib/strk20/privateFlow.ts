@@ -3,6 +3,7 @@
  * which private actions a circle allows. No I/O, so every state is unit-tested.
  */
 import { sameFelt } from "../chain/config";
+import { CONTRACT_CONSTANTS } from "../contract/names";
 import type { CircleDetails, Phase } from "../types";
 import type { PrivateModeAvailability } from "./config";
 
@@ -78,6 +79,28 @@ export function privateCircleActions(state: PrivateCircleState): PrivateCircleAc
     canReturnToPrivate:
       state.membership !== "none" && (hasBalance || state.releasableRounds.length > 0),
   };
+}
+
+/**
+ * True when a public shield of `amount` is exactly 1..MAX_MEMBERS contributions of this circle
+ * (all in token base units). The deposit leg of a shield is public, and every member pays the
+ * same fixed amount, so such a deposit shortly before a payment is the "distinctive amount"
+ * pattern the STRK20 privacy limits describe: it can link the main wallet to the circle's
+ * private identity. The testnet shield tool asks for a second tap first. Unknown or zero
+ * contributions never warn.
+ */
+export function shieldAmountMatchesContribution(amount: bigint, contribution: bigint | null): boolean {
+  if (contribution === null || contribution <= BigInt(0) || amount <= BigInt(0)) return false;
+  if (amount % contribution !== BigInt(0)) return false;
+  return amount / contribution <= BigInt(CONTRACT_CONSTANTS.MAX_MEMBERS);
+}
+
+/** A contribution in base units from circle details, or null when absent or unreadable. */
+export function contributionOf(details: CircleDetails | null): bigint | null {
+  const raw = details?.circle.contribution;
+  if (typeof raw !== "string" || !/^\d{1,78}$/.test(raw)) return null;
+  const value = BigInt(raw);
+  return value > BigInt(0) ? value : null;
 }
 
 /** Membership of `address` in loaded circle details. */

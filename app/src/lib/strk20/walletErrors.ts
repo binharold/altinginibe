@@ -6,15 +6,30 @@
  */
 import { CircleTxError, mapTxError, type TxErrorKey } from "../chain/errors";
 
-/** Wallet API error codes (@starknet-io/types-js 0.10.4 wallet-api/errors). */
+/**
+ * Wallet API error codes (@starknet-io/types-js 0.10.4 wallet-api/errors) that the STRK20
+ * methods and the wallet connection can return. UNKNOWN_ERROR (163) is left to the contract
+ * and network mapping below: proof generation runs the calls, so its message can carry a
+ * vault revert.
+ */
 export const WALLET_API_ERROR_CODES = {
+  NOT_ERC20: 111,
+  UNLISTED_NETWORK: 112,
   USER_REFUSED_OP: 113,
+  INVALID_REQUEST_PAYLOAD: 114,
   CHAIN_ID_NOT_SUPPORTED: 117,
   NOT_REGISTERED: 118,
   INSUFFICIENT_PRIVATE_BALANCE: 119,
   PRIVACY_LEAK: 120,
   API_VERSION_NOT_SUPPORTED: 162,
 } as const;
+
+/**
+ * JSON-RPC "method not found": the wallet has no handler for a Wallet API method, for
+ * example a wallet that reports 0.10.4 but has no shadow-account support yet. Matched by
+ * code only; the bare text is too generic.
+ */
+export const JSON_RPC_METHOD_NOT_FOUND = -32601;
 
 function readCode(err: unknown): number | null {
   if (!err || typeof err !== "object") return null;
@@ -45,7 +60,14 @@ export function strk20WalletErrorKey(err: unknown): TxErrorKey | null {
   if (is("NOT_REGISTERED")) return "PRIVATE_NOT_REGISTERED";
   if (is("INSUFFICIENT_PRIVATE_BALANCE")) return "PRIVATE_INSUFFICIENT_BALANCE";
   if (is("PRIVACY_LEAK")) return "PRIVATE_PRIVACY_LEAK";
-  if (is("API_VERSION_NOT_SUPPORTED") || is("CHAIN_ID_NOT_SUPPORTED")) {
+  if (is("INVALID_REQUEST_PAYLOAD")) return "PRIVATE_WALLET_BAD_REQUEST";
+  if (is("NOT_ERC20")) return "PRIVATE_TOKEN_UNSUPPORTED";
+  if (is("UNLISTED_NETWORK")) return "PRIVATE_WRONG_NETWORK";
+  if (
+    is("API_VERSION_NOT_SUPPORTED") ||
+    is("CHAIN_ID_NOT_SUPPORTED") ||
+    code === JSON_RPC_METHOD_NOT_FOUND
+  ) {
     return "PRIVATE_WALLET_UNSUPPORTED";
   }
   return null;
