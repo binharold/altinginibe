@@ -141,7 +141,11 @@ export function shadowBalanceKey(details: CircleDetails | null, address: string 
       return `${r.round}:${r.settled ? 1 : 0}:${r.forfeited ? 1 : 0}:${r.payoutOwed}:${released}`;
     })
     .join(",");
-  return [details.circle.phase, membershipOf(details, address), details.contributions.length, rounds].join("|");
+  // Paid flags, not only the number of entries: readDetails lists every eligible payer of an
+  // opened round up front, so another member's pay_arrears straight to this identity flips an
+  // existing entry to paid without changing the count, settlement or payout_owed.
+  const paid = details.contributions.filter((c) => c.paid).length;
+  return [details.circle.phase, membershipOf(details, address), `${details.contributions.length}/${paid}`, rounds].join("|");
 }
 
 export type ShadowBalanceRecord =
