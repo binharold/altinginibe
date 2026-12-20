@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -138,6 +139,32 @@ describe("static security, privacy, red-line, and PWA guards (Tests 8, 13, 17, 2
     const page = await response.text();
     expect(page).toContain("You are offline");
     expect(page).not.toContain("0x123");
+
+    // An installed app has no reload button of its own: the page offers one and reloads when the
+    // connection returns. Only its one inline script may run (hash in the policy, no
+    // 'unsafe-inline'), and it uses location.reload() so an invite's #t= fragment is kept.
+    const policy = response.headers.get("content-security-policy") ?? "";
+    expect(policy).toMatch(/^default-src 'none'; script-src 'sha256-[A-Za-z0-9+/]+=*'; frame-ancestors 'none'$/);
+    expect(policy).not.toContain("unsafe");
+    const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    expect(scripts).toHaveLength(1);
+    const digest = crypto.createHash("sha256").update(scripts[0], "utf8").digest("base64");
+    expect(policy).toContain(`'sha256-${digest}'`);
+    expect(page).toContain('<button id="retry" type="button">Try again</button>');
+
+    const listeners = new Map<string, () => void>();
+    const reload = vi.fn();
+    vm.runInNewContext(scripts[0], {
+      document: {
+        getElementById: (id: string) =>
+          id === "retry" ? { addEventListener: (type: string, fn: () => void) => listeners.set(`retry:${type}`, fn) } : null,
+      },
+      addEventListener: (type: string, fn: () => void) => listeners.set(`window:${type}`, fn),
+      location: { reload },
+    });
+    listeners.get("retry:click")?.();
+    listeners.get("window:online")?.();
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
   it("Test 13: share URL builders round-trip &, #, ?, +, newlines, emoji, and RTL text", () => {
