@@ -318,7 +318,3 @@ export function savedOfMember(details: CircleDetails, member: Address): bigint {
     return ZERO;
   }
 }
-
-export function savingsMemberKey(member: Address): string {
-  return key(member);
-}

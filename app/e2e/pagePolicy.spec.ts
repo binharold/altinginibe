@@ -41,3 +41,18 @@ for (const path of ["/", "/create", "/stats"]) {
     expect([...violations, ...consoleReports]).toEqual([]);
   });
 }
+
+// RFP red line 4 (invite-only): pages that open or show a circle tell search engines not to index
+// them or follow their links; the public create and stats pages stay indexable.
+test("circle and invite pages send noindex, public pages do not", async ({ request }) => {
+  const origin = `http://127.0.0.1:${process.env.APP_PORT}`;
+  const vault = "0x0123456789abcdef";
+  for (const path of ["/", `/?circle=${vault}`, `/join/${vault}`, "/invite", `/invite/${vault}`]) {
+    const res = await request.get(origin + path);
+    expect(res.headers()["x-robots-tag"], path).toBe("noindex, nofollow");
+  }
+  for (const path of ["/create", "/stats"]) {
+    const res = await request.get(origin + path);
+    expect(res.headers()["x-robots-tag"], path).toBeUndefined();
+  }
+});
