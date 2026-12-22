@@ -644,6 +644,22 @@
     "cashOut": "رقم نکالیں",
     "partnerNote": "{partner} کے ذریعے۔ کارڈ یا بینک ادائیگی ایک لائسنس یافتہ پارٹنر سنبھالتا ہے؛ یہ ایپ کبھی آپ کی رقم اپنے پاس نہیں رکھتی۔",
     "sellNotOnTestnet": "رقم نکالنا لائسنس یافتہ پارٹنر کے ذریعے ہوتا ہے اور ٹیسٹ نیٹ ورک پر دستیاب نہیں۔",
-    "directionNotSupported": "یہ پارٹنر یہ سہولت نہیں دیتا۔"
+    "directionNotSupported": "یہ پارٹنر یہ سہولت نہیں دیتا۔",
+    "notConfigured": "{partner} کے ذریعے رقم شامل کرنا یا نکالنا ابھی اس سائٹ پر فعال نہیں ہے۔",
+    "networkNotSupported": "{partner} اس نیٹ ورک پر دستیاب نہیں ہے۔",
+    "notAvailableInCountry": "{partner} ابھی اس ملک میں دستیاب نہیں ہے۔",
+    "buyOnlyNote": "{partner} صرف رقم شامل کرنے کی سہولت دیتا ہے؛ اس پارٹنر کے ذریعے رقم نکالنا ابھی دستیاب نہیں۔",
+    "countryLabel": "ملک (دستیابی چیک کریں)",
+    "countryAny": "چیک کرنے کے لیے ملک منتخب کریں",
+    "countryOther": "دیگر ملک",
+    "country_GB": "برطانیہ",
+    "country_PK": "پاکستان",
+    "country_AE": "متحدہ عرب امارات",
+    "country_SA": "سعودی عرب",
+    "country_QA": "قطر",
+    "country_KW": "کویت",
+    "country_BH": "بحرین",
+    "country_OM": "عمان",
+    "country_PH": "فلپائن"
   }
 }

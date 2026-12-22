@@ -3,7 +3,7 @@
 > **Scope:** Research on moving USDC onto and off Starknet for a non-custodial, invite-only ROSCA savings-circle application.
 > **Target corridors:** United Kingdom (`UK`), Pakistan (`PK`), Gulf Cooperation Council (`AE`, `SA`, `QA`, `KW`, `BH`, `OM`), and the Philippines (`PH`).
 > **Blocked jurisdictions (configurable):** India (`IN`), Ghana (`GH`), South Africa (`ZA`).
-> **Last checked:** `2026-11-28`. Every factual claim below is paired with a specific source page that states it. Claims that could not be confirmed from a specific primary page are explicitly marked `UNVERIFIED`. No fees, limits, user counts, license numbers, or dates are invented.
+> **Last checked:** `2026-12-22` (hosted-page integration check, Ramp Network native USDC contract & off-ramp API, Banxa/MoonPay/Transak/Due/Alchemy Pay/Onramper/Onramp.money primary docs; earlier bridge/CEX checks `2026-11-28`). Every factual claim below is paired with a specific source page that states it. Claims that could not be confirmed from a specific primary page are explicitly marked `UNVERIFIED`. No fees, limits, user counts, license numbers, or dates are invented.
 
 ---
 
@@ -76,7 +76,22 @@ Direct CEX support for **USDC on the Starknet network** remains narrower than su
 | **Alchemy Pay** | On (`Off` `UNVERIFIED`) | `UNVERIFIED` *(no specific primary `alchemypay.org` page verified for `USDC - STARKNET`)* | `UNVERIFIED` *(GBP/cards supported generally; Starknet USDC route unverified)* | `UNVERIFIED` *(Easypaisa & JazzCash listed for general crypto; Starknet USDC route unverified)* | `UNVERIFIED` *(AED/cards supported generally; Starknet USDC route unverified)* | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` *(QRPH, Maya, Coins.ph, GrabPay listed for general crypto; Starknet USDC route unverified)* | [Alchemy Pay Supported Payment Methods](https://support.alchemypay.org/hc/en-us/articles/23455052460443-What-payment-methods-and-currencies-are-supported-on-Alchemy-Pay), [Alchemy Pay Philippines Press Release](https://alchemypay.org/news-and-press/alchemy-pay-adds-local-payment-channels-for-crypto-purchases-in-philippines) | `2026-11-28` |
 | **Transak** | `UNVERIFIED` | `UNVERIFIED` *(no specific Transak doc page verified for Starknet USDC)* | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | [Transak Off-Ramp](https://transak.com/off-ramp) *(Starknet USDC not confirmed)* | `2026-11-28` |
 | **MoonPay** | On (`Off` `UNVERIFIED`) | `UNVERIFIED` *(listed on Starknet Bridges & Onramps, but MoonPay docs do not confirm a Starknet USDC widget route)* | `UNVERIFIED` *(UK supported generally)* | **No** *(explicitly unsupported)* | `UNVERIFIED` *(AE supported generally)* | `UNVERIFIED` *(SA supported generally)* | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` *(BH supported generally)* | **No** *(explicitly unsupported)* | `UNVERIFIED` *(PH supported generally)* | [MoonPay Unsupported Countries](https://support.moonpay.com/en/articles/380968-moonpay-s-unsupported-countries), [Starknet Bridges & Onramps](https://www.starknet.io/bridges-and-onramps/) | `2026-11-28` |
-| **Onramp.money** | `UNVERIFIED` | `UNVERIFIED` *(listed on Starknet Bridges & Onramps and has a Starknet coin page, but native USDC on Starknet and per-country routes are unverified)* | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | [Starknet Bridges & Onramps](https://www.starknet.io/bridges-and-onramps/), [Onramp.money Starknet](https://onramp.money/coins/starknet) | `2026-11-28` |
+| **Onramp.money** | `UNVERIFIED` | `UNVERIFIED` *(listed on Starknet Bridges & Onramps and has a Starknet coin page, but native USDC on Starknet and per-country routes are unverified)* | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | [Starknet Bridges & Onramps](https://www.starknet.io/bridges-and-onramps/), [Onramp.money Starknet](https://onramp.money/coins/starknet) | `2026-12-22` |
+
+### 3.2 Hosted-Page Integration Check (Plain Redirect vs. Server Secret, checked `2026-12-22`)
+
+Before wiring any provider into the non-custodial client-side ramp rail (`app/src/lib/ramps`), we re-checked each provider's current official developer documentation for: (a) a plain `https://` redirect URL using only a public client identifier (no server-side secret or URL signature), (b) confirmed **native Circle USDC on Starknet** (`0x033068F6539f8e6e6b131e6B2B814e6c34A5224bC66947c47DaB9dFeE93b35fb`), (c) verified buy/sell directions, and (d) mainnet vs. testnet availability.
+
+| Provider | Plain hosted URL (public key only)? | Native Starknet USDC? | Directions | Networks | App rail status | Primary source URLs (checked `2026-12-22`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Ramp Network** | **Yes** (`https://app.rampnetwork.com/` with public `hostApiKey`, `hostAppName`, `hostLogoUrl`, unified params `enabledFlows`, `defaultFlow`, `enabledCryptoAssets`, `outAsset`, `userAddress`, optional `inAsset`/`inAssetValue` in minor units) | **Yes** — `STARKNET_USDC` resolves to `0x033068f6539f8e6e6b131e6b2b814e6c34a5224bc66947c47dab9dfee93b35fb` (6 decimals) in the public host API | **Buy only** (`offramp/assets` returns 0 Starknet assets; support article marks Sell `❌`) | **Mainnet only** (`api.dev.ramp-network.org` lists only Starknet ETH, not USDC; testing docs do not list Starknet Sepolia) | **Adapter implemented (`ramp-network`, off by default):** refuses `devnet`/`sepolia`, unavailable without public `NEXT_PUBLIC_RAMP_NETWORK_APP_ID` + `https://` `NEXT_PUBLIC_APP_URL`, buy-only, corridor map `GB`/`AE`/`PH` (`KW` omitted pending counsel) | [Hosted Mode](https://docs.rampnetwork.com/web/quick-start-hosted), [Configuration](https://docs.rampnetwork.com/configuration), [Search Params Migration](https://docs.rampnetwork.com/search-params-migration), [Testing Environment](https://docs.rampnetwork.com/testing-environment), [Host Assets API](https://api.rampnetwork.com/api/host-api/v3/assets), [Offramp Assets API](https://api.rampnetwork.com/api/host-api/v3/offramp/assets), [Supported Assets](https://support.rampnetwork.com/en/articles/892049-supported-cryptoassets-and-networks), [Supported Countries](https://support.rampnetwork.com/en/articles/892048-where-can-i-use-ramp-network) |
+| **Due** | **No** — server-side REST API (`Authorization: Bearer dk_...` + `Due-Account-Id`); hosted links are created per session via API | Yes (per Starknet blog; contract address not echoed in public auth doc) | On & Off (`UK`, `AE`, `PH`; `PK`/`SA`/`QA` parity `UNVERIFIED`) | Sandbox + Mainnet (API keys required) | **Not wired** — requires a server-only secret and reviewed backend session route | [Due API Authentication](https://due.readme.io/docs/authentication), [Starknet Blog – Due](https://www.starknet.io/blog/global-payments-settled-fast-on-starknet-powered-by-due/) |
+| **Banxa** | **No** — Hosted Checkout requires server-side order creation (`POST /{partnerRef}/v2/buy` with `x-api-key` header) returning a `checkoutUrl` | `UNVERIFIED` (table lists `USDC` on `STARK` without stating native vs. `USDC.e`) | Buy only (`✅` / `❌`); `UK`, EEA and `CA` explicitly restricted | Sandbox + Mainnet (API keys required) | **Not wired** — requires server-only API credentials; also excludes `UK` and Sell | [Banxa Create Buy Order](https://docs.banxa.com/products/hosted-checkout/docs/api-integration/create-buy-order), [Banxa Supported Cryptocurrencies](https://docs.banxa.com/reference/supported-cryptocurrencies-and-blockchains) |
+| **MoonPay** | **No** — passing `walletAddress` requires a server-generated HMAC `signature` using MoonPay's Secret Key (unsigned URLs fail to load) | `UNVERIFIED` | `UNVERIFIED` for Starknet USDC | `UNVERIFIED` | **Not wired** — requires server-side URL signing secret and Starknet native USDC confirmation | [MoonPay URL Signing](https://dev.moonpay.com/docs/on-ramp-enhance-security-using-signed-urls), [MoonPay Unsupported Countries](https://support.moonpay.com/en/articles/380968-moonpay-s-unsupported-countries) |
+| **Transak** | **No** — client-side query parameters are deprecated; backend must mint a Partner Access Token using the API secret and call `POST /api/v2/auth/session` for a single-use 5-minute `widgetUrl` | `UNVERIFIED` | `UNVERIFIED` for Starknet USDC | `UNVERIFIED` | **Not wired** — requires server-side session token route and Starknet native USDC confirmation | [Transak Website Redirection](https://docs.transak.com/integration/web/website-redirection) |
+| **Alchemy Pay** | **No** — hosted checkout URLs require a server-computed HMAC-SHA256 `sign` using `appSecret` and a 5-minute millisecond `timestamp` | `UNVERIFIED` | `UNVERIFIED` for Starknet USDC | `UNVERIFIED` | **Not wired** — requires server-side signing secret and Starknet native USDC confirmation | [Alchemy Pay Ramp Signature](https://alchemypay.readme.io/docs/ramp-signature-description) |
+| **Onramper** | **No** — passing `wallets` requires a server-computed `signature` using Onramper's secret key | `UNVERIFIED` | `UNVERIFIED` for Starknet USDC | `UNVERIFIED` | **Not wired** — requires server-side signing secret and Starknet native USDC confirmation | [Onramper Widget URL Signing](https://docs.onramper.com/docs/signing-widget-url) |
+| **Onramp.money** | Public `appId` widget documented, but Starknet native USDC parameters, directions and corridor routes are `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | `UNVERIFIED` | **Not wired** — Starknet native USDC support unconfirmed | [Onramp.money Widget Integration](https://docs.onramp.money/onramp/widget-integration) |
 
 ---
 
@@ -123,27 +138,33 @@ Direct CEX support for **USDC on the Starknet network** remains narrower than su
 
 ---
 
-## 5. App integration (`app/src/lib/ramps`, 2026-12-02)
+## 5. App integration (`app/src/lib/ramps`, updated `2026-12-22`)
 
 The app has a provider-agnostic ramp rail. It is off by default.
 
-- **Flag:** public `NEXT_PUBLIC_RAMP_PROVIDER`, read at build time.
-  - Empty: no ramp buttons.
-  - `mock`: the testnet demo. **Add money** mints test USDC to the member's own wallet; **Cash out** explains that it needs a licensed partner.
-  - An unknown value counts as off.
-- **Buttons:** with a provider set, the wallet strip shows **Add money** and **Cash out**, with the partner's name and a note that this app never holds the money. They replace the testnet faucet button.
-- **Handoff only:**
-  - A partner adapter returns a link to the partner's own hosted page, built with `hostedRampUrl`: https only, allow-listed host, no credentials in the URL.
-  - The link carries only public values: the member's own address, the asset (native USDC on Starknet) and an optional amount.
-  - The page opens in a new tab with `noopener`.
+- **Flags (build time, public — never secrets):**
+  - `NEXT_PUBLIC_RAMP_PROVIDER`:
+    - Empty (default): no ramp buttons.
+    - `mock`: the testnet demo (`devnet` and `sepolia` only; refuses `mainnet`). **Add money** mints test USDC to the member's own wallet; **Cash out** explains that it needs a licensed partner.
+    - `ramp-network`: the documented Ramp Network hosted-page adapter (`app/src/lib/ramps/rampNetwork.ts`). **Mainnet buy-only**: strictly refuses `devnet` and `sepolia` (never sends a testnet user to a real-money page) and only offers **Add money** (never **Cash out**).
+    - Any unknown value counts as off.
+  - `NEXT_PUBLIC_RAMP_NETWORK_APP_ID`: Ramp Network's publishable client-side `hostApiKey` (required together with an `https://` `NEXT_PUBLIC_APP_URL` for `hostLogoUrl` when `NEXT_PUBLIC_RAMP_PROVIDER=ramp-network`). When missing or invalid, the adapter reports `isConfigured = false` and shows honest unavailable text instead of a broken button.
+- **Buttons & honest availability:** with a provider set, the wallet strip shows only the directions available on the active network and (for country-scoped partners) selected country, with the partner's name and a note that this app never holds the money. Buy-only partners also explain that cash-out is not available through that partner yet.
+- **Country / corridor awareness (`app/src/lib/ramps/corridors.ts`):**
+  - Each provider declares `supportedNetworks` and a data-driven `countryCoverage` map (`"all"` for `mock`, or an explicit uppercase ISO 3166-1 alpha-2 allow-list per direction, such as `{ GB: ["buy"], AE: ["buy"], PH: ["buy"] }` for Ramp Network).
+  - For country-scoped providers, the wallet strip lets the user check their country locally in React state so unsupported countries (such as `PK`, `SA`, `QA`, `BH`, `OM`, or unlisted countries) display honest *"not available in this country yet"* text rather than a broken button.
+  - **Privacy and security boundary:** the user's country is **never** sent in any partner redirect URL or API call, and client-supplied country is **never** trusted for security or compliance. Geo-blocking (`IN`, `GH`, `ZA` by default) remains enforced by the server/edge country gate (`app/src/lib/countryBlock.ts`) and each partner's own KYC/geo controls.
+- **Handoff only & CSP:**
+  - A partner adapter returns a link to the partner's own hosted page, built with `hostedRampUrl`: `https://` only, exact allow-listed host, default port, no credentials in the URL.
+  - The link carries only public values: the member's own `0x`-prefixed Starknet address, the asset (`STARKNET_USDC`), branding params and an optional suggested dollar amount.
+  - The page opens in a new tab with `noopener,noreferrer`. Because it never embeds an iframe, script or XHR, `app/src/lib/securityHeaders.ts` needs no ramp origins added to the Content Security Policy.
   - The app never sees card or bank details, never holds funds and never signs for the member.
-- **Adding a licensed partner:**
-  1. Add an adapter to `PROVIDERS` in `app/src/lib/ramps/index.ts`, using the partner's documented URL parameters.
-  2. Add tests next to `ramps.test.ts`.
-  3. List the partner's host in the adapter's allow-list.
-  4. Check that the page policy still allows the flow (`docs/DEPLOY.md`, "Page script policy"); the partner page opens in its own tab.
-  5. A partner that needs a signed URL needs a server-only secret, never `NEXT_PUBLIC_`. That is a separate, reviewed change.
-- **Per country:** the partner's own identity checks and country list apply. The app's country block (`IN`, `GH`, `ZA` by default) applies before any button is shown. The corridor table above says which partners are verified where. No live partner is wired in yet: each needs the owner's account with that partner and counsel's view (`docs/LEGAL_QUESTIONS.md`).
+- **Adding another licensed partner:**
+  1. Confirm the partner's hosted redirect parameters and native Starknet USDC contract (`0x033068...35fb`) in primary docs, and log the source URL and date in Section 3.2 above.
+  2. Add a small adapter module under `app/src/lib/ramps/` declaring `directions`, `supportedNetworks`, `countryCoverage`, `isConfigured`, and an exact host allow-list, then register it in `PROVIDER_FACTORIES` in `app/src/lib/ramps/index.ts`.
+  3. Add unit tests in `app/src/lib/__tests__/ramps.test.ts`, list any new public build var in `app/.env.example` and `docs/DEPLOY.md` (verified by `deployEnv.test.ts`), and keep `app/e2e/ramps.spec.ts` passing.
+  4. A partner that requires server-side signed URLs or API sessions (Due, Banxa, MoonPay, Transak, Alchemy Pay, Onramper) needs a server-only secret, never `NEXT_PUBLIC_`. That is a separate, reviewed server-route change.
+- **Per country:** the partner's own identity checks and country list apply. The app's country block (`IN`, `GH`, `ZA` by default) applies before any button is shown. No live partner account or production key is configured in this repository: each needs the owner's contract with that partner and counsel's view (`docs/LEGAL_QUESTIONS.md`).
 
 ## Verification log (2026-11-28)
 
@@ -177,3 +198,20 @@ The app has a provider-agnostic ramp rail. It is off by default.
 | MoonPay Oman (`OM`) support | `UNVERIFIED` | Corrected to `No` (explicitly listed as unsupported alongside `PK`) | https://support.moonpay.com/en/articles/380968-moonpay-s-unsupported-countries |
 | MoonPay Starknet USDC widget route | Claimed (`Starknet supported`, `Yes (On)` per country) | Changed to `UNVERIFIED` for Starknet USDC route (confirmed `PK` = `No`, `OM` = `No`) | https://support.moonpay.com/en/articles/380968-moonpay-s-unsupported-countries ; https://www.starknet.io/bridges-and-onramps/ |
 | Onramp.money Starknet USDC & country coverage (`UK`, `AE`, `PH`) | Claimed `Yes (On)` (homepage link) | Changed to `UNVERIFIED` (no primary page confirms Starknet USDC routes per country) | https://onramp.money/coins/starknet ; https://www.starknet.io/bridges-and-onramps/ |
+
+## Verification log (2026-12-22)
+
+| Claim | Status (`2026-12-22`) | Source URL |
+| :--- | :--- | :--- |
+| Ramp Network Hosted Mode plain URL redirect (`https://app.rampnetwork.com/`, public `hostApiKey`, `hostAppName`, `hostLogoUrl`, `userAddress`, unified `enabledFlows`/`defaultFlow`/`enabledCryptoAssets`/`outAsset`/`inAsset`/`inAssetValue`) | Confirmed | https://docs.rampnetwork.com/web/quick-start-hosted ; https://docs.rampnetwork.com/configuration ; https://docs.rampnetwork.com/search-params-migration |
+| Ramp Network `STARKNET_USDC` maps to Circle Native USDC on Starknet Mainnet (`0x033068f6539f8e6e6b131e6b2b814e6c34a5224bc66947c47dab9dfee93b35fb`, 6 decimals) | Confirmed (exact match) | https://api.rampnetwork.com/api/host-api/v3/assets |
+| Ramp Network Starknet USDC off-ramp (Sell) unsupported | Confirmed (`0` Starknet assets in offramp API; Sell `❌` in support table) | https://api.rampnetwork.com/api/host-api/v3/offramp/assets ; https://support.rampnetwork.com/en/articles/892049-supported-cryptoassets-and-networks |
+| Ramp Network testing environment (`app.dev.ramp-network.org`) lacks `STARKNET_USDC` (only Starknet ETH listed) | Confirmed (adapter restricted to `mainnet` only) | https://docs.rampnetwork.com/testing-environment ; https://api.dev.ramp-network.org/api/host-api/v3/assets |
+| Ramp Network country coverage (`GB`, `AE`, `PH`, `KW` listed; `PK`, `SA`, `QA`, `BH`, `OM` absent) | Confirmed (`KW` omitted in app adapter pending counsel per §4.1) | https://support.rampnetwork.com/en/articles/892048-where-can-i-use-ramp-network |
+| Due requires server-side Bearer API key (`dk_...`) + `Due-Account-Id` (not a plain client redirect) | Confirmed | https://due.readme.io/docs/authentication |
+| Banxa Hosted Checkout requires server-side order creation (`POST /{partnerRef}/v2/buy`, `x-api-key`); `USDC` on `STARK` is Buy-only and restricts `UK` | Confirmed | https://docs.banxa.com/products/hosted-checkout/docs/api-integration/create-buy-order ; https://docs.banxa.com/reference/supported-cryptocurrencies-and-blockchains |
+| MoonPay requires server-generated HMAC `signature` whenever `walletAddress` is passed | Confirmed | https://dev.moonpay.com/docs/on-ramp-enhance-security-using-signed-urls |
+| Transak deprecated client query params; requires backend session API (`POST /api/v2/auth/session`) for 5-minute `widgetUrl` | Confirmed | https://docs.transak.com/integration/web/website-redirection |
+| Alchemy Pay requires server-computed HMAC-SHA256 `sign` with `appSecret` | Confirmed | https://alchemypay.readme.io/docs/ramp-signature-description |
+| Onramper requires server-computed `signature` when passing `wallets` | Confirmed | https://docs.onramper.com/docs/signing-widget-url |
+| Onramp.money widget docs do not confirm Starknet native USDC routes | Confirmed `UNVERIFIED` | https://docs.onramp.money/onramp/widget-integration |

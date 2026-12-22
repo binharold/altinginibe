@@ -277,7 +277,8 @@ Every variable the app reads, with the template in `app/.env.example` (a Vitest 
 | `NEXT_PUBLIC_INVITE_TICKETS` | build | leave empty: V2 is not deployed on Sepolia ([V2 invite tickets](#v2-invite-tickets-next_public_invite_tickets-off-by-default)) |
 | `NEXT_PUBLIC_PRIVATE_MODE` | build | leave empty (STRK20 beta, off by default; [STRK20_PRIVATE_MODE.md](STRK20_PRIVATE_MODE.md)) |
 | `NEXT_PUBLIC_BRAND_NAME`, `NEXT_PUBLIC_BRAND_COLOR` | build | optional white-label ([WHITE_LABEL.md](WHITE_LABEL.md)) |
-| `NEXT_PUBLIC_RAMP_PROVIDER` | build | leave empty; `mock` is a testnet demo that mints test USDC ([RAMPS.md](RAMPS.md)) |
+| `NEXT_PUBLIC_RAMP_PROVIDER` | build | leave empty; `mock` is a testnet demo that mints test USDC, `ramp-network` is mainnet buy-only and refuses testnet ([RAMPS.md](RAMPS.md)) |
+| `NEXT_PUBLIC_RAMP_NETWORK_APP_ID` | build | leave empty; Ramp Network's public client-side `hostApiKey` (publishable ID, not a secret; only used when `NEXT_PUBLIC_RAMP_PROVIDER=ramp-network` on mainnet together with an `https://` `NEXT_PUBLIC_APP_URL`) |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | runtime, server only (secret) | required ([step 2](#2-free-upstash-redis-off-chain-metadata-store)) |
 | `PAYMASTER_FORWARDER_ADDRESS`, `PAYMASTER_API_KEY`, `PAYMASTER_URL`, `PAYMASTER_DAILY_EXECUTION_BUDGET` | runtime, server only (key is secret) | optional sponsorship ([Paymaster](#paymaster-sponsorship-apipaymaster-and-shared-rate-limiting)) |
 | `BLOCKED_COUNTRIES`, `GEO_MISSING_POLICY` | runtime, edge function and server | leave unset (default `IN,GH,ZA`, fail closed) |

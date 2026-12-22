@@ -644,6 +644,22 @@
     "cashOut": "Mag-cash out",
     "partnerNote": "Sa pamamagitan ng {partner}. Isang lisensyadong partner ang humahawak ng bayad sa card o bangko; hindi kailanman hawak ng app na ito ang pera mo.",
     "sellNotOnTestnet": "Ang cash out ay dumadaan sa isang lisensyadong partner at hindi available sa test network.",
-    "directionNotSupported": "Hindi ito iniaalok ng partner na ito."
+    "directionNotSupported": "Hindi ito iniaalok ng partner na ito.",
+    "notConfigured": "Hindi pa naka-set up sa site na ito ang pagdagdag o pag-cash out ng pera sa pamamagitan ng {partner}.",
+    "networkNotSupported": "Hindi available ang {partner} sa network na ito.",
+    "notAvailableInCountry": "Hindi pa available ang {partner} sa bansang ito.",
+    "buyOnlyNote": "Pagdagdag lang ng pera ang sinusuportahan ng {partner}; hindi pa available ang cash out sa partner na ito.",
+    "countryLabel": "Bansa (suriin ang availability)",
+    "countryAny": "Pumili ng bansa para suriin",
+    "countryOther": "Ibang bansa",
+    "country_GB": "United Kingdom",
+    "country_PK": "Pakistan",
+    "country_AE": "United Arab Emirates",
+    "country_SA": "Saudi Arabia",
+    "country_QA": "Qatar",
+    "country_KW": "Kuwait",
+    "country_BH": "Bahrain",
+    "country_OM": "Oman",
+    "country_PH": "Pilipinas"
   }
 }
