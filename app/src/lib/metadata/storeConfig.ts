@@ -1,6 +1,6 @@
 // Server-only: chooses the metadata store from environment variables.
 import path from "node:path";
-import { isNetlifyRuntime } from "../hostingPlatform";
+import { isCloudflareRuntime, isNetlifyRuntime } from "../hostingPlatform";
 import { RedisRestMetadataStore, MetadataStoreError } from "./redisStore";
 import {
   JsonFileMetadataStore,
@@ -12,7 +12,7 @@ import type { CircleMetadataRecord } from "./types";
 export const STORE_NOT_CONFIGURED = "metadata store not configured";
 
 /**
- * Used on Netlify without a Redis store (and on half-configured Redis): reads are
+ * Used on Netlify and Cloudflare without a Redis store (and on half-configured Redis): reads are
  * empty, every write fails with 503 instead of landing in an ephemeral file.
  */
 export class UnconfiguredMetadataStore implements MetadataStore {
@@ -56,8 +56,8 @@ function isAllowedUrl(raw: string): boolean {
 
 /**
  * A complete Upstash pair selects Redis. A half pair or a bad URL never falls back to a file
- * (it would hide the misconfiguration). Without Redis: Netlify (build-time marker; ephemeral
- * filesystem) -> unconfigured; METADATA_STORE=memory -> memory; else file.
+ * (it would hide the misconfiguration). Without Redis: Netlify and Cloudflare (build-time
+ * marker; no persistent filesystem) -> unconfigured; METADATA_STORE=memory -> memory; else file.
  */
 export function selectMetadataStore(env: Env, cwd = process.cwd()): StoreSelection {
   const pairs = [
@@ -80,6 +80,9 @@ export function selectMetadataStore(env: Env, cwd = process.cwd()): StoreSelecti
   }
   if (isNetlifyRuntime(env)) {
     return { kind: "unconfigured", reason: "no Redis REST store configured on Netlify" };
+  }
+  if (isCloudflareRuntime(env)) {
+    return { kind: "unconfigured", reason: "no Redis REST store configured on Cloudflare" };
   }
   if (value(env, "METADATA_STORE") === "memory") return { kind: "memory" };
   return { kind: "file", file: value(env, "METADATA_FILE") || path.join(cwd, ".data", "circles.json") };

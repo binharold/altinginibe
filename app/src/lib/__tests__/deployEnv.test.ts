@@ -34,11 +34,13 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-/** Variable names read by the app, its edge function and next.config.ts (comments removed). */
+/** Variable names read by the app, its edge gates and next.config.ts (comments removed). */
 function readVariables(): Set<string> {
   const files = [
     ...sourceFiles(path.join(APP_DIR, "src")),
     ...sourceFiles(path.join(APP_DIR, "netlify")),
+    ...sourceFiles(path.join(APP_DIR, "cloudflare")),
+    path.join(APP_DIR, "open-next.config.ts"),
     path.join(APP_DIR, "next.config.ts"),
   ];
   const patterns = [

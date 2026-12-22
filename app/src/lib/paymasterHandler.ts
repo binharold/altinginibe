@@ -17,8 +17,11 @@ import {
   SN_SEPOLIA_CHAIN_ID,
 } from "./contract/network";
 import {
+  isCloudflareRuntime,
+  isHostedRuntime,
   isNetlifyRuntime,
   NETLIFY_EDGE_META_HEADER,
+  readCloudflareVisitor,
   readNetlifyEdgeMeta,
   runtimeEnv,
 } from "./hostingPlatform";
@@ -150,10 +153,13 @@ function parseSingleIp(raw: string | null): string | null {
 
 /**
  * Resolves the rate-limit bucket key for a paymaster request (F2R-09, R5-C-04).
- * - On Netlify (build-time marker; the only hosting platform): uses only the client IP our Netlify edge function copied
+ * - On Netlify (build-time marker): uses only the client IP our Netlify edge function copied
  *   from the platform's `context.ip` into the request-bound meta header. Forged, unbound,
  *   multi-value or invalid values fall back to `SHARED_RATE_LIMIT_KEY`; a present but unbound
  *   meta header also logs one warning per process.
+ * - On Cloudflare (build-time marker): uses only the client IP our Worker entry took from
+ *   `CF-Connecting-IP`, which Cloudflare sets, and keeps in memory for this request. Anything else
+ *   falls back to `SHARED_RATE_LIMIT_KEY`.
  * - Elsewhere: ignores all client-supplied forwarding headers (`x-forwarded-for`, `x-real-ip`
  *   and the like) and fails closed into `SHARED_RATE_LIMIT_KEY`.
  */
@@ -168,12 +174,15 @@ export function getPaymasterClientKey(
     }
     return parseSingleIp(meta?.ip ?? null) ?? SHARED_RATE_LIMIT_KEY;
   }
+  if (isCloudflareRuntime(env)) {
+    return parseSingleIp(readCloudflareVisitor()?.ip ?? null) ?? SHARED_RATE_LIMIT_KEY;
+  }
   return SHARED_RATE_LIMIT_KEY;
 }
 
 /**
  * Determines whether server-proxied paymaster sponsorship is allowed in this runtime (R5-C-05).
- * - On Netlify (build-time marker): allowed (per-IP rate limit from the platform IP + overall
+ * - On Netlify and Cloudflare (build-time marker): allowed (per-IP rate limit from the platform IP + overall
  *   sponsor cap).
  * - Elsewhere: disabled by default because all clients share one process-wide bucket.
  *   Requires the server-only opt-in `PAYMASTER_ALLOW_SELF_HOSTED=1` (intended for local
@@ -182,7 +191,7 @@ export function getPaymasterClientKey(
  */
 export function isPaymasterSponsorshipAllowed(env: Env = runtimeEnv()): boolean {
   return (
-    isRunningOnNetlify(env) || env.PAYMASTER_ALLOW_SELF_HOSTED === "1"
+    isHostedRuntime(env) || env.PAYMASTER_ALLOW_SELF_HOSTED === "1"
   );
 }
 
@@ -453,14 +462,14 @@ export function paymasterDailyBudgetRule(env: Env = runtimeEnv()): RateLimitRule
 
 /**
  * Per-instance memory counts are a local trial only (2026-12-01 audit, G3): the explicit
- * PAYMASTER_ALLOW_SELF_HOSTED=1 opt-in, outside production builds, and never on Netlify. A
+ * PAYMASTER_ALLOW_SELF_HOSTED=1 opt-in, outside production builds, and never on a hosting platform. A
  * production server cannot prove it runs as a single process, so it needs Redis.
  */
 export function isLocalTrialQuota(env: Env = runtimeEnv()): boolean {
   return (
     env.PAYMASTER_ALLOW_SELF_HOSTED === "1" &&
     env.NODE_ENV !== "production" &&
-    !isRunningOnNetlify(env)
+    !isHostedRuntime(env)
   );
 }
 

@@ -1,0 +1,30 @@
+// Cloudflare Worker settings (docs/DEPLOY.md, "Cloudflare"). No secrets here: server values are
+// set in the Cloudflare dashboard or with `wrangler secret put`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "crewturn",
+  // Our own entry: the country gate wraps the generated OpenNext worker. Do not point this at
+  // .open-next/worker.js; without the gate the app blocks every visitor.
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-11-10",
+  // fetch_redirect_error: our Redis and paymaster calls use fetch's `redirect: "error"`, so a
+  // credential never follows a redirect. Without the flag Workers reject every such call.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+    // The Worker runs before static files, except the hashed bundles and icons. Those hold no user
+    // data, are exempt from the country gate everywhere, and would use up free-plan requests.
+    "run_worker_first": ["/*", "!/_next/static/*", "!/icons/*"],
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  // The gate runs on workers.dev too. Preview URLs stay off: they would keep old versions, with
+  // their old settings, reachable.
+  "workers_dev": true,
+  "preview_urls": false,
+  // Variables set in the dashboard survive a deploy.
+  "keep_vars": true,
+  // Request logs would store visitor IPs and circle links. Use `npx wrangler tail` to debug.
+  "observability": { "enabled": false }
+}

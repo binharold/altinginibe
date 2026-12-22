@@ -1,4 +1,4 @@
-// Netlify is the only hosting platform: the build-time marker plus the request-bound meta header
+// Netlify hosting (Cloudflare: cloudflareHosting.test.ts): the build-time marker plus the request-bound meta header
 // our own edge function (netlify/edge-functions/country-gate.ts) hands to the server functions.
 import {
   HOSTING_PLATFORM_ENV,
