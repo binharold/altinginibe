@@ -106,6 +106,8 @@ export interface CircleService {
     memberAddress: Address
   ): Promise<PayContributionResult>;
   settleRound(circleId: string, round: number): Promise<CircleDetails>;
+  /** One tap for anyone after the grace period: settles the round and sends its pot to the fixed recipient. */
+  closeRound(circleId: string, round: number): Promise<CircleDetails>;
   releasePayout(circleId: string, round: number): Promise<CircleDetails>;
   leaveCircle(
     circleId: string,

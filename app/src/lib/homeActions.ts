@@ -1,4 +1,4 @@
-import type { Address, Circle, CircleDetails, Contribution, RoundState } from "./types";
+import type { Address, Circle, CircleDetails, Contribution, Member, RoundState } from "./types";
 
 /**
  * Which actions the home screen may offer to the current viewer (pure; unit-tested).
@@ -41,6 +41,11 @@ export interface HomeActions {
   payState: PayState;
   /** Round open instant (UTC seconds) when payState is "notOpenYet". */
   opensAt: number | null;
+  /**
+   * When payState is "closed": the next open round this member still has to pay, else null. The
+   * contract takes that payment while the overdue round waits to be closed.
+   */
+  nextPayableRound: number | null;
   /** Connected wallet that is a current, non-exited member. */
   isMember: boolean;
   /** Connected wallet that has exited the circle (status "left" or exitEffectiveRound > 0). */
@@ -74,6 +79,36 @@ export function isRoundSettleable(
     return true;
   }
   return false;
+}
+
+/**
+ * First round after the current one that is open now and that `address` still has to pay
+ * (CONTRACT_INTERFACE predicates 2 to 4), or null. Rounds without on-chain times never match.
+ */
+function findNextPayableRound(
+  details: CircleDetails,
+  member: Member,
+  nowSeconds: number
+): number | null {
+  const { circle, contributions, rounds } = details;
+  const exit = member.exitEffectiveRound;
+  if (member.status !== "approved" && !(member.status === "left" && exit > 0)) return null;
+  const next = rounds
+    .filter(
+      (r) =>
+        r.round > circle.currentRound &&
+        !r.settled &&
+        !r.forfeited &&
+        r.opensAt !== undefined &&
+        r.closesAt !== undefined &&
+        nowSeconds >= r.opensAt &&
+        nowSeconds < r.closesAt &&
+        (exit === 0 || r.round < exit) &&
+        !sameAddress(r.recipient, member.address) &&
+        !contributions.some((c) => c.round === r.round && c.paid && sameAddress(c.member, member.address))
+    )
+    .map((r) => r.round);
+  return next.length > 0 ? Math.min(...next) : null;
 }
 
 /** Starknet addresses compare by value (leading zeros may differ between sources). */
@@ -162,6 +197,8 @@ export function getHomeActions(
   return {
     payState,
     opensAt,
+    nextPayableRound:
+      payState === "closed" && member ? findNextPayableRound(details, member, nowSeconds) : null,
     isMember,
     hasLeft,
     isOrganizer,

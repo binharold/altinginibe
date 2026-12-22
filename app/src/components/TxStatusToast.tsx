@@ -33,6 +33,9 @@ const KNOWN_LABELS = new Set([
   "privateShield",
 ]);
 
+/** Calls anyone may send: "recorded" means that somebody else was first. */
+const ALREADY_DONE_LABELS = new Set(["settleRound", "releasePayout"]);
+
 /** Shows pending / confirmed / failed for every on-chain write, with mapped errors. */
 export function TxStatusToast() {
   const t = useTranslations("tx");
@@ -88,7 +91,7 @@ export function TxStatusToast() {
               ? t("confirmed")
               : e.status === "recorded"
                 ? [
-                    t("alreadyRecorded"),
+                    t(ALREADY_DONE_LABELS.has(e.label) ? "alreadyDone" : "alreadyRecorded"),
                     e.settlement ? t(`settlement.${e.settlement}`) : null,
                     e.release ? t(`release.${e.release}`) : null,
                   ]

@@ -96,6 +96,10 @@
     "createCta": "Gumawa ng paluwagan",
     "settleRoundButton": "Isara ang round {round}",
     "settleRoundHint": "Tapos na ang palugit. Kahit sino ay maaaring magsara ng round gamit ang nakolekta.",
+    "closeRoundButton": "Isara ang round {round} at ipadala ang pera",
+    "closeRoundHint": "Tapos na ang palugit sa pagbabayad. Kahit sino ay puwede nang magsara ng round na ito. Mapupunta ang nakolektang pera kay <isolate>{name}</isolate>, bawas ang mga naunang hulog na hindi pa niya nababayaran.",
+    "payAlsoClosesHint": "Isasara rin ng bayad mo ang round {round} na lampas na sa takdang oras, at ipapadala ang nakolektang pera para rito.",
+    "signInToClose": "Mag-sign in para isara ang round na ito",
     "unverifiedTag": "hindi beripikado",
     "demoTag": "demo",
     "homeTimezoneLabel": "Time zone ng paluwagan: {timezone}",
@@ -377,6 +381,7 @@
     "confirmed": "Nakumpirma ang transaksyon",
     "failed": "Nabigo ang transaksyon: {reason}",
     "alreadyRecorded": "Naitala na on-chain ang hulog. Walang nasingil nang dalawang beses.",
+    "alreadyDone": "Tapos na ito. Walang naipadala nang dalawang beses.",
     "settlement": {
       "settled": "Naayos na ang round.",
       "open": "Bukas pa ang round.",

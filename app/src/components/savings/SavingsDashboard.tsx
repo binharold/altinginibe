@@ -11,6 +11,7 @@ import {
 } from "@/lib/circleRules";
 import { formatLocalDateTime, formatMoney } from "@/lib/dates";
 import { savedOfMember } from "@/lib/savings/mockSavings";
+import { releaseSavingsOrRefresh } from "@/lib/savings/release";
 import {
   generateSavingsSchedule,
   maxUnlockDelayDays,
@@ -556,7 +557,7 @@ export function SavingsDashboard({
                   type="button"
                   className={mine ? BUTTON : SECONDARY}
                   disabled={actionBusy || !viewerAddress}
-                  onClick={() => run(`release:${m.address}`, () => service.releaseSavings(circle.id, m.address))}
+                  onClick={() => run(`release:${m.address}`, () => releaseSavingsOrRefresh(service, circle.id, m.address))}
                 >
                   {busy === `release:${m.address}` && <IconSpinner className="h-4 w-4 animate-spin" />}
                   {busy === `release:${m.address}`
