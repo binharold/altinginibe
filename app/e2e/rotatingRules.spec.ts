@@ -110,8 +110,15 @@ test("late payment, arrears and exit rules, and each member's payout month", asy
     await chain.advanceTo(d1 + DAY + 60);
     const monaBefore = await chain.balance(mona);
     await org.reload();
-    await button(org, "Close round 1").click();
-    await button(org, "Release payout ($2)").click();
+    // Quinn can already pay round 2, which is open; that payment would close round 1 as well.
+    await q.reload();
+    await expect(button(q, "Pay round 2 ($2)")).toBeVisible();
+    await expect(q.getByText(/Your payment also closes round 1, which is overdue/)).toBeVisible();
+    // One tap closes the round and sends the pot; nothing is left to release.
+    await expect(org.getByTestId("close-round").getByText(/The money collected goes to Mona/)).toBeVisible();
+    await button(org, "Close round 1 and send the pot").click();
+    await expect(org.getByText("Round 2 of 3", { exact: true })).toBeVisible();
+    await expect(org.getByRole("button", { name: /^Release payout/ })).toHaveCount(0);
     await expect.poll(() => chain.balance(mona)).toBe(monaBefore + PAYMENT);
     expect(decodeRoundInfo(await chain.view(vault, "round_info", ["1"]))).toMatchObject({
       payers: 1, requiredPayers: 2, settled: true, payoutOwed: BigInt(0),

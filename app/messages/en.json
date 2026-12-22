@@ -96,6 +96,10 @@
     "createCta": "Create a circle",
     "settleRoundButton": "Close round {round}",
     "settleRoundHint": "The grace period is over. Anyone can close the round with what was collected.",
+    "closeRoundButton": "Close round {round} and send the pot",
+    "closeRoundHint": "The extra time to pay is over. Anyone can close this round now. The money collected goes to <isolate>{name}</isolate>, minus any earlier payments they still owe.",
+    "payAlsoClosesHint": "Your payment also closes round {round}, which is overdue, and sends out the money collected for it.",
+    "signInToClose": "Sign in to close this round",
     "unverifiedTag": "unverified",
     "demoTag": "demo",
     "homeTimezoneLabel": "Circle home time zone: {timezone}",
@@ -377,6 +381,7 @@
     "confirmed": "Transaction confirmed",
     "failed": "Transaction failed: {reason}",
     "alreadyRecorded": "Contribution already recorded on-chain. Nothing was charged twice.",
+    "alreadyDone": "Already done. Nothing was sent twice.",
     "settlement": {
       "settled": "Round settled.",
       "open": "Round still open.",
