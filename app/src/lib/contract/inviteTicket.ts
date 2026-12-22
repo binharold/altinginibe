@@ -124,3 +124,79 @@ export const INVITE_TICKET_TTL_SECONDS = 30 * 24 * 60 * 60;
 export function inviteTicketFromHash(hash: string): SignedInviteTicket | null {
   return parseSignedInviteTicket(new URLSearchParams(hash.replace(/^#/, "")).get("ticket"));
 }
+
+/**
+ * What a V2 invite link means for the account that opened it, computed from the vault's state
+ * (invite_epoch, is_rejected, block time) the same way request_join_with_ticket checks it:
+ * - "notNeeded": the organizer, who joins without a ticket;
+ * - "rejected": the organizer declined this account, it can never ask again (REJECTED);
+ * - "missing": the link has no ticket (a plain invite link of a V2 circle);
+ * - "otherAccount": the ticket names another account (only that account can use it);
+ * - "revoked": the organizer cancelled all invite tickets after this one was signed (its epoch
+ *   is not the current one; a future epoch can only be forged and fails the same way);
+ * - "expired": the block time is after expires_at;
+ * - "valid": the vault would accept the ticket from this account (the signature itself is
+ *   only checked by the organizer's account, on-chain).
+ * `account` is null while nobody is signed in: then only the ticket's own state is known.
+ */
+export type InviteTicketState =
+  | "notNeeded"
+  | "rejected"
+  | "missing"
+  | "otherAccount"
+  | "revoked"
+  | "expired"
+  | "valid";
+
+export interface InviteTicketCheck {
+  ticket: SignedInviteTicket | null;
+  /** The vault's invite_epoch(). */
+  epoch: number;
+  /** The latest block time (Unix seconds). */
+  now: number;
+  organizer: Address;
+  account: Address | null;
+  /** is_rejected(account); false while account is null. */
+  accountRejected: boolean;
+}
+
+function sameAccount(a: string, b: string): boolean {
+  try {
+    return BigInt(a) === BigInt(b);
+  } catch {
+    return false;
+  }
+}
+
+export function inviteTicketState(check: InviteTicketCheck): InviteTicketState {
+  const { ticket, account } = check;
+  if (account && sameAccount(account, check.organizer)) return "notNeeded";
+  if (account && check.accountRejected) return "rejected";
+  if (!ticket) return "missing";
+  if (account && !sameAccount(ticket.applicant, account)) return "otherAccount";
+  if (ticket.epoch !== check.epoch) return "revoked";
+  if (ticket.expiresAt < check.now) return "expired";
+  return "valid";
+}
+
+/**
+ * Where a ticket the organizer signed on this device stands, for the invite page:
+ * "joined" (approved member), "requested" (join request pending), "declined" (rejected for
+ * good), then the ticket's own state ("revoked", "expired") or "waiting" (still usable).
+ */
+export type IssuedTicketStatus = "joined" | "requested" | "declined" | "revoked" | "expired" | "waiting";
+
+export function issuedTicketStatus(input: {
+  ticket: SignedInviteTicket;
+  epoch: number;
+  now: number;
+  memberStatus: "approved" | "pending" | null;
+  rejected: boolean;
+}): IssuedTicketStatus {
+  if (input.memberStatus === "approved") return "joined";
+  if (input.memberStatus === "pending") return "requested";
+  if (input.rejected) return "declined";
+  if (input.ticket.epoch !== input.epoch) return "revoked";
+  if (input.ticket.expiresAt < input.now) return "expired";
+  return "waiting";
+}
