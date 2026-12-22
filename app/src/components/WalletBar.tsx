@@ -22,7 +22,7 @@ import {
 } from "@/lib/wallets/session";
 import { canMintTestUsdc } from "@/lib/wallets/starkzapWallet";
 import { useWallet } from "@/lib/wallets/useWallet";
-import { formatCheckCode } from "./forming/formingModel";
+import { CheckCode } from "./forming/CheckCode";
 import { IconCoins, IconSpinner, IconWallet } from "./Icons";
 
 export function shouldShowRampRail(
@@ -156,8 +156,8 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
   const rampState = ramp
     ? resolveRampRailState(ramp, chainConfig?.network, selectedCountry || undefined)
     : null;
-  // With a ramp partner configured, "Add money" replaces the testnet faucet button.
-  const showTestUsdcButton = !ramp && shouldShowTestUsdcButton(wallet, chainConfig);
+  // A ramp partner that works on this network replaces the testnet faucet button with "Add money".
+  const showTestUsdcButton = rampState?.status !== "ready" && shouldShowTestUsdcButton(wallet, chainConfig);
 
   async function handleRamp(direction: RampDirection) {
     if (!ramp || !wallet.address || !shouldShowRampRail(wallet) || minting) return;
@@ -292,7 +292,7 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
           {showAccountDetails && (
             <div className="space-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-700">
               <p className="font-medium text-slate-900">
-                {t("accountCheckCode", { code: formatCheckCode(wallet.address) })}
+                <CheckCode address={wallet.address} />
               </p>
               <p className="text-[10px] font-medium text-slate-500">{t("accountFullId")}</p>
               <p dir="ltr" className="break-all font-mono text-[10px] text-slate-600">

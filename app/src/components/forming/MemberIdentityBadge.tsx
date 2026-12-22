@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { Member } from "@/lib/types";
+import { CheckCode } from "./CheckCode";
 import { formatCheckCode, getMemberVerificationInfo, memberBadgeKind } from "./formingModel";
 
 interface MemberIdentityBadgeProps {
@@ -63,7 +64,7 @@ export function MemberIdentityBadge({
       </div>
       {showInlineCheckCode && (
         <p className="mt-0.5 text-[11px] font-medium text-slate-600">
-          {t("checkCodeLabel", { code: checkCode })}
+          <CheckCode address={member.address} />
         </p>
       )}
       <details className="mt-0.5">
@@ -79,7 +80,7 @@ export function MemberIdentityBadge({
         <div className="mt-1 space-y-1 rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] text-slate-700">
           {!showInlineCheckCode && (
             <p className="font-medium text-slate-800">
-              {t("checkCodeLabel", { code: checkCode })}
+              <CheckCode address={member.address} />
             </p>
           )}
           <p className="text-[10px] font-medium text-slate-500">{t("accountAddressLabel")}</p>

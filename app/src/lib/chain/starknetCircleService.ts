@@ -24,6 +24,7 @@ import {
   type ContractCall,
 } from "../contract/callBuilder";
 import {
+  CONTRACT_ERRORS,
   CONTRACT_EVENTS,
   ERC20_ENTRYPOINTS,
   INVITE_ENTRYPOINTS,
@@ -529,11 +530,34 @@ const CONTRIBUTION_FATAL_ERRORS: ReadonlySet<string> = new Set([
  */
 const CLOSING_CALL_ERRORS: ReadonlySet<string> = new Set(["WRONG_PHASE", "TOO_EARLY", "BAD_AMOUNT"]);
 
+/**
+ * Errors after which nothing of the submission can still reach the chain: its receipt says
+ * reverted, or the calls were refused with a contract error before a transaction hash existed.
+ * Every other failure (lost receipt, HTTP 502, aborted request) leaves the outcome open: the
+ * transaction may still be included, so nothing may be sent again automatically.
+ */
+const REFUSED_BY_CHAIN = new WeakSet<CircleTxError>();
+
+/** The status message of a failed submission, so "already done" can replace it. */
+const SUBMISSION_ID = new WeakMap<CircleTxError, number>();
+
+/** Before a hash exists: the vault, the token or the node's simulation refused the calls. */
+function isRefusedBeforeSending(err: CircleTxError): boolean {
+  if (Object.prototype.hasOwnProperty.call(CONTRACT_ERRORS, err.key)) return true;
+  if (err.key !== "UNKNOWN") return false;
+  const cause = err.cause instanceof Error ? err.cause.message : String(err.cause ?? "");
+  return /revert|execution (?:error|failed)|contract error|blocklisted/i.test(cause);
+}
+
 /** A payment, plus the permissionless calls that travel with it. calls[0..2) is the payment alone. */
 interface PaymentBundle {
   calls: ContractCall[];
   /** Rounds this bundle settles because their grace period is over. */
   closesRounds: number[];
+}
+
+function isRefusedByChain(err: unknown): err is CircleTxError {
+  return err instanceof CircleTxError && REFUSED_BY_CHAIN.has(err);
 }
 
 /** The user (or account guard) stopped the submission; never reinterpreted as success. */
@@ -1282,17 +1306,23 @@ export class StarknetCircleService implements CircleService {
   ): Promise<ChainReceipt> {
     txStatusBus.emit({ id, label, status: "pending" });
     let transactionHash: string | undefined;
+    let reverted = false;
     try {
       ({ transactionHash } = await submit());
       txStatusBus.emit({ id, label, status: "pending", transactionHash });
       const receipt = await wait(transactionHash);
       if (receipt.executionStatus !== "SUCCEEDED") {
+        reverted = true;
         throw new Error(receipt.revertReason ?? "Transaction reverted");
       }
       txStatusBus.emit({ id, label, status: "confirmed", transactionHash });
       return receipt;
     } catch (err) {
       const mapped = toCircleTxError(err);
+      if (reverted || (transactionHash === undefined && isRefusedBeforeSending(mapped))) {
+        REFUSED_BY_CHAIN.add(mapped);
+      }
+      SUBMISSION_ID.set(mapped, id);
       txStatusBus.emit({ id, label, status: "failed", transactionHash, errorKey: mapped.key });
       throw mapped;
     }
@@ -2568,10 +2598,9 @@ export class StarknetCircleService implements CircleService {
     try {
       await this.send("settleRound", calls, address);
     } catch (err) {
-      const key = err instanceof CircleTxError ? err.key : "UNKNOWN";
       const done = await this.unlessAlreadyDone(err, vault, "settleRound", isSettled).catch(() => null);
       if (done) return done;
-      if (isUserStop(err) || key === "NETWORK" || calls.length === 1) throw err;
+      if (!isRefusedByChain(err) || calls.length === 1) throw err;
       try {
         await this.send("settleRound", settleOnly, address);
       } catch (retryErr) {
@@ -2595,7 +2624,7 @@ export class StarknetCircleService implements CircleService {
     if (!(err instanceof CircleTxError) || isUserStop(err)) throw err;
     if (!(await isDone().catch(() => false))) throw err;
     const details = await this.readDetails(vault);
-    txStatusBus.emit({ id: txStatusBus.newId(), label, status: "recorded" });
+    txStatusBus.emit({ id: SUBMISSION_ID.get(err) ?? txStatusBus.newId(), label, status: "recorded" });
     return details;
   }
 
@@ -2674,7 +2703,9 @@ export class StarknetCircleService implements CircleService {
     failed: PaymentBundle,
     rebuild: (() => Promise<PaymentBundle>) | null
   ): Promise<PaymentBundle | null> {
-    const key = err instanceof CircleTxError ? err.key : "UNKNOWN";
+    // Unknown outcome: the first transaction may still be included (Codex review, 2026-12-22).
+    if (!isRefusedByChain(err)) return null;
+    const { key } = err;
     const closing = failed.closesRounds.length > 0;
     if (failed.calls.length <= 2) return null;
     if (CONTRIBUTION_FATAL_ERRORS.has(key) && !(closing && CLOSING_CALL_ERRORS.has(key))) return null;
@@ -2774,8 +2805,7 @@ export class StarknetCircleService implements CircleService {
     member: Address,
     calls: ContractCall[]
   ): Promise<PayContributionResult | null> {
-    const paid = await this.hasPaid(vault, round, member).catch(() => false);
-    if (!paid) return null;
+    if (!(await this.hasPaid(vault, round, member))) return null;
 
     let roundSettled: boolean | undefined;
     let payoutReleased: boolean | undefined;
@@ -2849,7 +2879,10 @@ export class StarknetCircleService implements CircleService {
         // The bundle is atomic, so a reverted bundle charged nothing. But the failure
         // may be a lost receipt after inclusion, or ALREADY_PAID from another device:
         // ask the chain before retrying so we never resubmit a payment that exists.
-        const onChain = await this.alreadyPaidResult(vault, round, memberAddress, calls);
+        // When that cannot be read either, the first error stands and nothing is sent.
+        const onChain = await this.alreadyPaidResult(vault, round, memberAddress, calls).catch(() => {
+          throw err;
+        });
         if (onChain) return onChain;
         // CONTRACT_INTERFACE predicate 6: a reverting recipient (e.g. blocklisted), or a round
         // somebody else closed first, must not block the contribution. Retry without the calls
@@ -2895,7 +2928,9 @@ export class StarknetCircleService implements CircleService {
         // Audit 2026-12-20, S-2: as for payContribution, a lost receipt after inclusion (or
         // ALREADY_PAID from another device) is read back from the chain, so the member is not
         // told to pay a debt that is already settled.
-        const paid = await this.hasPaid(vault, round, memberAddress).catch(() => false);
+        const paid = await this.hasPaid(vault, round, memberAddress).catch(() => {
+          throw err;
+        });
         if (!paid) {
           const next = await this.nextPaymentAttempt(err, attempt, rebuild);
           if (!next) throw err;
@@ -3098,7 +3133,15 @@ export class StarknetCircleService implements CircleService {
     const caller = this.requireSigner().address;
     await this.ensureSessionCovers?.(vault);
     // Anyone may submit it; the vault pays only `memberAddress`, only their own total.
-    await this.send("releaseSavings", [buildReleaseSavingsCall(vault, memberAddress)], caller);
+    try {
+      await this.send("releaseSavings", [buildReleaseSavingsCall(vault, memberAddress)], caller);
+    } catch (err) {
+      // The keeper or another member can be faster than the page on screen.
+      return this.unlessAlreadyDone(err, vault, "releaseSavings", async () => {
+        const saved = await this.view(vault, SAVINGS_VAULT_VIEW_ENTRYPOINTS.savedOf, [normalizeFelt(memberAddress)]);
+        return saved.length === 2 && saved.every((part) => BigInt(part) === BigInt(0));
+      });
+    }
     return this.readDetails(vault);
   }
 

@@ -295,6 +295,50 @@ describe("races and failures never strand or repeat the payment", () => {
     }
   });
 
+  it("never sends a second time while the outcome of the first transaction is unknown", async () => {
+    for (const message of ["HTTP 502 Bad Gateway", "Load failed", "The operation was aborted."]) {
+      const actions = {
+        pay: (s: StarknetCircleService) => s.payContribution(VAULT, 2, D),
+        arrears: (s: StarknetCircleService) => s.payArrears(VAULT, 1, D),
+        close: (s: StarknetCircleService) => s.closeRound(VAULT, 1),
+      };
+      for (const [name, act] of Object.entries(actions)) {
+        for (const afterHash of [true, false]) {
+          const sim = overdue();
+          if (name === "arrears") {
+            sim.settle(1);
+            sim.pay(A, 2);
+            sim.at(sim.closesAt(2));
+          }
+          const { service, signer } = serviceFor(sim, D);
+          signer.execute = async (calls) => {
+            signer.submitted.push(calls);
+            if (!afterHash) throw new Error(message);
+            return { transactionHash: "0xbeef" }; // sent, not included yet
+          };
+          sim.chain.waitForTransaction = async () => {
+            throw new Error(message);
+          };
+          await expect(act(service)).rejects.toMatchObject({ key: "UNKNOWN" });
+          expect(signer.submitted, `${name}, ${message}`).toHaveLength(1);
+        }
+      }
+    }
+  });
+
+  it("does not treat an unreadable has_paid as unpaid", async () => {
+    const sim = overdue();
+    sim.blocked = A;
+    const { service, signer } = serviceFor(sim, D);
+    signer.beforeSubmit = () => {
+      sim.chain.setView(VAULT, "has_paid", () => {
+        throw new Error("node hiccup");
+      });
+    };
+    await expect(service.payContribution(VAULT, 2, D)).rejects.toBeTruthy();
+    expect(signer.submitted).toHaveLength(1);
+  });
+
   it("pays normally when the closing state cannot be read", async () => {
     const sim = overdue();
     sim.chain.setView(VAULT, "size", () => {

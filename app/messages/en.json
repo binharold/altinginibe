@@ -202,7 +202,7 @@
     "privateMemberBadge": "Private member",
     "privateMemberTitle": "Joined through a STRK20 shadow account (private mode, beta). The account cannot sign, so this name is not verified. Confirm who it is outside the app.",
     "detailsButton": "Details",
-    "checkCodeLabel": "Check code: {code}",
+    "checkCodeLabel": "Check code: <ltr>{code}</ltr>",
     "accountAddressLabel": "Full account ID"
   },
   "create": {
@@ -380,7 +380,6 @@
     "privateConnectedAs": "Private mode (beta) · this circle's private identity {address}",
     "connectedShort": "Signed in",
     "accountDetailsButton": "Details",
-    "accountCheckCode": "Check code: {code}",
     "accountFullId": "Full account ID"
   },
   "tx": {

@@ -384,8 +384,8 @@ describe("O-2 / T-2: short address, verification badges and warning conditions",
         })
       )
     );
-    expect(approvalHtml).toContain("Check code: 1234-5678-6789-ABCD");
-    expect(approvalHtml.indexOf("Check code: 1234-5678-6789-ABCD")).toBeLessThan(approvalHtml.indexOf("<details"));
+    expect(approvalHtml).toContain('Check code: <bdi dir="ltr">1234-5678-6789-ABCD</bdi>');
+    expect(approvalHtml.indexOf('Check code: <bdi dir="ltr">1234-5678-6789-ABCD</bdi>')).toBeLessThan(approvalHtml.indexOf("<details"));
     expect(approvalHtml).toContain(ORG);
 
     // Unverified member: check code is shown inline even without showCheckCode.
@@ -398,7 +398,7 @@ describe("O-2 / T-2: short address, verification badges and warning conditions",
         })
       )
     );
-    expect(unverifiedHtml).toContain("Check code: 2222-2222-2222-AAAA");
+    expect(unverifiedHtml).toContain('Check code: <bdi dir="ltr">2222-2222-2222-AAAA</bdi>');
     expect(unverifiedHtml).toContain(ALICE);
   });
 

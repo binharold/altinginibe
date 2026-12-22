@@ -11,7 +11,6 @@ import { StarknetCircleService } from "../chain/starknetCircleService";
 import { verifyVaultPin } from "../chain/vaultPin";
 import { InProcessMetadataClient } from "../metadata/inProcessClient";
 import { MemoryMetadataStore } from "../metadata/store";
-import { releaseSavingsOrRefresh } from "../savings/release";
 import { SESSION_VAULT_METHODS } from "../wallets/starkzapWallet";
 import { FACTORY, FakeChain, FakeSigner, felt, installVault, TEST_CONFIG, TOKEN, VAULT, VAULT_CLASS } from "./fakeChain";
 
@@ -254,13 +253,13 @@ describe("savings writes", () => {
     const signer = new FakeSigner(BOB, chain);
     const service = makeService(chain, signer);
     signer.nextFailure = new Error("Execution failed: 'NOTHING_OWED'");
-    await expect(releaseSavingsOrRefresh(service, SAVINGS_VAULT, BOB)).rejects.toMatchObject({ key: "NOTHING_OWED" });
+    await expect(service.releaseSavings(SAVINGS_VAULT, BOB)).rejects.toMatchObject({ key: "NOTHING_OWED" });
     // The keeper was faster: the member sees the fresh circle, not an error, and nothing is resent.
     saved[normalizeFelt(BOB)] = BigInt(0);
     signer.nextFailure = new Error("Execution failed: 'NOTHING_OWED'");
-    expect((await releaseSavingsOrRefresh(service, SAVINGS_VAULT, BOB)).circle.phase).toBe("Completed");
+    expect((await service.releaseSavings(SAVINGS_VAULT, BOB)).circle.phase).toBe("Completed");
     signer.nextFailure = new Error("User rejected request");
-    await expect(releaseSavingsOrRefresh(service, SAVINGS_VAULT, BOB)).rejects.toMatchObject({ key: "USER_REJECTED" });
+    await expect(service.releaseSavings(SAVINGS_VAULT, BOB)).rejects.toMatchObject({ key: "USER_REJECTED" });
     expect(signer.executed).toHaveLength(0);
   });
 
