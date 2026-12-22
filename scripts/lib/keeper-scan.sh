@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Loaded by keeper.sh, which supplies the guarded RPC and transaction functions.
+# keeper.sh (and scripts/tests/keeper.test.sh) also set the shared variables (network, send, now, ...).
+# shellcheck disable=SC2154
 
 # Scan limits, per factory and run. Pages are bounded, and a block range counts as read only when the
 # provider returned its last page for that exact range.

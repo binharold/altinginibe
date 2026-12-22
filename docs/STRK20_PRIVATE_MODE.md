@@ -8,6 +8,8 @@ The Cartridge passkey flow stays the default and is unchanged. **No contract cha
 wallet** (only with mocked wallets in unit tests): see [Manual test steps](#7-manual-test-steps-sepolia-real-wallet).
 The findings of the first code review (A1–A6, S1–S6, O1–O5) are fixed; see
 [docs/reviews/PR1-strk20-review-response.md](reviews/PR1-strk20-review-response.md).
+**Re-verified 2026-12-20** against the STRK20 docs and the Wallet API 0.10.4 types; see
+[6.1](#61-re-verification-2026-12-20). Still not tested with a real Ready or Xverse wallet.
 
 Private mode lets a member join a circle, pay contributions and receive the pot through a
 **STRK20 shadow account** instead of their main wallet, so the circle's public vault never shows the
@@ -404,6 +406,26 @@ The client checks the deployed shadow account's class immediately before withdra
 pot collection. The cached infrastructure check also verifies the privacy pool class.
 A class change pauses the affected private operation until the new implementation is reviewed.
 
+### 6.1 Re-verification (2026-12-20)
+
+Re-read: https://strk20.starknet.io/llms.txt, https://strk20.starknet.io/docs/llms-full.txt (Deployed Contract
+Addresses, Starknet Wallet API, Shadow Accounts, Viewing Keys & Backups, Compliance & Auditing) and the
+`@starknet-io/starknet-types-0104` 0.10.4 wallet-api types installed with starknet.js 10.8.0. Checked against the code:
+
+| Item | Result | How |
+|---|---|---|
+| Sepolia pool and `ShadowAccountAnonymizer` addresses | match the contract-addresses page (checked there 29 Sep 2026) | docs; `strk20Config.test.ts` now pins every field of `STRK20_SEPOLIA` literally |
+| Pool, anonymizer, Primer and shadow-account class hashes, STRK token | unchanged since 2026-11-30 in code; **not re-read live** (no Sepolia RPC reachable from the verification machine) | literal pin test; the app still checks the classes on-chain before use |
+| `dapp_name` `altinginibe`, nonce tag and formula, address derivation | unchanged | literal nonce fixtures added to `strk20ShadowIdentity.test.ts` (the old test re-derived the nonce with the same constants: a narrower mask went unnoticed for one of the two fixture vaults; it now fails); address fixtures from the live anonymizer unchanged |
+| Only the full commitment is requested | yes: one call site, always with the circle nonce | `strk20Session.test.ts` (every commitment request carries a nonce) |
+| Wallet API error codes 111–120, 162, 163 | match `wallet-api/errors.d.ts` 0.10.4; every error each STRK20 method may return (per `methods.d.ts`) has its own message, except 163 `UNKNOWN_ERROR`, which on purpose goes through the contract and network mapping | `strk20WalletCompat.test.ts`, `strk20Wallet.test.ts` |
+| Network checks | wallet chain checked on connect, on every bind, before every submit and after a balance read; Sepolia only | `strk20Wallet.test.ts` ("refuses any network but Sepolia", chain list and short-string forms), `strk20Session.test.ts` (silent network switch during the commitment, the registry lookup, the amount check and before a confirm or join) |
+| No fallback to the normal wallet; never signs for the user | teardown clears the signer to none, never to the passkey; choosing the privacy wallet signs the passkey out first; a shadow signer cannot sign | `auditG2PrivateSelection.test.ts`, `strk20ShadowSigner.test.ts` ("cannot sign SNIP-12 messages"); browser `journey.private.ts` (refused prompt: no `wallet_addInvokeTransaction`), `walletCompat.private.ts` |
+| Leaks: logs, URLs, analytics, error texts, storage | no analytics; no private value in a URL; UI shows translated keys only; client warnings carry a short vault address, counts and a reason enum; no app server code logs a claim field; private mode adds only the warning ack and the short-lived pending claim to localStorage (no main address, commitment or invite code) | code review; `strk20ClaimProof.test.ts` (stored fields); browser `journey.private.ts` (pending secret removed, main address in no store) |
+| Viewing-key export paths (Ready, Xverse) | still match StarkWare's guide as read on 2026-12-20 | `strk20WalletCompat.test.ts` ("shows both wallets' export paths…") |
+
+Everything that needs a real wallet stays open in [7.1](#71-open-points-only-a-real-ready-or-xverse-can-settle).
+
 ## 7. Manual test steps (Sepolia, real wallet)
 
 Needs: a desktop browser with **Ready** or **Xverse** (latest, Starknet Sepolia, STRK20 enabled), test STRK
@@ -490,7 +512,8 @@ Checked with mocked wallets and the local test wallet only; each needs the manua
 
 ## 9. Tests
 
-`app/src/lib/__tests__/strk20*.test.ts` (Vitest, mocked wallets, no network): flag matrix and pins;
+`app/src/lib/__tests__/strk20*.test.ts` (Vitest, mocked wallets, no network): flag matrix and pins (every
+`STRK20_SEPOLIA` field and two per-circle nonces as literals, 2026-12-20);
 nonce, commitment and live-pinned address fixtures; on-chain checks including the live formula probe;
 action builders and the least-privilege call guard; shadow signer, its funds guard and Wallet API error
 mapping; Wallet Standard discovery (same-name wallets), wallet ids and connection checks; panel steps,
