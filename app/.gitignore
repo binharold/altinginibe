@@ -43,3 +43,8 @@ next-env.d.ts
 
 # netlify
 .netlify
+
+# cloudflare (OpenNext build output, wrangler local state and local secrets)
+.open-next/
+.wrangler/
+.dev.vars*

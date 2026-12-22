@@ -31,5 +31,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", ".netlify"]
+  "exclude": ["node_modules", ".netlify", ".open-next", ".wrangler"]
 }

@@ -10,7 +10,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:devnet": "node scripts/test-devnet.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "cf:build": "opennextjs-cloudflare build && node cloudflare/write-asset-headers.mts",
+    "cf:preview": "npm run cf:build && wrangler dev --port 8791",
+    "cf:deploy": "npm run cf:build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@cartridge/controller": "0.13.16",
@@ -23,6 +26,7 @@
     "starkzap": "4.0.1"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "1.21.2",
     "@playwright/test": "1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^22.20.7",
@@ -32,7 +36,8 @@
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "4.172.1"
   },
   "overrides": {
     "@reown/appkit": {

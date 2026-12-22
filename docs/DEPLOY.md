@@ -167,9 +167,69 @@ FACTORY=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83 FROM_
 - **Order and failures:** rounds are handled oldest first; the vault settles a later round only after the earlier one. The first failed call stops that circle until the next run, and the last line counts the planned, sent and failed calls.
 - **Schedule:** run it from a computer you control, for example hourly from `cron`. The local end-to-end check (`scripts/verify.sh e2e`) runs it on devnet: a dry run sends nothing, then `--send` settles the round and pays the recipient.
 
+## Cloudflare (free plan)
+
+The hosting path for the testnet app (owner decision, December 2026); [Netlify](#netlify-free-plan--free-upstash-redis) stays supported as the alternative. The app runs as one Cloudflare Worker, built with the [OpenNext adapter](https://opennext.js.org/cloudflare). If any step asks for a credit card or a paid plan, stop and leave it.
+
+Run everything from `app/` with Node 22.19 or newer. The settings are in `app/wrangler.jsonc` and `app/open-next.config.ts`; there is no platform variable to set.
+
+1. **Account.** Sign up at https://dash.cloudflare.com/sign-up (Free plan). Open **Workers & Pages** once and choose your `workers.dev` subdomain. The site address will be `https://crewturn.<subdomain>.workers.dev`.
+2. **Redis.** Create the free Upstash database ([step 2 of the Netlify section](#2-free-upstash-redis-off-chain-metadata-store)). Without it, saving a circle answers HTTP 503.
+3. **Public values.** Create `app/.env.production.local` (gitignored) with the `NEXT_PUBLIC_*` values of [Environment variables](#3-environment-variables), and `NEXT_PUBLIC_APP_URL=https://crewturn.<subdomain>.workers.dev`. **Never put a secret in this file or in any other `app/.env*` file:** OpenNext copies their contents into the Worker.
+4. **Deploy.**
+
+   ```sh
+   npm ci
+   npx wrangler login      # opens the browser; only you can do this
+   npm run cf:deploy       # builds and deploys
+   ```
+
+5. **Secrets.** Each command asks for the value and stores it encrypted at Cloudflare. It applies at once, without a new build.
+
+   ```sh
+   npx wrangler secret put UPSTASH_REDIS_REST_URL
+   npx wrangler secret put UPSTASH_REDIS_REST_TOKEN
+   ```
+
+   Optional sponsorship: `PAYMASTER_FORWARDER_ADDRESS` first, then `PAYMASTER_URL`, `PAYMASTER_API_KEY` and `PAYMASTER_DAILY_EXECUTION_BUDGET`, the same way ([Paymaster](#paymaster-sponsorship-apipaymaster-and-shared-rate-limiting)). Leave `BLOCKED_COUNTRIES` and `GEO_MISSING_POLICY` unset.
+
+After changing a `NEXT_PUBLIC_*` value or `CSP_SCRIPT_POLICY`, run `npm run cf:deploy` again: those are read at build time. Building from Git (Cloudflare Workers Builds) is not tested; it would need the `NEXT_PUBLIC_*` values both as build variables and as Worker variables, because the server reads them at runtime too.
+
+**Local check without an account:** `npm run cf:preview`, then open http://localhost:8791. Local-only server values go in `app/.dev.vars` (gitignored).
+
+### Check after the deploy
+
+```sh
+SITE=https://crewturn.<subdomain>.workers.dev
+curl -sI $SITE/ | grep -iE '^(HTTP|x-frame-options|x-content-type-options|referrer-policy|strict-transport-security|permissions-policy|content-security-policy):'
+curl -s -o /dev/null -w '%{http_code}\n' -H 'CF-IPCountry: IN' $SITE/
+curl -s $SITE/api/stats
+```
+
+- The first command shows `200` and each header exactly once; `content-security-policy` contains a `'nonce-…'` that changes on every request.
+- The second still shows `200` (or Cloudflare refuses the request): a visitor cannot choose their country.
+- `/`, `/create` and an invite link open in a browser without `Refused to …` messages in the console, and creating a circle saves its name.
+- Optional, with a VPN exit in India, Ghana or South Africa: pages redirect to `/blocked` and `/api/stats` answers `451`.
+- If everyone lands on `/blocked`, check that `main` in `app/wrangler.jsonc` is still `cloudflare/worker.ts`. Do not work around it with `GEO_MISSING_POLICY=allow`.
+
+### Free-plan limits to watch
+
+Numbers from [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), read on 2026-12-22.
+
+- **CPU time: 10 ms per request.** This is the tight one. Local measurements on an Apple M4 were 3-6 ms for a page and about 120-130 ms for the first request of a new instance; Cloudflare's servers can be slower. Cloudflare tolerates occasional overruns, but if visitors see **Error 1102**, look at **Workers → crewturn → Metrics** (`Exceeded CPU limit`). The fix is the paid plan or Netlify, so decide that before inviting users.
+- **50 outgoing calls per request.** `/api/stats` used 35 with the 4 circles on Sepolia. With more circles it will fail and show "Could not read on-chain stats" (never wrong numbers).
+- **100,000 Worker requests per day.** Hashed bundles and icons do not count.
+- **Size: 64 MiB uncompressed.** The Worker is about 9.5 MiB (2.1 MiB compressed).
+
+### How the country block works there
+
+`app/cloudflare/worker.ts` wraps the whole app and runs `src/lib/cloudflareGate.ts` before anything else, on every address of the Worker. The country comes only from `request.cf.country`, which Cloudflare attaches and a visitor cannot send; unknown (`XX`) and Tor (`T1`) count as missing and are blocked. The client IP for rate limits comes only from `CF-Connecting-IP`, which Cloudflare sets. The proxy (`src/proxy.ts`) checks the country a second time and blocks everyone if the wrapper did not run. Preview URLs are switched off. Only `/_next/static/*` and `/icons/*` are served without the Worker; they hold no user data and are exempt from the block on Netlify too.
+
+If you add your own domain, add it to the Worker as a **Custom Domain** (not a Route, which can be set to bypass the Worker when the daily limit is reached), turn on **Always Use HTTPS**, and update `NEXT_PUBLIC_APP_URL`.
+
 ## Netlify (free plan) + free Upstash Redis
 
-The only hosting path for the testnet app (Vercel support was removed on 2026-12-02). Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
+The alternative to [Cloudflare](#cloudflare-free-plan) (Vercel support was removed on 2026-12-02). Everything below uses free plans only. If any step asks for a credit card or a paid plan, stop and leave it. Platform details (geo source, rate-limit client key, detection): [notes/netlify-hosting.md](notes/netlify-hosting.md). Official docs: [deploy from a repository](https://docs.netlify.com/start/quickstarts/deploy-from-repository/), [environment variables](https://docs.netlify.com/build/environment-variables/get-started/), [Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/), [Upstash Redis getting started](https://upstash.com/docs/redis/overall/getstarted).
 
 The repo-root `netlify.toml` sets the base directory (`base = "app"`), the build command (`npm run build`), the publish directory (`.next`, relative to `app`), Node 22 (`NODE_VERSION = "22"`) and the edge function `country-gate` (`app/netlify/edge-functions/country-gate.ts`) on `/*`, which enforces the country block. Netlify installs the Next.js adapter (OpenNext, automatic for Next.js 13.5+) by itself, so there is no `[[plugins]]` entry. The app detects Netlify by itself; there is no platform variable to set. Do not change the build settings Netlify shows on import.
 
@@ -268,9 +328,9 @@ Every page response carries a script policy with a fresh nonce (`src/proxy.ts`, 
 
 ## Environment variable reference
 
-Every variable the app reads, with the template in `app/.env.example` (a Vitest check keeps the three lists in step). "Build" values are baked in by `npm run build`, so change them and then **Clear cache and deploy**; "runtime" values are read by the server functions on each request. Only `NEXT_PUBLIC_*` values reach the browser, plus the two build flags marked below; no secret may ever get a `NEXT_PUBLIC_` name.
+Every variable the app reads, with the template in `app/.env.example` (a Vitest check keeps the three lists in step). "Build" values are baked in by `npm run build`, so change them and then build again (Cloudflare: `npm run cf:deploy`; Netlify: **Clear cache and deploy**); "runtime" values are read by the server on each request (Cloudflare: `wrangler secret put`). Only `NEXT_PUBLIC_*` values reach the browser, plus the two build flags marked below; no secret may ever get a `NEXT_PUBLIC_` name.
 
-| Variable | Read | Netlify (Sepolia) |
+| Variable | Read | Cloudflare or Netlify (Sepolia) |
 | --- | --- | --- |
 | `NEXT_PUBLIC_WALLET_MODE`, `NEXT_PUBLIC_STARKNET_NETWORK`, `NEXT_PUBLIC_STARKNET_RPC_URL`, `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS`, `NEXT_PUBLIC_USDC_TOKEN_ADDRESS`, `NEXT_PUBLIC_VAULT_CLASS_HASH`, `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK`, `NEXT_PUBLIC_APP_URL` | build, browser and server | required: values in [step 3](#3-environment-variables) |
 | `NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS`, `NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH`, `NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK` | build | optional, all three or none: date-locked savings circles (Sepolia values in `app/.env.example`) |
@@ -280,16 +340,16 @@ Every variable the app reads, with the template in `app/.env.example` (a Vitest 
 | `NEXT_PUBLIC_RAMP_PROVIDER` | build | leave empty; `mock` is a testnet demo that mints test USDC ([RAMPS.md](RAMPS.md)) |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | runtime, server only (secret) | required ([step 2](#2-free-upstash-redis-off-chain-metadata-store)) |
 | `PAYMASTER_FORWARDER_ADDRESS`, `PAYMASTER_API_KEY`, `PAYMASTER_URL`, `PAYMASTER_DAILY_EXECUTION_BUDGET` | runtime, server only (key is secret) | optional sponsorship ([Paymaster](#paymaster-sponsorship-apipaymaster-and-shared-rate-limiting)) |
-| `BLOCKED_COUNTRIES`, `GEO_MISSING_POLICY` | runtime, edge function and server | leave unset (default `IN,GH,ZA`, fail closed) |
+| `BLOCKED_COUNTRIES`, `GEO_MISSING_POLICY` | runtime, edge gate and server | leave unset (default `IN,GH,ZA`, fail closed) |
 | `CSP_SCRIPT_POLICY` | build, server | leave unset; `report` only as a rollback ([Page script policy](#page-script-policy-csp_script_policy)) |
 | `ALLOW_MOCK_IN_PRODUCTION` | build, browser and server | never on a public site; `1` only for a private mock preview on devnet or Sepolia |
-| `PAYMASTER_ALLOW_SELF_HOSTED`, `METADATA_STORE`, `METADATA_FILE`, `OFFCHAIN_SEED_FILE` | runtime, server | never on Netlify (local trials, devnet demo data) |
+| `PAYMASTER_ALLOW_SELF_HOSTED`, `METADATA_STORE`, `METADATA_FILE`, `OFFCHAIN_SEED_FILE` | runtime, server | never on Cloudflare or Netlify (local trials, devnet demo data) |
 
-Local production check without an account (Node 22, from `app/`): export the public values of step 3, run `npx next build`, then `GEO_MISSING_POLICY=allow METADATA_STORE=memory npx next start -p 3000`. Without `GEO_MISSING_POLICY=allow` every page redirects to `/blocked` and `/api/*` answers 451, because off Netlify no country is trusted ([notes/netlify-hosting.md](notes/netlify-hosting.md)).
+Local production check without an account (Node 22, from `app/`): export the public values of step 3, run `npx next build`, then `GEO_MISSING_POLICY=allow METADATA_STORE=memory npx next start -p 3000`. Without `GEO_MISSING_POLICY=allow` every page redirects to `/blocked` and `/api/*` answers 451, because off Cloudflare and Netlify no country is trusted ([notes/netlify-hosting.md](notes/netlify-hosting.md)).
 
 ## Off-chain metadata store (Redis)
 
-Circle names, home time zones, invite-code hashes and display names live off-chain. Locally they go to `app/.data/circles.json`. On Netlify that file is not persistent, so the app needs the Upstash Redis REST pair (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`; see [Netlify](#netlify-free-plan--free-upstash-redis)). Without a complete pair, every metadata write there answers HTTP 503 `metadata store not configured`. Design: `docs/notes/metadata-store.md`.
+Circle names, home time zones, invite-code hashes and display names live off-chain. Locally they go to `app/.data/circles.json`. Cloudflare and Netlify have no persistent disk, so the app needs the Upstash Redis REST pair there (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`; see [how to create it](#2-free-upstash-redis-off-chain-metadata-store)). Without a complete pair, every metadata write there answers HTTP 503 `metadata store not configured`. Design: `docs/notes/metadata-store.md`.
 
 **Required for the current Sepolia factory:** set the public variable `NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK=18866511` together with the other `NEXT_PUBLIC_*` chain values (RPC URL, factory, token, vault class hash). Connecting Redis does not replace it, because metadata records only carry this same bound. Without it, organizers may not see pending join requests (R5-C-01). For a new factory deployment, use that factory's deploy block instead.
 
@@ -309,9 +369,9 @@ Server-proxied gasless sponsorship requires server-only variables (never prefix 
 
 Without a complete Redis pair (or if a Redis call fails), `rateLimit.ts` falls back to a **per-instance in-memory limit** (logged once per process).
 
-**On Netlify (detected automatically):** `/api/paymaster` enforces a per-client rate limit (30 requests / 60 s), keyed on the client IP that our edge function takes from Netlify, alongside an overall sponsor cap (120 requests / 60 s). Client forwarding headers (`x-forwarded-for`, `x-real-ip`) are never trusted. Which data is trusted: [notes/netlify-hosting.md](notes/netlify-hosting.md).
+**On Cloudflare and Netlify (detected automatically):** `/api/paymaster` enforces a per-client rate limit (30 requests / 60 s), keyed on the client IP that our own gate takes from the platform, alongside an overall sponsor cap (120 requests / 60 s). Client forwarding headers (`x-forwarded-for`, `x-real-ip`) are never trusted. Which data is trusted: [notes/netlify-hosting.md](notes/netlify-hosting.md).
 
-**Off Netlify (self-hosted / local):** Because all clients there share one process-wide bucket (so one client could exhaust quota for others), `/api/paymaster` refuses sponsorship with HTTP 503 by default and `GET /api/paymaster` reports `{ "sponsored": false }`. Local devnet mode pays fees from predeployed accounts and does not use `/api/paymaster`.
+**Elsewhere (self-hosted / local):** Because all clients there share one process-wide bucket (so one client could exhaust quota for others), `/api/paymaster` refuses sponsorship with HTTP 503 by default and `GET /api/paymaster` reports `{ "sponsored": false }`. Local devnet mode pays fees from predeployed accounts and does not use `/api/paymaster`.
 
 To test `/api/paymaster` locally, set the server-only opt-in (never `NEXT_PUBLIC_`):
 
@@ -321,4 +381,4 @@ PAYMASTER_ALLOW_SELF_HOSTED=1
 
 Never enable `PAYMASTER_ALLOW_SELF_HOSTED=1` on a public self-hosted server without an upstream trusted ingress enforcing per-client rate limits.
 
-Sponsored executions count two budgets in Redis only (no in-memory fallback): 100 per account per UTC day, and `PAYMASTER_DAILY_EXECUTION_BUDGET` (default 500) for the whole deployment. Without Redis they are refused with HTTP 503. The single exception is a local trial: `PAYMASTER_ALLOW_SELF_HOSTED=1` in a non-production build (`npm run dev`), never on Netlify, where one process counts in memory.
+Sponsored executions count two budgets in Redis only (no in-memory fallback): 100 per account per UTC day, and `PAYMASTER_DAILY_EXECUTION_BUDGET` (default 500) for the whole deployment. Without Redis they are refused with HTTP 503. The single exception is a local trial: `PAYMASTER_ALLOW_SELF_HOSTED=1` in a non-production build (`npm run dev`), never on Cloudflare or Netlify, where one process counts in memory.
