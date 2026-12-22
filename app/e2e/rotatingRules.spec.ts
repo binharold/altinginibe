@@ -113,7 +113,7 @@ test("late payment, arrears and exit rules, and each member's payout month", asy
     // Quinn can already pay round 2, which is open; that payment would close round 1 as well.
     await q.reload();
     await expect(button(q, "Pay round 2 ($2)")).toBeVisible();
-    await expect(q.getByText(/Your payment also closes round 1, which is overdue/)).toBeVisible();
+    await expect(q.getByText(/Your payment also closes overdue round 1/)).toBeVisible();
     // One tap closes the round and sends the pot; nothing is left to release.
     await expect(org.getByTestId("close-round").getByText(/The money collected goes to Mona/)).toBeVisible();
     await button(org, "Close round 1 and send the pot").click();
