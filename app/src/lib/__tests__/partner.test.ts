@@ -51,7 +51,8 @@ describe("partner client", () => {
   it("has no way to take a key or sign: reads plus unsigned call builders only", () => {
     const client = createPartnerClient(CONFIG, { rpc: new FakeChain() });
     expect(client.version).toBe(PARTNER_API_VERSION);
-    expect(Object.keys(client).sort()).toEqual(["calls", "config", "readCircle", "verifiedContribution", "verifyCircle", "version"]);
+    expect(PARTNER_API_VERSION).toBe(2);
+    expect(Object.keys(client).sort()).toEqual(["calls", "checkMemberRecord", "config", "readCircle", "verifiedContribution", "verifyCircle", "version"]);
     expect(Object.keys(client.calls).sort()).toEqual([
       "approveMember", "cancel", "confirmOrder", "contribute", "createCircle", "leave", "payArrears",
       "rejectRequest", "releasePayout", "requestJoin", "setPayoutOrder", "settleRound", "start",

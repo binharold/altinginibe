@@ -31,6 +31,13 @@ export interface ChainReceipt {
   events: ChainEvent[];
 }
 
+export interface ChainBlock {
+  number: number;
+  hash: string;
+  /** UNIX seconds. */
+  timestamp: number;
+}
+
 /** Page bound for ChainRpc.getEvents: at most EVENT_SCAN_MAX_PAGES × EVENT_SCAN_CHUNK_SIZE events. */
 export const EVENT_SCAN_MAX_PAGES = 50;
 export const EVENT_SCAN_CHUNK_SIZE = 500;
@@ -62,6 +69,8 @@ export interface ChainRpc {
   /** Timestamp (UNIX seconds) of the latest block: the clock the contract uses. */
   getBlockTimestamp(): Promise<number>;
   getLatestBlockHash?(): Promise<string>;
+  /** Number, hash and timestamp of one block, or null when the node does not have it (BLOCK_NOT_FOUND). */
+  getBlock?(block: "latest" | number): Promise<ChainBlock | null>;
   getEvents(filter: {
     address: Address;
     keys: string[][];
@@ -94,6 +103,16 @@ export function isTxNotFoundError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const e = err as { code?: unknown; baseError?: { code?: unknown } };
   return e.code === RPC_TXN_HASH_NOT_FOUND || e.baseError?.code === RPC_TXN_HASH_NOT_FOUND;
+}
+
+/** Starknet JSON-RPC error code BLOCK_NOT_FOUND. */
+export const RPC_BLOCK_NOT_FOUND = 24;
+
+/** True only when the node answered BLOCK_NOT_FOUND (24); see isContractNotFoundError. */
+export function isBlockNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; baseError?: { code?: unknown } };
+  return e.code === RPC_BLOCK_NOT_FOUND || e.baseError?.code === RPC_BLOCK_NOT_FOUND;
 }
 
 /** Starknet JSON-RPC error codes for a call the contract itself rejected (starknet.js 10.x `RPCSPEC09.errorCodes`). */
@@ -203,6 +222,19 @@ export function createChainRpc(provider: RpcProvider): ChainRpc {
       if (!("block_hash" in block) || !block.block_hash) throw new Error("Latest block has no hash.");
       return block.block_hash;
     },
+    async getBlock(id) {
+      let block;
+      try {
+        block = await provider.getBlock(id);
+      } catch (err) {
+        if (isBlockNotFoundError(err)) return null;
+        throw err;
+      }
+      if (!("block_hash" in block) || !block.block_hash || typeof block.block_number !== "number") {
+        throw new Error("The block has no hash or number.");
+      }
+      return { number: block.block_number, hash: normalizeFelt(block.block_hash), timestamp: Number(block.timestamp) };
+    },
     async getBlockTimestamp() {
       const block = await provider.getBlock("latest");
       return Number(block.timestamp);
@@ -283,6 +315,12 @@ export function withChainGuard(rpc: ChainRpc, network: SupportedNetwork): ChainR
       async getLatestBlockHash() {
         await ensure();
         return rpc.getLatestBlockHash!();
+      },
+    } : {}),
+    ...(rpc.getBlock ? {
+      async getBlock(block: "latest" | number) {
+        await ensure();
+        return rpc.getBlock!(block);
       },
     } : {}),
     async getBlockTimestamp() {

@@ -22,6 +22,9 @@ import { InProcessMetadataClient } from "../metadata/inProcessClient";
 import { MemoryMetadataStore } from "../metadata/store";
 import { buildMintCall, connectDevnetWallet, isDevnetAvailable, type DevnetWallet } from "../wallets/devnetWallet";
 import { generateDeadlines } from "../schedule";
+import { readMemberFacts } from "../disclosure/readFacts";
+import { buildMemberRecord, serializeMemberRecord } from "../disclosure/record";
+import { createPartnerClient } from "../partner";
 import type { Address } from "../types";
 
 const config: ChainConfig | null = (() => {
@@ -270,6 +273,45 @@ describe.skipIf(!config)("StarknetCircleService on starknet-devnet", () => {
     expect(done.circle.currentRound).toBe(0);
     const names = new Map(done.members.map((m) => [m.address, m.displayName]));
     expect(names.get(done.circle.payoutOrder[1])).toBe("Member Two");
+
+    // --- member records: each member's own activity, checked by a partner on the real chain
+    const partner = createPartnerClient({
+      network: "devnet",
+      rpcUrl: cfg.rpcUrl,
+      factoryAddress: cfg.factoryAddress,
+      usdcAddress: cfg.tokenAddress,
+      vaultClassHash: cfg.vaultClassHash,
+    });
+    const recordOf = async (p: CircleSigner) => {
+      const facts = await readMemberFacts({ rpc, config: cfg, vault, member: p.address });
+      const text = serializeMemberRecord(buildMemberRecord(facts, Math.floor(Date.now() / 1000)));
+      const checked = await partner.checkMemberRecord(text);
+      expect(checked).toMatchObject({ status: "checked", outcome: "match" });
+      for (const other of personas) {
+        if (other !== p) expect(text).not.toContain(BigInt(other.address).toString(16));
+      }
+      return { facts, text };
+    };
+    const [r1, r2m, r3] = [await recordOf(p1), await recordOf(p2), await recordOf(p3)];
+    expect(r1.facts.rounds.map((r) => r.status)).toEqual(["payoutRound", "paidLate", "paidOnTime"]);
+    expect(r2m.facts.rounds.map((r) => r.status)).toEqual(["paidOnTime", "payoutRound", "paidOnTime"]);
+    expect(r3.facts.rounds.map((r) => r.status)).toEqual(["paidOnTime", "paidAfterClose", "payoutRound"]);
+    // p2 got one contribution from the vault and p3's arrears straight from p3.
+    expect(r2m.facts.payout).toMatchObject({
+      waitingBaseUnits: "0",
+      releasedBaseUnits: CONTRIBUTION.toString(),
+      receivedDirectlyBaseUnits: CONTRIBUTION.toString(),
+    });
+    // An edited file is caught, and later blocks do not spoil an honest one. A node that keeps old
+    // state answers "match"; a default starknet-devnet drops it, so the honest answer there is
+    // "couldNotCheck" (run it with --state-archive-capacity full for "match").
+    const forged = await partner.checkMemberRecord(r3.text.replace("paidAfterClose", "paidOnTime"));
+    expect(forged).toMatchObject({ status: "checked", outcome: "mismatch" });
+    await advanceTo((await rpc.getBlockTimestamp()) + DAY);
+    const older = await partner.checkMemberRecord(r3.text);
+    if (older.status !== "checked") throw new Error("the honest record was refused");
+    expect(["match", "couldNotCheck"]).toContain(older.outcome);
+    expect(older.fields.filter((f) => f.outcome === "mismatch")).toEqual([]);
   });
 
   it("covers leave and cancel while Forming", async () => {
