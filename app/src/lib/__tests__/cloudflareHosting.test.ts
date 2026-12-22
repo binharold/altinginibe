@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cloudflareAssetHeaders, CLOUDFLARE_STATIC_PATHS } from "../cloudflareAssetHeaders";
+import { isEnvFile, nonPublicEnvNames } from "../cloudflareEnvFiles";
 import { cloudflareCountry, handleCloudflareRequest, type CloudflareGateEnv } from "../cloudflareGate";
 import { extractTrustedCountryHeader, isExemptFromCountryBlock, resolveGeoMissingPolicy } from "../countryBlock";
 import { handleCountryGate } from "../countryGate";
@@ -343,5 +344,29 @@ describe("Cloudflare deployment files", () => {
     const all = Object.keys(securityHeaders());
     expect(await names("")).toEqual(all);
     expect(await names("cloudflare")).toEqual(all.filter((key) => key !== "Content-Security-Policy"));
+  });
+});
+
+describe("server values in .env files never reach the Worker bundle", () => {
+  it("lists every name that is not a public build value, and never a value", () => {
+    const content = [
+      "NEXT_PUBLIC_STARKNET_NETWORK=sepolia",
+      "CSP_SCRIPT_POLICY=report",
+      "PAYMASTER_API_KEY=top-secret",
+      "  export UPSTASH_REDIS_REST_TOKEN = 'abc'",
+      "PAYMASTER_URL: https://example.test",
+      "# BLOCKED_COUNTRIES=IN",
+      "PAYMASTER_DAILY_EXECUTION_BUDGET=",
+      'GEO_MISSING_POLICY=""',
+    ].join("\r\n");
+    expect(nonPublicEnvNames(content)).toEqual(["PAYMASTER_API_KEY", "UPSTASH_REDIS_REST_TOKEN", "PAYMASTER_URL"]);
+  });
+
+  it("checks every env file but the committed example, before any OpenNext build", () => {
+    expect([".env", ".env.local", ".env.production.local", ".env.example", ".envrc"].map(isEnvFile)).toEqual([
+      true, true, true, false, false,
+    ]);
+    const config = readFileSync(path.join(APP_DIR, "open-next.config.ts"), "utf8");
+    expect(config).toContain('buildCommand: "node cloudflare/check-env-files.mts && ');
   });
 });

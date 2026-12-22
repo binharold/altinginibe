@@ -175,7 +175,7 @@ Run everything from `app/` with Node 22.19 or newer. The settings are in `app/wr
 
 1. **Account.** Sign up at https://dash.cloudflare.com/sign-up (Free plan). Open **Workers & Pages** once and choose your `workers.dev` subdomain. The site address will be `https://crewturn.<subdomain>.workers.dev`.
 2. **Redis.** Create the free Upstash database ([step 2 of the Netlify section](#2-free-upstash-redis-off-chain-metadata-store)). Without it, saving a circle answers HTTP 503.
-3. **Public values.** Create `app/.env.production.local` (gitignored) with the `NEXT_PUBLIC_*` values of [Environment variables](#3-environment-variables), and `NEXT_PUBLIC_APP_URL=https://crewturn.<subdomain>.workers.dev`. **Never put a secret in this file or in any other `app/.env*` file:** OpenNext copies their contents into the Worker.
+3. **Public values.** Create `app/.env.production.local` (gitignored) with the `NEXT_PUBLIC_*` values of [Environment variables](#3-environment-variables), and `NEXT_PUBLIC_APP_URL=https://crewturn.<subdomain>.workers.dev`. **Never put a secret in this file or in any other `app/.env*` file:** OpenNext copies their contents into the Worker. `cf:build` stops and names the setting if it finds one.
 4. **Deploy.**
 
    ```sh
@@ -191,11 +191,11 @@ Run everything from `app/` with Node 22.19 or newer. The settings are in `app/wr
    npx wrangler secret put UPSTASH_REDIS_REST_TOKEN
    ```
 
-   Optional sponsorship: `PAYMASTER_FORWARDER_ADDRESS` first, then `PAYMASTER_URL`, `PAYMASTER_API_KEY` and `PAYMASTER_DAILY_EXECUTION_BUDGET`, the same way ([Paymaster](#paymaster-sponsorship-apipaymaster-and-shared-rate-limiting)). Leave `BLOCKED_COUNTRIES` and `GEO_MISSING_POLICY` unset.
+   Optional sponsorship: set a spending cap at the provider, then `PAYMASTER_FORWARDER_ADDRESS`, `PAYMASTER_DAILY_EXECUTION_BUDGET` and `PAYMASTER_URL` the same way, and `PAYMASTER_API_KEY` **last**: sponsorship starts the moment the key is stored, with the default budget if none is set ([Paymaster](#paymaster-sponsorship-apipaymaster-and-shared-rate-limiting)). Leave `BLOCKED_COUNTRIES` and `GEO_MISSING_POLICY` unset.
 
 After changing a `NEXT_PUBLIC_*` value or `CSP_SCRIPT_POLICY`, run `npm run cf:deploy` again: those are read at build time. Building from Git (Cloudflare Workers Builds) is not tested; it would need the `NEXT_PUBLIC_*` values both as build variables and as Worker variables, because the server reads them at runtime too.
 
-**Local check without an account:** `npm run cf:preview`, then open http://localhost:8791. Local-only server values go in `app/.dev.vars` (gitignored).
+**Local check without an account:** create `app/.env.production.local` as in step 3 (without it every page answers HTTP 500), run `npm run cf:preview`, then open http://localhost:8791. Local-only server values go in `app/.dev.vars` (gitignored).
 
 ### Check after the deploy
 

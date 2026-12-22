@@ -69,7 +69,7 @@ describe("R8 round 4 follow-up (b): serverOffsetSeconds lives on the shared inte
 
 describe("R8 round 4 follow-up (c): no personal machine paths in the repo", () => {
   const ROOT = path.join(__dirname, "..", "..", "..", "..");
-  const SKIP = new Set(["node_modules", ".next", ".git", "target", "out", "coverage", ".snfoundry_cache"]);
+  const SKIP = new Set(["node_modules", ".next", ".open-next", ".wrangler", ".git", "target", "out", "coverage", ".snfoundry_cache"]);
 
   function walk(dir: string, out: string[]): void {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
