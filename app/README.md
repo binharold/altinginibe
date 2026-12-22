@@ -41,7 +41,7 @@ Copy `.env.example` to `.env.local` for local configuration. Never commit `.env*
 
 ### Public client-safe variables (`NEXT_PUBLIC_*`)
 
-- `NEXT_PUBLIC_WALLET_MODE` — Explicit wallet mode: `mock`, `devnet` or `starkzap` (see above). `devnet` requires `NEXT_PUBLIC_STARKNET_NETWORK=devnet`. In production (`NODE_ENV=production`), `mock` mode throws at startup unless `ALLOW_MOCK_IN_PRODUCTION=1` is also set on a supported testnet (`devnet` or `sepolia`).
+- `NEXT_PUBLIC_WALLET_MODE` — Explicit wallet mode: `mock`, `devnet` or `starkzap` (see above). `devnet` requires `NEXT_PUBLIC_STARKNET_NETWORK=devnet`. In production (`NODE_ENV=production`), `mock` mode (also the default when the variable is empty) throws on every page unless `ALLOW_MOCK_IN_PRODUCTION=1` is also set on a supported testnet (`devnet` or `sepolia`).
 - `NEXT_PUBLIC_STARKNET_NETWORK` — Target network (`sepolia` or `devnet`). Mainnet is rejected during MVP.
 - `NEXT_PUBLIC_STARKNET_RPC_URL` — Public RPC endpoint URL.
 - `NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS` — Deployed `CircleFactory` contract address.
@@ -57,7 +57,7 @@ Copy `.env.example` to `.env.local` for local configuration. Never commit `.env*
 - `PAYMASTER_URL` — Upstream paymaster JSON-RPC endpoint. The proxy enforces a body size limit (8 KB), rate limiting, a JSON-RPC method allowlist, and a strict contract/selector allowlist (`factory.create_circle`, verified `factory.is_circle(vault)` lifecycle writes, and exact-amount `[token.approve, vault.contribute|pay_arrears]` multicalls, plus the final payer's `[approve, contribute(r), release_payout(r)]`). In chain modes the vault check is on-chain: pinned class hash, `is_circle`, `factory()`, `token()`, and the approve must equal `vault.config().contribution`.
 - `BLOCKED_COUNTRIES` — Comma-separated ISO 3166-1 alpha-2 country codes blocked by `src/proxy.ts` (defaults to `IN,GH,ZA`).
 - `GEO_MISSING_POLICY` — Behaviour when the geo-IP header is missing or untrusted (`block` or `allow`). Defaults to `block` (fail-closed) in production and `allow` in local development.
-- `ALLOW_MOCK_IN_PRODUCTION` — Set to `1` only for staging/preview deployments on `devnet`/`sepolia` that intentionally run in simulated mock mode.
+- `ALLOW_MOCK_IN_PRODUCTION` — Set to `1` only for a private preview on `devnet`/`sepolia` that intentionally runs in simulated mock mode. Read at build time and passed to the browser bundle too (`next.config.ts`), so it is not a secret.
 - `METADATA_STORE` (`memory` or unset for the JSON file), `METADATA_FILE` (file path override).
 - `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — persistent metadata store. Required on Netlify.
 - No platform variable has to be set by hand: Netlify (the only hosting platform) is detected by a marker baked at build time from Netlify's build-only `NETLIFY=true` (`next.config.ts` → `src/lib/hostingPlatform.ts`).
@@ -79,5 +79,5 @@ The repo-root `netlify.toml` sets `base = "app"`, `command = "npm run build"`, `
 
 - Set the Upstash Redis pair in the site's environment variables (Netlify UI/CLI) or circle metadata writes return 503. Never put secrets in `netlify.toml` (its variables are not visible to functions anyway).
 - `BLOCKED_COUNTRIES` / `GEO_MISSING_POLICY` (optional) go in the same place. On the free plan variables apply to all scopes; scope selection exists only on Pro and above, where the scope must include **Functions** so the edge function sees them. Changes need a new deploy.
-- Paymaster sponsorship (per-IP limit from Netlify's `context.ip` + overall cap) works once `PAYMASTER_URL` / `PAYMASTER_API_KEY` are set.
+- Paymaster sponsorship (per-IP limit from Netlify's `context.ip` + overall cap) works once `PAYMASTER_URL` / `PAYMASTER_API_KEY` are set; sponsored executions also need the Redis pair (daily budgets) and `PAYMASTER_FORWARDER_ADDRESS` (docs/DEPLOY.md).
 - Local check without an account: `npx -y netlify-cli build --offline` from the repo root. `.netlify/` is gitignored.

@@ -7,7 +7,6 @@ import {
 } from "../../hostingPlatform";
 
 export const NETLIFY_ENV = { [HOSTING_PLATFORM_ENV]: "netlify" } as const;
-export const NETLIFY_PROD_ENV = { NODE_ENV: "production", [HOSTING_PLATFORM_ENV]: "netlify" } as const;
 
 const REQUEST_ID = "01JTESTNETLIFYREQUEST";
 

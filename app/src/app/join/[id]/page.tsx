@@ -10,10 +10,10 @@ import type { InviteLookupResult } from "@/lib/circleService";
 import { formatLocalDateWithZone, formatMoney } from "@/lib/dates";
 import { sameAddress } from "@/lib/homeActions";
 import { MetadataError } from "@/lib/metadata/types";
-import { inviteTicketFromHash } from "@/lib/contract/inviteTicket";
+import { inviteTicketFromHash, type InviteTicketState } from "@/lib/contract/inviteTicket";
 import { extractInviteCodeFromHash } from "@/lib/circleRules";
 import { currentInAppBrowser } from "@/lib/inAppBrowser";
-import { getCircleService } from "@/lib/services";
+import { getChainCircleService, getCircleService } from "@/lib/services";
 import { signInWithEmail, signInWithPasskey } from "@/lib/wallet";
 import {
   connectCartridge,
@@ -70,6 +70,19 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
     () => false
   );
   const [inviteCopy, setInviteCopy] = useState<"idle" | "copied" | "failed">("idle");
+  // V2 invite tickets: what the link's ticket means for the signed-in account (null: not a
+  // ticket circle, or not checked yet; "unchecked": the check failed, the vault still decides).
+  const [ticketRead, setTicketRead] = useState<
+    { circle: string; account: string | null; hashVersion: number; state: InviteTicketState | "unchecked" } | null
+  >(null);
+  const [addressCopy, setAddressCopy] = useState<"idle" | "copied" | "failed">("idle");
+  // A new ticket link opened in the same tab only changes the fragment: check it again.
+  const [hashVersion, setHashVersion] = useState(0);
+  useEffect(() => {
+    const onHashChange = () => setHashVersion((version) => version + 1);
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -93,6 +106,42 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
       active = false;
     };
   }, [vaultParam, lookupAttempt]);
+
+  const ticketCircle =
+    chainMode &&
+    wallet.kind !== "private" &&
+    lookup !== null &&
+    lookup !== "unavailable" &&
+    lookup.verifiedVault &&
+    lookup.validInviteCode &&
+    lookup.details?.circle.requiresInviteTicket === true &&
+    lookup.details.circle.phase === "Forming"
+      ? lookup.details.circle.id
+      : null;
+  const ticketAccount = wallet.status === "connected" ? wallet.address : null;
+
+  useEffect(() => {
+    if (!ticketCircle) return;
+    let active = true;
+    const ticket = inviteTicketFromHash(window.location.hash);
+    const done = (state: InviteTicketState | "unchecked") => {
+      if (active) setTicketRead({ circle: ticketCircle, account: ticketAccount, hashVersion, state });
+    };
+    getChainCircleService()
+      .inviteTicketStateFor(ticketCircle, ticket, ticketAccount)
+      .then(done, () => done("unchecked"));
+    return () => {
+      active = false;
+    };
+  }, [ticketCircle, ticketAccount, hashVersion]);
+  // Only the check for this circle and the account signed in now counts.
+  const ticketCheck =
+    ticketCircle !== null &&
+    ticketRead?.circle === ticketCircle &&
+    ticketRead.hashVersion === hashVersion &&
+    (ticketRead.account === null ? ticketAccount === null : ticketAccount !== null && sameAddress(ticketRead.account, ticketAccount))
+      ? ticketRead
+      : null;
 
   if (!lookup) {
     return <CardSkeleton label={tCommon("loading")} rows={3} />;
@@ -189,6 +238,28 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
     wallet.kind !== "private" &&
     wallet.address !== null &&
     isListedMember(wallet.address);
+  // V2: a ticket that cannot work for this account stops the join before anything is signed.
+  const ticketState = ticketCheck?.state ?? null;
+  const ticketBlocksJoin =
+    ticketState === "rejected" ||
+    ticketState === "revoked" ||
+    ticketState === "expired" ||
+    ((ticketState === "missing" || ticketState === "otherAccount") && ticketCheck?.account != null);
+  const ticketNotice =
+    ticketState === "missing" ? t("ticketMissing")
+      : ticketState === "otherAccount" ? t("ticketOtherAccount")
+        : ticketState === "revoked" ? t("ticketRevoked")
+          : ticketState === "expired" ? t("ticketExpired")
+            : ticketState === "rejected" ? tErr("REJECTED")
+              : null;
+  const showOwnAddress =
+    (ticketState === "missing" || ticketState === "otherAccount") && ticketCheck?.account != null;
+
+  async function handleCopyOwnAddress() {
+    if (!ticketCheck?.account) return;
+    setAddressCopy((await copyText(ticketCheck.account)) ? "copied" : "failed");
+  }
+
   // Passkey sign-in often fails inside chat and social apps' built-in browsers (lib/inAppBrowser).
   const showInAppBrowserHint =
     wallet.mode === "starkzap" && inAppBrowser && wallet.kind !== "cartridge" && wallet.kind !== "private";
@@ -265,6 +336,16 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
         return;
       }
       const alreadyIn = isListedMember(signer.address);
+      if (!alreadyIn && circle.phase === "Forming" && circle.requiresInviteTicket) {
+        // Signed in just now: check the ticket for this account before asking for a name.
+        const state = await getChainCircleService().inviteTicketStateFor(
+          circle.id,
+          inviteTicketFromHash(window.location.hash),
+          signer.address
+        );
+        setTicketRead({ circle: circle.id, account: signer.address, hashVersion, state });
+        if (state !== "valid" && state !== "notNeeded") return;
+      }
       if (!alreadyIn && circle.phase === "Forming") {
         if (nameMissing) {
           // Signed in just now: a returning member went through above; a new member names
@@ -405,6 +486,38 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                   )}
                 </div>
               )}
+              {!signedInMember && ticketNotice && (
+                <div
+                  role="alert"
+                  data-testid="invite-ticket-notice"
+                  data-state={ticketState ?? undefined}
+                  className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-950"
+                >
+                  <p className="font-medium leading-relaxed">{ticketNotice}</p>
+                  {showOwnAddress && (
+                    <>
+                      <p className="leading-relaxed">{t("ticketYourAddress")}</p>
+                      <input
+                        type="text"
+                        readOnly
+                        dir="ltr"
+                        aria-label={t("ticketAddressLabel")}
+                        value={ticketCheck?.account ?? ""}
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="min-h-[40px] w-full rounded-lg border border-amber-200 bg-white px-2.5 font-mono text-[11px] text-slate-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyOwnAddress()}
+                        className="inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950"
+                      >
+                        {addressCopy === "copied" ? t("ticketAddressCopied") : t("ticketCopyAddress")}
+                      </button>
+                      {addressCopy === "failed" && <p role="status">{tCommon("copyFailedHint")}</p>}
+                    </>
+                  )}
+                </div>
+              )}
               {signedInMember ? (
                 // Opened the invite again after joining: no name and no second request.
                 <div role="status" className="space-y-2.5">
@@ -418,7 +531,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                     {tInvite("backToHomeButton")}
                   </Link>
                 </div>
-              ) : (
+              ) : ticketBlocksJoin ? null : (
                 <form
                   className="space-y-3"
                   noValidate

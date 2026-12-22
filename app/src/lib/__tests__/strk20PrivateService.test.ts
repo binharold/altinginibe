@@ -101,6 +101,10 @@ describe("private mode through the circle service", () => {
       commitment: COMMITMENT,
       beforeFundsMove,
     });
+    // This test's own list: a detached claim from an earlier test that is still retrying (slow
+    // WebCrypto under CI load) must never write into a later test's list (CI saw [12000, 25000]
+    // leak into "retries the claim while the server does not see the join yet").
+    const ownSleeps = sleeps;
     return new StarknetCircleService({
       config: TEST_CONFIG,
       rpc: chain,
@@ -109,7 +113,7 @@ describe("private mode through the circle service", () => {
       keyring,
       now: () => NOW,
       sleep: async (ms) => {
-        sleeps.push(ms);
+        ownSleeps.push(ms);
       },
       warn: (m) => warnings.push(m),
       privateClaims: claims,
