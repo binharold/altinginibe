@@ -64,13 +64,14 @@ function parseWalletMode(
  * Security (A-01):
  * - Never silently falls back to mock in production.
  * - Throws when NODE_ENV === "production" and mode is "mock", unless
- *   ALLOW_MOCK_IN_PRODUCTION=1 (or NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION=1) is explicitly set
- *   on a supported testnet (devnet/sepolia).
+ *   ALLOW_MOCK_IN_PRODUCTION=1 is explicitly set at build time on a supported testnet
+ *   (devnet/sepolia); next.config.ts passes it to the browser bundle.
  * - Always rejects mainnet during MVP.
  */
 export function getWalletConfig(
   env: Record<string, string | undefined> = typeof window === "undefined"
-    ? process.env
+    ? // The mock opt-in is the build-time value on the server too, so server and browser agree.
+      { ...process.env, ALLOW_MOCK_IN_PRODUCTION: publicEnv().ALLOW_MOCK_IN_PRODUCTION }
     : publicEnv()
 ): WalletConfig {
   const network = resolveSupportedNetwork(env);
@@ -79,9 +80,7 @@ export function getWalletConfig(
 
   const isProduction = env.NODE_ENV === "production";
   const isNextBuildPhase = env.NEXT_PHASE === "phase-production-build";
-  const allowMockInProd =
-    env.ALLOW_MOCK_IN_PRODUCTION === "1" ||
-    env.NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION === "1";
+  const allowMockInProd = env.ALLOW_MOCK_IN_PRODUCTION === "1";
 
   if (mode === "mock" && isProduction && !allowMockInProd && !isNextBuildPhase) {
     throw new Error(

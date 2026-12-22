@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
     // Page script policy mode (src/lib/securityHeaders.ts): enforced unless exactly "report".
     // Baked in at build time so the proxy reads the same value on every platform; not a secret.
     CSP_SCRIPT_POLICY: process.env.CSP_SCRIPT_POLICY === "report" ? "report" : "enforce",
+    // Mock-mode opt-in for a testnet preview (src/lib/wallet.ts). The browser must see it too:
+    // without it, a page rendered on the server crashed on hydration. Not a secret ("1" or "").
+    ALLOW_MOCK_IN_PRODUCTION: process.env.ALLOW_MOCK_IN_PRODUCTION === "1" ? "1" : "",
   },
   // Dev-only: hide the Next.js "N" indicator so local demo recordings stay clean.
   devIndicators: false,

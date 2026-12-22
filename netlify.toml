@@ -4,7 +4,7 @@
 # `publish` is relative to `base`. Netlify's Next.js detection uses ".next"; setting it here
 # keeps local `netlify build` runs (no site config) working, where the adapter otherwise fails
 # with "publish directory cannot be the same as the base directory". See
-# docs/notes/netlify-hosting.md.
+# docs/archive/notes/netlify-hosting-2026-11-29.md.
 
 [build]
   base = "app"

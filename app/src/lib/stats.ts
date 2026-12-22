@@ -2,6 +2,7 @@
 // RED LINE 4: returns ONLY aggregate totals — never vault, organizer or member addresses,
 // circle names, per-circle numbers, or lists of any kind.
 import { NextResponse } from "next/server";
+import { setBoundedMap } from "./boundedMap";
 import { FeltReader } from "./chain/codec";
 import {
   normalizeFelt,
@@ -658,16 +659,6 @@ function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
 /** Upper bound on in-memory stats cache and checkpoint entries. */
 export const MAX_STATS_CACHE_ENTRIES = 16;
 
-function setBoundedEntry<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
-  map.delete(key);
-  map.set(key, value);
-  while (map.size > max) {
-    const oldest = map.keys().next().value;
-    if (oldest === undefined) break;
-    map.delete(oldest);
-  }
-}
-
 const statsCache = new Map<string, CacheEntry>();
 const statsCheckpoints = new Map<string, StatsCheckpoint>();
 const statsInFlight = new Map<string, Promise<OnChainStatsOk>>();
@@ -722,7 +713,7 @@ export async function getCachedOnChainStats(
         );
         signal.throwIfAborted();
         if (shared) {
-          setBoundedEntry(statsCache, cacheKey, shared, MAX_STATS_CACHE_ENTRIES);
+          setBoundedMap(statsCache, cacheKey, shared, MAX_STATS_CACHE_ENTRIES);
           return shared.value;
         }
       }
@@ -739,7 +730,7 @@ export async function getCachedOnChainStats(
         );
         signal.throwIfAborted();
       }
-      setBoundedEntry(statsCache, cacheKey, entry, MAX_STATS_CACHE_ENTRIES);
+      setBoundedMap(statsCache, cacheKey, entry, MAX_STATS_CACHE_ENTRIES);
       return value;
     } catch (error) {
       if (!signal.aborted) {
@@ -878,7 +869,7 @@ export async function handleStatsGet(
             checkpoint: statsCheckpoints.get(cacheKey),
             onCheckpoint: (next) => {
               if (!scanSignal.aborted) {
-                setBoundedEntry(statsCheckpoints, cacheKey, next, MAX_STATS_CACHE_ENTRIES);
+                setBoundedMap(statsCheckpoints, cacheKey, next, MAX_STATS_CACHE_ENTRIES);
               }
             },
           }

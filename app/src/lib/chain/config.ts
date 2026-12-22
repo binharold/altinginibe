@@ -233,8 +233,8 @@ export function publicEnv(): Record<string, string | undefined> {
     NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK: process.env.NEXT_PUBLIC_SAVINGS_FACTORY_DEPLOY_BLOCK,
     // V2 invite tickets (off unless exactly "1"; ChainConfig.inviteTickets).
     NEXT_PUBLIC_INVITE_TICKETS: process.env.NEXT_PUBLIC_INVITE_TICKETS,
-    NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION:
-      process.env.NEXT_PUBLIC_ALLOW_MOCK_IN_PRODUCTION,
+    // Baked in at build time by next.config.ts ("1" or ""), so the browser agrees with the server.
+    ALLOW_MOCK_IN_PRODUCTION: process.env.ALLOW_MOCK_IN_PRODUCTION,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     // STRK20 private mode (beta): "1" turns it on (lib/strk20/config.ts).
     NEXT_PUBLIC_PRIVATE_MODE: process.env.NEXT_PUBLIC_PRIVATE_MODE,
