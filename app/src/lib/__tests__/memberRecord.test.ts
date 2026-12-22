@@ -216,6 +216,14 @@ describe("a rotating circle record", () => {
     expect(partial.history).toBe("incomplete");
     expect(partial.payout).toMatchObject({ releasedBaseUnits: "unknown" });
 
+    // An event without a block number may lie after the snapshot: it is not used, and the history
+    // no longer counts as complete.
+    const pending = rotatingChain();
+    pending.events = [...pending.events, { ...arrears(1, BOB, ORG), blockNumber: undefined }];
+    const unplaced = await read(pending, ORG);
+    expect(unplaced.history).toBe("incomplete");
+    expect(unplaced.payout).toMatchObject({ receivedDirectlyBaseUnits: "unknown" });
+
     // The scan claims to be complete, yet the vault says paid and no event says when.
     const gap = rotatingChain();
     gap.events = gap.events.filter((e) => BigInt(e.keys[0]) !== BigInt(selector("Contributed")));
@@ -576,6 +584,11 @@ describe("the partner's check", () => {
     const vault = await first((r) => (r.circle.vault = "0xbad7a017"));
     expect(vault.fields).toEqual(["circle.vault"]);
     expect(vault.chain.reads).toEqual([]);
+    // A real vault of our other factory is not a vault of the factory the file names.
+    const savings = buildMemberRecord(await read(savingsChain(), BOB, SAVINGS_VAULT), CREATED);
+    savings.circle.vault = normalizeFelt(VAULT);
+    const crossMode = await check(rotatingChain(), serializeMemberRecord(savings));
+    expect(wrong(crossMode).map((x) => x.field)).toEqual(["circle.mode", "circle.vault"]);
     expect((await first((r) => (r.block.hash = "0xbad"))).fields).toEqual(["block.hash"]);
     expect((await first((r) => (r.block.timestamp += 1))).fields).toEqual(["block.timestamp"]);
     expect((await first((r) => (r.member.address = "0x5742a9e4"))).fields).toEqual(["member.address"]);

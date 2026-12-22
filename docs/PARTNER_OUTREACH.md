@@ -85,7 +85,7 @@ I am building **Crewturn**, an open, non-custodial savings-circle rail on Starkn
 To be completely clear about where we are: Crewturn is currently a **testnet MVP** (Starknet Sepolia / local devnet with mock USDC, no live users, and no external human audit yet). Mainnet is strictly gated on an external Cairo audit and corridor legal review.
 
 How the white-label rail is designed to work (`docs/WHITE_LABEL.md`, `docs/PARTNER_SDK.md`):
-- **You keep your brand, users, home license, and local rails:** brand name and colour are configurable (`NEXT_PUBLIC_BRAND_NAME`, `NEXT_PUBLIC_BRAND_COLOR`), or your own app can call our typed partner client (`app/src/lib/partner`, API v1), which only returns unsigned transactions for the member's own passkey wallet.
+- **You keep your brand, users, home license, and local rails:** brand name and colour are configurable (`NEXT_PUBLIC_BRAND_NAME`, `NEXT_PUBLIC_BRAND_COLOR`), or your own app can call our typed partner client (`app/src/lib/partner`, API v2): reads pinned to our contracts, a check of the activity record a member chooses to give you, and unsigned transactions that only the member's own wallet can sign.
 - **Neither you nor we hold the pot:** each circle deploys an immutable Starknet vault with fixed group-confirmed payout order and dates, zero yield/interest, zero bidding, invite-only access, configurable country blocking (`IN`, `GH`, `ZA` blocked by default), and no admin or sweep key.
 - **No percentage take-rate on the pot:** designed around a flat software fee model (free in the MVP).
 - **Both modes built on testnet:** rotating payout circles (`CircleVault`) and date-locked personal savings groups (`SavingsVault`).

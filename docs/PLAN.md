@@ -35,8 +35,8 @@ flowchart LR
     UI["Next.js + Tailwind + i18n (EN / UR / TL)"]
   end
 
-  subgraph Edge["Edge / server (Netlify edge function + Next.js API routes)"]
-    GEO["Country gate<br/>Netlify geo vs BLOCKED_COUNTRIES"]
+  subgraph Edge["Edge / server (Cloudflare Worker or Netlify edge function + Next.js API routes)"]
+    GEO["Country gate<br/>platform geo vs BLOCKED_COUNTRIES"]
     INV["Invite service<br/>invite codes, display names (off-chain)"]
   end
 
@@ -72,7 +72,7 @@ Text summary:
   - Sign-in and gasless transactions on Sepolia via Starkzap with the Cartridge Controller passkey (Cartridge sponsors its session policies; no app key). A server-only AVNU paymaster proxy (`/api/paymaster`) is optional. On devnet the app uses a local test wallet over the predeployed accounts.
   - Times stored on-chain as UTC unix seconds. The app computes the deadline schedule in the circle's home timezone and renders dates in each user's local timezone.
   - Trust boundary: neither we, our backend nor any API key can sign for a user's account; the paymaster only sponsors calls the user signed (signer: Cartridge Controller passkey first; email login stays open until a non-custodial option is cleared, see DECISIONS.md D11 and the 2026-11-29 signer line).
-- **Edge**: Netlify's edge function reads the platform's country (`context.geo`) and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`); off Netlify, production fails closed.
+- **Edge**: our Cloudflare Worker entry (or, on Netlify, the edge function) reads the platform's own country value and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`); on any other host, production fails closed.
 - **Off-chain store**: invite codes, display names and the circle's home timezone only. It never holds money or keys.
 - **Keeper**: `scripts/keeper.sh`, run by the owner (for example from cron), calls the permissionless `settle_round` / `release_payout`; it has no special rights, anyone can do the same. No hosted scheduler.
 - **Networks**: starknet-devnet first (end-to-end), then Sepolia. Never mainnet.
@@ -162,7 +162,7 @@ STRK20 private mode (beta, off by default) lets a member use a per-circle shadow
 | Invite-only, no listing/search/matching/advertising | Invite links via WhatsApp/Telegram/SMS; no discovery UI or API; `X-Robots-Tag: noindex, nofollow` on circle, invite, and join pages | app |
 | No bidding circles | No auction or discount-for-early-payout feature | contracts, app |
 | No yield; no money-convertible credits | No DeFi integrations; no points system | contracts, app |
-| Block countries that license organizers: IN, GH, ZA (a start, not complete) | Edge country gate with configurable `BLOCKED_COUNTRIES`; list reviewed with lawyers | app (Netlify edge function), LEGAL_QUESTIONS.md |
+| Block countries that license organizers: IN, GH, ZA (a start, not complete) | Edge country gate with configurable `BLOCKED_COUNTRIES`; list reviewed with lawyers | app (Cloudflare Worker entry, Netlify edge function), LEGAL_QUESTIONS.md |
 | App hides crypto: email/passkey, no seed phrase, no gas | Starkzap + Cartridge passkey (email sign-in "coming soon"); local test wallet on devnet | app |
 | Date-locked savings mode | `SavingsVault`, in the app and on Sepolia | contracts, app |
 | Licensed money companies for bank <-> digital dollar and identity checks | Members use licensed ramps; we document which ones per country | RAMPS.md |

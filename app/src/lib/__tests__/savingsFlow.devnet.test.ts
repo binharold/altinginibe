@@ -149,7 +149,10 @@ describe.skipIf(!config)("savings mode on starknet-devnet", () => {
     expect(savedOfMember(d, saver.address)).toBe(BigInt(0));
     expect((await balanceOf(saver.address)) - saverBefore).toBe(AMOUNT * BigInt(2));
     expect((await balanceOf(late.address)) - lateBefore).toBe(AMOUNT);
-    await expect(service.releaseSavings(vault, late.address)).rejects.toMatchObject({ key: "NOTHING_OWED" });
+    // Asking again is not an error: the vault refuses it and the app shows that it is already done.
+    d = await service.releaseSavings(vault, late.address);
+    expect(savedOfMember(d, late.address)).toBe(BigInt(0));
+    expect((await balanceOf(late.address)) - lateBefore).toBe(AMOUNT);
 
     // The late member's own record, checked by a partner on the real chain.
     const facts = await readMemberFacts({ rpc, config: cfg, vault, member: late.address });

@@ -138,7 +138,9 @@ Before wiring any provider into the non-custodial client-side ramp rail (`app/sr
 
 ---
 
-## 5. App integration (`app/src/lib/ramps`, updated `2026-12-22`)
+## 5. App integration (`app/src/lib/ramps`, 2026-12-02)
+
+Updated 2026-12-22.
 
 The app has a provider-agnostic ramp rail. It is off by default.
 

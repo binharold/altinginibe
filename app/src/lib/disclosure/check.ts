@@ -2,7 +2,7 @@
 // field by field whether the record agrees. The record is a CLAIM. A match means "this address did
 // this in this circle"; it does not say who controls the address or who handed the file over. The
 // partner has to establish account ownership and identity itself (docs/PARTNER_SDK.md).
-import type { ChainConfig } from "../chain/config";
+import { normalizeFelt, type ChainConfig } from "../chain/config";
 import type { ChainRpc } from "../chain/rpc";
 import { verifyVaultPin } from "../chain/vaultPin";
 import { MemberRecordFormatError, parseMemberRecord } from "./parse";
@@ -104,7 +104,7 @@ export async function checkMemberRecord(rpc: ChainRpc, config: ChainConfig, inpu
   };
 
   // 1. The partner's own pinned network, factory and token, not the ones the file names.
-  const chainId = await rpc.getChainId().catch(() => null);
+  const chainId = await rpc.getChainId().then(normalizeFelt).catch(() => null);
   const savingsMode = circle.mode === "savings";
   const factory = savingsMode ? config.savingsFactoryAddress : config.factoryAddress;
   const pinned = [
@@ -132,15 +132,19 @@ export async function checkMemberRecord(rpc: ChainRpc, config: ChainConfig, inpu
     return unread("block");
   }
   const sameMode = add("circle.mode", circle.mode, pin.mode);
+  if (!sameMode) {
+    // Registered by our other factory, not by the one the record names.
+    add("circle.vault", circle.vault, "FACTORY_MISMATCH", "mismatch");
+    return unread("block");
+  }
   add("circle.vault", circle.vault, circle.vault);
-  if (!sameMode) return unread("block");
 
   // 3. The same block exists on this chain. A block the node does not have proves nothing.
   const onChainBlock = (await rpc.getBlock?.(block.number).catch(() => null)) ?? null;
   if (!onChainBlock) return unread("block");
   const sameBlock = [
     add("block.number", String(block.number), String(onChainBlock.number)),
-    add("block.hash", block.hash, onChainBlock.hash),
+    add("block.hash", block.hash, normalizeFelt(onChainBlock.hash)),
     add("block.timestamp", String(block.timestamp), String(onChainBlock.timestamp)),
   ].every(Boolean);
   if (!sameBlock) return unread("facts");

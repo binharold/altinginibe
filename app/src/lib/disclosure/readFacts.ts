@@ -212,11 +212,13 @@ export async function readMemberFacts(input: {
     if (!canScan) return { events: [], complete: false };
     try {
       const { events, truncated } = await rpc.getEvents({ address: vault, keys, fromBlock, toBlock: block.number });
-      if (truncated && history === "complete") history = "incomplete";
-      // toBlock is a number: drop anything a node returns beyond the snapshot.
+      // toBlock is a number: drop anything a node returns beyond the snapshot. An event without a
+      // block number cannot be placed before or after it, so the history does not count as complete.
+      const complete = !truncated && events.every((e) => e.blockNumber !== undefined);
+      if (!complete && history === "complete") history = "incomplete";
       return {
-        events: events.filter((e) => e.blockNumber === undefined || e.blockNumber <= block.number),
-        complete: !truncated,
+        events: events.filter((e) => e.blockNumber !== undefined && e.blockNumber <= block.number),
+        complete,
       };
     } catch {
       history = "unavailable";

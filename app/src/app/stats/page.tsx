@@ -261,15 +261,15 @@ function StatCard({
 }) {
   return (
     <div className="surface-card p-4">
-      <div className="flex items-center justify-between gap-2">
-        <dt className="text-xs font-medium text-slate-500">{label}</dt>
+      <dt className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
+        {label}
         <span
           aria-hidden="true"
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700"
         >
           {icon}
         </span>
-      </div>
+      </dt>
       <dd className="mt-2 break-words text-xl font-bold tracking-tight text-slate-900 tabular-nums">
         {value}
       </dd>

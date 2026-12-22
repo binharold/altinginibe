@@ -1,11 +1,17 @@
 # STATUS
 
-Last updated: 2026-12-19. Current state only. Finished round notes and the full status history
+Last updated: 2026-12-22. Current state only. Finished round notes and the full status history
 (every phase and round, all Sepolia transactions) are in
 [archive/STATUS-history.md](archive/STATUS-history.md); see [archive/](archive/README.md).
 
 ## Current state
 
+- **2026-12-22, RFP gaps and Cloudflare:** Cloudflare Workers hosting (Netlify stays as the alternative; Next.js 16.5.3);
+  a member's payment also closes overdue rounds and pays them out, one-tap "Close round", `keeper.sh --loop`;
+  member-made activity record with a partner check (partner API v2); Ramp Network adapter (buy only, mainnet only, off);
+  [PARTNER_OUTREACH.md](PARTNER_OUTREACH.md) drafts; plain wording, 16-digit check codes, 44 px targets, Urdu and
+  Tagalog corrections. Cross-reviewed by Codex and Gemini; `contracts/` unchanged. Not verified: a real Cloudflare
+  deploy, a real phone, passkey or privacy wallet, a live ramp partner.
 - **Name: Crewturn** (owner's choice, 2026-12-01; [PR #19](https://github.com/binharold/altinginibe/pull/19); candidates and domain checks in
   [PLAN.md section 9](PLAN.md#9-brand-name-proposals)). The repository name, local paths and internal
   identifiers keep `altinginibe` on purpose (DECISIONS 2026-12-01 brand).
@@ -56,7 +62,7 @@ Last updated: 2026-12-19. Current state only. Finished round notes and the full 
 - R10-1 and R10-2 are closed in the interface spec. R10-3 is closed in the app (PR #22): join requests are read and
   actionable only while Forming.
 
-### Sepolia savings deployment (phase 1 done 2026-12-01; `--resume` pending)
+### Sepolia savings deployment (complete 2026-12-22)
 
 Run with [`scripts/sepolia-savings-e2e.sh`](../scripts/sepolia-savings-e2e.sh) (see
 [DEPLOY.md](DEPLOY.md#savings-factory-on-sepolia)). Testnet only, chain ID `SN_SEPOLIA`, MockUSDC.
@@ -93,8 +99,10 @@ vault's class hash, `round_count = 1`, `unlock_at`, `current_round = 1`, `saved_
 each member, `total_saved = 20000000`, vault MockUSDC balance `20000000`. `release_savings` before
 unlock fails with `TOO_EARLY` (simulated with `starknet_call`; no failing transaction sent). No
 mint was needed (both accounts already held at least 10 MockUSDC). A rerun sent nothing and
-re-verified; `--resume` refused before unlock. **Next:** after 2026-12-03 12:53:36 UTC run
-`scripts/sepolia-savings-e2e.sh --resume` (releases both, asserts +10000000 each, vault 0, Completed).
+re-verified; `--resume` refused before unlock. **Resume, 2026-12-22:**
+`release_both` [`0x010c94e9…`](https://sepolia.voyager.online/tx/0x010c94e900a54d22d556fda106150bafd2cbf0e12262c07b9922e3eac30d9fb5)
+paid +10000000 to each member; phase Completed, `total_saved` 0, vault MockUSDC 0
+(`scripts/sepolia-savings-e2e.sh --resume`: PASS; its local manifest was rebuilt from the table above).
 
 ## Latest verified results (`main`)
 
