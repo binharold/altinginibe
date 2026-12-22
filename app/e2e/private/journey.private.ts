@@ -25,6 +25,7 @@ import {
 } from "../../src/lib/strk20/shadowIdentity";
 import { buildMintCall, connectDevnetWallet } from "../../src/lib/wallets/devnetWallet";
 import { LIVE_PROBE_ANSWER } from "../../src/lib/__tests__/strk20Fixtures";
+import { emptyStandIn } from "./emptyStandIn";
 import { installTestPrivacyWallet, TEST_WALLET_NAME, TestPrivacyWallet } from "./testWallet";
 
 const DAY = 86_400;
@@ -80,6 +81,7 @@ test("a member joins privately, receives the first pot into the private balance 
   const sink = devnet.personas[7].address;
   const shadow = shadowAddressFromCommitment(COMMITMENT, STRK20_SEPOLIA);
   const token = config.tokenAddress;
+  await emptyStandIn(provider, standIn, token, sink);
 
   // One service per test-process actor (shared keyring and metadata client), so a member's
   // background name re-claim never runs with another actor's signer.
