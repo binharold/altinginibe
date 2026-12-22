@@ -14,7 +14,11 @@
 # an RPC error, a malformed page, a repeated continuation token or a scan with no progress within its
 # page limit is reported and fails the run (scripts/lib/keeper-scan.sh).
 #
-# Usage: scripts/keeper.sh [--sepolia] [--send]     (default: devnet, dry run: lists, sends nothing)
+# Usage: scripts/keeper.sh [--sepolia] [--send] [--loop SECONDS]
+#        Default: devnet, one pass, dry run (lists the calls, sends nothing).
+#        --loop repeats the pass until Ctrl-C or SIGTERM, SECONDS (60 to 86400) apart. A failed
+#        pass is reported on stderr and the loop goes on (scripts/lib/keeper-loop.sh). It is a dry
+#        run too unless --send is given.
 # Env:   FACTORY=0x...          rotating circle factory (required)
 #        SAVINGS_FACTORY=0x...  savings factory (optional)
 #        FROM_BLOCK=N           first block to scan for circles (required on Sepolia)
@@ -31,14 +35,26 @@ die() { echo "$*" >&2; exit 1; }
 
 network=devnet
 send=0
-for arg in "$@"; do
-    case $arg in
-        --sepolia) network=sepolia ;;
-        --send) send=1 ;;
-        *) die "Usage: $0 [--sepolia] [--send]" ;;
-    esac
-done
+loop_seconds=''
+pass_args=()
+usage="Usage: $0 [--sepolia] [--send] [--loop SECONDS]"
 script_dir=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scripts/lib/keeper-loop.sh
+source "$script_dir/lib/keeper-loop.sh"
+while (($# > 0)); do
+    case $1 in
+        --sepolia) network=sepolia; pass_args+=("$1") ;;
+        --send) send=1; pass_args+=("$1") ;;
+        --loop)
+            loop_seconds=${2:-}
+            valid_loop_interval "$loop_seconds" ||
+                die "--loop needs a number of seconds from $loop_min_seconds to $loop_max_seconds. $usage"
+            shift
+            ;;
+        *) die "$usage" ;;
+    esac
+    shift
+done
 # shellcheck source=scripts/lib/keeper-scan.sh
 source "$script_dir/lib/keeper-scan.sh"
 cd "$script_dir/../contracts"
@@ -62,13 +78,6 @@ rpc() {
         curl -q -fsS --max-time 30 "${curl_proto[@]}" -H 'Content-Type: application/json' --data-binary @- -- "$url" |
         jq -ce 'if .error then error(.error|tostring) else .result end'
 }
-chain=$(rpc starknet_chainId '[]' | jq -er 'select(type=="string")')
-[[ $chain == 0x534e5f5345504f4c4941 ]] || die "Refusing chain ID $chain (expected SN_SEPOLIA)"
-if [[ $network == devnet ]]; then
-    rpc devnet_getConfig '{}' | jq -e '.chain_id == "SN_SEPOLIA" and (.fork_config | has("url") and .url == null)' >/dev/null ||
-        die "Expected a standalone local devnet with --chain-id TESTNET"
-fi
-
 hex='^0x[0-9a-fA-F]{1,64}$'
 uint='^[0-9]{1,15}$'
 factory=${FACTORY:-}
@@ -96,6 +105,20 @@ if [[ $send == 1 ]]; then
     [[ $mode == 600 ]] || die "Account file must have permissions 600"
     jq -e --arg n "$name" '."alpha-sepolia"[$n].address | select(type=="string" and test("^0x[0-9a-fA-F]{1,64}$"))' "$account" >/dev/null ||
         die "No account named $name in $account"
+fi
+
+# The checks above need no network: a wrong setting stops here, before any loop starts. Everything
+# below runs in every pass, including the chain ID check.
+if [[ -n $loop_seconds ]]; then
+    keeper_loop "$loop_seconds" "$BASH" "$script_dir/keeper.sh" ${pass_args[@]+"${pass_args[@]}"}
+    exit 0
+fi
+
+chain=$(rpc starknet_chainId '[]' | jq -er 'select(type=="string")')
+[[ $chain == 0x534e5f5345504f4c4941 ]] || die "Refusing chain ID $chain (expected SN_SEPOLIA)"
+if [[ $network == devnet ]]; then
+    rpc devnet_getConfig '{}' | jq -e '.chain_id == "SN_SEPOLIA" and (.fork_config | has("url") and .url == null)' >/dev/null ||
+        die "Expected a standalone local devnet with --chain-id TESTNET"
 fi
 
 selector() { sncast --json utils selector "$1" | jq -er 'select(.type=="response") | .selector'; }

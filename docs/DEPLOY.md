@@ -146,17 +146,18 @@ scripts/sepolia-savings-e2e.sh --resume  # from unlock_at on
 
 ## Round keeper (`scripts/keeper.sh`)
 
-When a payer never pays, a round stays open after its deadline + grace until someone calls `settle_round`: time alone cannot send a transaction ([CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#schedule-payment-and-exit-predicates), predicate 6). Any member can press **Close round** in the app. The keeper does the same without anyone pressing a button, and sends only the permissionless calls that pay a party fixed in advance:
+When a payer never pays, a round stays open after its deadline + grace until someone calls `settle_round`: time alone cannot send a transaction ([CONTRACT_INTERFACE.md](CONTRACT_INTERFACE.md#schedule-payment-and-exit-predicates), predicate 6). In the app, a member's next payment also closes rounds that are past their grace period, and anyone can press **Close round** to settle the round and send its pot in one step. The keeper does the same without anyone opening the app, and sends only the permissionless calls that pay a party fixed in advance:
 
 - `settle_round(r)` for a round whose `closes_at` has passed;
 - `release_payout(r)` for a settled round that still owes its fixed recipient;
 - `release_savings(member)` for an unlocked savings vault (pays that member their own total).
 
-It never builds a transfer or an approve, never signs for a user and holds no user key. It signs with its own testnet account (only test STRK for fees) from `~/.altinginibe-secrets/` with mode 600. The app and the server hold no keeper key: the security-boundary test forbids account keys in `app/src`, and no hosted scheduler is set up.
+It never builds a transfer or an approve, never signs for a user and holds no user key. It signs with its own testnet account (only test STRK for fees) from `~/.altinginibe-secrets/` with mode 600. The app and the server hold no keeper key: the security-boundary test forbids account keys in `app/src`, and no hosted scheduler is set up. Nothing depends on the keeper: when it is off, any member can still close the round.
 
 ```sh
 FACTORY=0x... scripts/keeper.sh             # devnet, dry run: lists the calls, sends nothing
 FACTORY=0x... scripts/keeper.sh --send      # devnet, sends them
+FACTORY=0x... scripts/keeper.sh --send --loop 300   # devnet, again every 5 minutes until Ctrl-C
 FACTORY=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83 FROM_BLOCK=18866511 \
   KEEPER_ACCOUNTS_FILE=$HOME/.altinginibe-secrets/sepolia-accounts.json KEEPER_ACCOUNT=circle-f0 \
   scripts/keeper.sh --sepolia --send
@@ -165,7 +166,107 @@ FACTORY=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83 FROM_
 - **Circles:** read from the factories' `CircleCreated` events (`SAVINGS_FACTORY` adds the savings factory). `FROM_BLOCK` is required on Sepolia, so a scan never starts at block 0. A run handles up to 200 circles per factory. `--send` saves its block and event offset under `KEEPER_STATE_DIR` (default `~/.altinginibe-secrets/keeper-state`) and wraps back to `FROM_BLOCK` after reaching the end. A dry run previews the next batch without advancing it. `VAULTS=0x..,0x..` limits a manual pass to those circles and leaves the cursor alone.
 - **Account:** `KEEPER_ACCOUNTS_FILE` (default `~/.altinginibe-secrets/<network>-keeper.json`) and `KEEPER_ACCOUNT` (default `keeper`). The file must be an owned regular file with mode 600, and the chain ID must be `SN_SEPOLIA` (the local devnet runs with that ID).
 - **Order and failures:** rounds are handled oldest first; the vault settles a later round only after the earlier one. The first failed call stops that circle until the next run, and the last line counts the planned, sent and failed calls.
-- **Schedule:** run it from a computer you control, for example hourly from `cron`. The local end-to-end check (`scripts/verify.sh e2e`) runs it on devnet: a dry run sends nothing, then `--send` settles the round and pays the recipient.
+- **Schedule:** run it from a computer you control, unattended as described below. The local end-to-end check (`scripts/verify.sh e2e`) runs it on devnet: a dry run sends nothing, then `--send` settles the round and pays the recipient.
+
+### Unattended keeper
+
+`--loop SECONDS` repeats the pass until Ctrl-C, SIGTERM or SIGHUP. SECONDS is the pause between two passes, from 60 to 86400; hourly (3600) is enough, because a round has a full day of grace anyway.
+
+- **Dry run stays the default.** `--loop` without `--send` only lists the calls. Testnet only: the chain ID is checked again in every pass.
+- **Failures:** every pass is a separate process. When one fails (node down, a reverted call) the loop writes `pass N FAILED with exit code ...` to stderr and goes on; a pass that runs longer than an hour is stopped and counted as failed. A wrong setting (`FACTORY`, `FROM_BLOCK`, the account file) stops the command at once, before the loop starts.
+- **Stopping** also ends the running pass. That is safe at any moment: the next pass reads the chain again before it plans a call, and the vault pays each round only once.
+- **One keeper per account.** Two keepers on the same account compete for the same transaction number and one of them fails.
+- **Account:** create a separate testnet account for it (see "Account" above) with a little test STRK for fees. It is never a member's or the organizer's account. The service files below contain only the *path* of the account file, never a key.
+
+Try the command by hand first, without `--send`, then with it. In the macOS example replace every `HOME_FOLDER` with your home folder (the output of `echo $HOME`; launchd does not expand variables), and adjust the repository path in both; the factory and block are the public Sepolia values from above.
+
+**macOS (launchd).** Save as `~/Library/LaunchAgents/app.crewturn.keeper.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>app.crewturn.keeper</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>HOME_FOLDER/altinginibe/scripts/keeper.sh</string>
+    <string>--sepolia</string>
+    <string>--send</string>
+    <string>--loop</string>
+    <string>3600</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>HOME_FOLDER/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>FACTORY</key><string>0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83</string>
+    <key>FROM_BLOCK</key><string>18866511</string>
+    <key>KEEPER_ACCOUNTS_FILE</key><string>HOME_FOLDER/.altinginibe-secrets/sepolia-keeper.json</string>
+    <key>KEEPER_ACCOUNT</key><string>keeper</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>300</integer>
+  <key>StandardOutPath</key><string>HOME_FOLDER/Library/Logs/crewturn-keeper.log</string>
+  <key>StandardErrorPath</key><string>HOME_FOLDER/Library/Logs/crewturn-keeper.error.log</string>
+</dict>
+</plist>
+```
+
+```sh
+plutil -lint ~/Library/LaunchAgents/app.crewturn.keeper.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.crewturn.keeper.plist   # start
+tail -f ~/Library/Logs/crewturn-keeper.log ~/Library/Logs/crewturn-keeper.error.log
+launchctl bootout gui/$(id -u)/app.crewturn.keeper                                  # stop
+```
+
+The Mac does nothing while it sleeps; the next pass runs after it wakes up. macOS may refuse background access to `Desktop`, `Documents` and `Downloads`, so keep the repository copy used by the service outside those folders.
+
+**Linux (systemd user timer).** Here systemd does the repeating, so the service runs one pass without `--loop`. Save as `~/.config/systemd/user/crewturn-keeper.service`:
+
+```ini
+[Unit]
+Description=Crewturn round keeper (one pass, testnet)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/altinginibe/scripts/keeper.sh --sepolia --send
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=FACTORY=0x0029f1471dfb46740de23814899b119bebb22a18a6442183b5b41d7effd9aa83
+Environment=FROM_BLOCK=18866511
+Environment=KEEPER_ACCOUNTS_FILE=%h/.altinginibe-secrets/sepolia-keeper.json
+Environment=KEEPER_ACCOUNT=keeper
+TimeoutStartSec=3600
+NoNewPrivileges=true
+PrivateTmp=true
+```
+
+and `~/.config/systemd/user/crewturn-keeper.timer`:
+
+```ini
+[Unit]
+Description=Run the Crewturn round keeper every hour
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now crewturn-keeper.timer    # start
+systemctl --user list-timers crewturn-keeper.timer     # next run
+systemctl --user --failed                              # shows the service when its last pass failed
+journalctl --user -u crewturn-keeper.service -f        # log
+systemctl --user disable --now crewturn-keeper.timer   # stop
+```
+
+A user timer runs only while you are signed in, unless an administrator enables lingering for your account (`loginctl enable-linger`). To use the loop instead of a timer, make it `Type=simple` with `--loop 3600` and `Restart=always`, and enable the service itself.
 
 ## Netlify (free plan) + free Upstash Redis
 

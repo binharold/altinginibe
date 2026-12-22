@@ -32,6 +32,7 @@ ok() {
     passed=$((passed + 1))
     echo "ok $passed - $*"
 }
+lines() { wc -l | tr -d ' '; } # BSD wc pads its output
 num() { printf '%d\n' "$(($1))"; }
 wanted_vault=
 test_wanted() { [[ -z $wanted_vault || $wanted_vault == "$1" ]]; }
@@ -81,7 +82,7 @@ chain_vaults() { sed -E 's/.*"keys":\["0x1","0xa","([^"]+)"\].*/\1/' "$state_dir
 #   out-of-range  returns an event outside the requested block range.
 #   ignore-range  the original fixture: block 8 only, regardless of to_block.
 rpc() {
-    local address from to token n size offset sizes rows
+    local address from to token n size offset sizes
     [[ $1 == starknet_getEvents ]] || return 1
     n=0
     [[ -f $state_dir/calls ]] && read -r n <"$state_dir/calls"
@@ -128,9 +129,9 @@ rpc() {
             offset=${token#o:}
             offset=${offset:-0}
             [[ $to == latest ]] && to=999999999
-            mapfile -t rows <"$state_dir/chain-$address"
+            # No mapfile: the suite (like the keeper) also runs on macOS's bash 3.2.
             local row block event out='' i=0 shown=0
-            for row in "${rows[@]}"; do
+            while IFS= read -r row; do
                 block=${row%%$'\t'*}
                 event=${row#*$'\t'}
                 ((block >= from && block <= to)) || continue
@@ -143,7 +144,7 @@ rpc() {
                 [[ -z $out ]] || out+=,
                 out+=$event
                 shown=$((shown + 1))
-            done
+            done <"$state_dir/chain-$address"
             printf '{"events":[%s]}\n' "$out"
             ;;
     esac
@@ -241,7 +242,7 @@ process_factory 0x1 visit >/dev/null || fail "split 1"
 [[ $(cursor_of 1) == '9 200' ]] || fail "split cursor 1 $(cursor_of 1)"
 page_sizes='50 7 23'
 process_factory 0x1 visit >/dev/null || fail "split 2"
-[[ $(visits | wc -l) == 260 && $(visits | sort -u | wc -l) == 260 ]] || fail "split: $(visits | wc -l) $(visits | sort -u | wc -l)"
+[[ $(visits | lines) == 260 && $(visits | sort -u | lines) == 260 ]] || fail "split: $(visits | lines) $(visits | sort -u | lines)"
 diff <(visits) <(chain_vaults 0x1) >/dev/null || fail "split order"
 [[ $(cursor_of 1) == '8 0' ]] || fail "split cursor"
 ok "a 250-event block over changing page sizes loses and repeats nothing"
@@ -254,7 +255,7 @@ page_sizes=1
 process_factory 0x1 visit >"$state_dir/out" 2>"$state_dir/err" || fail "a partial scan with progress is not an error"
 grep -q 'page limit' "$state_dir/err" || fail "partial warning: $(cat "$state_dir/err")"
 grep -q ': partial' "$state_dir/out" || fail "partial status"
-first_run=$(visits | wc -l)
+first_run=$(visits | lines)
 read -r cb cs <"$state_dir/devnet-1.cursor"
 [[ $(calls) == 20 && $first_run -gt 0 && $cb -gt 8 && $(tail -n 1 "$state_dir/visits") == "0x1$(printf '%04d' "$cb")0001" && $cs == 1 ]] ||
     fail "partial: $(calls) $first_run $cb $cs"
@@ -269,7 +270,7 @@ ok "an RPC failure mid-scan saves only processed progress ($cb2 $cs2) and fails"
 rpc_fail_at=
 page_sizes='500 40'
 for _ in 1 2 3; do process_factory 0x1 visit >/dev/null 2>&1 || fail "resume"; done
-[[ $(visits | sort -u | wc -l) == 99 ]] || fail "resume lost events: $(visits | sort -u | wc -l)"
+[[ $(visits | sort -u | lines) == 99 ]] || fail "resume lost events: $(visits | sort -u | lines)"
 diff <(visits | head -n 99) <(chain_vaults 0x1) >/dev/null || fail "resume repeated or reordered events"
 ok "resuming after the limit and the interruption reaches all 99 circles once, in order"
 
@@ -317,8 +318,8 @@ process_rotating() { visit "$1"; }
 process_savings() { visit "$1"; }
 rpc_fail_address=0x1
 process_factories >/dev/null 2>&1
-[[ $failed == 1 && $(visits | wc -l) == 3 && $(cursor_of 1) == '8 0' && $(cursor_of 2) == '8 0' ]] ||
-    fail "two factories: $failed $(visits | wc -l)"
+[[ $failed == 1 && $(visits | lines) == 3 && $(cursor_of 1) == '8 0' && $(cursor_of 2) == '8 0' ]] ||
+    fail "two factories: $failed $(visits | lines)"
 ok "a failing factory does not block the other, and the failure is counted"
 reset
 chain 0x1 9:2
@@ -432,7 +433,7 @@ diff "$state_dir/actions" <(printf '%s\n' '0x100100001 settle_round 1' '0x100100
 : >"$state_dir/actions"
 process_factory 0x1 boundary >/dev/null || fail "boundary 3"
 [[ ! -s $state_dir/actions ]] || fail "a later pass must not pay again: $(head -n 2 "$state_dir/actions")"
-[[ $(sort -u "$state_dir/paid" | wc -l) == 4 && $(wc -l <"$state_dir/paid") == 4 ]] || fail "each round paid once"
+[[ $(sort -u "$state_dir/paid" | lines) == 4 && $(lines <"$state_dir/paid") == 4 ]] || fail "each round paid once"
 ok "boundary: vault 200 settles and pays round 1 in run 1, vault 201 in run 2, run 3 pays nothing"
 now=4
 reset
@@ -440,5 +441,93 @@ chain 0x1 9:1
 process_factory 0x1 boundary >/dev/null || fail "grace"
 [[ ! -e $state_dir/actions ]] || fail "a partial round must not close before deadline + grace"
 ok "a partial round is not settled before its closes_at"
+
+# --- 13. Unattended mode (--loop). ----------------------------------------------------------------------------
+# shellcheck source=scripts/lib/keeper-loop.sh
+source "$root/scripts/lib/keeper-loop.sh"
+for bad in '' 0 5 59 86401 -60 060 1e3 60s abc 999999999999; do
+    if valid_loop_interval "$bad"; then fail "interval '$bad' accepted"; fi
+done
+for good in 60 300 3600 86400; do valid_loop_interval "$good" || fail "interval $good refused"; done
+ok "--loop accepts 60 to 86400 seconds only"
+
+# wait_for <seconds> <command...>: polls until the command succeeds.
+wait_for() {
+    local deadline=$((SECONDS + $1))
+    shift
+    until "$@"; do
+        ((SECONDS < deadline)) || return 1
+        sleep 0.1
+    done
+}
+lines_at_least() { [[ -f $1 && $(wc -l <"$1") -ge $2 ]]; }
+gone() { ! kill -0 "$1" 2>/dev/null; }
+# A stand-in for one pass: logs its number, fails on the 2nd one, and hangs with a child on the 4th.
+cat >"$state_dir/pass.sh" <<'PASS'
+echo x >>"$1/passes"
+n=$(wc -l <"$1/passes")
+if ((n == 2)); then echo "RPC error" >&2; exit 7; fi
+if ((n == 4)); then
+    sleep 300 &
+    echo $! >"$1/grandchild"
+    wait
+fi
+PASS
+loop_poll_seconds=0.1
+for signal in TERM INT HUP; do
+    rm -f "$state_dir"/passes "$state_dir"/grandchild
+    # Job control, so that the background loop does not start with SIGINT ignored.
+    set -m
+    (keeper_loop 0.1 "$BASH" "$state_dir/pass.sh" "$state_dir") >"$state_dir/loop.out" 2>"$state_dir/loop.err" &
+    loop=$!
+    set +m
+    wait_for 30 lines_at_least "$state_dir/grandchild" 1 || fail "loop stopped early: $(cat "$state_dir/loop.err")"
+    grep -q 'pass 2 FAILED with exit code 7 (1 in a row)' "$state_dir/loop.err" || fail "failure not reported"
+    grep -q 'RPC error' "$state_dir/loop.err" || fail "the pass's own error is hidden"
+    grep -q 'pass 3 ok' "$state_dir/loop.out" || fail "loop did not go on after a failure"
+    kill "-$signal" "$loop"
+    wait_for 8 gone "$loop" || fail "SIG$signal did not stop the loop"
+    rc=0
+    wait "$loop" || rc=$?
+    [[ $rc == 0 ]] || fail "SIG$signal exit code $rc"
+    wait_for 5 gone "$(cat "$state_dir/grandchild")" || fail "SIG$signal left a process of the pass running"
+    grep -q "stopped by SIG$signal after 4 passes" "$state_dir/loop.out" || fail "stop not logged"
+done
+ok "a failed pass is reported and the loop goes on; TERM, INT and HUP stop it and its running pass cleanly"
+
+rm -f "$state_dir/passes"
+printf 'x\nx\nx\n' >"$state_dir/passes" # the next pass is the 4th: it hangs
+(loop_pass_limit=1 && keeper_loop 0.1 "$BASH" "$state_dir/pass.sh" "$state_dir") >"$state_dir/loop.out" 2>"$state_dir/loop.err" &
+loop=$!
+wait_for 20 lines_at_least "$state_dir/passes" 5 || fail "a hung pass blocked the loop"
+kill -TERM "$loop"
+wait "$loop" || fail "loop exit after a hung pass"
+grep -q 'pass 1 FAILED: stopped after 1s' "$state_dir/loop.err" || fail "hang not reported"
+ok "a pass that hangs is stopped at the time limit and the next one runs"
+
+# The real script: wrong settings stop at once; an unreachable node only fails the pass.
+keeper=$root/scripts/keeper.sh
+closed_port=1 # nothing listens on 127.0.0.1:1
+run_keeper() { exec env -u VAULTS -u SAVINGS_FACTORY -u FROM_BLOCK HOME="$state_dir/home" DEVNET_PORT="$closed_port" "$@"; }
+mkdir -p "$state_dir/home"
+for args in '--loop' '--loop 59' '--loop abc' '--loop 300 --mainnet' '--loop --send'; do
+    # shellcheck disable=SC2086
+    if (run_keeper FACTORY=0x1 "$BASH" "$keeper" $args >"$state_dir/out" 2>&1); then fail "accepted: $args"; fi
+    grep -q 'Usage' "$state_dir/out" || fail "no usage for: $args"
+done
+if (run_keeper FACTORY=oops "$BASH" "$keeper" --loop 60 >"$state_dir/out" 2>&1); then fail "bad FACTORY looped"; fi
+grep -q 'Set FACTORY' "$state_dir/out" || fail "FACTORY error: $(cat "$state_dir/out")"
+if (run_keeper FACTORY=0x1 "$BASH" "$keeper" --loop 60 --send >"$state_dir/out" 2>&1); then fail "looped without an account"; fi
+grep -q 'Expected an owned regular file' "$state_dir/out" || fail "account error: $(cat "$state_dir/out")"
+set -m
+run_keeper FACTORY=0x1 "$BASH" "$keeper" --loop 60 >"$state_dir/loop.out" 2>"$state_dir/loop.err" &
+loop=$!
+set +m
+wait_for 20 grep -q 'pass 1 FAILED with exit code' "$state_dir/loop.err" || fail "unreachable node: $(cat "$state_dir/loop.err")"
+kill -0 "$loop" || fail "an unreachable node ended the loop"
+kill -TERM "$loop"
+wait "$loop" || fail "keeper.sh --loop exit code after SIGTERM"
+grep -q 'stopped by SIGTERM after 1 passes' "$state_dir/loop.out" || fail "keeper.sh stop: $(cat "$state_dir/loop.out")"
+ok "keeper.sh --loop refuses wrong settings, survives an unreachable node and stops on SIGTERM"
 
 echo "keeper tests: $passed passed"
