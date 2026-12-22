@@ -262,6 +262,8 @@ describe("rate limiter cap-without-overcount and redirect safety", () => {
               asOfBlock: 10,
               asOfTimestamp: 1_900_000_000,
               partial: false,
+              partialCircles: false,
+              partialActivity: false,
             },
             expiresAt: nowMs + 60_000,
           }),

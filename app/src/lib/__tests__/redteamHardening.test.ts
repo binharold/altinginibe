@@ -912,6 +912,8 @@ describe("Red Team: stats deduplication, cache validation and ICS control stripp
         asOfBlock: 10,
         asOfTimestamp: NOW,
         partial: false,
+        partialCircles: false,
+        partialActivity: false,
       },
     });
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -932,6 +934,8 @@ describe("Red Team: stats deduplication, cache validation and ICS control stripp
       asOfBlock: 11,
       asOfTimestamp: NOW,
       partial: false,
+      partialCircles: false,
+      partialActivity: false,
     }));
 
     const res = await getCachedOnChainStats("stats-key", loader, {

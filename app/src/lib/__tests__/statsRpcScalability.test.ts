@@ -233,6 +233,8 @@ describe("stats incremental checkpointing (A-6)", () => {
       asOfBlock: 100,
       asOfTimestamp: 1_900_000_300,
       partial: false,
+      partialCircles: false,
+      partialActivity: false,
     });
   });
 
@@ -317,6 +319,8 @@ describe("stats incremental checkpointing (A-6)", () => {
       asOfBlock: 120,
       asOfTimestamp: 1_900_000_300,
       partial: false,
+      partialCircles: false,
+      partialActivity: false,
     });
   });
 

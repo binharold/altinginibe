@@ -328,6 +328,8 @@ describe("4. /api/stats hang timeout recovery", () => {
         totalPaidOutBaseUnits: "0",
         totalPaidOutUsdc: "0.000000",
         partial: false,
+        partialCircles: false,
+        partialActivity: false,
       };
       const okScan = vi.fn(async () => healthyResult);
       const recovered = await getCachedOnChainStats("stats-key", okScan, { nowMs: 2_000, timeoutMs: 50 });
@@ -361,6 +363,8 @@ describe("4b. /api/stats late scan", () => {
         totalPaidOutBaseUnits: "0",
         totalPaidOutUsdc: "0.000000",
         partial: false,
+        partialCircles: false,
+        partialActivity: false,
       };
       let finishSlow: (v: typeof base & { asOfBlock: number; circlesCreated: number }) => void = () => {};
       const slow = new Promise<typeof base & { asOfBlock: number; circlesCreated: number }>((r) => (finishSlow = r));
