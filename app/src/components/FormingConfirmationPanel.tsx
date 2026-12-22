@@ -670,6 +670,9 @@ export function FormingConfirmationPanel({
           <p className="mt-2 text-[11px] text-slate-500">
             {t("membershipResetNote")}
           </p>
+          {circle.requiresInviteTicket && (
+            <p className="mt-1 text-[11px] text-slate-500">{t("rejectPermanentNote")}</p>
+          )}
         </div>
       )}
 

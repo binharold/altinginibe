@@ -144,7 +144,10 @@ describe("static security, privacy, red-line, and PWA guards (Tests 8, 13, 17, 2
     // connection returns. Only its one inline script may run (hash in the policy, no
     // 'unsafe-inline'), and it uses location.reload() so an invite's #t= fragment is kept.
     const policy = response.headers.get("content-security-policy") ?? "";
-    expect(policy).toMatch(/^default-src 'none'; script-src 'sha256-[A-Za-z0-9+/]+=*'; frame-ancestors 'none'$/);
+    // Its one inline style is allowed the same way (by hash, never 'unsafe-inline').
+    expect(policy).toMatch(
+      /^default-src 'none'; script-src 'sha256-[A-Za-z0-9+/]+=*'; style-src 'sha256-[A-Za-z0-9+/]+=*'; frame-ancestors 'none'$/
+    );
     expect(policy).not.toContain("unsafe");
     const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     expect(scripts).toHaveLength(1);
@@ -154,14 +157,40 @@ describe("static security, privacy, red-line, and PWA guards (Tests 8, 13, 17, 2
 
     const listeners = new Map<string, () => void>();
     const reload = vi.fn();
+    const elements: Record<string, { textContent: string; addEventListener?: (type: string, fn: () => void) => void }> = {
+      title: { textContent: "" },
+      body: { textContent: "" },
+      retry: { textContent: "", addEventListener: (type, fn) => listeners.set(`retry:${type}`, fn) },
+    };
+    const documentStub = {
+      cookie: "other=1; NEXT_LOCALE=ur",
+      documentElement: { lang: "en", dir: "ltr" },
+      title: "",
+      getElementById: (id: string) => elements[id] ?? null,
+    };
     vm.runInNewContext(scripts[0], {
-      document: {
-        getElementById: (id: string) =>
-          id === "retry" ? { addEventListener: (type: string, fn: () => void) => listeners.set(`retry:${type}`, fn) } : null,
-      },
+      document: documentStub,
+      navigator: { languages: ["en-GB"] },
       addEventListener: (type: string, fn: () => void) => listeners.set(`window:${type}`, fn),
       location: { reload },
     });
+    // The app's language cookie wins over the browser's languages; Urdu reads right to left.
+    expect(documentStub.documentElement).toEqual({ lang: "ur", dir: "rtl" });
+    expect(elements.retry.textContent).toBe("دوبارہ کوشش کریں");
+    expect(documentStub.title).toBe(elements.title.textContent);
+
+    // Only the three app languages are chosen; any other cookie value falls back to English.
+    for (const cookie of ["NEXT_LOCALE=constructor", "NEXT_LOCALE=xx", ""]) {
+      const fallback = { ...documentStub, cookie, documentElement: { lang: "", dir: "" } };
+      vm.runInNewContext(scripts[0], {
+        document: fallback,
+        navigator: { languages: ["de-DE"] },
+        addEventListener: () => undefined,
+        location: { reload },
+      });
+      expect(fallback.documentElement).toEqual({ lang: "en", dir: "ltr" });
+      expect(elements.title.textContent).toBe("You are offline");
+    }
     listeners.get("retry:click")?.();
     listeners.get("window:online")?.();
     expect(reload).toHaveBeenCalledTimes(2);

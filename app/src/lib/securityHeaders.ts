@@ -8,6 +8,14 @@ const enforced = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
 const webauthn = `(self "${keychain}")`;
 
 /**
+ * Invite-only (RFP red line 4): pages that open or show a circle ask search engines not to
+ * index them or follow their links. "/" shows a circle (?circle=), /join/* is the invite link
+ * itself, /invite/* shows the share link. next.config.ts sends these on page responses.
+ */
+export const NOINDEX_PAGE_SOURCES = ["/", "/join/:path*", "/invite", "/invite/:path*"] as const;
+export const NOINDEX_HEADER = { key: "X-Robots-Tag", value: "noindex, nofollow" } as const;
+
+/**
  * Static headers for every response (next.config.ts, the Netlify CDN mirror and the edge
  * gate's own responses). The script policy is per page request: see pageScriptPolicy.
  */

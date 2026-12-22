@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 interface CancelCircleDialogProps {
   busy: boolean;
@@ -14,12 +14,25 @@ export function CancelCircleDialog({
 }: CancelCircleDialogProps) {
   const t = useTranslations("forming");
   const [open, setOpen] = useState(false);
+  // Keyboard focus moves into the dialog when it opens (so Escape works) and back to the
+  // "Cancel circle" button when the dialog is closed without cancelling.
+  const restoreFocus = useRef(false);
+  function close() {
+    restoreFocus.current = true;
+    setOpen(false);
+  }
 
   if (!open) {
     return (
       <button
         type="button"
         disabled={busy}
+        ref={(el) => {
+          if (el && restoreFocus.current) {
+            restoreFocus.current = false;
+            el.focus();
+          }
+        }}
         onClick={() => setOpen(true)}
         className="min-h-[44px] w-full rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
       >
@@ -35,7 +48,7 @@ export function CancelCircleDialog({
       aria-describedby="cancel-circle-dialog-body"
       onKeyDown={(e) => {
         if (e.key === "Escape" && !busy) {
-          setOpen(false);
+          close();
         }
       }}
       className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/80 p-4 text-xs text-slate-800"
@@ -64,7 +77,8 @@ export function CancelCircleDialog({
         <button
           type="button"
           disabled={busy}
-          onClick={() => setOpen(false)}
+          autoFocus
+          onClick={close}
           className="inline-flex min-h-[42px] items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
         >
           {t("cancelDialogKeep")}

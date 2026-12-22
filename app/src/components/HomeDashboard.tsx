@@ -166,6 +166,9 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
   const [payingRound, setPayingRound] = useState<number | null>(null);
   const [releasingRound, setReleasingRound] = useState<number | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const restoreLeaveFocus = useRef(false);
+  // Stable, so the element is focused once when it appears and not again on every render.
+  const focusOnMount = useCallback((el: HTMLElement | null) => el?.focus(), []);
   const [leaveImpactChangedNotice, setLeaveImpactChangedNotice] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [settlingRound, setSettlingRound] = useState<number | null>(null);
@@ -1192,6 +1195,13 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                   <button
                     type="button"
                     disabled={refreshingSession}
+                    ref={(el) => {
+                      // Back from "Stay in circle": keyboard focus returns to this button.
+                      if (el && restoreLeaveFocus.current) {
+                        restoreLeaveFocus.current = false;
+                        el.focus();
+                      }
+                    }}
                     onClick={() => {
                       setWallNowSeconds(getCurrentUnixSeconds());
                       setLeaveImpactChangedNotice(false);
@@ -1209,7 +1219,13 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
               </div>
             ) : (
               <div className="space-y-3">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-rose-800">
+                {/* Focus moves here when the confirmation opens, so it is read out and the
+                    keyboard continues from here (the button that opened it is gone). */}
+                <h3
+                  tabIndex={-1}
+                  ref={focusOnMount}
+                  className="flex items-center gap-2 text-sm font-semibold text-rose-800 focus:outline-none"
+                >
                   <IconAlertTriangle className="h-4 w-4 shrink-0" />
                   <span>{tHome("leaveConfirmTitle")}</span>
                 </h3>
@@ -1298,6 +1314,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                   <button
                     type="button"
                     onClick={() => {
+                      restoreLeaveFocus.current = true;
                       setShowLeaveConfirm(false);
                       setLeaveImpactChangedNotice(false);
                     }}

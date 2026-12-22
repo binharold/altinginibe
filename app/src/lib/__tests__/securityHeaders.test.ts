@@ -7,10 +7,19 @@ const NONCE = "AAAAAAAAAAAAAAAAAAAAAA==";
 
 describe("browser security headers", () => {
   it("serves the canonical values on every Next route", async () => {
-    expect(await config.headers?.()).toEqual([{
+    const rules = await config.headers?.();
+    expect(rules?.[0]).toEqual({
       source: "/:path*",
       headers: Object.entries(securityHeaders()).map(([key, value]) => ({ key, value })),
-    }]);
+    });
+  });
+
+  it("asks search engines not to index circle and invite pages (invite-only, RFP red line 4)", async () => {
+    const rules = (await config.headers?.()) ?? [];
+    const noindex = rules.filter((rule) =>
+      rule.headers.some((h) => h.key === "X-Robots-Tag" && h.value === "noindex, nofollow"));
+    expect(noindex.map((rule) => rule.source)).toEqual(["/", "/join/:path*", "/invite", "/invite/:path*"]);
+    expect(rules).toHaveLength(1 + noindex.length);
   });
 
   it("mirrors the static headers on every Netlify CDN path (the page policy has one source, the proxy)", () => {

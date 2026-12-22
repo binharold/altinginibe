@@ -181,6 +181,27 @@ verify_private_browser() {
   PRIVATE_PROXY_PID=""
 }
 
+# V2 invite tickets (CircleVaultV2) in the browser: the same devnet, the app pointed at the
+# ticket factory that deploy-testnet.sh adds, NEXT_PUBLIC_INVITE_TICKETS=1 and its own
+# metadata file. A fresh dev cache, because the NEXT_PUBLIC_* values differ from the suites
+# before it.
+verify_tickets_browser() {
+  local manifest="$1" factory class
+  factory=$(jq -r '.ticket_factory // empty' "$manifest")
+  class=$(jq -r '.ticket_vault_class // empty' "$manifest")
+  if [ -z "$factory" ] || [ -z "$class" ]; then
+    record FAIL "e2e: Playwright Chromium invite tickets (no ticket factory in the deployment)"
+    FAILED=1
+    return
+  fi
+  rm -rf -- "$ROOT/app/.next/dev"
+  run "e2e: Playwright Chromium invite tickets (CircleVaultV2)" "$ROOT/app" env \
+    NEXT_PUBLIC_INVITE_TICKETS=1 NEXT_PUBLIC_CIRCLE_FACTORY_ADDRESS="$factory" NEXT_PUBLIC_VAULT_CLASS_HASH="$class" \
+    NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS= NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH= OFFCHAIN_SEED_FILE= \
+    METADATA_FILE="$E2E_TMP/tickets-metadata.json" \
+    npx playwright test -c playwright.tickets.config.ts
+}
+
 verify_e2e() {
   if ! command -v starknet-devnet >/dev/null 2>&1; then
     skip "e2e: starknet-devnet not installed (run scripts/setup.sh, or see https://starknet-io.github.io/starknet-devnet/docs/running/install)"
@@ -295,7 +316,8 @@ verify_e2e() {
     NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS=$(jq -r '.savings_factory // empty' "$deploy_manifest")
     NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH=$(jq -r '.savings_vault_class // empty' "$deploy_manifest")
     export NEXT_PUBLIC_SAVINGS_FACTORY_ADDRESS NEXT_PUBLIC_SAVINGS_VAULT_CLASS_HASH
-    # V2 invite tickets: only the ticket devnet test reads these (the app keeps V1).
+    # V2 invite tickets: the ticket devnet test and the invite-ticket browser suite read these
+    # (the other suites keep V1).
     DEVNET_TICKET_FACTORY_ADDRESS=$(jq -r '.ticket_factory // empty' "$deploy_manifest")
     DEVNET_TICKET_VAULT_CLASS_HASH=$(jq -r '.ticket_vault_class // empty' "$deploy_manifest")
     export DEVNET_TICKET_FACTORY_ADDRESS DEVNET_TICKET_VAULT_CLASS_HASH
@@ -315,6 +337,7 @@ verify_e2e() {
     else
       run "e2e: Playwright Chromium" "$ROOT/app" npm run test:e2e
       verify_private_browser "$base"
+      verify_tickets_browser "$deploy_manifest"
     fi
   fi
 

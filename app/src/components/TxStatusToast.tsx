@@ -10,6 +10,7 @@ const KNOWN_LABELS = new Set([
   "requestJoin",
   "approveMember",
   "rejectRequest",
+  "revokeInvites",
   "removeMember",
   "setPayoutOrder",
   "confirmOrder",

@@ -1,3 +1,4 @@
+import { setBoundedMap } from "../boundedMap";
 import { FACTORY_ENTRYPOINTS, VAULT_VIEW_ENTRYPOINTS } from "../contract/names";
 import type { Address } from "../types";
 import { decodeConfig, FeltReader } from "./codec";
@@ -49,28 +50,8 @@ export async function isRegisteredCircle(
   return readBool(rpc, config.factoryAddress, FACTORY_ENTRYPOINTS.isCircle, [normalizeFelt(vault)]);
 }
 
-/** True when the configured savings factory registered `vault` (false when savings is not configured). */
-export async function isRegisteredSavings(
-  rpc: ChainRpc,
-  config: ChainConfig,
-  vault: Address
-): Promise<boolean> {
-  if (!config.savingsFactoryAddress || !isHexAddress(vault)) return false;
-  return readBool(rpc, config.savingsFactoryAddress, FACTORY_ENTRYPOINTS.isCircle, [normalizeFelt(vault)]);
-}
-
 /** Maximum positive entries kept per ChainRpc in vault pin / organizer / contribution caches. */
 export const MAX_VAULT_CACHE_ENTRIES = 1_024;
-
-function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
-  map.delete(key);
-  map.set(key, value);
-  while (map.size > max) {
-    const oldest = map.keys().next().value;
-    if (oldest === undefined) break;
-    map.delete(oldest);
-  }
-}
 
 function weakMapFor<V>(store: WeakMap<ChainRpc, Map<string, V>>, rpc: ChainRpc): Map<string, V> {
   let map = store.get(rpc);
