@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { normalizeFelt } from "../chain/config";
+import { KeyedSerialQueue } from "./keyedSerialQueue";
 import type { CircleMetadataRecord } from "./types";
 
 /**
@@ -38,26 +39,6 @@ class SerialQueue {
 
   idle(): Promise<unknown> {
     return this.tail;
-  }
-}
-
-/** Per-key in-process mutex: serialises updates on the same vault without blocking other vaults. */
-class KeyedSerialQueue {
-  private readonly tails = new Map<string, Promise<unknown>>();
-
-  run<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const previous = this.tails.get(key) ?? Promise.resolve();
-    const next = previous.then(task, task);
-    const settled = next.catch(() => undefined);
-    this.tails.set(key, settled);
-    void settled.then(() => {
-      if (this.tails.get(key) === settled) this.tails.delete(key);
-    });
-    return next;
-  }
-
-  idle(key: string): Promise<unknown> {
-    return this.tails.get(key) ?? Promise.resolve();
   }
 }
 
