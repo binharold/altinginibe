@@ -116,6 +116,8 @@ describe("Bulgu 4: direction controls and invisible characters in names", () => 
       )
     );
     expect(html).toContain("#1 · <bdi>Sam</bdi>");
-    expect(html).toMatch(/<button[^>]*dir="ltr"[^>]*>0x57d2/);
+    // Raw 0x address stays inside the Details disclosure and keeps dir="ltr" in Urdu (RTL).
+    expect(html).toContain("<details");
+    expect(html).toMatch(/<p[^>]*dir="ltr"[^>]*>0x57d2dfa181d1a798259710db34351ae740453dbb<\/p>/);
   });
 });

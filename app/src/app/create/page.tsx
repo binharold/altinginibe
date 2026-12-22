@@ -577,7 +577,7 @@ export default function CreateCirclePage() {
                 type="button"
                 onClick={addMemberRow}
                 disabled={members.length >= memberCapacity}
-                className="inline-flex min-h-[36px] shrink-0 items-center rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-40"
+                className="inline-flex min-h-[44px] shrink-0 items-center rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-40"
               >
                 {t("addMember")}
               </button>
@@ -594,7 +594,7 @@ export default function CreateCirclePage() {
                     value={memberRow.name}
                     onChange={(e) => updateMemberName(index, e.target.value)}
                     placeholder={t("memberPlaceholder", { slot: index + 1 })}
-                    className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-900 transition focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                   />
                   <div className="flex shrink-0 items-center gap-1">
                     <button
@@ -603,7 +603,7 @@ export default function CreateCirclePage() {
                       disabled={index === 0}
                       aria-label={t("moveUp")}
                       title={t("moveUp")}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
                     >
                       <IconArrowUp className="h-4 w-4" />
                     </button>
@@ -613,7 +613,7 @@ export default function CreateCirclePage() {
                       disabled={index === members.length - 1}
                       aria-label={t("moveDown")}
                       title={t("moveDown")}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
                     >
                       <IconArrowDown className="h-4 w-4" />
                     </button>
@@ -623,7 +623,7 @@ export default function CreateCirclePage() {
                         onClick={() => removeMemberRow(index)}
                         aria-label={t("removeMember")}
                         title={t("removeMember")}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200/80 bg-white text-rose-600 transition hover:bg-rose-50"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-rose-200/80 bg-white text-rose-600 transition hover:bg-rose-50"
                       >
                         <IconX className="h-4 w-4" />
                       </button>
@@ -700,7 +700,7 @@ export default function CreateCirclePage() {
               type="button"
               disabled={finishingSetup}
               onClick={handleFinishSetup}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
             >
               {finishingSetup && <IconSpinner className="h-3.5 w-3.5" />}
               <span>{finishingSetup ? t("finishingSetup") : t("finishSetupButton")}</span>
@@ -716,7 +716,7 @@ export default function CreateCirclePage() {
                 type="button"
                 disabled={approvingSession}
                 onClick={handleApproveSessionAndJoin}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
               >
                 {approvingSession && <IconSpinner className="h-3.5 w-3.5" />}
                 <span>{approvingSession ? t("approvingSession") : t("approveSessionAndJoin")}</span>
@@ -727,7 +727,7 @@ export default function CreateCirclePage() {
                 onClick={() =>
                   router.push(`/invite/${encodeURIComponent(pendingSessionVault)}`)
                 }
-                className="inline-flex min-h-[42px] items-center rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
               >
                 {t("openInviteInstead")}
               </button>

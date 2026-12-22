@@ -23,6 +23,26 @@ export function formatShortAddress(address: string): string {
 }
 
 /**
+ * Formats an address as a short, human-readable check code without a `0x` prefix
+ * (e.g. `57D2-3DBB`) so organizers and members can verify each other by phone
+ * without exposing raw crypto hex by default.
+ */
+export function formatCheckCode(address: string): string {
+  const raw = address.trim();
+  let hex = raw.replace(/^0x/i, "").toUpperCase();
+  if (hex.length === 0) return raw;
+  // Strip leading zeros on canonical Starknet felts while keeping at least 8 chars when possible.
+  const stripped = hex.replace(/^0+/, "");
+  if (stripped.length >= 8) {
+    hex = stripped;
+  } else if (hex.length > 8) {
+    hex = hex.slice(-8);
+  }
+  if (hex.length <= 8) return hex;
+  return `${hex.slice(0, 4)}-${hex.slice(-4)}`;
+}
+
+/**
  * Moves the element at `index` one step up or down, returning a new array.
  * Out-of-bounds moves return a shallow copy without mutating the original.
  */

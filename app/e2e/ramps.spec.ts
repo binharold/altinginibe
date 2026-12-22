@@ -20,12 +20,12 @@ test("the testnet ramp demo adds test dollars to the member's own wallet and exp
   const origin = `http://127.0.0.1:${process.env.APP_PORT}`;
   await page.goto(origin + "/");
   await expect(page.getByLabel("Acting as")).toHaveValue("0");
-  await expect(page.getByRole("button", { name: "Get test USDC", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Get test dollars", exact: true })).toHaveCount(0);
   await expect(page.getByText(/A licensed partner handles card or bank payments/)).toBeVisible();
 
   const before = await balance(persona);
   await page.getByRole("button", { name: "Add money", exact: true }).click();
-  await expect(page.getByText("1,000 test USDC added to your wallet.")).toBeVisible();
+  await expect(page.getByText("$1,000 in test dollars added to your account.")).toBeVisible();
   expect((await balance(persona)) - before).toBe(BigInt(1_000_000_000));
 
   await page.getByRole("button", { name: "Cash out", exact: true }).click();

@@ -51,4 +51,50 @@ describe("money display", () => {
       readChainConfig({ NEXT_PUBLIC_STARKNET_NETWORK: "mainnet" } as unknown as NodeJS.ProcessEnv)
     ).toThrow();
   });
+
+  it("keeps crypto jargon (gas, smart contract, on-chain, seed phrase, vault, mint) out of regular English UI strings", () => {
+    const technicalAllowlist = new Set([
+      "common.moneyNote",
+      "home.privateFeeHelper",
+      "forming.pendingRequestsUnavailable",
+      "forming.privateMemberTitle",
+      "invite.ticketApplicant",
+      "join.continueDevnet",
+      "wallet.devnetLabel",
+      "wallet.devnetHint",
+      "wallet.devnetUnavailable",
+      "wallet.fallbackDevnet",
+      "wallet.privateConnectedAs",
+    ]);
+    const offenders: string[] = [];
+    for (const [key, value] of leaves(messages("en"))) {
+      if (
+        key.startsWith("privateMode.") ||
+        key.startsWith("stats.") ||
+        key.startsWith("txErrors.PRIVATE_") ||
+        key.startsWith("tx.labels.private") ||
+        technicalAllowlist.has(key)
+      ) {
+        continue;
+      }
+      if (/\b(gas|smart contract|contract|on-chain|seed phrase|vault|vaults|wallet|transaction|transactions|mint|minting|minted)\b/i.test(value)) {
+        offenders.push(`${key}: ${value}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps refresh, remove, and wallet-bar controls at >= 44px touch targets (no 30px/34px buttons)", () => {
+    const files = [
+      "../../components/HomeDashboard.tsx",
+      "../../components/FormingConfirmationPanel.tsx",
+      "../../components/savings/SavingsDashboard.tsx",
+      "../../components/WalletBar.tsx",
+      "../../components/TxStatusToast.tsx",
+    ];
+    for (const rel of files) {
+      const source = readFileSync(new URL(rel, import.meta.url), "utf8");
+      expect(source, rel).not.toMatch(/min-h-\[(?:2\d|3\d|4[0-3])px\]/);
+    }
+  });
 });
