@@ -65,6 +65,7 @@ describe("money display", () => {
       "wallet.devnetUnavailable",
       "wallet.fallbackDevnet",
       "wallet.privateConnectedAs",
+      "memberRecord.privateBody", // private-mode consent: names the main wallet on purpose
     ]);
     const offenders: string[] = [];
     for (const [key, value] of leaves(messages("en"))) {

@@ -398,7 +398,7 @@ describe("O-2 / T-2: short address, verification badges and warning conditions",
         })
       )
     );
-    expect(unverifiedHtml).toContain("Check code: 2222-AAAA");
+    expect(unverifiedHtml).toContain("Check code: 2222-2222-2222-AAAA");
     expect(unverifiedHtml).toContain(ALICE);
   });
 
