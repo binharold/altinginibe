@@ -202,7 +202,7 @@
     "privateMemberBadge": "نجی ممبر",
     "privateMemberTitle": "STRK20 shadow اکاؤنٹ کے ذریعے شامل ہوا (نجی موڈ، بیٹا)۔ یہ اکاؤنٹ دستخط نہیں کر سکتا، اس لیے یہ نام تصدیق شدہ نہیں۔ ایپ سے باہر تصدیق کریں کہ یہ کون ہے۔",
     "detailsButton": "تفصیلات",
-    "checkCodeLabel": "تصدیقی کوڈ: {code}",
+    "checkCodeLabel": "تصدیقی کوڈ: <ltr>{code}</ltr>",
     "accountAddressLabel": "مکمل اکاؤنٹ آئی ڈی"
   },
   "create": {
@@ -380,7 +380,6 @@
     "privateConnectedAs": "نجی موڈ (بیٹا) · اس کمیٹی میں آپ کی نجی شناخت {address}",
     "connectedShort": "سائن ان",
     "accountDetailsButton": "تفصیلات",
-    "accountCheckCode": "تصدیقی کوڈ: {code}",
     "accountFullId": "مکمل اکاؤنٹ آئی ڈی"
   },
   "tx": {

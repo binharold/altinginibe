@@ -202,7 +202,7 @@
     "privateMemberBadge": "Pribadong miyembro",
     "privateMemberTitle": "Sumali gamit ang STRK20 shadow account (private mode, beta). Hindi makakapirma ang account, kaya hindi beripikado ang pangalang ito. Kumpirmahin kung sino ito sa labas ng app.",
     "detailsButton": "Detalye",
-    "checkCodeLabel": "Check code: {code}",
+    "checkCodeLabel": "Check code: <ltr>{code}</ltr>",
     "accountAddressLabel": "Buong account ID"
   },
   "create": {
@@ -380,7 +380,6 @@
     "privateConnectedAs": "Private mode (beta) · pribadong pagkakakilanlan mo sa paluwagang ito {address}",
     "connectedShort": "Naka-sign in",
     "accountDetailsButton": "Detalye",
-    "accountCheckCode": "Check code: {code}",
     "accountFullId": "Buong account ID"
   },
   "tx": {

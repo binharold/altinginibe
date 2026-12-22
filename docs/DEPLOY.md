@@ -266,7 +266,7 @@ journalctl --user -u crewturn-keeper.service -f        # log
 systemctl --user disable --now crewturn-keeper.timer   # stop
 ```
 
-A user timer runs only while you are signed in, unless an administrator enables lingering for your account (`loginctl enable-linger`). To use the loop instead of a timer, make it `Type=simple` with `--loop 3600` and `Restart=always`, and enable the service itself.
+A user timer runs only while you are signed in, unless an administrator enables lingering for your account (`loginctl enable-linger`). To use the loop instead of a timer, make it `Type=simple` with `--loop 3600` and `Restart=always`, remove `TimeoutStartSec`, add an `[Install]` section with `WantedBy=default.target` to the service file, then disable the timer and run `systemctl --user enable --now crewturn-keeper.service`.
 
 ## Netlify (free plan) + free Upstash Redis
 

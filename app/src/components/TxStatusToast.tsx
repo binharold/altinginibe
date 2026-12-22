@@ -34,7 +34,7 @@ const KNOWN_LABELS = new Set([
 ]);
 
 /** Calls anyone may send: "recorded" means that somebody else was first. */
-const ALREADY_DONE_LABELS = new Set(["settleRound", "releasePayout"]);
+const ALREADY_DONE_LABELS = new Set(["settleRound", "releasePayout", "releaseSavings"]);
 
 /** Shows pending / confirmed / failed for every on-chain write, with mapped errors. */
 export function TxStatusToast() {
