@@ -118,7 +118,7 @@ describe("Cloudflare platform marker", () => {
 
   it("every OpenNext build sets it, whichever command starts the build", async () => {
     const { default: config } = await import("../../../open-next.config");
-    expect(config.buildCommand).toBe("HOSTING_PLATFORM_TARGET=cloudflare npm run build");
+    expect(config.buildCommand).toBe("node cloudflare/check-env-files.mts && HOSTING_PLATFORM_TARGET=cloudflare npm run build");
   });
 });
 
