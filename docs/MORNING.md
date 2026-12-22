@@ -5,11 +5,11 @@ Dün geceki çalışmanın notu arşive taşındı: [archive/MORNING-history.md]
 
 ## 20–22 Aralık: ikinci otonom çalışma
 
-- **Kurallar:** Kod `main`'e **birleştirilmedi**; her iş ayrı bir PR. Mainnet, gerçek para veya özel anahtar kullanılmadı. Kontratlara (`contracts/`) **dokunulmadı**, yani bağımsız inceleme gerektiren bir değişiklik yok.
+- **Kurallar:** Her iş ayrı bir PR olarak açıldı; 22 Aralık'ta sizin isteğinizle hepsi `main`'e birleştirildi (aşağıda). Mainnet, gerçek para veya özel anahtar kullanılmadı. Kontratlara (`contracts/`) **dokunulmadı**, yani bağımsız inceleme gerektiren bir değişiklik yok.
 - **Kesintiler:** 20 Aralık 15:00–18:20 UTC arasında kullanım sınırı yüzünden ajanlar durdu. 20 Aralık akşamı sizin isteğinizle durduruldu; 22 Aralık'ta kalan iki düzeltme (#72, #73) bitirildi.
 - **Önceki ajanların işi:** "bitti" denilen şeyler koddan tekrar kontrol edildi. Bulunan hatalar aşağıdaki tabloda. Kontrat, STRK20 sabitleri ve RFP kanıtlarında yanlış atıflar dışında hata çıkmadı.
 
-### Açılan PR'lar (hepsi açık, birleştirilmedi; hepsinde GitHub CI yeşil, çakışma yok)
+### PR'lar (22 Aralık'ta hepsi `main`'e birleştirildi)
 
 | PR | Ne düzeltiyor / temizliyor | Kendi dalında yerel test |
 |---|---|---|
@@ -25,7 +25,7 @@ Dün geceki çalışmanın notu arşive taşındı: [archive/MORNING-history.md]
 
 ### Hepsi birlikte test edildi (yerel, devnet)
 
-- #64–#69 `main` üzerine sırayla birleştirildi. Tek çakışma `DECISIONS.md` sonundaki satırlardı (iki taraf da korundu), birleştirme sırası önemli değil.
+- Önce yerelde, deneme amaçlı: #64–#69 `main` üzerine sırayla birleştirildi. Tek çakışma `DECISIONS.md` sonundaki satırlardı (iki taraf da korundu), birleştirme sırası önemli değil.
   - `verify.sh`: **RESULT OK**. 114 kontrat testi; 115 dosyada 1543 uygulama testi; lint, tip kontrolü, build.
   - `verify.sh browser`: **RESULT OK**. 14 genel + 5 gizli mod + 1 V2 davet tarayıcı testi.
 - #70 de eklenince (yedi PR birlikte): `verify.sh` **RESULT OK** (114 kontrat, 1543 uygulama testi), `verify.sh browser` **RESULT OK** (14 + 5 + 1).
@@ -49,7 +49,7 @@ Dün geceki çalışmanın notu arşive taşındı: [archive/MORNING-history.md]
 
 ### Sizin yapmanız gerekenler (bu çalışmadan)
 
-1. **PR'ları inceleyip birleştirin.** Kural gereği ajan `main`'e birleştirmedi. Önerilen sıra: #67, #64, #65, #68, #70, #66, #69, #72, #73 (her birleştirmede sadece `DECISIONS.md` sonunda çakışma çıkabilir; iki tarafı da tutun). İsterseniz ajana "PR'ları sırayla birleştir" deyin. Kontrat değişikliği olmadığı için ikinci hesap incelemesi gerekmiyor; yine de ikinci bir göz iyi olur.
+1. **PR'lar birleştirildi (22 Aralık, sizin isteğinizle):** #67, #64, #65, #68, #70, #66, #69, #72, #73 ve rapor #71 bu sırayla `main`'e birleştirildi. Tek çakışma `DECISIONS.md` sonundaki satırlardı (iki taraf da korundu). `main`'deki kod, birlikte test edilen sürümle birebir aynı; `main`'de GitHub CI yeşil (kontrat, uygulama, betikler). Sizin bir şey yapmanız gerekmiyor.
 2. **V2 davetleri gerçek passkey ile:** Cartridge passkey imzası 128 alana sığıyor mu, organizatör hesabı `'VALID'` döndürüyor mu? Sonra V2'yi Sepolia'ya kurmak için ajana: "V2'yi Sepolia'ya kur".
 3. **STRK20 gizli mod, gerçek Ready veya Xverse ile** (aşağıda 6. madde). Kod tarafında hata bulunmadı ama gerçek cüzdanla hiç denenmedi.
 4. **Netlify + Upstash kurulumu** (aşağıda "Sizin yapmanız gerekenler" 1. madde; ayrıntılar #68 ile güncellenen [DEPLOY.md](DEPLOY.md)). Değişken eklemeden yapılan ilk yayında her sayfa 500 hatası verir; bu normal, değişkenleri girip tekrar yayınlayın.
