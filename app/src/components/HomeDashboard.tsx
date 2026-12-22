@@ -44,6 +44,7 @@ import {
 } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 import { CircleSwitcher } from "./CircleSwitcher";
+import { MemberRecordCard } from "./disclosure/MemberRecordCard";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 import { needsNameVerification, VerifyMyName } from "./forming/VerifyMyName";
 import {
@@ -388,6 +389,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
           viewerAddress={walletConnected && wallet.address ? wallet.address : isMockMode ? user.address : null}
           onUpdated={(next) => applyDetails(next)}
         />
+        <MemberRecordCard details={details} wallet={wallet} />
       </div>
     );
   }
@@ -1391,6 +1393,8 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
             )}
           </section>
         )}
+
+      <MemberRecordCard details={details} wallet={wallet} />
 
       <footer className="surface-card flex items-start gap-3 px-4 py-3.5 text-xs text-slate-600">
         <span

@@ -36,7 +36,7 @@ These are the red lines in `AGENTS.md`:
 
 ## Partner client and ramp partner
 
-- A partner's own app or backend can use the typed partner client (`app/src/lib/partner`, API version 1). It offers pinned reads and unsigned calls that the member's wallet signs: [PARTNER_SDK.md](PARTNER_SDK.md).
+- A partner's own app or backend can use the typed partner client (`app/src/lib/partner`, API version 2). It offers pinned reads, unsigned calls that the member's wallet signs, and a check for a record a member chose to share: [PARTNER_SDK.md](PARTNER_SDK.md).
 - A licensed ramp partner plugs into the ramp rail (`NEXT_PUBLIC_RAMP_PROVIDER`): [RAMPS.md section 5](RAMPS.md#5-app-integration-applibramps-2026-12-02).
 
 ## Not covered yet
