@@ -14,6 +14,9 @@ import { InProcessMetadataClient } from "../metadata/inProcessClient";
 import { MemoryMetadataStore } from "../metadata/store";
 import { savedOfMember } from "../savings/mockSavings";
 import { buildMintCall, connectDevnetWallet, isDevnetAvailable } from "../wallets/devnetWallet";
+import { readMemberFacts } from "../disclosure/readFacts";
+import { buildMemberRecord, serializeMemberRecord } from "../disclosure/record";
+import { createPartnerClient } from "../partner";
 import type { Address } from "../types";
 
 const config: ChainConfig | null = (() => {
@@ -146,6 +149,25 @@ describe.skipIf(!config)("savings mode on starknet-devnet", () => {
     expect(savedOfMember(d, saver.address)).toBe(BigInt(0));
     expect((await balanceOf(saver.address)) - saverBefore).toBe(AMOUNT * BigInt(2));
     expect((await balanceOf(late.address)) - lateBefore).toBe(AMOUNT);
-    await expect(service.releaseSavings(vault, late.address)).rejects.toMatchObject({ key: "NOTHING_OWED" });
+    // Asking again is not an error: the vault refuses it and the app shows that it is already done.
+    d = await service.releaseSavings(vault, late.address);
+    expect(savedOfMember(d, late.address)).toBe(BigInt(0));
+    expect((await balanceOf(late.address)) - lateBefore).toBe(AMOUNT);
+
+    // The late member's own record, checked by a partner on the real chain.
+    const facts = await readMemberFacts({ rpc, config: cfg, vault, member: late.address });
+    expect(facts.rounds.map((r) => r.status)).toEqual(["paidOnTime", "missed"]);
+    expect(facts.savings).toMatchObject({ heldBaseUnits: "0", releasedBaseUnits: AMOUNT.toString() });
+    const partner = createPartnerClient({
+      network: "devnet",
+      rpcUrl: cfg.rpcUrl,
+      factoryAddress: cfg.factoryAddress,
+      usdcAddress: cfg.tokenAddress,
+      vaultClassHash: cfg.vaultClassHash,
+      savingsFactoryAddress: cfg.savingsFactoryAddress,
+      savingsVaultClassHash: cfg.savingsVaultClassHash,
+    });
+    const text = serializeMemberRecord(buildMemberRecord(facts, Math.floor(Date.now() / 1000)));
+    expect(await partner.checkMemberRecord(text)).toMatchObject({ status: "checked", outcome: "match" });
   });
 });

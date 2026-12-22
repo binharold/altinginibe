@@ -403,7 +403,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
                     <button
                       type="button"
                       onClick={() => handleShowTicket(entry)}
-                      className="min-h-[36px] shrink-0 rounded-lg border border-slate-200 bg-white px-3 font-semibold text-slate-700"
+                      className="min-h-[44px] shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-slate-700"
                     >
                       {t("showTicketLink")}
                     </button>
@@ -413,7 +413,7 @@ export function InviteView({ circleId }: { circleId?: string }) {
                       type="button"
                       disabled={signingTicket || revokeStep === "busy"}
                       onClick={() => void handleSignTicket(entry.ticket.applicant)}
-                      className="min-h-[36px] shrink-0 rounded-lg border border-teal-200 bg-white px-3 font-semibold text-teal-800 disabled:opacity-60"
+                      className="min-h-[44px] shrink-0 rounded-xl border border-teal-200 bg-white px-3 py-2 font-semibold text-teal-800 disabled:opacity-60"
                     >
                       {t("resignTicket")}
                     </button>

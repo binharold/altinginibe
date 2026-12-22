@@ -66,6 +66,8 @@ export const ALLOWED_STATS_OK_KEYS = [
   "asOfBlock",
   "asOfTimestamp",
   "partial",
+  "partialCircles",
+  "partialActivity",
 ] as const;
 
 /** Exact allowlist of keys permitted in a 200 "unavailable" /api/stats JSON payload. */
@@ -90,10 +92,14 @@ export interface OnChainStatsOk {
   asOfBlock: number;
   asOfTimestamp: number;
   /**
-   * True when MAX_STATS_VAULTS was reached or any event scan reported `truncated`
-   * (ChainRpc page bound, D-6); numbers are then lower bounds.
+   * True when `partialCircles` or `partialActivity` is true; at least some numbers
+   * are then lower bounds.
    */
   partial: boolean;
+  /** True only when the factory `CircleCreated` scan was truncated (XST-8). */
+  partialCircles: boolean;
+  /** True when the factory scan was truncated, MAX_STATS_VAULTS was reached, or any vault scan was truncated (XST-8). */
+  partialActivity: boolean;
 }
 
 export interface OnChainStatsUnavailable {
@@ -215,8 +221,10 @@ function buildStatsResponse(
   },
   asOfBlock: number,
   asOfTimestamp: number,
-  partial: boolean
+  partialCircles: boolean,
+  partialActivity: boolean
 ): OnChainStatsOk {
+  const partial = partialCircles || partialActivity;
   return {
     status: "ok",
     network,
@@ -232,6 +240,8 @@ function buildStatsResponse(
     asOfBlock,
     asOfTimestamp,
     partial,
+    partialCircles,
+    partialActivity,
   };
 }
 
@@ -304,6 +314,7 @@ async function computeOnChainStatsInternal(
       },
       checkpoint.asOfBlock,
       latestBlock.timestamp,
+      false,
       false
     );
   }
@@ -326,8 +337,10 @@ async function computeOnChainStatsInternal(
     });
     signal?.throwIfAborted();
 
-    // D-6: the RPC layer reports an explicit truncation flag; use it instead of a count heuristic.
-    let partial = factoryScan.truncated;
+    // D-6 / XST-8: track factory truncation separately from vault cap / vault truncation
+    // so an exact circlesCreated count is not labelled "at least" when only MAX_STATS_VAULTS is hit.
+    const partialCircles = factoryScan.truncated;
+    let partialActivity = partialCircles;
     let sawUnnumberedEvent = false;
     let maxEventBlock = latestBlock?.blockNumber ?? 0;
 
@@ -381,7 +394,7 @@ async function computeOnChainStatsInternal(
 
     let newVaultsToScan = Array.from(newVaultStartBlock.entries());
     if (newVaultsToScan.length > remainingCapacity) {
-      partial = true;
+      partialActivity = true;
       newVaultsToScan = newVaultsToScan.slice(0, remainingCapacity);
     }
 
@@ -424,7 +437,7 @@ async function computeOnChainStatsInternal(
         signal?.throwIfAborted();
         if (isDelta && sawUnnumberedEvent) return;
         if (scan.truncated) {
-          partial = true;
+          partialActivity = true;
         }
         // XST-1: the C-01 top-up can emit a second PayoutReleased for an already-settled round,
         // so pots are counted as unique rounds per vault. Similarly, each vault can start and
@@ -498,6 +511,7 @@ async function computeOnChainStatsInternal(
 
     const asOfBlock = latestBlock ? latestBlock.blockNumber : maxEventBlock;
     const asOfTimestamp = latestBlock ? latestBlock.timestamp : fallbackTimestamp;
+    const partial = partialCircles || partialActivity;
 
     if (!partial && latestBlock !== null && !sawUnnumberedEvent && incremental?.onCheckpoint) {
       incremental.onCheckpoint({
@@ -526,7 +540,8 @@ async function computeOnChainStatsInternal(
       },
       asOfBlock,
       asOfTimestamp,
-      partial
+      partialCircles,
+      partialActivity
     );
   };
 
@@ -603,13 +618,23 @@ function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
       value.status !== "ok" ||
       value.network !== "sepolia" ||
       typeof value.partial !== "boolean" ||
+      typeof value.partialCircles !== "boolean" ||
+      typeof value.partialActivity !== "boolean" ||
       Object.keys(value).length !== ALLOWED_STATS_OK_KEYS.length
     ) {
       return null;
     }
     for (const key of ALLOWED_STATS_OK_KEYS) {
       if (!Object.hasOwn(value, key)) return null;
-      if (key === "status" || key === "network" || key === "partial") continue;
+      if (
+        key === "status" ||
+        key === "network" ||
+        key === "partial" ||
+        key === "partialCircles" ||
+        key === "partialActivity"
+      ) {
+        continue;
+      }
       const field = value[key];
       if (key === "totalPaidOutBaseUnits") {
         if (typeof field !== "string" || !/^\d{1,128}$/.test(field)) return null;
@@ -641,12 +666,16 @@ function parseStatsCacheEntry(raw: unknown, nowMs: number): CacheEntry | null {
       asOfBlock: value.asOfBlock as number,
       asOfTimestamp: value.asOfTimestamp as number,
       partial: value.partial as boolean,
+      partialCircles: value.partialCircles as boolean,
+      partialActivity: value.partialActivity as boolean,
     };
-    // An entry whose totals contradict each other is not served (R12 F-07).
+    // An entry whose totals or partial flags contradict each other is not served (R12 F-07, XST-8).
     if (
       typed.circlesCompleted > typed.circlesStarted ||
       typed.circlesStarted > typed.circlesCreated ||
-      typed.contributionsCount + typed.arrearsPaymentsCount !== typed.paymentsMade
+      typed.contributionsCount + typed.arrearsPaymentsCount !== typed.paymentsMade ||
+      typed.partial !== (typed.partialCircles || typed.partialActivity) ||
+      (typed.partialCircles && !typed.partialActivity)
     ) {
       return null;
     }

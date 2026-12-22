@@ -33,6 +33,7 @@ import {
 } from "../../src/lib/strk20/shadowIdentity";
 import { buildMintCall, connectDevnetWallet } from "../../src/lib/wallets/devnetWallet";
 import { LIVE_PROBE_ANSWER } from "../../src/lib/__tests__/strk20Fixtures";
+import { emptyStandIn } from "./emptyStandIn";
 import { installTestPrivacyWallet, TEST_WALLET_NAME, TestPrivacyWallet } from "./testWallet";
 
 const DAY = 86_400;
@@ -89,6 +90,7 @@ async function setUp(page: Page, input: { name: string; commitment: string; orga
   const sink = devnet.personas[7].address;
   const shadow = shadowAddressFromCommitment(input.commitment, STRK20_SEPOLIA);
   const token = config.tokenAddress;
+  await emptyStandIn(provider, standIn, token, sink);
 
   const keyring = new MemoryInviteKeyring();
   const metadata = new HttpMetadataClient(origin);

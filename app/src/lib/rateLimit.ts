@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { CONTRACT_CONSTANTS } from "./contract/names";
-import { isNetlifyRuntime, runtimeEnv } from "./hostingPlatform";
+import { isHostedRuntime, runtimeEnv } from "./hostingPlatform";
 import { selectMetadataStore } from "./metadata/storeConfig";
 
 /**
@@ -213,7 +213,7 @@ export function isReleasableRateLimiter(limiter: RateLimiter): limiter is Releas
 }
 
 export function effectiveLimit(hit: RateLimitHit, env: Record<string, string | undefined> = runtimeEnv()): number {
-  if (hit.id === SHARED_CLIENT_KEY && hit.rule.sharedLimit !== undefined && !isNetlifyRuntime(env)) {
+  if (hit.id === SHARED_CLIENT_KEY && hit.rule.sharedLimit !== undefined && !isHostedRuntime(env)) {
     return hit.rule.sharedLimit;
   }
   return hit.rule.limit;

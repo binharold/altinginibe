@@ -17,7 +17,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name,
     short_name: shortName(name),
-    description: "Invite-only savings circle vaults held by your organizer on Starknet.",
+    description: "Invite-only savings circles where the group agrees the rules up front.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",

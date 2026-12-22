@@ -12,7 +12,8 @@ import { isNetlifyRuntime, runtimeEnv } from "./hostingPlatform";
 /**
  * Evaluates regional access restrictions for a NextRequest:
  * - Default blocklist: IN, GH, ZA (configurable via BLOCKED_COUNTRIES).
- * - Trusts no request header off Netlify: without a platform country, production fails closed.
+ * - Trusts no request header off Netlify and Cloudflare: without a platform country, production
+ *   fails closed.
  * - Fails closed in production when the geo header is missing unless GEO_MISSING_POLICY=allow.
  * - Returns HTTP 451 JSON for /api/* requests and redirects page requests to /blocked.
  *
@@ -28,9 +29,15 @@ import { isNetlifyRuntime, runtimeEnv } from "./hostingPlatform";
  *   simply omit the header) but can block everyone: if the proxy ever runs where the
  *   `x-nf-request-id` differs from the one the edge function bound (seen in local
  *   `netlify dev`), every allowed request would be redirected to /blocked.
- * Off Netlify (self-hosted or local) there is no platform country: production blocks every
+ *
+ * Cloudflare (build-time marker): the authoritative gate is the Worker entry
+ * `app/cloudflare/worker.ts` (logic: `src/lib/cloudflareGate.ts`), which runs before this proxy in
+ * the same isolate. This proxy evaluates the same rules again with the country the entry keeps for
+ * the request, so a deployment that skips the entry has no trusted country and blocks everyone.
+ *
+ * Off both platforms (self-hosted or local) there is no platform country: production blocks every
  * request unless GEO_MISSING_POLICY=allow; development allows by default.
- * See docs/notes/netlify-hosting.md.
+ * See docs/notes/netlify-hosting.md and docs/DEPLOY.md.
  */
 export function handleCountryGate(
   request: NextRequest,

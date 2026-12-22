@@ -44,6 +44,7 @@ import {
 } from "@/lib/wallets/session";
 import { useWallet } from "@/lib/wallets/useWallet";
 import { CircleSwitcher } from "./CircleSwitcher";
+import { MemberRecordCard } from "./disclosure/MemberRecordCard";
 import { FormingConfirmationPanel } from "./FormingConfirmationPanel";
 import { needsNameVerification, VerifyMyName } from "./forming/VerifyMyName";
 import {
@@ -388,6 +389,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
           viewerAddress={walletConnected && wallet.address ? wallet.address : isMockMode ? user.address : null}
           onUpdated={(next) => applyDetails(next)}
         />
+        <MemberRecordCard details={details} wallet={wallet} />
       </div>
     );
   }
@@ -459,6 +461,14 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
   const settleableRound = rounds.find((r) =>
     isRoundSettleable(r, circle, actions.canSettle, nowSeconds)
   );
+
+  // One tap closes the round and sends the pot. A private identity settles first and releases
+  // with a second tap, so its button does not promise the payout.
+  const closeSendsPot = wallet.kind !== "private" && (settleableRound?.paidCount ?? 0) > 0;
+  const settleableRecipient = settleableRound
+    ? members.find((m) => sameAddress(m.address, settleableRound.recipient))?.displayName ??
+      settleableRound.recipient.slice(0, 10)
+    : "";
 
   const roundRecipientAddress = isActiveRound
     ? circle.payoutOrder[circle.currentRound - 1]
@@ -555,7 +565,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
     setSettlingRound(roundNumber);
     await runTx(async () => {
       applyDetails(
-        await getCircleService().settleRound(details.circle.id, roundNumber)
+        await getCircleService().closeRound(details.circle.id, roundNumber)
       );
     });
     setSettlingRound(null);
@@ -651,7 +661,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
             type="button"
             onClick={refreshCircle}
             disabled={loadState === "refreshing"}
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl bg-white/12 px-2.5 py-1.5 text-[11px] font-semibold text-white ring-1 ring-white/20 backdrop-blur-xs transition hover:bg-white/20 active:scale-95 disabled:opacity-60"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/12 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/20 backdrop-blur-xs transition hover:bg-white/20 active:scale-95 disabled:opacity-60"
           >
             <IconRefresh
               className={`h-3.5 w-3.5 ${loadState === "refreshing" ? "animate-spin" : ""}`}
@@ -767,11 +777,43 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
 
         {actions.payState === "closed" && (
           <div className="relative mt-4 rounded-2xl bg-white/12 px-4 py-3 text-center text-xs font-medium text-white ring-1 ring-white/15">
-            {tHome("roundClosedNotice")}
+            <p>{tHome("roundClosedNotice")}</p>
+            {actions.nextPayableRound !== null && (
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => handlePayRound(actions.nextPayableRound!)}
+                  disabled={payingRound !== null || settlingRound !== null || refreshingSession}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-teal-900 shadow-sm transition hover:bg-teal-50 active:scale-[0.985] disabled:opacity-60"
+                >
+                  {payingRound === actions.nextPayableRound ? (
+                    <IconSpinner className="h-4 w-4 text-teal-700" />
+                  ) : (
+                    <IconCoins className="h-4 w-4 text-teal-700" />
+                  )}
+                  <span>
+                    {payingRound === actions.nextPayableRound
+                      ? tHome("payingButton")
+                      : tHome("payArrearsButton", {
+                          round: actions.nextPayableRound,
+                          amount: amountUsdc,
+                        })}
+                  </span>
+                </button>
+                {wallet.kind !== "private" && (
+                  <p className="mt-2 text-[11px] font-normal leading-relaxed text-teal-100/90">
+                    {tHome("payAlsoClosesHint", { round: circle.currentRound })}
+                  </p>
+                )}
+                <p className="mt-1 break-words text-[11px] font-normal leading-relaxed text-teal-100/90">
+                  {tHome(paymentFeeHint(wallet))}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
-        {actions.payState === "signIn" && (
+        {(actions.payState === "signIn" || (actions.payState === "closed" && !walletConnected)) && (
           <div className="relative mt-4 rounded-2xl bg-white/12 px-4 py-3.5 text-center text-sm text-white ring-1 ring-white/15">
             {wallet.mode === "starkzap" ? (
               <button
@@ -781,12 +823,16 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                 className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-teal-900 shadow-sm transition hover:bg-teal-50 active:scale-[0.985] disabled:opacity-60"
               >
                 <IconWallet className="h-4 w-4" />
-                <span>{tHome("signInToPay")}</span>
+                <span>{tHome(actions.payState === "closed" ? "signInToClose" : "signInToPay")}</span>
               </button>
             ) : (
-              <p className="font-semibold">{tHome("signInToPay")}</p>
+              <p className="font-semibold">
+                {tHome(actions.payState === "closed" ? "signInToClose" : "signInToPay")}
+              </p>
             )}
-            <p className="mt-2 text-xs text-teal-100">{tHome("signInToPayHint")}</p>
+            {actions.payState !== "closed" && (
+              <p className="mt-2 text-xs text-teal-100">{tHome("signInToPayHint")}</p>
+            )}
           </div>
         )}
 
@@ -866,7 +912,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
               type="button"
               disabled={refreshingSession}
               onClick={() => void handleRefreshSession()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-60"
             >
               {refreshingSession && <IconSpinner className="h-3.5 w-3.5" />}
               <span>
@@ -913,16 +959,36 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
       )}
 
       {settleableRound && (
-        <section className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
-          <p className="leading-relaxed">{tHome("settleRoundHint")}</p>
-          <button
-            type="button"
-            disabled={settlingRound !== null || refreshingSession}
-            onClick={() => handleSettleRound(settleableRound.round)}
-            className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-amber-700 px-4 py-2 font-semibold text-white shadow-xs transition hover:bg-amber-800 disabled:opacity-60"
-          >
-            {tHome("settleRoundButton", { round: settleableRound.round })}
-          </button>
+        <section
+          data-testid="close-round"
+          className="space-y-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        >
+          <p className="leading-relaxed">
+            {closeSendsPot
+              ? tHome.rich("closeRoundHint", {
+                  name: settleableRecipient,
+                  isolate: (chunks) => <bdi>{chunks}</bdi>,
+                })
+              : tHome("settleRoundHint")}
+          </p>
+          {/* A payment closes the round too, so this waits while one is being sent. */}
+          <fieldset disabled={payingRound !== null} className="contents">
+            <button
+              type="button"
+              disabled={settlingRound !== null || refreshingSession}
+              onClick={() => handleSettleRound(settleableRound.round)}
+              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-amber-700 px-4 py-3 font-semibold text-white shadow-xs transition hover:bg-amber-800 disabled:opacity-60"
+            >
+              {settlingRound !== null && <IconSpinner className="h-4 w-4" />}
+              <span>
+                {settlingRound !== null
+                  ? tHome("payingButton")
+                  : tHome(closeSendsPot ? "closeRoundButton" : "settleRoundButton", {
+                      round: settleableRound.round,
+                    })}
+              </span>
+            </button>
+          </fieldset>
         </section>
       )}
 
@@ -941,7 +1007,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                 type="button"
                 disabled={releasingRound !== null || refreshingSession}
                 onClick={() => handleReleasePayout(r.round)}
-                className="inline-flex min-h-[40px] items-center rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-60"
               >
                 {tHome("releasePayoutButton", {
                   amount: formatMoney(r.payoutOwed),
@@ -968,7 +1034,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
             <div className="flex justify-end">
               <Link
                 href={`/invite/${encodeURIComponent(circle.id)}`}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 shadow-xs transition hover:bg-teal-100"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 shadow-xs transition hover:bg-teal-100"
               >
                 <IconShare className="h-3.5 w-3.5" />
                 <span>{tHome("inviteMembersButton")}</span>
@@ -1167,7 +1233,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                           onClick={() =>
                             handlePayRound(userArrears.unpaidRounds[0], true)
                           }
-                          className="inline-flex min-h-[38px] shrink-0 items-center rounded-xl bg-rose-700 px-3 py-1.5 font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
+                          className="inline-flex min-h-[44px] shrink-0 items-center rounded-xl bg-rose-700 px-3 py-2 font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
                         >
                           {tHome("payArrearsButton", {
                             round: userArrears.unpaidRounds[0],
@@ -1207,7 +1273,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                       setLeaveImpactChangedNotice(false);
                       setShowLeaveConfirm(true);
                     }}
-                    className="inline-flex min-h-[42px] items-center rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
                   >
                     {tHome("leaveButton")}
                   </button>
@@ -1307,7 +1373,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                     type="button"
                     disabled={leaving || refreshingSession || !leaveImpact.allowed}
                     onClick={handleConfirmLeave}
-                    className="inline-flex min-h-[42px] items-center rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
                   >
                     {tHome("leaveConfirmButton")}
                   </button>
@@ -1318,7 +1384,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                       setShowLeaveConfirm(false);
                       setLeaveImpactChangedNotice(false);
                     }}
-                    className="inline-flex min-h-[42px] items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                    className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                   >
                     {tHome("leaveCancelButton")}
                   </button>
@@ -1327,6 +1393,8 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
             )}
           </section>
         )}
+
+      <MemberRecordCard details={details} wallet={wallet} />
 
       <footer className="surface-card flex items-start gap-3 px-4 py-3.5 text-xs text-slate-600">
         <span

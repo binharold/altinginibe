@@ -20,7 +20,7 @@ const pressed = (group: ReturnType<Page["getByRole"]>, name: string) =>
 
 async function noToasts(page: Page) {
   // Confirmed-transaction toasts sit above the bottom nav for 4 s and would catch a tap.
-  await expect(page.getByRole("status").filter({ hasText: /Transaction confirmed|Submitting/ })).toHaveCount(0, {
+  await expect(page.getByRole("status").filter({ hasText: /Confirmed|Confirming|Submitting/ })).toHaveCount(0, {
     timeout: 20_000,
   });
 }

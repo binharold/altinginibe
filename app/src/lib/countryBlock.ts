@@ -1,7 +1,9 @@
 // Explicit `.ts` extensions: the Netlify edge function (Deno) bundles this file as well.
 import {
   HOSTING_PLATFORM_ENV,
+  isCloudflareRuntime,
   isNetlifyRuntime,
+  readCloudflareVisitor,
   readNetlifyEdgeMeta,
   runtimeEnv,
 } from "./hostingPlatform.ts";
@@ -69,7 +71,8 @@ export function parseBlockedCountries(envValue?: string): Set<string> {
 
 /**
  * Resolves the policy when the geo-IP header is absent or untrusted:
- * - Production defaults to "block" (fail closed) unless GEO_MISSING_POLICY=allow.
+ * - Production defaults to "block" (fail closed) unless GEO_MISSING_POLICY=allow. A Cloudflare
+ *   build is always production, whatever NODE_ENV the Worker runtime reports.
  * - Non-production (local dev/tests) defaults to "allow" unless GEO_MISSING_POLICY=block.
  */
 export function resolveGeoMissingPolicy(env: GeoEnv = runtimeEnv()): GeoMissingPolicy {
@@ -77,7 +80,7 @@ export function resolveGeoMissingPolicy(env: GeoEnv = runtimeEnv()): GeoMissingP
   if (raw === "block" || raw === "allow") {
     return raw;
   }
-  return env.NODE_ENV === "production" ? "block" : "allow";
+  return env.NODE_ENV === "production" || isCloudflareRuntime(env) ? "block" : "allow";
 }
 
 /** Normalizes a country code; anything that is not ISO 3166-1 alpha-2 becomes null (missing). */
@@ -88,9 +91,12 @@ export function normalizeCountryCode(raw: string | null | undefined): string | n
 }
 
 /**
- * Reads the client country ONLY from a source the hosting platform controls: on Netlify (the
- * only hosting platform; build-time marker, see hostingPlatform.ts), the meta header written by
- * our own Netlify edge function from `context.geo.country.code`, bound to `x-nf-request-id`.
+ * Reads the client country ONLY from a source the hosting platform controls (build-time marker,
+ * see hostingPlatform.ts):
+ * - Netlify: the meta header written by our own edge function from `context.geo.country.code`,
+ *   bound to `x-nf-request-id`.
+ * - Cloudflare: the value our own Worker entry took from `request.cf.country` and keeps in memory
+ *   for this request; no header is read.
  * Everywhere else every geo header (including another host's, such as `x-vercel-ip-country`) is
  * client-controlled and ignored. Malformed, unbound or invalid values return null, which the
  * caller treats as "missing".
@@ -101,6 +107,9 @@ export function extractTrustedCountryHeader(
 ): string | null {
   if (isNetlifyRuntime(env)) {
     return normalizeCountryCode(readNetlifyEdgeMeta(headers)?.country);
+  }
+  if (isCloudflareRuntime(env)) {
+    return normalizeCountryCode(readCloudflareVisitor()?.country);
   }
   return null;
 }
@@ -165,8 +174,8 @@ export function isApiPathname(pathname: string): boolean {
 export const BLOCKED_API_ERROR = "Service unavailable in your region.";
 
 /**
- * Plain Web `Response` for a blocked request (used by the Netlify edge function, which cannot
- * import next/server): HTTP 451 JSON for /api/*, otherwise a 307 redirect to /blocked.
+ * Plain Web `Response` for a blocked request (used by the Netlify edge function and the
+ * Cloudflare Worker entry, which cannot import next/server): HTTP 451 JSON for /api/*, otherwise a 307 redirect to /blocked.
  */
 export function blockedWebResponse(requestUrl: string): Response {
   const url = new URL(requestUrl);

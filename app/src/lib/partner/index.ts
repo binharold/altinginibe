@@ -1,4 +1,4 @@
-// Partner (white-label) client, API version 1 (docs/PARTNER_SDK.md). A typed facade over the same
+// Partner (white-label) client, API version 2 (docs/PARTNER_SDK.md). A typed facade over the same
 // pinned reads and call builders the app uses, for a licensed partner's own app or backend.
 // Trust boundary (AGENTS.md): it never takes a private key and never signs. Every write is a list
 // of unsigned calls that the member's own wallet signs; reads return on-chain state only (member
@@ -26,10 +26,11 @@ import {
 } from "../contract/callBuilder";
 import { isForbiddenMainnetToken, isMainnetIdentifier } from "../contract/network";
 import { formatMoney, parseUsdcAmount } from "../dates";
+import { checkMemberRecord, type MemberRecordCheck } from "../disclosure/check";
 import type { CircleMetadataClient } from "../metadata/types";
 import type { Address, PeriodKind, Phase } from "../types";
 
-export const PARTNER_API_VERSION = 1 as const;
+export const PARTNER_API_VERSION = 2 as const;
 
 export interface PartnerConfig {
   /** Test networks only; mainnet is refused (AGENTS.md hard bans). */
@@ -42,6 +43,13 @@ export interface PartnerConfig {
   vaultClassHash: string;
   /** Lower bound for event scans (the factory's deploy block). */
   factoryDeployBlock?: number;
+  /**
+   * The date-locked savings factory and its pinned SavingsVault class: both or neither. Used only
+   * by checkMemberRecord; every other read and call stays on rotating circles.
+   */
+  savingsFactoryAddress?: Address;
+  savingsVaultClassHash?: string;
+  savingsFactoryDeployBlock?: number;
 }
 
 export interface PartnerRound {
@@ -101,6 +109,12 @@ export interface PartnerClient {
    * is not Active. `calls.contribute` is a plain builder that trusts its arguments.
    */
   verifiedContribution(vault: Address): Promise<ContractCall[]>;
+  /**
+   * Checks a member record (the text of the file a member chose to share) against the chain at the
+   * pinned factory, field by field. Never throws. The record is a claim: "match" does not say who
+   * controls the address or who sent the file. Establish account ownership and identity yourself.
+   */
+  checkMemberRecord(recordText: unknown): Promise<MemberRecordCheck>;
   /** Plain builders: they check addresses but not the vault pin or the amount (see verifiedContribution). */
   readonly calls: PartnerCalls;
 }
@@ -124,14 +138,14 @@ const NO_METADATA: CircleMetadataClient = {
 const FELT_PRIME =
   (BigInt(1) << BigInt(251)) + BigInt(17) * (BigInt(1) << BigInt(192)) + BigInt(1);
 
-function assertClassHashHex(value: string): string {
+function assertClassHashHex(value: string, name = "vaultClassHash"): string {
   const trimmed = value?.trim();
   if (!trimmed || !/^0x[0-9a-fA-F]{1,64}$/.test(trimmed)) {
-    throw new Error("vaultClassHash must be a valid hex felt.");
+    throw new Error(`${name} must be a valid hex felt.`);
   }
   const parsed = BigInt(trimmed);
   if (parsed === BigInt(0) || parsed >= FELT_PRIME) {
-    throw new Error("vaultClassHash must be a non-zero felt.");
+    throw new Error(`${name} must be a non-zero felt.`);
   }
   return normalizeFelt(trimmed);
 }
@@ -160,11 +174,11 @@ function toChainConfig(config: PartnerConfig): ChainConfig {
   if (isForbiddenMainnetToken(config.usdcAddress)) {
     throw new Error("Mainnet USDC address is forbidden in the partner client.");
   }
-  if (
-    config.factoryDeployBlock !== undefined &&
-    (!Number.isSafeInteger(config.factoryDeployBlock) || config.factoryDeployBlock < 0)
-  ) {
-    throw new Error("factoryDeployBlock must be a non-negative integer.");
+  for (const name of ["factoryDeployBlock", "savingsFactoryDeployBlock"] as const) {
+    const block = config[name];
+    if (block !== undefined && (!Number.isSafeInteger(block) || block < 0)) {
+      throw new Error(`${name} must be a non-negative integer.`);
+    }
   }
   return {
     network: config.network,
@@ -173,6 +187,25 @@ function toChainConfig(config: PartnerConfig): ChainConfig {
     tokenAddress: normalizeFelt(config.usdcAddress),
     vaultClassHash: assertClassHashHex(config.vaultClassHash),
     deployBlock: config.factoryDeployBlock,
+    ...savingsChainConfig(config),
+  };
+}
+
+function savingsChainConfig(
+  config: PartnerConfig
+): Pick<ChainConfig, "savingsFactoryAddress" | "savingsVaultClassHash" | "savingsDeployBlock"> {
+  const { savingsFactoryAddress: factory, savingsVaultClassHash: classHash } = config;
+  if (factory === undefined && classHash === undefined) return {};
+  if (factory === undefined || classHash === undefined) {
+    throw new Error("savingsFactoryAddress and savingsVaultClassHash must be set together.");
+  }
+  if (!isHexAddress(factory)) {
+    throw new Error("savingsFactoryAddress must be a valid non-zero Starknet contract address.");
+  }
+  return {
+    savingsFactoryAddress: normalizeFelt(factory),
+    savingsVaultClassHash: assertClassHashHex(classHash, "savingsVaultClassHash"),
+    savingsDeployBlock: config.savingsFactoryDeployBlock,
   };
 }
 
@@ -254,6 +287,7 @@ export function createPartnerClient(config: PartnerConfig, options: { rpc?: Chai
       }
       return calls.contribute(circle.vault, circle.currentRound, circle.contributionBaseUnits);
     },
+    checkMemberRecord: (recordText) => checkMemberRecord(rpc, chain, recordText),
     calls,
   };
 }

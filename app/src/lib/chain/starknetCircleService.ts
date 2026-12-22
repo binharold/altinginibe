@@ -4,6 +4,7 @@ import type {
   PayContributionResult,
 } from "../circleService";
 import {
+  assertExactApproveCall,
   buildApproveMemberCall,
   buildCancelCall,
   buildConfirmOrderCall,
@@ -23,12 +24,20 @@ import {
   type ContractCall,
 } from "../contract/callBuilder";
 import {
+  CONTRACT_ERRORS,
   CONTRACT_EVENTS,
   ERC20_ENTRYPOINTS,
   INVITE_ENTRYPOINTS,
   SAVINGS_VAULT_VIEW_ENTRYPOINTS,
   VAULT_VIEW_ENTRYPOINTS,
 } from "../contract/names";
+import {
+  buildRoundClosingCalls,
+  isPastGrace,
+  payoutsAfterClosing,
+  planRoundClosing,
+  sameCalls,
+} from "../contract/roundClosing";
 import {
   buildRequestJoinWithTicketCall,
   encodeSignedInviteTicket,
@@ -186,6 +195,9 @@ export interface DisplayNameStore {
   set(vault: Address, account: Address, displayName: string): void;
 }
 
+/** Bound on stored names so the entry cannot grow without limit. */
+export const MAX_STORED_DISPLAY_NAMES = 100;
+
 export class MemoryDisplayNameStore implements DisplayNameStore {
   protected names: Record<string, string> = {};
 
@@ -193,12 +205,36 @@ export class MemoryDisplayNameStore implements DisplayNameStore {
     return `${normalizeFelt(vault)}|${normalizeFelt(account)}`;
   }
 
+  /**
+   * Validates and canonicalizes a persisted `vault|account` key (R7 XCF-7).
+   * Rejects malformed strings, extra separators, or non-hex keys so corrupted
+   * or unexpected storage entries are never retained.
+   */
+  protected static parseStorageKey(rawKey: string): string | null {
+    const parts = rawKey.split("|");
+    if (parts.length !== 2) return null;
+    const [vault, account] = parts;
+    if (!isHexAddress(vault) || !isHexAddress(account)) return null;
+    return MemoryDisplayNameStore.key(vault, account);
+  }
+
+  protected trimToCap(): void {
+    const entries = Object.entries(this.names);
+    if (entries.length > MAX_STORED_DISPLAY_NAMES) {
+      this.names = Object.fromEntries(entries.slice(-MAX_STORED_DISPLAY_NAMES));
+    }
+  }
+
   get(vault: Address, account: Address): string | null {
     return this.names[MemoryDisplayNameStore.key(vault, account)] ?? null;
   }
 
   set(vault: Address, account: Address, displayName: string): void {
-    this.names[MemoryDisplayNameStore.key(vault, account)] = displayName;
+    const clean = validateDisplayName(displayName);
+    const key = MemoryDisplayNameStore.key(vault, account);
+    delete this.names[key];
+    this.names[key] = clean;
+    this.trimToCap();
     this.persist();
   }
 
@@ -206,8 +242,6 @@ export class MemoryDisplayNameStore implements DisplayNameStore {
 }
 
 const DISPLAY_NAME_STORAGE_KEY = "savings-circle-display-names-v1";
-/** Bound on stored names so the entry cannot grow without limit. */
-const MAX_STORED_DISPLAY_NAMES = 100;
 
 export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
   constructor(private readonly namespace: string) {
@@ -217,8 +251,17 @@ export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
       const parsed: unknown = raw ? JSON.parse(raw) : null;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-          if (typeof v === "string") this.names[k] = v;
+          const normalizedKey = MemoryDisplayNameStore.parseStorageKey(k);
+          if (!normalizedKey || typeof v !== "string") continue;
+          try {
+            const clean = validateDisplayName(v);
+            delete this.names[normalizedKey];
+            this.names[normalizedKey] = clean;
+          } catch {
+            // Skip invalid display names in persisted storage (XCF-7).
+          }
         }
+        this.trimToCap();
       }
     } catch {
       // Unreadable storage: start empty.
@@ -230,10 +273,7 @@ export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
   }
 
   protected persist(): void {
-    const entries = Object.entries(this.names);
-    if (entries.length > MAX_STORED_DISPLAY_NAMES) {
-      this.names = Object.fromEntries(entries.slice(-MAX_STORED_DISPLAY_NAMES));
-    }
+    this.trimToCap();
     try {
       window.localStorage.setItem(this.storageKey(), JSON.stringify(this.names));
     } catch {
@@ -481,6 +521,44 @@ const CONTRIBUTION_FATAL_ERRORS: ReadonlySet<string> = new Set([
   // release-free retry for the same reason, so no second wallet prompt.
   ...PRIVATE_TX_ERROR_KEYS,
 ]);
+
+/**
+ * The same rule for a payment that also closes overdue rounds. settle_round and release_payout can
+ * raise these themselves (WRONG_PHASE when someone else closed the last round first), so the
+ * payment is tried again without them. All payment calls revert together, and the vault accepts
+ * one payment per member and round, so nothing can be charged twice.
+ */
+const CLOSING_CALL_ERRORS: ReadonlySet<string> = new Set(["WRONG_PHASE", "TOO_EARLY", "BAD_AMOUNT"]);
+
+/**
+ * Errors after which nothing of the submission can still reach the chain: its receipt says
+ * reverted, or the calls were refused with a contract error before a transaction hash existed.
+ * Every other failure (lost receipt, HTTP 502, aborted request) leaves the outcome open: the
+ * transaction may still be included, so nothing may be sent again automatically.
+ */
+const REFUSED_BY_CHAIN = new WeakSet<CircleTxError>();
+
+/** The status message of a failed submission, so "already done" can replace it. */
+const SUBMISSION_ID = new WeakMap<CircleTxError, number>();
+
+/** Before a hash exists: the vault, the token or the node's simulation refused the calls. */
+function isRefusedBeforeSending(err: CircleTxError): boolean {
+  if (Object.prototype.hasOwnProperty.call(CONTRACT_ERRORS, err.key)) return true;
+  if (err.key !== "UNKNOWN") return false;
+  const cause = err.cause instanceof Error ? err.cause.message : String(err.cause ?? "");
+  return /revert|execution (?:error|failed)|contract error|blocklisted/i.test(cause);
+}
+
+/** A payment, plus the permissionless calls that travel with it. calls[0..2) is the payment alone. */
+interface PaymentBundle {
+  calls: ContractCall[];
+  /** Rounds this bundle settles because their grace period is over. */
+  closesRounds: number[];
+}
+
+function isRefusedByChain(err: unknown): err is CircleTxError {
+  return err instanceof CircleTxError && REFUSED_BY_CHAIN.has(err);
+}
 
 /** The user (or account guard) stopped the submission; never reinterpreted as success. */
 function isUserStop(err: unknown): boolean {
@@ -1228,17 +1306,23 @@ export class StarknetCircleService implements CircleService {
   ): Promise<ChainReceipt> {
     txStatusBus.emit({ id, label, status: "pending" });
     let transactionHash: string | undefined;
+    let reverted = false;
     try {
       ({ transactionHash } = await submit());
       txStatusBus.emit({ id, label, status: "pending", transactionHash });
       const receipt = await wait(transactionHash);
       if (receipt.executionStatus !== "SUCCEEDED") {
+        reverted = true;
         throw new Error(receipt.revertReason ?? "Transaction reverted");
       }
       txStatusBus.emit({ id, label, status: "confirmed", transactionHash });
       return receipt;
     } catch (err) {
       const mapped = toCircleTxError(err);
+      if (reverted || (transactionHash === undefined && isRefusedBeforeSending(mapped))) {
+        REFUSED_BY_CHAIN.add(mapped);
+      }
+      SUBMISSION_ID.set(mapped, id);
       txStatusBus.emit({ id, label, status: "failed", transactionHash, errorKey: mapped.key });
       throw mapped;
     }
@@ -2480,22 +2564,169 @@ export class StarknetCircleService implements CircleService {
     return this.organizerAction("settleRound", circleId, (v) => buildSettleRoundCall(v, round));
   }
 
-  releasePayout(circleId: string, round: number) {
-    return this.organizerAction("releasePayout", circleId, (v) =>
-      buildReleasePayoutCall(v, round)
+  async releasePayout(circleId: string, round: number): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    try {
+      return await this.organizerAction("releasePayout", vault, (v) => buildReleasePayoutCall(v, round));
+    } catch (err) {
+      return this.unlessAlreadyDone(err, vault, "releasePayout", async () => {
+        const info = await this.readRoundInfo(vault, round);
+        return info.settled && info.payoutOwed === BigInt(0);
+      });
+    }
+  }
+
+  /**
+   * Closes a round whose grace period is over and sends its pot to the fixed recipient, in one
+   * transaction. Later rounds that are overdue too are closed with it (up to the per-transaction
+   * limit). If that bundle fails, the chain is read again: a round somebody else closed meanwhile
+   * is a success, otherwise only settle_round is sent, because a recipient who cannot receive must
+   * not keep the round open (CONTRACT_INTERFACE predicate 6). A private identity may only send
+   * single calls (STRK20 guard), so it settles here and releases with a second tap.
+   */
+  async closeRound(circleId: string, round: number): Promise<CircleDetails> {
+    const vault = normalizeFelt(circleId);
+    const { address, privateShadow } = this.requireSigner();
+    if (privateShadow) return this.settleRound(vault, round);
+    await this.ensureSessionCovers?.(vault);
+    const isSettled = async () => (await this.readRoundInfo(vault, round)).settled;
+    const settleOnly = [buildSettleRoundCall(vault, round)];
+    const closing = await this.planClosing(vault).catch(() => null);
+    const calls = closing?.settles[0] === round ? closing.calls : settleOnly;
+    // Closed by someone else since the page was read: nothing to send.
+    if (calls === settleOnly && (await isSettled().catch(() => false))) return this.readDetails(vault);
+    try {
+      await this.send("settleRound", calls, address);
+    } catch (err) {
+      const done = await this.unlessAlreadyDone(err, vault, "settleRound", isSettled).catch(() => null);
+      if (done) return done;
+      if (!isRefusedByChain(err) || calls.length === 1) throw err;
+      try {
+        await this.send("settleRound", settleOnly, address);
+      } catch (retryErr) {
+        return this.unlessAlreadyDone(retryErr, vault, "settleRound", isSettled);
+      }
+    }
+    return this.readDetails(vault);
+  }
+
+  /**
+   * A permissionless call failed. When the chain shows that its effect is already there (another
+   * member or the keeper was first, or our receipt was lost) the fresh circle is returned with a
+   * notice; otherwise `err` is thrown. Only reads the chain, never sends.
+   */
+  private async unlessAlreadyDone(
+    err: unknown,
+    vault: Address,
+    label: string,
+    isDone: () => Promise<boolean>
+  ): Promise<CircleDetails> {
+    if (!(err instanceof CircleTxError) || isUserStop(err)) throw err;
+    if (!(await isDone().catch(() => false))) throw err;
+    const details = await this.readDetails(vault);
+    txStatusBus.emit({ id: SUBMISSION_ID.get(err) ?? txStatusBus.newId(), label, status: "recorded" });
+    return details;
+  }
+
+  /**
+   * The permissionless calls that close every overdue round at the head of the circle, and pay
+   * out what the contract then owes. `payment` is the member's own payment that runs before them
+   * in the same transaction. Null when no round is waiting to be closed.
+   */
+  private async planClosing(
+    vault: Address,
+    payment?: { kind: "contribute" | "arrears"; round: number; member: Address; contribution: bigint }
+  ): Promise<{ calls: ContractCall[]; settles: number[] } | null> {
+    const [head, now] = await Promise.all([
+      this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.currentRound),
+      this.rpc.getBlockTimestamp(),
+    ]);
+    if (head < 1) return null;
+    // Usual case: the head round is still open, so a payment needs only these reads.
+    if (payment && !isPastGrace(await this.readRoundInfo(vault, head), now)) return null;
+    const [size, contribution] = await Promise.all([
+      this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.size),
+      payment?.contribution ?? this.readVaultConfig(vault).then((cfg) => cfg.contribution),
+    ]);
+    const rounds = await Promise.all(Array.from({ length: size }, (_, i) => this.readRoundInfo(vault, i + 1)));
+    const payRound = payment?.kind === "contribute" ? payment.round : undefined;
+    const { settles, closed } = planRoundClosing({ head, now, rounds, payRound });
+    if (settles.length === 0) return null;
+    const debts = new Set<string>();
+    await Promise.all(
+      closed.flatMap((k) =>
+        Array.from({ length: k - 1 }, async (_, i) => {
+          const j = i + 1;
+          const { recipient } = rounds[k - 1];
+          // The member's own payment comes first, so that debt is gone when round k closes.
+          if (payment && payment.round === j && sameFelt(payment.member, recipient)) return;
+          if (await this.owes(vault, j, recipient)) debts.add(`${j}:${k}`);
+        })
+      )
     );
+    const releases = payoutsAfterClosing({
+      closed,
+      rounds,
+      contribution,
+      owes: (j, k) => debts.has(`${j}:${k}`),
+      payRound,
+    });
+    return { calls: buildRoundClosingCalls(vault, settles, releases), settles };
+  }
+
+  /**
+   * Adds the closing calls to a payment. Closing is a bonus: a private identity (its guard allows
+   * only the plain member steps) and any failed read leave the payment exactly as it was.
+   */
+  private async withClosingCalls(
+    payment: ContractCall[],
+    vault: Address,
+    details: { kind: "contribute" | "arrears"; round: number; member: Address; contribution: bigint }
+  ): Promise<PaymentBundle> {
+    const signer = this.getSigner();
+    if (!signer || signer.privateShadow) return { calls: payment, closesRounds: [] };
+    const closing = await this.planClosing(vault, details).catch(() => null);
+    if (!closing) return { calls: payment, closesRounds: [] };
+    const calls = [...payment, ...closing.calls];
+    assertExactApproveCall(calls, vault, details.contribution);
+    return { calls, closesRounds: closing.settles };
+  }
+
+  /**
+   * After a payment bundle failed and the chain shows no payment: what to send next, or null when
+   * the payment itself would fail again. A bundle that closes rounds is read and built again once,
+   * because somebody else may have closed them first; if nothing changed, or it was already
+   * rebuilt, the payment goes alone.
+   */
+  private async nextPaymentAttempt(
+    err: unknown,
+    failed: PaymentBundle,
+    rebuild: (() => Promise<PaymentBundle>) | null
+  ): Promise<PaymentBundle | null> {
+    // Unknown outcome: the first transaction may still be included (Codex review, 2026-12-22).
+    if (!isRefusedByChain(err)) return null;
+    const { key } = err;
+    const closing = failed.closesRounds.length > 0;
+    if (failed.calls.length <= 2) return null;
+    if (CONTRIBUTION_FATAL_ERRORS.has(key) && !(closing && CLOSING_CALL_ERRORS.has(key))) return null;
+    if (closing && rebuild) {
+      const fresh = await rebuild().catch(() => null);
+      if (fresh && !sameCalls(fresh.calls, failed.calls)) return fresh;
+    }
+    return { calls: failed.calls.slice(0, 2), closesRounds: [] };
   }
 
   /**
    * Builds the member's contribution bundle. release_payout is appended only when
    * this payment is the last one for the head round AND the net payout after C-01
    * netting stays positive; otherwise release would revert (WRONG_ROUND /
-   * NOTHING_OWED) and take the contribution down with it.
+   * NOTHING_OWED) and take the contribution down with it. When earlier rounds are past
+   * their grace period, the calls that close them and pay them out follow the payment.
    */
   async buildContributionCalls(
     vault: Address,
     round: number
-  ): Promise<{ calls: ContractCall[]; includesRelease: boolean }> {
+  ): Promise<PaymentBundle & { includesRelease: boolean }> {
     const [cfg, currentRound, info] = await Promise.all([
       this.readVaultConfig(vault),
       this.viewInt(vault, VAULT_VIEW_ENTRYPOINTS.currentRound),
@@ -2521,7 +2752,17 @@ export class StarknetCircleService implements CircleService {
       contributionBaseUnits: cfg.contribution,
       includeReleasePayout: includesRelease,
     });
-    return { calls, includesRelease };
+    const member = this.getSigner()?.address;
+    if (member && currentRound >= 1 && currentRound < round) {
+      const bundle = await this.withClosingCalls(calls, vault, {
+        kind: "contribute",
+        round,
+        member,
+        contribution: cfg.contribution,
+      });
+      return { ...bundle, includesRelease: false };
+    }
+    return { calls, includesRelease, closesRounds: [] };
   }
 
   private resultFromReceipt(
@@ -2564,8 +2805,7 @@ export class StarknetCircleService implements CircleService {
     member: Address,
     calls: ContractCall[]
   ): Promise<PayContributionResult | null> {
-    const paid = await this.hasPaid(vault, round, member).catch(() => false);
-    if (!paid) return null;
+    if (!(await this.hasPaid(vault, round, member))) return null;
 
     let roundSettled: boolean | undefined;
     let payoutReleased: boolean | undefined;
@@ -2625,35 +2865,33 @@ export class StarknetCircleService implements CircleService {
     const vault = normalizeFelt(circleId);
     this.requireSigner(memberAddress);
     await this.ensureSessionCovers?.(vault);
-    const { calls, includesRelease } = await this.buildContributionCalls(vault, round);
-    const txId = txStatusBus.newId();
-    try {
-      const receipt = await this.sendTracked(txId, "contribute", calls, memberAddress);
-      return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
-    } catch (err) {
-      if (isUserStop(err)) throw err;
-      // The bundle is atomic, so a reverted bundle charged nothing. But the failure
-      // may be a lost receipt after inclusion, or ALREADY_PAID from another device:
-      // ask the chain before retrying so we never resubmit a payment that exists.
-      const onChain = await this.alreadyPaidResult(vault, round, memberAddress, calls);
-      if (onChain) return onChain;
-      const key = err instanceof CircleTxError ? err.key : "UNKNOWN";
-      // CONTRACT_INTERFACE predicate 6: a reverting recipient (e.g. blocklisted)
-      // must not block the contribution. Retry once without the bundled release;
-      // anyone can call release_payout later. Errors that the contribution itself
-      // would hit again are not retried.
-      if (!includesRelease || CONTRIBUTION_FATAL_ERRORS.has(key)) throw err;
-      const plain = calls.slice(0, 2);
-      const retryId = txStatusBus.newId();
+    const build = () => this.buildContributionCalls(vault, round);
+    let attempt: PaymentBundle = await build();
+    let rebuild: (() => Promise<PaymentBundle>) | null = build;
+    for (;;) {
+      const { calls } = attempt;
       try {
-        const receipt = await this.sendTracked(retryId, "contribute", plain, memberAddress);
-        return this.resultFromReceipt(receipt, vault, round, memberAddress, plain);
-      } catch (retryErr) {
-        // Same rule as the first attempt: a wallet rejection stays a rejection.
-        if (isUserStop(retryErr)) throw retryErr;
-        const landed = await this.alreadyPaidResult(vault, round, memberAddress, plain);
-        if (landed) return landed;
-        throw retryErr;
+        const receipt = await this.send("contribute", calls, memberAddress);
+        return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+      } catch (err) {
+        // A wallet rejection stays a rejection, on every attempt.
+        if (isUserStop(err)) throw err;
+        // The bundle is atomic, so a reverted bundle charged nothing. But the failure
+        // may be a lost receipt after inclusion, or ALREADY_PAID from another device:
+        // ask the chain before retrying so we never resubmit a payment that exists.
+        // When that cannot be read either, the first error stands and nothing is sent.
+        const onChain = await this.alreadyPaidResult(vault, round, memberAddress, calls).catch(() => {
+          throw err;
+        });
+        if (onChain) return onChain;
+        // CONTRACT_INTERFACE predicate 6: a reverting recipient (e.g. blocklisted), or a round
+        // somebody else closed first, must not block the contribution. Retry without the calls
+        // that travel with it; anyone can send those later. Errors that the contribution itself
+        // would hit again are not retried.
+        const next = await this.nextPaymentAttempt(err, attempt, rebuild);
+        if (!next) throw err;
+        attempt = next;
+        rebuild = null;
       }
     }
   }
@@ -2667,29 +2905,47 @@ export class StarknetCircleService implements CircleService {
     this.requireSigner(memberAddress);
     await this.ensureSessionCovers?.(vault);
     const cfg = await this.readVaultConfig(vault);
-    const calls = buildPayArrearsMulticall({
-      tokenAddress: this.config.tokenAddress,
-      vaultAddress: vault,
-      round,
-      contributionBaseUnits: cfg.contribution,
-    });
-    try {
-      const receipt = await this.send("payArrears", calls, memberAddress);
-      return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
-    } catch (err) {
-      if (isUserStop(err)) throw err;
-      // Audit 2026-12-20, S-2: as for payContribution, a lost receipt after inclusion (or
-      // ALREADY_PAID from another device) is read back from the chain, so the member is not
-      // told to pay a debt that is already settled.
-      const paid = await this.hasPaid(vault, round, memberAddress).catch(() => false);
-      if (!paid) throw err;
-      txStatusBus.emit({ id: txStatusBus.newId(), label: "payArrears", status: "recorded" });
-      return {
-        // The late flag belongs to whichever transaction paid; it is unknown here.
-        contribution: { round, member: memberAddress, paid: true, late: null, paidAt: this.now() },
-        calls,
-        alreadyOnChain: true,
-      };
+    const build = () =>
+      this.withClosingCalls(
+        buildPayArrearsMulticall({
+          tokenAddress: this.config.tokenAddress,
+          vaultAddress: vault,
+          round,
+          contributionBaseUnits: cfg.contribution,
+        }),
+        vault,
+        { kind: "arrears", round, member: memberAddress, contribution: cfg.contribution }
+      );
+    let attempt = await build();
+    let rebuild: typeof build | null = build;
+    for (;;) {
+      const { calls } = attempt;
+      try {
+        const receipt = await this.send("payArrears", calls, memberAddress);
+        return this.resultFromReceipt(receipt, vault, round, memberAddress, calls);
+      } catch (err) {
+        if (isUserStop(err)) throw err;
+        // Audit 2026-12-20, S-2: as for payContribution, a lost receipt after inclusion (or
+        // ALREADY_PAID from another device) is read back from the chain, so the member is not
+        // told to pay a debt that is already settled.
+        const paid = await this.hasPaid(vault, round, memberAddress).catch(() => {
+          throw err;
+        });
+        if (!paid) {
+          const next = await this.nextPaymentAttempt(err, attempt, rebuild);
+          if (!next) throw err;
+          attempt = next;
+          rebuild = null;
+          continue;
+        }
+        txStatusBus.emit({ id: txStatusBus.newId(), label: "payArrears", status: "recorded" });
+        return {
+          // The late flag belongs to whichever transaction paid; it is unknown here.
+          contribution: { round, member: memberAddress, paid: true, late: null, paidAt: this.now() },
+          calls,
+          alreadyOnChain: true,
+        };
+      }
     }
   }
 
@@ -2877,7 +3133,15 @@ export class StarknetCircleService implements CircleService {
     const caller = this.requireSigner().address;
     await this.ensureSessionCovers?.(vault);
     // Anyone may submit it; the vault pays only `memberAddress`, only their own total.
-    await this.send("releaseSavings", [buildReleaseSavingsCall(vault, memberAddress)], caller);
+    try {
+      await this.send("releaseSavings", [buildReleaseSavingsCall(vault, memberAddress)], caller);
+    } catch (err) {
+      // The keeper or another member can be faster than the page on screen.
+      return this.unlessAlreadyDone(err, vault, "releaseSavings", async () => {
+        const saved = await this.view(vault, SAVINGS_VAULT_VIEW_ENTRYPOINTS.savedOf, [normalizeFelt(memberAddress)]);
+        return saved.length === 2 && saved.every((part) => BigInt(part) === BigInt(0));
+      });
+    }
     return this.readDetails(vault);
   }
 

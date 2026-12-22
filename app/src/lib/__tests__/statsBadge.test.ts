@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "../../../messages/en.json";
 import { statsBadgeKey } from "../statsBadge";
@@ -26,5 +28,21 @@ describe("XST-4 stats network badge", () => {
     expect(en.stats.howComputedBody).toContain(
       "direct arrears transfers are not included in the released total"
     );
+  });
+});
+
+describe("XST-8 / XST-9 stats page semantics and accessibility", () => {
+  const source = readFileSync(path.resolve(__dirname, "../../app/stats/page.tsx"), "utf8");
+
+  it("uses useLocale, <dl>/<dt>/<dd>, <time dateTime=...>, and a 44px focus-visible retry button", () => {
+    expect(source).toContain("useLocale()");
+    expect(source).toContain("<dl ");
+    expect(source).toContain("<dt ");
+    expect(source).toContain("<dd ");
+    expect(source).toContain("<time dateTime={new Date(state.data.asOfTimestamp * 1000).toISOString()}>");
+    expect(source).toContain("focus-visible:ring-2");
+    expect(source).toContain("min-h-[44px]");
+    expect(source).toContain("state.data.partialCircles");
+    expect(source).toContain("state.data.partialActivity");
   });
 });

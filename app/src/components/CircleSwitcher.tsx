@@ -68,7 +68,7 @@ export function CircleSwitcher({
             key={item.id}
             href={`/?circle=${encodeURIComponent(item.id)}`}
             aria-current={item.isActive ? "page" : undefined}
-            className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-all ${
               item.isActive
                 ? "bg-teal-700 text-white shadow-sm"
                 : "border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"

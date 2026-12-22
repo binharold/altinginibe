@@ -215,7 +215,7 @@ export function OrderScheduleEditor({
           type="button"
           disabled={busy || resettingDates || !draftRounds[0]?.unixSeconds}
           onClick={handleAutofillFromFirst}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           {t("autofillDatesButton")}
         </button>
@@ -223,7 +223,7 @@ export function OrderScheduleEditor({
           type="button"
           disabled={busy || resettingDates}
           onClick={handleResetDates}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           {t("resetDatesButton")}
         </button>
@@ -296,7 +296,7 @@ export function OrderScheduleEditor({
                     onChange={(e) =>
                       handleRoundFieldChange(idx, "date", e.target.value)
                     }
-                    className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                   />
                   <input
                     type="time"
@@ -309,7 +309,7 @@ export function OrderScheduleEditor({
                     onChange={(e) =>
                       handleRoundFieldChange(idx, "time", e.target.value)
                     }
-                    className="min-h-[40px] w-28 shrink-0 rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                    className="min-h-[44px] w-28 shrink-0 rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                   />
                 </div>
                 <div className="flex items-center text-xs text-slate-600">
@@ -363,7 +363,7 @@ export function OrderScheduleEditor({
           type="button"
           disabled={busy || !validation.valid}
           onClick={handleSubmit}
-          className="rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isReproposing ? t("reproposeOrderButton") : t("proposeOrderButton")}
         </button>
@@ -372,7 +372,7 @@ export function OrderScheduleEditor({
             type="button"
             disabled={busy}
             onClick={onCancelEdit}
-            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             {t("cancelEditButton")}
           </button>

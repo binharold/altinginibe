@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Netlify CLI build output (gitignored).
     ".netlify/**",
+    // OpenNext and wrangler output for Cloudflare (gitignored).
+    ".open-next/**",
+    ".wrangler/**",
   ]),
 ]);
 

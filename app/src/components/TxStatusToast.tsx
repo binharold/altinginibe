@@ -33,6 +33,9 @@ const KNOWN_LABELS = new Set([
   "privateShield",
 ]);
 
+/** Calls anyone may send: "recorded" means that somebody else was first. */
+const ALREADY_DONE_LABELS = new Set(["settleRound", "releasePayout", "releaseSavings"]);
+
 /** Shows pending / confirmed / failed for every on-chain write, with mapped errors. */
 export function TxStatusToast() {
   const t = useTranslations("tx");
@@ -88,7 +91,7 @@ export function TxStatusToast() {
               ? t("confirmed")
               : e.status === "recorded"
                 ? [
-                    t("alreadyRecorded"),
+                    t(ALREADY_DONE_LABELS.has(e.label) ? "alreadyDone" : "alreadyRecorded"),
                     e.settlement ? t(`settlement.${e.settlement}`) : null,
                     e.release ? t(`release.${e.release}`) : null,
                   ]
@@ -119,7 +122,7 @@ export function TxStatusToast() {
             {e.status !== "pending" && (
               <button
                 type="button"
-                className="min-h-[28px] shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold underline decoration-current/40 underline-offset-2 hover:bg-black/5"
+                className="min-h-[44px] shrink-0 rounded-lg px-3 py-2 text-xs font-semibold underline decoration-current/40 underline-offset-2 hover:bg-black/5"
                 onClick={() => setEvents((prev) => prev.filter((x) => x.id !== e.id))}
               >
                 {t("dismiss")}

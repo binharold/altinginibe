@@ -1189,6 +1189,12 @@ export class MockCircleService implements CircleService {
     return updated;
   }
 
+  async closeRound(circleId: string, round: number): Promise<CircleDetails> {
+    const settled = await this.settleRound(circleId, round);
+    const owed = settled.rounds.find((r) => r.round === round)?.payoutOwed ?? "0";
+    return BigInt(owed) > BigInt(0) ? this.releasePayout(circleId, round) : settled;
+  }
+
   async leaveCircle(
     circleId: string,
     memberAddress: Address

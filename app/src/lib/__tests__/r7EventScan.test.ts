@@ -116,6 +116,53 @@ describe("D-6: ChainRpc.getEvents reports truncation", () => {
     expect(scan2.truncated).toBe(false);
   });
 
+  it("XR4-6: empty pages carrying a continuation token keep paging until a final page with events", async () => {
+    const { rpc, requests } = fakeProvider((_req, n) =>
+      n <= 3 ? { token: `empty-${n}`, count: 0 } : { token: undefined, count: 4 },
+    );
+    const scan = await rpc.getEvents({
+      address: VAULT,
+      keys: [[selector("Contributed")]],
+    });
+    expect(requests).toHaveLength(4);
+    expect(scan.truncated).toBe(false);
+    expect(scan.events).toHaveLength(4);
+  });
+
+  it("XR4-6: a mid-scan provider error rejects getEvents and readDetails with no partial result", async () => {
+    let calls = 0;
+    const provider = {
+      async getEvents() {
+        calls += 1;
+        if (calls === 3) throw new Error("RPC boom on page 3");
+        return {
+          events: [
+            {
+              from_address: VAULT,
+              keys: [selector("Contributed"), felt(1), BOB],
+              data: [felt(C), "0x0"],
+              block_number: calls,
+            },
+          ],
+          continuation_token: `p${calls}`,
+        };
+      },
+    };
+    const rpc = createChainRpc(provider as unknown as RpcProvider);
+    await expect(
+      rpc.getEvents({ address: VAULT, keys: [[selector("Contributed")]] }),
+    ).rejects.toThrow("RPC boom on page 3");
+    expect(calls).toBe(3);
+
+    // readDetails must propagate the mid-scan rejection rather than showing partial history as complete.
+    const chain = activeVault(false);
+    chain.getEvents = () => rpc.getEvents({ address: VAULT, keys: [] });
+    calls = 0;
+    await expect(readService(chain).readDetails(VAULT, null)).rejects.toThrow(
+      "RPC boom on page 3",
+    );
+  });
+
   it("withChainGuard passes the truncation flag through unchanged", async () => {
     const chain = new FakeChain();
     chain.events = [
@@ -360,7 +407,7 @@ describe("D-6: UI notice model and copy", () => {
     expect(home.historyTruncatedTitle).toBeTruthy();
     expect(home.historyTruncatedBody).toMatch(/not all of it could be loaded/);
     expect(home.historyTruncatedBody).toMatch(
-      /read straight from the contract/,
+      /read straight from the circle rules/,
     );
     const forming = enMessages.forming as Record<string, string>;
     expect(forming.pendingRequestsTruncated).toMatch(

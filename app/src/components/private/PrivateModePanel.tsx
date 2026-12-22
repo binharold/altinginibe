@@ -30,6 +30,7 @@ import {
 } from "@/lib/strk20/privateSession";
 import { usePrivateSession } from "@/lib/strk20/usePrivateSession";
 import type { CircleDetails } from "@/lib/types";
+import { CheckCode } from "../forming/CheckCode";
 import { PrivateModeWarning } from "./PrivateModeWarning";
 import { PrivateNameClaim } from "./PrivateNameClaim";
 import { PrivateTestnetTools } from "./PrivateTestnetTools";
@@ -280,6 +281,10 @@ export function PrivateModePanel({
                 <span dir="ltr" className="font-mono" title={shadowAddress}>
                   {shortAddress(shadowAddress)}
                 </span>
+              </p>
+              {/* The code the organizer sees and compares before approving; never the main wallet's. */}
+              <p className="mt-0.5 font-medium">
+                <CheckCode address={shadowAddress} />
               </p>
               <p className="mt-0.5 text-violet-800">
                 {snap.shadowDeployed ? t("shadowDeployed") : t("shadowNotDeployed")}

@@ -1,23 +1,28 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
 import type { Member } from "@/lib/types";
-import { formatShortAddress, getMemberVerificationInfo, memberBadgeKind } from "./formingModel";
+import { CheckCode } from "./CheckCode";
+import { formatCheckCode, getMemberVerificationInfo, memberBadgeKind } from "./formingModel";
 
 interface MemberIdentityBadgeProps {
   member: Pick<Member, "address" | "displayName" | "nameVerified" | "nameSource">;
   prefix?: string;
+  /** Show the short check code inline (always on at approval and for unverified members). */
+  showCheckCode?: boolean;
 }
 
-export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps) {
+export function MemberIdentityBadge({
+  member,
+  prefix,
+  showCheckCode = false,
+}: MemberIdentityBadgeProps) {
   const t = useTranslations("forming");
-  const [expanded, setExpanded] = useState(false);
-  const fullAddrId = useId();
 
-  const shortAddr = formatShortAddress(member.address);
+  const checkCode = formatCheckCode(member.address);
   const { verified, source } = getMemberVerificationInfo(member);
   const badge = memberBadgeKind(member);
+  const showInlineCheckCode = showCheckCode || !verified;
 
   const badgeTitle =
     badge === "private"
@@ -57,32 +62,33 @@ export function MemberIdentityBadge({ member, prefix }: MemberIdentityBadgeProps
           {badgeLabel}
         </span>
       </div>
-      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setExpanded((prev) => !prev)}
-          title={member.address}
-          aria-expanded={expanded}
-          aria-controls={fullAddrId}
-          dir="ltr"
-          aria-label={t("tapToRevealAddressAria", {
-            name: member.displayName,
-            address: shortAddr,
-          })}
-          className="rounded font-mono text-[11px] text-slate-500 underline decoration-dotted underline-offset-2 hover:text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-        >
-          {shortAddr}
-        </button>
-      </div>
-      {expanded && (
-        <p
-          id={fullAddrId}
-          dir="ltr"
-          className="mt-1 break-all rounded bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-700"
-        >
-          {member.address}
+      {showInlineCheckCode && (
+        <p className="mt-0.5 text-[11px] font-medium text-slate-600">
+          <CheckCode address={member.address} />
         </p>
       )}
+      <details className="mt-0.5">
+        <summary
+          aria-label={t("tapToRevealAddressAria", {
+            name: member.displayName,
+            address: checkCode,
+          })}
+          className="inline-flex min-h-[44px] cursor-pointer list-none items-center rounded-lg px-1 text-xs font-medium text-slate-500 underline decoration-dotted underline-offset-2 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 [&::-webkit-details-marker]:hidden"
+        >
+          {t("detailsButton")}
+        </summary>
+        <div className="mt-1 space-y-1 rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] text-slate-700">
+          {!showInlineCheckCode && (
+            <p className="font-medium text-slate-800">
+              <CheckCode address={member.address} />
+            </p>
+          )}
+          <p className="text-[10px] font-medium text-slate-500">{t("accountAddressLabel")}</p>
+          <p dir="ltr" className="break-all font-mono text-[10px] text-slate-700">
+            {member.address}
+          </p>
+        </div>
+      </details>
     </div>
   );
 }

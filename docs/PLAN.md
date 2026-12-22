@@ -32,16 +32,16 @@ contract; only the organizer's account controls it, and the circle's rules run i
 ```mermaid
 flowchart LR
   subgraph Device["Member device (mobile-first PWA)"]
-    UI["Next.js + Tailwind + i18n (EN)"]
+    UI["Next.js + Tailwind + i18n (EN / UR / TL)"]
   end
 
-  subgraph Edge["Edge / server (Netlify edge function + Next.js API routes)"]
-    GEO["Country gate<br/>Netlify geo vs BLOCKED_COUNTRIES"]
+  subgraph Edge["Edge / server (Cloudflare Worker or Netlify edge function + Next.js API routes)"]
+    GEO["Country gate<br/>platform geo vs BLOCKED_COUNTRIES"]
     INV["Invite service<br/>invite codes, display names (off-chain)"]
   end
 
   subgraph Wallet["Wallet layer"]
-    SZ["Starkzap SDK<br/>email / passkey login"]
+    SZ["Starkzap SDK<br/>Cartridge passkey login"]
     PM["Paymaster<br/>AVNU or Cartridge (gasless)"]
     LW["Local test wallet<br/>(fallback when no API key)"]
   end
@@ -72,7 +72,7 @@ Text summary:
   - Sign-in and gasless transactions on Sepolia via Starkzap with the Cartridge Controller passkey (Cartridge sponsors its session policies; no app key). A server-only AVNU paymaster proxy (`/api/paymaster`) is optional. On devnet the app uses a local test wallet over the predeployed accounts.
   - Times stored on-chain as UTC unix seconds. The app computes the deadline schedule in the circle's home timezone and renders dates in each user's local timezone.
   - Trust boundary: neither we, our backend nor any API key can sign for a user's account; the paymaster only sponsors calls the user signed (signer: Cartridge Controller passkey first; email login stays open until a non-custodial option is cleared, see DECISIONS.md D11 and the 2026-11-29 signer line).
-- **Edge**: Netlify's edge function reads the platform's country (`context.geo`) and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`); off Netlify, production fails closed.
+- **Edge**: our Cloudflare Worker entry (or, on Netlify, the edge function) reads the platform's own country value and blocks countries listed in `BLOCKED_COUNTRIES` (default `IN,GH,ZA`); on any other host, production fails closed.
 - **Off-chain store**: invite codes, display names and the circle's home timezone only. It never holds money or keys.
 - **Keeper**: `scripts/keeper.sh`, run by the owner (for example from cron), calls the permissionless `settle_round` / `release_payout`; it has no special rights, anyone can do the same. No hosted scheduler.
 - **Networks**: starknet-devnet first (end-to-end), then Sepolia. Never mainnet.
@@ -114,14 +114,14 @@ This plan only summarizes it.
 3. When the last required contribution lands, the round closes and records `payout_owed[r]`. The same bundle calls the permissionless `release_payout(r)`, which sends the pot once to that round's recipient. Closing and paying are separate so a failing transfer cannot freeze the whole circle.
 4. Pot = contribution × number of payers. No division, so no rounding.
 5. The home screen shows, for example:
-   `Our circle · 10 members · 100 USDC/month · your payout: March`
+   `Our circle · 10 members · $100/month · your payout: March`
    plus who has paid this round (visible only inside the group).
 6. After the last round's payout the vault becomes **Completed**.
 
 ### 3.5 Late payment
 
 1. A payment after the round deadline but within the fixed 24 h grace window is accepted and flagged **late** (visible to the group; informational only, no penalty).
-2. If the round is not full by deadline + grace, contributions close and **anyone** can call `settle_round(r)` (rounds settle strictly in order); it records what was collected (even zero) as `payout_owed[r]`, and `release_payout(r)` sends it to the recipient. A keeper may do this later (Phase 3+).
+2. If the round is not full by deadline + grace, contributions close and **anyone** can call `settle_round(r)` (rounds settle strictly in order); it records what was collected (even zero) as `payout_owed[r]`, and `release_payout(r)` sends it to the recipient. A permissionless keeper (`scripts/keeper.sh`) can also run this.
 3. Arrears for a settled round are paid with `pay_arrears`, which transfers directly to that round's original recipient.
 4. The app reminds members before the deadline (in their local timezone).
 
@@ -159,10 +159,10 @@ STRK20 private mode (beta, off by default) lets a member use a per-circle shadow
 | We never hold funds: no admin keys, backup access or sweep | No owner, no upgrade, no sweep in factory or vault | contracts |
 | Flat software fee only | MVP free; any future fee is flat, never % of pot | DECISIONS.md |
 | Group sets payout order at start; platform never picks | Organizer proposes the group's order and dates; every member confirms on-chain; immutable after `start`; no random draw anywhere | contracts, app |
-| Invite-only, no listing/search/matching/advertising | Invite links via WhatsApp/Telegram/SMS; no discovery UI or API | app |
+| Invite-only, no listing/search/matching/advertising | Invite links via WhatsApp/Telegram/SMS; no discovery UI or API; `X-Robots-Tag: noindex, nofollow` on circle, invite, and join pages | app |
 | No bidding circles | No auction or discount-for-early-payout feature | contracts, app |
 | No yield; no money-convertible credits | No DeFi integrations; no points system | contracts, app |
-| Block countries that license organizers: IN, GH, ZA (a start, not complete) | Edge country gate with configurable `BLOCKED_COUNTRIES`; list reviewed with lawyers | app (Netlify edge function), LEGAL_QUESTIONS.md |
+| Block countries that license organizers: IN, GH, ZA (a start, not complete) | Edge country gate with configurable `BLOCKED_COUNTRIES`; list reviewed with lawyers | app (Cloudflare Worker entry, Netlify edge function), LEGAL_QUESTIONS.md |
 | App hides crypto: email/passkey, no seed phrase, no gas | Starkzap + Cartridge passkey (email sign-in "coming soon"); local test wallet on devnet | app |
 | Date-locked savings mode | `SavingsVault`, in the app and on Sepolia | contracts, app |
 | Licensed money companies for bank <-> digital dollar and identity checks | Members use licensed ramps; we document which ones per country | RAMPS.md |

@@ -1,8 +1,14 @@
+import { createElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it } from "vitest";
+import enMessages from "../../../messages/en.json";
+import { MemberIdentityBadge } from "@/components/forming/MemberIdentityBadge";
 import {
   buildInitialDraftDeadlines,
   buildInitialDraftOrder,
   canShowCancelCircle,
+  formatCheckCode,
   formatShortAddress,
   getFormingWarnings,
   getMemberVerificationInfo,
@@ -339,6 +345,61 @@ describe("O-2 / T-2: short address, verification badges and warning conditions",
   it("formats full addresses as 0x1234…abcd and keeps short addresses intact", () => {
     expect(formatShortAddress(ORG)).toBe("0x0123…abcd");
     expect(formatShortAddress("0x1234")).toBe("0x1234");
+  });
+
+  it("formats human check codes without 0x and moves raw addresses behind Details while keeping full address reachable at approval", () => {
+    expect(formatCheckCode(ORG)).toBe("1234-5678-6789-ABCD");
+    expect(formatCheckCode("0x57d2dfa181d1a798259710db34351ae740453dbb")).toBe("57D2-DFA1-4045-3DBB");
+    expect(formatCheckCode("0x1234")).toBe("1234");
+
+    const providerProps = {
+      locale: "en",
+      messages: enMessages,
+      timeZone: "UTC",
+    } as unknown as ComponentProps<typeof NextIntlClientProvider>;
+
+    // Verified non-approval row: raw address lives inside <details>, check code is not duplicated above it.
+    const verifiedHtml = renderToStaticMarkup(
+      createElement(
+        NextIntlClientProvider,
+        providerProps,
+        createElement(MemberIdentityBadge, {
+          member: { address: ORG, displayName: "Amina", nameVerified: true, nameSource: "signature" },
+        })
+      )
+    );
+    expect(verifiedHtml).toContain("<details");
+    expect(verifiedHtml).toContain("Details");
+    expect(verifiedHtml).toContain(ORG);
+    expect(verifiedHtml.indexOf("0x0123")).toBeGreaterThan(verifiedHtml.indexOf("<details"));
+
+    // Approval row (showCheckCode=true): check code is shown inline AND full address stays reachable in <details>.
+    const approvalHtml = renderToStaticMarkup(
+      createElement(
+        NextIntlClientProvider,
+        providerProps,
+        createElement(MemberIdentityBadge, {
+          member: { address: ORG, displayName: "Amina", nameVerified: true, nameSource: "signature" },
+          showCheckCode: true,
+        })
+      )
+    );
+    expect(approvalHtml).toContain('Check code: <bdi dir="ltr">1234-5678-6789-ABCD</bdi>');
+    expect(approvalHtml.indexOf('Check code: <bdi dir="ltr">1234-5678-6789-ABCD</bdi>')).toBeLessThan(approvalHtml.indexOf("<details"));
+    expect(approvalHtml).toContain(ORG);
+
+    // Unverified member: check code is shown inline even without showCheckCode.
+    const unverifiedHtml = renderToStaticMarkup(
+      createElement(
+        NextIntlClientProvider,
+        providerProps,
+        createElement(MemberIdentityBadge, {
+          member: { address: ALICE, displayName: "Alice", nameVerified: false, nameSource: "unverifiable" },
+        })
+      )
+    );
+    expect(unverifiedHtml).toContain('Check code: <bdi dir="ltr">2222-2222-2222-AAAA</bdi>');
+    expect(unverifiedHtml).toContain(ALICE);
   });
 
   it("computes verified/unverified badge state from nameVerified and nameSource", () => {

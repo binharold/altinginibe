@@ -143,7 +143,7 @@ export default function StatsPage() {
               <button
                 type="button"
                 onClick={handleRetry}
-                className="mt-4 inline-flex min-h-[42px] items-center justify-center rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-rose-800"
+                className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 focus-visible:ring-offset-2"
               >
                 {t("retryButton")}
               </button>
@@ -164,22 +164,22 @@ export default function StatsPage() {
             </div>
           )}
 
-          <section className="grid grid-cols-2 gap-3" aria-label={t("title")}>
+          <dl className="grid grid-cols-2 gap-3" aria-label={t("title")}>
             <StatCard
               icon={<IconUsers className="h-4 w-4" />}
               label={t("circlesCreatedLabel")}
               value={formatMetric(
                 formatLocalizedCount(state.data.circlesCreated, locale),
-                state.data.partial
+                state.data.partialCircles
               )}
               detail={t("circlesLifecycleDetail", {
                 started: formatMetric(
                   formatLocalizedCount(state.data.circlesStarted, locale),
-                  state.data.partial
+                  state.data.partialActivity
                 ),
                 completed: formatMetric(
                   formatLocalizedCount(state.data.circlesCompleted, locale),
-                  state.data.partial
+                  state.data.partialActivity
                 ),
               })}
             />
@@ -189,16 +189,16 @@ export default function StatsPage() {
               label={t("paymentsMadeLabel")}
               value={formatMetric(
                 formatLocalizedCount(state.data.paymentsMade, locale),
-                state.data.partial
+                state.data.partialActivity
               )}
               detail={t("paymentsBreakdownDetail", {
                 contributions: formatMetric(
                   formatLocalizedCount(state.data.contributionsCount, locale),
-                  state.data.partial
+                  state.data.partialActivity
                 ),
                 arrears: formatMetric(
                   formatLocalizedCount(state.data.arrearsPaymentsCount, locale),
-                  state.data.partial
+                  state.data.partialActivity
                 ),
               })}
             />
@@ -208,7 +208,7 @@ export default function StatsPage() {
               label={t("potsPaidOutLabel")}
               value={formatMetric(
                 formatLocalizedCount(state.data.potsPaidOut, locale),
-                state.data.partial
+                state.data.partialActivity
               )}
             />
 
@@ -217,16 +217,18 @@ export default function StatsPage() {
               label={t("totalPaidOutLabel")}
               value={formatMetric(
                 t("usdcValue", { amount: state.data.totalPaidOutUsdc }),
-                state.data.partial
+                state.data.partialActivity
               )}
             />
-          </section>
+          </dl>
 
           <p className="px-1 text-center text-xs text-slate-500 tabular-nums">
-            {t("asOfLine", {
-              block: formatLocalizedCount(state.data.asOfBlock, locale),
-              time: formatLocalDateTime(state.data.asOfTimestamp, locale),
-            })}
+            <time dateTime={new Date(state.data.asOfTimestamp * 1000).toISOString()}>
+              {t("asOfLine", {
+                block: formatLocalizedCount(state.data.asOfBlock, locale),
+                time: formatLocalDateTime(state.data.asOfTimestamp, locale),
+              })}
+            </time>
           </p>
         </>
       )}
@@ -259,20 +261,20 @@ function StatCard({
 }) {
   return (
     <div className="surface-card p-4">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-slate-500">{label}</p>
+      <dt className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
+        {label}
         <span
           aria-hidden="true"
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700"
         >
           {icon}
         </span>
-      </div>
-      <p className="mt-2 break-words text-xl font-bold tracking-tight text-slate-900 tabular-nums">
+      </dt>
+      <dd className="mt-2 break-words text-xl font-bold tracking-tight text-slate-900 tabular-nums">
         {value}
-      </p>
+      </dd>
       {detail && (
-        <p className="mt-1 text-[11px] leading-snug text-slate-500 tabular-nums">{detail}</p>
+        <dd className="mt-1 text-[11px] leading-snug text-slate-500 tabular-nums">{detail}</dd>
       )}
     </div>
   );

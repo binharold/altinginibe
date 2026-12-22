@@ -63,10 +63,10 @@ Crewturn enforces all seven non-negotiable RFP red lines on-chain, at the edge p
 | 1 | **No custody** — no admin key, backdoor, upgrade, or sweep | `CircleVault`, `SavingsVault`, and `CircleFactory` have no owner, admin, upgrade, pause, sweep, or rescue functions; payouts follow only fixed vault rules. The backend never holds keys or signs for users. | [`circle_vault.cairo`](contracts/src/circle_vault.cairo), [`savings_vault.cairo`](contracts/src/savings_vault.cairo), [`circle_factory.cairo`](contracts/src/circle_factory.cairo), [`starkzapWallet.ts`](app/src/lib/wallets/starkzapWallet.ts) |
 | 2 | **Flat software fee** (MVP: free; never a % of the pot) | MVP is free: contracts contain no fee logic and conserve exact contributions (`assert_conserved`). Any future software fee is strictly flat — never a share of the pot. | [`circle_vault.cairo`](contracts/src/circle_vault.cairo), [`common.cairo`](contracts/tests/common.cairo), [`en.json`](app/messages/en.json) |
 | 3 | **Fixed payout order up front** — no lottery or randomness | Organizer proposes the payout order and explicit per-round deadlines (`set_payout_order` / `set_schedule`); every approved member confirms that version on-chain before `start()` succeeds. Zero randomness anywhere. | [`circle_vault.cairo`](contracts/src/circle_vault.cairo), [`FormingConfirmationPanel.tsx`](app/src/components/FormingConfirmationPanel.tsx), [`schedule.ts`](app/src/lib/schedule.ts) |
-| 4 | **Invite-only** — no public listing, search, or matching | The app verifies the invite code; on-chain vaults accept public pending requests, and only the organizer approves membership (factory events remain public on-chain). Off-chain invite codes stay in URL fragments (`#t=...`, never sent in page URLs, query strings, or `Referer` headers; the client sends the code in the JSON POST body to `/api/circles/[vault]/view`, `/claims`, and `/claims/release`, and the server stores only its SHA-256 hash). `/api/circles` has no list or search endpoint. | [`route.ts`](app/src/app/api/circles/route.ts), [`InviteView.tsx`](app/src/components/InviteView.tsx), [`join/[id]/page.tsx`](app/src/app/join/[id]/page.tsx) |
+| 4 | **Invite-only** — no public listing, search, or matching | The app verifies the invite code; on-chain vaults accept public pending requests, and only the organizer approves membership (factory events remain public on-chain). Off-chain invite codes stay in URL fragments (`#t=...`, never sent in page URLs, query strings, or `Referer` headers; the client sends the code in the JSON POST body to `/api/circles/[vault]/view`, `/claims`, and `/claims/release`, and the server stores only its SHA-256 hash). `/api/circles` has no list or search endpoint, and circle/invite/join pages (`/`, `/invite/*`, `/join/*`) send `X-Robots-Tag: noindex, nofollow`. | [`route.ts`](app/src/app/api/circles/route.ts), [`InviteView.tsx`](app/src/components/InviteView.tsx), [`join/[id]/page.tsx`](app/src/app/join/[id]/page.tsx), [`securityHeaders.ts`](app/src/lib/securityHeaders.ts) |
 | 5 | **No bidding / auction** for early payout | Absent by design: no bidding, auction, or dynamic slot-reordering function exists in any contract or screen. | [`CONTRACT_INTERFACE.md`](docs/CONTRACT_INTERFACE.md), [`circle_vault.cairo`](contracts/src/circle_vault.cairo) |
 | 6 | **No yield or interest** (no Vesu, Endur, or convertible points) | Absent by design: vaults hold only the circle's fixed ERC-20 token and never interact with DeFi yield protocols or issue points/credit. | [`circle_vault.cairo`](contracts/src/circle_vault.cairo), [`common.cairo`](contracts/tests/common.cairo) |
-| 7 | **Country blocking** — `IN`, `GH`, `ZA` blocked by default | App/edge proxy only (contracts are permissionless on-chain). Blocks `IN`, `GH`, `ZA` by default (`BLOCKED_COUNTRIES` configurable), redirects pages to `/blocked`, returns HTTP `451` on `/api/*`, trusts only platform geo data on Netlify ([`country-gate.ts`](app/netlify/edge-functions/country-gate.ts)), and fails closed in production when geo data is missing. | [`countryBlock.ts`](app/src/lib/countryBlock.ts), [`countryGate.ts`](app/src/lib/countryGate.ts), [`proxy.ts`](app/src/proxy.ts), [`blocked/page.tsx`](app/src/app/blocked/page.tsx) |
+| 7 | **Country blocking** — `IN`, `GH`, `ZA` blocked by default | App/edge proxy only (contracts are permissionless on-chain). Blocks `IN`, `GH`, `ZA` by default (`BLOCKED_COUNTRIES` configurable), redirects pages to `/blocked`, returns HTTP `451` on `/api/*`, trusts only the geo data of the hosting platform (Cloudflare [`worker.ts`](app/cloudflare/worker.ts), Netlify [`country-gate.ts`](app/netlify/edge-functions/country-gate.ts)), and fails closed in production when geo data is missing. | [`countryBlock.ts`](app/src/lib/countryBlock.ts), [`countryGate.ts`](app/src/lib/countryGate.ts), [`proxy.ts`](app/src/proxy.ts), [`blocked/page.tsx`](app/src/app/blocked/page.tsx) |
 
 ---
 
@@ -173,7 +173,7 @@ flowchart TB
     Wallet["Starkzap + Cartridge Passkey (Sepolia)<br/>Local Persona Wallet (Devnet)"]
   end
 
-  subgraph Edge["Edge & App Server (Netlify Free Tier)"]
+  subgraph Edge["Edge & App Server (Cloudflare Workers; Netlify as alternative)"]
     Geo["Country Gate (IN, GH, ZA default)<br/>307 /blocked · 451 /api/*"]
     Meta["Off-Chain Metadata API + Redis<br/>Names (SNIP-12) · Invite Hashes · Timezone"]
     PM["Passive Paymaster Proxy (/api/paymaster)<br/>Chain Allowlist · Per-Account & Daily Quotas"]
@@ -201,8 +201,8 @@ flowchart TB
 
 | Path | Purpose |
 | --- | --- |
-| [`contracts/`](contracts/) | Immutable Cairo 2.x vaults (`CircleVault`, `SavingsVault`), `CircleFactory`, `MockUSDC` & `snforge` tests |
-| [`app/`](app/) | Next.js 16 + Tailwind + `next-intl` PWA, Netlify edge gate, Starkzap/Cartridge passkeys, savings & rotating UI & Vitest tests |
+| [`contracts/`](contracts/) | Immutable Cairo 2.x vaults (`CircleVault`, `CircleVaultV2`, `SavingsVault`), `CircleFactory`, `MockUSDC` & `snforge` tests |
+| [`app/`](app/) | Next.js 16 + Tailwind + `next-intl` PWA, Cloudflare/Netlify country gate, Starkzap/Cartridge passkeys, savings & rotating UI & Vitest tests |
 | [`scripts/`](scripts/) | Setup, local demo, verification, deployment, Sepolia E2E, round keeper (`keeper.sh`) & demo recording |
 | [`docs/`](docs/) | Contract interface spec, architecture decisions, deploy guides, ramps, legal questions, grant draft & review index |
 
@@ -240,7 +240,7 @@ Full index with scope and verdicts: [`docs/reviews/README.md`](docs/reviews/READ
 | **Core** | [`docs/CONTRACT_INTERFACE.md`](docs/CONTRACT_INTERFACE.md) | Single source of truth for contract entrypoints, views, events, and errors |
 | **Core** | [`docs/STATUS.md`](docs/STATUS.md) | Verified milestones, Sepolia deployment evidence, and open items |
 | **Core** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) | Phased delivery plan, brand naming, and architecture decision log |
-| **Operations** | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Local devnet, Sepolia, round keeper (`keeper.sh`), free Netlify hosting and every environment variable |
+| **Operations** | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Local devnet, Sepolia, round keeper (`keeper.sh`), free Cloudflare or Netlify hosting and every environment variable |
 | **Operations** | [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) · [`docs/notes/demo-recording.md`](docs/notes/demo-recording.md) | Automated demo recording and walkthrough script |
 | **Features** | [`docs/WHITE_LABEL.md`](docs/WHITE_LABEL.md) · [`docs/STRK20_PRIVATE_MODE.md`](docs/STRK20_PRIVATE_MODE.md) | Partner white-label branding and optional STRK20 private mode (beta) |
 | **Grant & Compliance** | [`docs/GRANT_DRAFT.md`](docs/GRANT_DRAFT.md) | Starknet Foundation Seed Grant application draft |
