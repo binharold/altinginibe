@@ -354,6 +354,33 @@ accounts give unlinkability against chain observers, not anonymity.
   on the public shadow account and costs a private fee; **Return to private balance** then costs a second
   one. Return alone releases and collects in one transaction, so it is the cheaper path for one's own round.
 
+### 4.1 Disclosure: what a member can show
+
+The STRK20 pool has its own auditor key. **It is not ours**: this app cannot open shielded balances or
+transfers for anybody, and we cannot answer a request for them. What this app offers instead is a record
+that the **member** chooses to make and share (2026-12-22, `app/src/lib/disclosure/`, format and partner
+check in [PARTNER_SDK.md](PARTNER_SDK.md#member-records)).
+
+- **It links the member to the shadow address.** The file holds the circle's private (shadow) address,
+  because that is the only address the vault knows. Whoever gets the file, and knows who sent it, can tie
+  that person to everything the address did and will do in the circle. This cannot be undone. Private mode
+  therefore asks for a separate tick that says so in plain words, before anything is read. The tick is
+  asked again each time and is not stored.
+- **The main wallet address is never in the file,** with or without the tick; the code that makes the file
+  is not given it. The commitment, the nonce, the claim secret, the private name and the viewing key are
+  not in it either.
+- **One circle only.** Other circles use other shadow addresses, and the record does not mention them.
+- **It shows the public side only:** what the vault recorded for the shadow address. It does not show how
+  the payments were funded, the shielded balance, or what happened to the pot after it returned to the
+  private balance.
+- **The holder cannot prove control by a signature.** The shadow account has no `is_valid_signature`
+  (section 2.5), so the usual "sign this message" check is not possible. This app offers no replacement.
+  A company has to settle ownership in its own way or not rely on the record.
+- **Voluntary.** It depends on the member. It is not a way for a company or an authority to obtain data
+  without them, and we do not claim that it meets any legal or regulatory requirement.
+- **Tested** with unit tests and, for normal accounts, on a local devnet. The private-mode path has not been
+  run with a real Ready or Xverse wallet.
+
 ## 5. Token support check: can MockUSDC be shielded?
 
 **Short answer: at the protocol level yes; in the wallets unverified.**
