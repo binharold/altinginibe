@@ -445,14 +445,20 @@ export default function CreateCirclePage() {
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <span className="block text-xs font-semibold text-slate-700">
+            <span id="period-label" className="block text-xs font-semibold text-slate-700">
               {t("periodLabel")}
             </span>
-            <div className="mt-1.5 grid min-h-[44px] grid-cols-2 rounded-xl bg-slate-100 p-1">
+            <div
+              role="group"
+              aria-labelledby="period-label"
+              className="mt-1.5 grid min-h-[44px] grid-cols-2 rounded-xl bg-slate-100 p-1"
+            >
               {(["Weekly", "Monthly"] as const).map((kind) => (
                 <button
                   key={kind}
                   type="button"
+                  // The choice is shown by colour only; screen readers hear "pressed".
+                  aria-pressed={periodKind === kind}
                   onClick={() => setPeriodKind(kind)}
                   className={`rounded-lg py-2 text-xs font-semibold transition-all ${
                     periodKind === kind

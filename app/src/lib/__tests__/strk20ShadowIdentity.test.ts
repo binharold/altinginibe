@@ -100,6 +100,17 @@ describe("per-circle shadow nonce", () => {
       BigInt(hash.computePoseidonHashOnElements([tag, VAULT_A])) & ((BigInt(1) << BigInt(63)) - BigInt(1));
     expect(BigInt(shadowNonceForVault(VAULT_A))).toBe(expected);
   });
+
+  it("keeps the literal nonces of existing circles (a change would move every member's shadow account)", () => {
+    // Computed on 2026-12-20 with the formula above; literal so that a change to the tag, the
+    // hash, the mask or the vault normalization fails here and not only on a real wallet.
+    expect(shadowNonceForVault(VAULT_A)).toBe("0xf8168951fceb8e2");
+    expect(shadowNonceForVault(VAULT_B)).toBe("0x75c474948104e7b9");
+    // Same circle in another hex spelling: same nonce.
+    expect(shadowNonceForVault("0x057D2DFA181D1A798259710DB34351AE740453DBB5ACD871387FE9955CEFEF55")).toBe(
+      "0xf8168951fceb8e2"
+    );
+  });
 });
 
 describe("on-chain checks", () => {

@@ -6,8 +6,8 @@
 
   <a href="https://strk20.starknet.io/rfp/savings-circle-vaults"><img src="https://img.shields.io/badge/StarkWare_RFP-Savings_Circle_Vaults-0f766e?style=flat-square" alt="StarkWare RFP: Savings Circle Vaults" /></a>
   <a href="#sepolia-deployment"><img src="https://img.shields.io/badge/Network-Starknet_Sepolia_(Testnet)-1e293b?style=flat-square" alt="Starknet Sepolia Testnet" /></a>
-  <a href="contracts/"><img src="https://img.shields.io/badge/Contracts-Cairo_2.x_%C2%B7_106_snforge-0d9488?style=flat-square" alt="Cairo 2.x · 106 snforge tests" /></a>
-  <a href="app/"><img src="https://img.shields.io/badge/App-Next.js_16_%C2%B7_1%2C122_Vitest-0d9488?style=flat-square" alt="Next.js 16 · 1,122 Vitest tests" /></a>
+  <a href="contracts/"><img src="https://img.shields.io/badge/Contracts-Cairo_2.x_%C2%B7_snforge-0d9488?style=flat-square" alt="Cairo 2.x · snforge tests" /></a>
+  <a href="app/"><img src="https://img.shields.io/badge/App-Next.js_16_%C2%B7_Vitest-0d9488?style=flat-square" alt="Next.js 16 · Vitest tests" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT License" /></a>
 
   <p>
@@ -28,7 +28,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Testnet MVP only — never deployed to mainnet.** Crewturn runs end to end on a local `starknet-devnet` and on **Starknet Sepolia** with **MockUSDC** (no real money). A two-member rotating circle completed both payout rounds on Sepolia with a final vault balance of `0` ([completed vault](https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55) · [final payout tx](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65)), and the date-locked `SavingsVault` mode is live in the app and deployed on Sepolia (phase 1 funded; unlock release scheduled after `2026-12-03 12:53:36 UTC`). The repository keeps its working name `altinginibe`.
+> **Testnet MVP only — never deployed to mainnet.** Crewturn runs end to end on a local `starknet-devnet` and on **Starknet Sepolia** with **MockUSDC** (no real money). A two-member rotating circle completed both payout rounds on Sepolia with a final vault balance of `0` ([completed vault](https://sepolia.voyager.online/contract/0x57d2dfa181d1a798259710db34351ae740453dbb5acd871387fe9955cefef55) · [final payout tx](https://sepolia.voyager.online/tx/0x015a47febcc4c4b59327b079f3031616d0bf2f374cb94ac1b7f9d6feff404e65)), and the date-locked `SavingsVault` mode is live in the app and deployed on Sepolia (phase 1 funded; the unlock date `2026-12-03 12:53:36 UTC` has passed and the release run, `scripts/sepolia-savings-e2e.sh --resume`, is still pending). The repository keeps its working name `altinginibe`.
 
 ---
 
@@ -95,11 +95,11 @@ Open `http://127.0.0.1:3000` and use the **Acting as** header selector to switch
 ### 2. Verify everything
 
 ```bash
-scripts/verify.sh            # contracts (fmt, build, 106 snforge) + app (lint, typecheck, 1,122 vitest, build) + shell tests
+scripts/verify.sh            # contracts (fmt, build, snforge) + app (lint, typecheck, vitest, build) + shell tests
 scripts/verify.sh e2e        # opt-in: devnet smoke (circle + savings), deploy, seed, keeper, integration & Playwright
 ```
 
-Narrower targets: `scripts/verify.sh contracts`, `scripts/verify.sh app`, `scripts/verify.sh browser`. Latest results: [`docs/STATUS.md#latest-verified-results-main`](docs/STATUS.md#latest-verified-results-main).
+Narrower targets: `scripts/verify.sh contracts`, `scripts/verify.sh app`, `scripts/verify.sh browser`. Test counts and latest results: [`docs/STATUS.md#latest-verified-results-main`](docs/STATUS.md#latest-verified-results-main).
 
 <details>
 <summary><strong>Demo video pipeline</strong> (automated local devnet recording)</summary>
@@ -201,8 +201,8 @@ flowchart TB
 
 | Path | Purpose |
 | --- | --- |
-| [`contracts/`](contracts/) | Immutable Cairo 2.x vaults (`CircleVault`, `SavingsVault`), `CircleFactory`, `MockUSDC` & **106 `snforge` tests** |
-| [`app/`](app/) | Next.js 16 + Tailwind + `next-intl` PWA, Netlify edge gate, Starkzap/Cartridge passkeys, savings & rotating UI & **1,122 Vitest tests** |
+| [`contracts/`](contracts/) | Immutable Cairo 2.x vaults (`CircleVault`, `SavingsVault`), `CircleFactory`, `MockUSDC` & `snforge` tests |
+| [`app/`](app/) | Next.js 16 + Tailwind + `next-intl` PWA, Netlify edge gate, Starkzap/Cartridge passkeys, savings & rotating UI & Vitest tests |
 | [`scripts/`](scripts/) | Setup, local demo, verification, deployment, Sepolia E2E, round keeper (`keeper.sh`) & demo recording |
 | [`docs/`](docs/) | Contract interface spec, architecture decisions, deploy guides, ramps, legal questions, grant draft & review index |
 
@@ -240,7 +240,7 @@ Full index with scope and verdicts: [`docs/reviews/README.md`](docs/reviews/READ
 | **Core** | [`docs/CONTRACT_INTERFACE.md`](docs/CONTRACT_INTERFACE.md) | Single source of truth for contract entrypoints, views, events, and errors |
 | **Core** | [`docs/STATUS.md`](docs/STATUS.md) | Verified milestones, Sepolia deployment evidence, and open items |
 | **Core** | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) | Phased delivery plan, brand naming, and architecture decision log |
-| **Operations** | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Local devnet, Sepolia, round keeper (`keeper.sh`), and free Netlify hosting |
+| **Operations** | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Local devnet, Sepolia, round keeper (`keeper.sh`), free Netlify hosting and every environment variable |
 | **Operations** | [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) · [`docs/notes/demo-recording.md`](docs/notes/demo-recording.md) | Automated demo recording and walkthrough script |
 | **Features** | [`docs/WHITE_LABEL.md`](docs/WHITE_LABEL.md) · [`docs/STRK20_PRIVATE_MODE.md`](docs/STRK20_PRIVATE_MODE.md) | Partner white-label branding and optional STRK20 private mode (beta) |
 | **Grant & Compliance** | [`docs/GRANT_DRAFT.md`](docs/GRANT_DRAFT.md) | Starknet Foundation Seed Grant application draft |

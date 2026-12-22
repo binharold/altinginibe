@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
-import { securityHeaders } from "./src/lib/securityHeaders";
+import { NOINDEX_HEADER, NOINDEX_PAGE_SOURCES, securityHeaders } from "./src/lib/securityHeaders";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
@@ -9,10 +9,14 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
     const values = securityHeaders();
-    return [{
-      source: "/:path*",
-      headers: Object.entries(values).map(([key, value]) => ({ key, value })),
-    }];
+    return [
+      {
+        source: "/:path*",
+        headers: Object.entries(values).map(([key, value]) => ({ key, value })),
+      },
+      // Invite-only: circle and invite pages are never indexed (src/lib/securityHeaders.ts).
+      ...NOINDEX_PAGE_SOURCES.map((source) => ({ source, headers: [NOINDEX_HEADER] })),
+    ];
   },
   // Server-side hosting marker, baked at build time (see src/lib/hostingPlatform.ts).
   // Netlify sets NETLIFY=true during the build but not inside functions at runtime, so the
@@ -22,6 +26,9 @@ const nextConfig: NextConfig = {
     // Page script policy mode (src/lib/securityHeaders.ts): enforced unless exactly "report".
     // Baked in at build time so the proxy reads the same value on every platform; not a secret.
     CSP_SCRIPT_POLICY: process.env.CSP_SCRIPT_POLICY === "report" ? "report" : "enforce",
+    // Mock-mode opt-in for a testnet preview (src/lib/wallet.ts). The browser must see it too:
+    // without it, a page rendered on the server crashed on hydration. Not a secret ("1" or "").
+    ALLOW_MOCK_IN_PRODUCTION: process.env.ALLOW_MOCK_IN_PRODUCTION === "1" ? "1" : "",
   },
   // Dev-only: hide the Next.js "N" indicator so local demo recordings stay clean.
   devIndicators: false,

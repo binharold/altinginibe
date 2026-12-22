@@ -84,6 +84,22 @@ describe("pinned STRK20 Sepolia infrastructure", () => {
     expect(BigInt(STRK20_SEPOLIA.chainId)).toBe(BigInt("0x534e5f5345504f4c4941")); // SN_SEPOLIA
   });
 
+  it("pins every infrastructure value literally, so no class, token or network pin changes unreviewed", () => {
+    // Re-verification 2026-12-20: pool and anonymizer still match the contract-addresses page
+    // (checked 29 Sep 2026 there); the class hashes and STRK token are the values read on Sepolia
+    // on 2026-11-30 (docs/STRK20_PRIVATE_MODE.md, "Evidence"). Any edit to config.ts must fail here.
+    expect(STRK20_SEPOLIA).toEqual({
+      chainId: "0x534e5f5345504f4c4941",
+      pool: "0x0254a6b2997ef52e9f830ce1f543f6b29768295e8d17e2267d672c552cfe0d91",
+      poolClassHash: "0x6d163f2b27df0f53c5b0d019366261ba8034af1bef949dee920a60fe58bcf83",
+      anonymizer: "0x010a2285310c107c731d997afc147afb7495daff6397c2d242133d9fe8d9b147",
+      anonymizerClassHash: "0x0b61dee4f9f6b243f5310fbfab4224128db5c4815077b6329c232f8fc9af409",
+      shadowAccountClassHash: "0x070e76435b6ddb74b11665d3bc3264aaf354f59329976f3ffcb03b2ab992b78f",
+      primerClassHash: "0x00123e6bc1c14ae9934e933d3f64916a6116dd6b036a922b2b1f0815e0d1d300",
+      strkToken: "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+    });
+  });
+
   it("is only defined for Sepolia", () => {
     expect(strk20InfrastructureFor("sepolia")).toBe(STRK20_SEPOLIA);
     expect(strk20InfrastructureFor("devnet")).toBeNull();

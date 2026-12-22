@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -12,10 +13,14 @@ import {
   IconPlusCircle,
   IconShare,
 } from "./Icons";
-import { NavInvite } from "./navInvite";
-import { TxStatusToast } from "./TxStatusToast";
 import { LanguageSwitcher } from "./LanguageSwitcher";
-import { WalletBar } from "./WalletBar";
+
+// The wallet bar, the transaction toast and the invite tab pull in starknet.js and the wallet
+// SDKs. Loaded as separate chunks, they stay out of the minimal /blocked shell, which a blocked
+// visitor gets and which never renders them. Other pages still render them on the server.
+const WalletBar = dynamic(() => import("./shellWallet").then((m) => m.WalletBar));
+const TxStatusToast = dynamic(() => import("./shellWallet").then((m) => m.TxStatusToast));
+const NavInvite = dynamic(() => import("./shellWallet").then((m) => m.NavInvite));
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

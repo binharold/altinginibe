@@ -34,10 +34,19 @@ import {
   encodeSignedInviteTicket,
   INVITE_TICKET_TTL_SECONDS,
   inviteTicketMessageHash,
+  inviteTicketState,
   inviteTicketTypedData,
+  issuedTicketStatus,
   MAX_INVITE_SIGNATURE_LEN,
+  type InviteTicketState,
+  type IssuedTicketStatus,
   type SignedInviteTicket,
 } from "../contract/inviteTicket";
+import {
+  LocalStorageIssuedTicketStore,
+  MemoryIssuedTicketStore,
+  type IssuedTicketStore,
+} from "./issuedTickets";
 import {
   buildConfirmScheduleCall,
   buildReleaseSavingsCall,
@@ -158,6 +167,11 @@ export interface StarknetCircleServiceDeps {
    * localStorage in the browser, memory elsewhere.
    */
   privateClaims?: PrivateClaimStore;
+  /**
+   * V2 invite tickets the organizer signed on this device (lib/chain/issuedTickets.ts).
+   * Default: localStorage in the browser, memory elsewhere.
+   */
+  issuedTickets?: IssuedTicketStore;
   /** Logger for best-effort failures (default console.warn). Never given invite codes. */
   warn?: (message: string) => void;
 }
@@ -538,6 +552,7 @@ export class StarknetCircleService implements CircleService {
   private readonly ensureSessionCovers?: (vault: Address) => Promise<void>;
   private readonly displayNames: DisplayNameStore;
   private readonly privateClaims: PrivateClaimStore;
+  private readonly issuedTickets: IssuedTicketStore;
   private readonly warn: (message: string) => void;
   /** Detached post-join name re-claim (XCF-6); never rejects. Exposed for tests only. */
   private backgroundReclaim: Promise<VerifiedReclaimOutcome | null> | null = null;
@@ -573,6 +588,11 @@ export class StarknetCircleService implements CircleService {
       (typeof window === "undefined"
         ? new MemoryPrivateClaimStore()
         : new LocalStoragePrivateClaimStore(keyringNamespace(deps.config)));
+    this.issuedTickets =
+      deps.issuedTickets ??
+      (typeof window === "undefined"
+        ? new MemoryIssuedTicketStore()
+        : new LocalStorageIssuedTicketStore(keyringNamespace(deps.config)));
     this.warn = deps.warn ?? ((message) => console.warn(message));
   }
 
@@ -686,7 +706,89 @@ export class StarknetCircleService implements CircleService {
       });
     }
     this.assertStillAccount(signer, organizer);
-    return encodeSignedInviteTicket({ applicant, epoch, expiresAt: ticket.expiresAt, signature });
+    const signed = { applicant, epoch, expiresAt: ticket.expiresAt, signature };
+    const encoded = encodeSignedInviteTicket(signed);
+    this.issuedTickets.save(vault, signed);
+    return encoded;
+  }
+
+  /** V2: only a pinned CircleVaultV2 (rotating) vault in invite-ticket mode has tickets. */
+  private async requireTicketVault(vaultAddress: Address): Promise<Address> {
+    const vault = normalizeFelt(vaultAddress);
+    const pin = await this.verifyVault(vault);
+    if (!this.config.inviteTickets || !pin.ok || pin.mode !== "rotating") {
+      throw new CircleTxError("BAD_TICKET");
+    }
+    return vault;
+  }
+
+  /**
+   * V2 revoke_invites: the organizer cancels every ticket signed so far (the vault bumps
+   * invite_epoch). Pending requests and members stay. Forming only, organizer only; the vault
+   * enforces both (WRONG_PHASE, NOT_ORGANIZER).
+   */
+  async revokeInviteTickets(vaultAddress: Address): Promise<CircleDetails> {
+    const vault = await this.requireTicketVault(vaultAddress);
+    const organizer = await readVaultOrganizer(this.rpc, vault);
+    this.requireSigner(organizer);
+    return this.organizerAction("revokeInvites", vault, (v) => ({
+      contractAddress: v,
+      entrypoint: INVITE_ENTRYPOINTS.revokeInvites,
+      calldata: [],
+    }));
+  }
+
+  /**
+   * What the invite link's ticket means for `account` (null: nobody signed in yet), read from
+   * the vault the way request_join_with_ticket checks it (inviteTicketState).
+   */
+  async inviteTicketStateFor(
+    vaultAddress: Address,
+    ticket: SignedInviteTicket | null,
+    account: Address | null
+  ): Promise<InviteTicketState> {
+    const vault = await this.requireTicketVault(vaultAddress);
+    const [organizer, epoch, now, accountRejected] = await Promise.all([
+      readVaultOrganizer(this.rpc, vault),
+      this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
+      this.getChainTime(),
+      account
+        ? this.viewBool(vault, INVITE_ENTRYPOINTS.isRejected, [normalizeFelt(account)])
+        : Promise.resolve(false),
+    ]);
+    return inviteTicketState({ ticket, epoch, now, organizer, account, accountRejected });
+  }
+
+  /**
+   * The tickets the organizer signed for `vault` on this device, each with where it stands
+   * now (issuedTicketStatus) and its encoded form for the invite link.
+   */
+  async listIssuedTickets(
+    vaultAddress: Address
+  ): Promise<Array<{ ticket: SignedInviteTicket; encoded: string; status: IssuedTicketStatus }>> {
+    const vault = await this.requireTicketVault(vaultAddress);
+    const tickets = this.issuedTickets.list(vault);
+    if (tickets.length === 0) return [];
+    const [epoch, now] = await Promise.all([
+      this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
+      this.getChainTime(),
+    ]);
+    return Promise.all(
+      tickets.map(async (ticket) => {
+        const [approved, pending] = await Promise.all([
+          this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isMember, [ticket.applicant]),
+          this.viewBool(vault, VAULT_VIEW_ENTRYPOINTS.isPending, [ticket.applicant]),
+        ]);
+        const rejected =
+          !approved && !pending && (await this.viewBool(vault, INVITE_ENTRYPOINTS.isRejected, [ticket.applicant]));
+        const memberStatus = approved ? "approved" : pending ? "pending" : null;
+        return {
+          ticket,
+          encoded: encodeSignedInviteTicket(ticket),
+          status: issuedTicketStatus({ ticket, epoch, now, memberStatus, rejected }),
+        };
+      })
+    );
   }
 
   /**
@@ -700,12 +802,15 @@ export class StarknetCircleService implements CircleService {
     }
     const organizer = await readVaultOrganizer(this.rpc, vault);
     if (sameFelt(organizer, account)) return buildRequestJoinCall(vault);
-    if (!ticket || !sameFelt(ticket.applicant, account)) throw new CircleTxError("BAD_TICKET");
-    const [epoch, now] = await Promise.all([
+    const [epoch, now, accountRejected] = await Promise.all([
       this.viewInt(vault, INVITE_ENTRYPOINTS.inviteEpoch),
       this.getChainTime(),
+      this.viewBool(vault, INVITE_ENTRYPOINTS.isRejected, [normalizeFelt(account)]),
     ]);
-    if (ticket.epoch !== epoch || ticket.expiresAt < now) throw new CircleTxError("BAD_TICKET");
+    const state = inviteTicketState({ ticket: ticket ?? null, epoch, now, organizer, account, accountRejected });
+    // A declined account would revert REJECTED: say so before anything is signed.
+    if (state === "rejected") throw new CircleTxError("REJECTED");
+    if (state !== "valid" || !ticket) throw new CircleTxError("BAD_TICKET");
     return buildRequestJoinWithTicketCall(
       { vault, applicant: ticket.applicant, epoch: ticket.epoch, expiresAt: ticket.expiresAt },
       ticket.signature
