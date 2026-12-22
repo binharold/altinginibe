@@ -22,6 +22,7 @@ import {
 } from "@/lib/wallets/session";
 import { canMintTestUsdc } from "@/lib/wallets/starkzapWallet";
 import { useWallet } from "@/lib/wallets/useWallet";
+import { formatCheckCode } from "./forming/formingModel";
 import { IconCoins, IconSpinner, IconWallet } from "./Icons";
 
 export function shouldShowRampRail(
@@ -143,6 +144,7 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
   const [busy, setBusy] = useState(false);
   const [minting, setMinting] = useState(false);
   const [mintStatus, setMintStatus] = useState<"idle" | "done" | "error">("idle");
+  const [showAccountDetails, setShowAccountDetails] = useState(false);
 
   if (wallet.mode === "mock") return null;
 
@@ -230,7 +232,7 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
                   setBusy(false);
                 }
               }}
-              className="min-h-[34px] max-w-[70%] rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 shadow-xs focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+              className="min-h-[44px] max-w-[70%] rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 shadow-xs focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
             >
               {wallet.personas.map((p) => (
                 <option key={p.index} value={p.index}>
@@ -254,26 +256,50 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
             type="button"
             // Ends private mode through the session hook (no private-mode code in this bundle).
             onClick={() => void disconnectWallet()}
-            className="min-h-[34px] shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+            className="min-h-[44px] shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
           >
             {t("signOut")}
           </button>
         </div>
       ) : wallet.kind === "cartridge" && wallet.address ? (
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-800">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
-            <span className="truncate font-medium">
-              {t("connectedAs", { address: short(wallet.address) })}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-800">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+              <span className="truncate font-medium">{t("connectedShort")}</span>
             </span>
-          </span>
-          <button
-            type="button"
-            onClick={() => void disconnectWallet()}
-            className="min-h-[34px] shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
-          >
-            {t("signOut")}
-          </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-expanded={showAccountDetails}
+                onClick={() => setShowAccountDetails((prev) => !prev)}
+                className="min-h-[44px] shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+              >
+                {t("accountDetailsButton")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAccountDetails(false);
+                  void disconnectWallet();
+                }}
+                className="min-h-[44px] shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+              >
+                {t("signOut")}
+              </button>
+            </div>
+          </div>
+          {showAccountDetails && (
+            <div className="space-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-700">
+              <p className="font-medium text-slate-900">
+                {t("accountCheckCode", { code: formatCheckCode(wallet.address) })}
+              </p>
+              <p className="text-[10px] font-medium text-slate-500">{t("accountFullId")}</p>
+              <p dir="ltr" className="break-all font-mono text-[10px] text-slate-600">
+                {wallet.address}
+              </p>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-1.5">
@@ -289,7 +315,7 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
                   setBusy(false);
                 }
               }}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.985] disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 active:scale-[0.985] disabled:opacity-60"
             >
               {wallet.status === "connecting" ? (
                 <IconSpinner className="h-3.5 w-3.5" />
@@ -323,7 +349,7 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
                   setRampNote(null);
                   setSelectedCountry(e.target.value);
                 }}
-                className="min-h-[32px] max-w-[65%] rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 shadow-xs focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                className="min-h-[44px] max-w-[65%] rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800 shadow-xs focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
               >
                 <option value="">{tRamps("countryAny")}</option>
                 {TARGET_CORRIDOR_COUNTRIES.map((code) => (
@@ -343,7 +369,7 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
                     type="button"
                     disabled={minting || busy}
                     onClick={() => handleRamp("buy")}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-60"
                   >
                     {minting ? <IconSpinner className="h-3.5 w-3.5" /> : <IconCoins className="h-3.5 w-3.5" />}
                     <span>{tRamps("addMoney")}</span>
@@ -354,7 +380,7 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
                     type="button"
                     disabled={minting || busy}
                     onClick={() => handleRamp("sell")}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-100 disabled:opacity-60"
                   >
                     <span>{tRamps("cashOut")}</span>
                   </button>
@@ -387,7 +413,7 @@ export function WalletBar({ initialCountry }: { initialCountry?: string | null }
             type="button"
             disabled={minting || busy}
             onClick={handleMintTestUsdc}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-60"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-60"
           >
             {minting ? <IconSpinner className="h-3.5 w-3.5" /> : <IconCoins className="h-3.5 w-3.5" />}
             <span>{minting ? t("gettingTestUsdc") : t("getTestUsdc")}</span>

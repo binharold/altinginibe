@@ -33,7 +33,7 @@ import { IconAlertTriangle, IconCheckCircle, IconShield, IconSpinner } from "@/c
 const BUTTON =
   "flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60";
 const SECONDARY =
-  "inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60";
+  "inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60";
 
 function isoDate(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toISOString().slice(0, 10);
@@ -277,7 +277,7 @@ export function SavingsDashboard({
               type="button"
               disabled={refreshingSession}
               onClick={() => void handleRefreshSession()}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
             >
               {refreshingSession && <IconSpinner className="h-3.5 w-3.5" />}
               <span>
@@ -340,7 +340,7 @@ export function SavingsDashboard({
                 return (
                   <li key={m.address} className="flex items-start justify-between gap-2 py-2 text-sm">
                     <MemberIdentityBadge member={m} />
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                       <span
                         className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
                           agreed
@@ -355,7 +355,7 @@ export function SavingsDashboard({
                           type="button"
                           disabled={actionBusy}
                           onClick={() => run(`remove:${m.address}`, () => service.removeMember(circle.id, m.address))}
-                          className="inline-flex min-h-[30px] items-center rounded-lg border border-rose-200 px-2 py-0.5 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
                         >
                           {tForming("removeButton")}
                         </button>
@@ -400,8 +400,8 @@ export function SavingsDashboard({
                   </p>
                   {pendingMembers.map((m) => (
                     <div key={m.address} className="flex items-start justify-between gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 p-2.5">
-                      <MemberIdentityBadge member={m} />
-                      <div className="flex shrink-0 gap-2">
+                      <MemberIdentityBadge member={m} showCheckCode />
+                      <div className="flex shrink-0 flex-wrap justify-end gap-2">
                         <button
                           type="button"
                           className={SECONDARY}
@@ -467,7 +467,7 @@ export function SavingsDashboard({
                   <input
                     type="date"
                     aria-label={t("firstDeadlineLabel")}
-                    className="min-h-[40px] w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+                    className="min-h-[44px] w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                     value={newFirstDate}
                     onChange={(e) => setNewFirstDate(e.target.value)}
                   />

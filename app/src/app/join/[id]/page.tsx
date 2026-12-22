@@ -504,12 +504,12 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                         aria-label={t("ticketAddressLabel")}
                         value={ticketCheck?.account ?? ""}
                         onFocus={(e) => e.currentTarget.select()}
-                        className="min-h-[40px] w-full rounded-lg border border-amber-200 bg-white px-2.5 font-mono text-[11px] text-slate-800"
+                        className="min-h-[44px] w-full rounded-lg border border-amber-200 bg-white px-2.5 font-mono text-[11px] text-slate-800"
                       />
                       <button
                         type="button"
                         onClick={() => void handleCopyOwnAddress()}
-                        className="inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950"
+                        className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950"
                       >
                         {addressCopy === "copied" ? t("ticketAddressCopied") : t("ticketCopyAddress")}
                       </button>
@@ -590,7 +590,7 @@ function JoinCircle({ vaultParam }: { vaultParam: string }) {
                           type="button"
                           disabled={signingOutPrivate}
                           onClick={() => void handleSignOutPrivate()}
-                          className="inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950 shadow-xs transition hover:bg-amber-100/60 disabled:opacity-60"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950 shadow-xs transition hover:bg-amber-100/60 disabled:opacity-60"
                         >
                           {t("signOutPrivateMode")}
                         </button>

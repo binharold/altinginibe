@@ -401,7 +401,7 @@ export function SavingsCreateForm({
             type="button"
             disabled={finishingSetup}
             onClick={() => void handleFinishSetup()}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
           >
             {finishingSetup && <IconSpinner className="h-3.5 w-3.5 animate-spin" />}
             <span>{finishingSetup ? tCreate("finishingSetup") : tCreate("finishSetupButton")}</span>
@@ -417,7 +417,7 @@ export function SavingsCreateForm({
               type="button"
               disabled={approvingSession}
               onClick={() => void handleApproveSessionAndFinish()}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
             >
               {approvingSession && <IconSpinner className="h-3.5 w-3.5 animate-spin" />}
               <span>{approvingSession ? tCreate("approvingSession") : tCreate("approveSessionAndJoin")}</span>
@@ -426,7 +426,7 @@ export function SavingsCreateForm({
               type="button"
               disabled={approvingSession}
               onClick={() => onCreated(pendingSessionVault)}
-              className="inline-flex min-h-[42px] items-center rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
             >
               {tCreate("openInviteInstead")}
             </button>

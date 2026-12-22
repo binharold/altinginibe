@@ -346,7 +346,7 @@ export function FormingConfirmationPanel({
               type="button"
               disabled={refreshingSession}
               onClick={() => void handleRefreshSession()}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
             >
               {refreshingSession && <IconSpinner className="h-3.5 w-3.5" />}
               <span>
@@ -381,7 +381,7 @@ export function FormingConfirmationPanel({
             id="mock-persona-select"
             value={effectiveAddress}
             onChange={(e) => setActingAs(e.target.value)}
-            className="min-h-[34px] rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800"
+            className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800"
           >
             {approvedMembers.map((m) => (
               <option key={m.address} value={m.address}>
@@ -463,7 +463,7 @@ export function FormingConfirmationPanel({
                   setReproposedBanner(null);
                   setEditingOrder(true);
                 }}
-                className="inline-flex min-h-[38px] items-center rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-50"
               >
                 {t("editOrderButton")}
               </button>
@@ -516,7 +516,7 @@ export function FormingConfirmationPanel({
                       </div>
                     )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${
                         confirmed
@@ -548,7 +548,7 @@ export function FormingConfirmationPanel({
                             )
                           )
                         }
-                        className="inline-flex min-h-[34px] items-center rounded-xl border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
+                        className="inline-flex min-h-[44px] items-center rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
                       >
                         {t("removeButton")}
                       </button>
@@ -637,8 +637,8 @@ export function FormingConfirmationPanel({
                 key={pending.address}
                 className="flex items-start justify-between gap-2 rounded-2xl border border-slate-200/70 bg-slate-50/80 px-3.5 py-3 text-xs"
               >
-                <MemberIdentityBadge member={pending} />
-                <div className="flex shrink-0 items-center gap-1.5">
+                <MemberIdentityBadge member={pending} showCheckCode />
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                   <button
                     type="button"
                     disabled={actionBusy}
@@ -647,7 +647,7 @@ export function FormingConfirmationPanel({
                         circleService.approveMember(circle.id, pending.address)
                       )
                     }
-                    className="inline-flex min-h-[38px] items-center rounded-xl bg-teal-700 px-3 py-1.5 font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] items-center rounded-xl bg-teal-700 px-3 py-2 font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
                   >
                     {t("approveButton")}
                   </button>
@@ -659,7 +659,7 @@ export function FormingConfirmationPanel({
                         circleService.rejectRequest(circle.id, pending.address)
                       )
                     }
-                    className="inline-flex min-h-[38px] items-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
                   >
                     {t("rejectButton")}
                   </button>
@@ -701,7 +701,7 @@ export function FormingConfirmationPanel({
                       circleService.rejectRequest(circle.id, pending.address)
                     )
                   }
-                  className="inline-flex min-h-[34px] shrink-0 items-center rounded-xl border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  className="inline-flex min-h-[44px] shrink-0 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                 >
                   {t("rejectButton")}
                 </button>

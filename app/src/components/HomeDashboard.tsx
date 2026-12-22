@@ -661,7 +661,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
             type="button"
             onClick={refreshCircle}
             disabled={loadState === "refreshing"}
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl bg-white/12 px-2.5 py-1.5 text-[11px] font-semibold text-white ring-1 ring-white/20 backdrop-blur-xs transition hover:bg-white/20 active:scale-95 disabled:opacity-60"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white/12 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/20 backdrop-blur-xs transition hover:bg-white/20 active:scale-95 disabled:opacity-60"
           >
             <IconRefresh
               className={`h-3.5 w-3.5 ${loadState === "refreshing" ? "animate-spin" : ""}`}
@@ -912,7 +912,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
               type="button"
               disabled={refreshingSession}
               onClick={() => void handleRefreshSession()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-60"
             >
               {refreshingSession && <IconSpinner className="h-3.5 w-3.5" />}
               <span>
@@ -1007,7 +1007,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                 type="button"
                 disabled={releasingRound !== null || refreshingSession}
                 onClick={() => handleReleasePayout(r.round)}
-                className="inline-flex min-h-[40px] items-center rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-60"
               >
                 {tHome("releasePayoutButton", {
                   amount: formatMoney(r.payoutOwed),
@@ -1034,7 +1034,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
             <div className="flex justify-end">
               <Link
                 href={`/invite/${encodeURIComponent(circle.id)}`}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 shadow-xs transition hover:bg-teal-100"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 shadow-xs transition hover:bg-teal-100"
               >
                 <IconShare className="h-3.5 w-3.5" />
                 <span>{tHome("inviteMembersButton")}</span>
@@ -1233,7 +1233,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                           onClick={() =>
                             handlePayRound(userArrears.unpaidRounds[0], true)
                           }
-                          className="inline-flex min-h-[38px] shrink-0 items-center rounded-xl bg-rose-700 px-3 py-1.5 font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
+                          className="inline-flex min-h-[44px] shrink-0 items-center rounded-xl bg-rose-700 px-3 py-2 font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
                         >
                           {tHome("payArrearsButton", {
                             round: userArrears.unpaidRounds[0],
@@ -1273,7 +1273,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                       setLeaveImpactChangedNotice(false);
                       setShowLeaveConfirm(true);
                     }}
-                    className="inline-flex min-h-[42px] items-center rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
                   >
                     {tHome("leaveButton")}
                   </button>
@@ -1373,7 +1373,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                     type="button"
                     disabled={leaving || refreshingSession || !leaveImpact.allowed}
                     onClick={handleConfirmLeave}
-                    className="inline-flex min-h-[42px] items-center rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-800 disabled:opacity-60"
                   >
                     {tHome("leaveConfirmButton")}
                   </button>
@@ -1384,7 +1384,7 @@ function CircleDashboard({ requestedCircleId, wallet, shown, onShown }: {
                       setShowLeaveConfirm(false);
                       setLeaveImpactChangedNotice(false);
                     }}
-                    className="inline-flex min-h-[42px] items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                    className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                   >
                     {tHome("leaveCancelButton")}
                   </button>

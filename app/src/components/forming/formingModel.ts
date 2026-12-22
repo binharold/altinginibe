@@ -23,6 +23,17 @@ export function formatShortAddress(address: string): string {
 }
 
 /**
+ * The check code two people compare by phone before an approval, without the `0x` look:
+ * `57D2-DFA1-4045-3DBB` (first 8 and last 8 hex digits, 64 bits). Eight digits in total (32 bits)
+ * would be cheap to imitate by generating addresses until the code matches.
+ */
+export function formatCheckCode(address: string): string {
+  const hex = address.trim().replace(/^0x/i, "").replace(/^0+(?=.)/, "").toUpperCase();
+  const digits = hex.length > 16 ? hex.slice(0, 8) + hex.slice(-8) : hex;
+  return digits.match(/.{1,4}/g)?.join("-") ?? address.trim();
+}
+
+/**
  * Moves the element at `index` one step up or down, returning a new array.
  * Out-of-bounds moves return a shallow copy without mutating the original.
  */

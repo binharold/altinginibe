@@ -21,7 +21,7 @@ import {
   TOKEN,
   VAULT_CLASS,
 } from "./fakeChain";
-import type { ChainEvent, ChainRpc } from "../chain/rpc";
+import type { ChainEvent, ChainRpc, EventScan } from "../chain/rpc";
 import { NETLIFY_ENV, netlifyEdgeHeaders } from "./fixtures/netlify";
 
 const ORG_A = "0x0111111111111111111111111111111111111111111111111111111111111111";
@@ -194,6 +194,8 @@ describe("on-chain aggregate stats (R7 8c)", () => {
       asOfBlock: 200,
       asOfTimestamp: 1_900_002_000,
       partial: false,
+      partialCircles: false,
+      partialActivity: false,
     });
   });
 
@@ -672,5 +674,64 @@ describe("on-chain aggregate stats (R7 8c)", () => {
     expect((await run(FACTORY)).partial).toBe(true);
     expect((await run(VAULT_1)).partial).toBe(true);
     expect((await run(VAULT_2)).partial).toBe(true);
+  });
+
+  it("XST-8: splits partialCircles (factory truncated) from partialActivity (vault cap or vault truncated)", async () => {
+    const chain = new FakeChain();
+    const events: ChainEvent[] = [];
+    for (let i = 1; i <= 201; i += 1) {
+      const v = `0x${(0xaa0000 + i).toString(16)}`;
+      events.push(circleCreatedEvent(FACTORY, ORG_A, v, 100 + i));
+    }
+    chain.events = events;
+
+    // 201 vaults hit MAX_STATS_VAULTS=200, while the factory scan itself is complete:
+    // circlesCreated is exact (partialCircles=false), activity is partial (partialActivity=true).
+    const capped = await computeOnChainStats({
+      rpc: chain,
+      config: TEST_CONFIG,
+      getLatestBlock: async () => ({ blockNumber: 400, timestamp: 1_900_000_000 }),
+    });
+    expect(capped.circlesCreated).toBe(201);
+    expect(capped.partial).toBe(true);
+    expect(capped.partialCircles).toBe(false);
+    expect(capped.partialActivity).toBe(true);
+
+    // Truncated vault scan alone: circlesCreated stays exact, activity is partial.
+    const vaultTruncatedChain = new FakeChain();
+    vaultTruncatedChain.events = [
+      circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100),
+      contributedEvent(VAULT_1, 1, MEMBER_1, BigInt(1_000_000), false, 110),
+    ];
+    (vaultTruncatedChain as unknown as { getEvents: (filter?: { address: string }) => Promise<EventScan> }).getEvents =
+      async (filter) => ({
+        events: vaultTruncatedChain.events,
+        truncated: Boolean(filter && BigInt(filter.address) === BigInt(VAULT_1)),
+      });
+    const vaultTrunc = await computeOnChainStats({
+      rpc: vaultTruncatedChain,
+      config: TEST_CONFIG,
+      getLatestBlock: async () => ({ blockNumber: 120, timestamp: 1_900_000_000 }),
+    });
+    expect(vaultTrunc.partial).toBe(true);
+    expect(vaultTrunc.partialCircles).toBe(false);
+    expect(vaultTrunc.partialActivity).toBe(true);
+
+    // Truncated factory scan: both circlesCreated and activity are lower bounds.
+    const factoryTruncatedChain = new FakeChain();
+    factoryTruncatedChain.events = [circleCreatedEvent(FACTORY, ORG_A, VAULT_1, 100)];
+    (factoryTruncatedChain as unknown as { getEvents: (filter?: { address: string }) => Promise<EventScan> }).getEvents =
+      async (filter) => ({
+        events: factoryTruncatedChain.events,
+        truncated: Boolean(filter && BigInt(filter.address) === BigInt(FACTORY)),
+      });
+    const factoryTrunc = await computeOnChainStats({
+      rpc: factoryTruncatedChain,
+      config: TEST_CONFIG,
+      getLatestBlock: async () => ({ blockNumber: 120, timestamp: 1_900_000_000 }),
+    });
+    expect(factoryTrunc.partial).toBe(true);
+    expect(factoryTrunc.partialCircles).toBe(true);
+    expect(factoryTrunc.partialActivity).toBe(true);
   });
 });

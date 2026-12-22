@@ -122,5 +122,9 @@ describe.each(Object.keys(translations))("messages/%s.json", (locale) => {
       /\b(yield|interest|apy|apr|auction|bid|bidding|lottery|shuffle|raffle|interes|tubo|subasta|loterya|bunutan)\b/i
     );
     expect(serialized).not.toMatch(/سود|منافع|نیلام|قرعہ|لاٹری|بولی/);
+    if (locale === "tl") {
+      // Arrears in a paluwagan are unpaid contributions, never a loan/debt ("utang").
+      expect(serialized).not.toMatch(/\butang\b/i);
+    }
   });
 });

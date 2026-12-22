@@ -200,6 +200,8 @@ function makeValidRedisStats(overrides: Partial<OnChainStatsOk> = {}): OnChainSt
     asOfBlock: 200,
     asOfTimestamp: 1_900_000_000,
     partial: false,
+    partialCircles: false,
+    partialActivity: false,
     ...overrides,
   };
 }

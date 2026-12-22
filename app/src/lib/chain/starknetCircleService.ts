@@ -194,6 +194,9 @@ export interface DisplayNameStore {
   set(vault: Address, account: Address, displayName: string): void;
 }
 
+/** Bound on stored names so the entry cannot grow without limit. */
+export const MAX_STORED_DISPLAY_NAMES = 100;
+
 export class MemoryDisplayNameStore implements DisplayNameStore {
   protected names: Record<string, string> = {};
 
@@ -201,12 +204,36 @@ export class MemoryDisplayNameStore implements DisplayNameStore {
     return `${normalizeFelt(vault)}|${normalizeFelt(account)}`;
   }
 
+  /**
+   * Validates and canonicalizes a persisted `vault|account` key (R7 XCF-7).
+   * Rejects malformed strings, extra separators, or non-hex keys so corrupted
+   * or unexpected storage entries are never retained.
+   */
+  protected static parseStorageKey(rawKey: string): string | null {
+    const parts = rawKey.split("|");
+    if (parts.length !== 2) return null;
+    const [vault, account] = parts;
+    if (!isHexAddress(vault) || !isHexAddress(account)) return null;
+    return MemoryDisplayNameStore.key(vault, account);
+  }
+
+  protected trimToCap(): void {
+    const entries = Object.entries(this.names);
+    if (entries.length > MAX_STORED_DISPLAY_NAMES) {
+      this.names = Object.fromEntries(entries.slice(-MAX_STORED_DISPLAY_NAMES));
+    }
+  }
+
   get(vault: Address, account: Address): string | null {
     return this.names[MemoryDisplayNameStore.key(vault, account)] ?? null;
   }
 
   set(vault: Address, account: Address, displayName: string): void {
-    this.names[MemoryDisplayNameStore.key(vault, account)] = displayName;
+    const clean = validateDisplayName(displayName);
+    const key = MemoryDisplayNameStore.key(vault, account);
+    delete this.names[key];
+    this.names[key] = clean;
+    this.trimToCap();
     this.persist();
   }
 
@@ -214,8 +241,6 @@ export class MemoryDisplayNameStore implements DisplayNameStore {
 }
 
 const DISPLAY_NAME_STORAGE_KEY = "savings-circle-display-names-v1";
-/** Bound on stored names so the entry cannot grow without limit. */
-const MAX_STORED_DISPLAY_NAMES = 100;
 
 export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
   constructor(private readonly namespace: string) {
@@ -225,8 +250,17 @@ export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
       const parsed: unknown = raw ? JSON.parse(raw) : null;
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-          if (typeof v === "string") this.names[k] = v;
+          const normalizedKey = MemoryDisplayNameStore.parseStorageKey(k);
+          if (!normalizedKey || typeof v !== "string") continue;
+          try {
+            const clean = validateDisplayName(v);
+            delete this.names[normalizedKey];
+            this.names[normalizedKey] = clean;
+          } catch {
+            // Skip invalid display names in persisted storage (XCF-7).
+          }
         }
+        this.trimToCap();
       }
     } catch {
       // Unreadable storage: start empty.
@@ -238,10 +272,7 @@ export class LocalStorageDisplayNameStore extends MemoryDisplayNameStore {
   }
 
   protected persist(): void {
-    const entries = Object.entries(this.names);
-    if (entries.length > MAX_STORED_DISPLAY_NAMES) {
-      this.names = Object.fromEntries(entries.slice(-MAX_STORED_DISPLAY_NAMES));
-    }
+    this.trimToCap();
     try {
       window.localStorage.setItem(this.storageKey(), JSON.stringify(this.names));
     } catch {
